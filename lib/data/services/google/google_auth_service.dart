@@ -12,9 +12,9 @@ import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:googleapis/gmail/v1.dart' as gmail;
 import 'package:googleapis_auth/googleapis_auth.dart' as gauth;
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'google_auth_recovery.dart';
+import '../key_value_store.dart';
 import 'google_redirect_auth.dart';
 
 // 💡 起動時に「静かな再取得（prompt=none）」を試してよいかの判定。
@@ -46,6 +46,8 @@ bool silentAuthOnCooldown(int? lastTriedMs, DateTime now) {
 class GoogleAuthService {
   GoogleAuthService._();
   static final GoogleAuthService instance = GoogleAuthService._();
+  // 💡 トークン・連携の印は端末の保存（KeyValueStore）へ。どれも失敗しても困らない写しなので tryPut（以前と同じく失敗は無視）
+  final KeyValueStore _storage = const KeyValueStore();
 
   // Gmail読み取り専用 ＋ Driveのアプリ専用フォルダ（端末間の同期用）。
   // 💡 drive.appdata はユーザーのDriveの「見えない領域」で、このアプリが作った
@@ -93,18 +95,18 @@ class GoogleAuthService {
       if (token == null) return;
       // ⚠️ Googleに拒否されたトークンを保存し直さない（期限まで失敗が続く）
       if (_rejectedTokens.contains(token.data)) return;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kToken, token.data);
-      await prefs.setString(_kTokenExpiry, token.expiry.toIso8601String());
+      final prefs = await _storage.open();
+      await prefs.tryPut(_kToken, token.data);
+      await prefs.tryPut(_kTokenExpiry, token.expiry.toIso8601String());
     } catch (_) {}
   }
 
   // 💡 リダイレクト方式で受け取ったトークンを保存する（起動時に呼ぶ）。
   Future<void> saveRedirectToken(String token, DateTime expiry) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kToken, token);
-      await prefs.setString(_kTokenExpiry, expiry.toUtc().toIso8601String());
+      final prefs = await _storage.open();
+      await prefs.tryPut(_kToken, token);
+      await prefs.tryPut(_kTokenExpiry, expiry.toUtc().toIso8601String());
       _scopeGranted = true;
       _scopeCheckedAt = DateTime.now();
       lastAuthError = null;
@@ -123,7 +125,7 @@ class GoogleAuthService {
           final email = info['email'];
           if (email is String && email.isNotEmpty) {
             savedEmail = email;
-            await prefs.setString(_kEmail, email);
+            await prefs.tryPut(_kEmail, email);
           }
         }
       } catch (_) {
@@ -191,9 +193,9 @@ class GoogleAuthService {
 
   Future<void> _clearToken() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_kToken);
-      await prefs.remove(_kTokenExpiry);
+      final prefs = await _storage.open();
+      await prefs.tryRemove(_kToken);
+      await prefs.tryRemove(_kTokenExpiry);
     } catch (_) {}
   }
 
@@ -203,7 +205,7 @@ class GoogleAuthService {
 
   Future<String?> _savedToken() async {
     try {
-      return (await SharedPreferences.getInstance()).getString(_kToken);
+      return (await _storage.open()).getString(_kToken);
     } catch (_) {
       return null;
     }
@@ -250,7 +252,7 @@ class GoogleAuthService {
   // 保存したトークンがまだ使えるか（残り2分を切っていたら使わない）
   Future<gauth.AccessCredentials?> _cachedCredentials() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _storage.open();
       final data = prefs.getString(_kToken);
       final expiryStr = prefs.getString(_kTokenExpiry);
       if (data == null || expiryStr == null) return null;
@@ -334,7 +336,7 @@ class GoogleAuthService {
       'currentUser: ${_googleSignIn.currentUser == null ? 'なし' : 'あり'}',
     );
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _storage.open();
       final exp = prefs.getString(_kTokenExpiry);
       sb.writeln('保存トークン: ${prefs.getString(_kToken) == null ? 'なし' : 'あり'}');
       sb.writeln('トークン期限: ${exp ?? '—'}');
@@ -370,7 +372,7 @@ class GoogleAuthService {
 
   Future<void> loadAuthState() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _storage.open();
       signedInOnce = prefs.getBool(_kSignedInOnce) ?? false;
       savedEmail = prefs.getString(_kEmail);
     } catch (_) {}
@@ -379,12 +381,12 @@ class GoogleAuthService {
   Future<void> _rememberSignedIn() async {
     signedInOnce = true;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_kSignedInOnce, true);
+      final prefs = await _storage.open();
+      await prefs.tryPut(_kSignedInOnce, true);
       final mail = _googleSignIn.currentUser?.email;
       if (mail != null) {
         savedEmail = mail;
-        await prefs.setString(_kEmail, mail);
+        await prefs.tryPut(_kEmail, mail);
       }
     } catch (_) {}
   }
@@ -393,9 +395,9 @@ class GoogleAuthService {
     signedInOnce = false;
     savedEmail = null;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_kSignedInOnce);
-      await prefs.remove(_kEmail);
+      final prefs = await _storage.open();
+      await prefs.tryRemove(_kSignedInOnce);
+      await prefs.tryRemove(_kEmail);
     } catch (_) {}
   }
 

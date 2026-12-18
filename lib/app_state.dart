@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'card_styles.dart';
@@ -276,14 +275,23 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // 💡 ドライブ同期の記録（端末ごと。家計データではない）。false も失敗（例外）にする。
+  //   ⚠️ 同期済みの記録を残せなかったのに「最新」と見せない（ドライブの保存・取り込みは失敗として返る）。
   Future<void> _saveDriveSyncState() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('saved_drive_sync_enabled', driveSyncEnabled);
-    await prefs.setBool('saved_require_google_login', requireGoogleLogin);
+    await _store.putDeviceValue('saved_drive_sync_enabled', driveSyncEnabled);
+    await _store.putDeviceValue('saved_require_google_login', requireGoogleLogin);
     // ⚠️ saved_data_updated_at（家計データの変更時刻）は saveData の列だけが書く（ここで書くと順序が崩れる）
-    await prefs.setString('saved_drive_synced_at', driveSyncedAt?.toIso8601String() ?? '');
-    await prefs.setString(
-        'saved_drive_remote_at', driveKnownRemoteAt?.toIso8601String() ?? '');
+    await _store.putDeviceValue('saved_drive_synced_at', driveSyncedAt?.toIso8601String() ?? '');
+    await _store.putDeviceValue('saved_drive_remote_at', driveKnownRemoteAt?.toIso8601String() ?? '');
+  }
+
+  // 💡 端末ごとの表示・通知の設定を書く（家計データではない。書き出し・ドライブ同期に入らない）。
+  //   ⚠️ 保存に失敗しても（false も）画面の値は変えたまま進める。続きの処理（画面の更新・カレンダーの書き直し）を
+  //     止めない。保存できていなければ次の起動で前の値に戻る（以前と同じ）。以前は例外のときに続きが止まっていた
+  Future<void> _saveDeviceSetting(String key, Object value) async {
+    try {
+      await _store.putDeviceValue(key, value);
+    } catch (_) {}
   }
 
   // 💡 カード別の締め日（1〜28、31＝月末締め）。未設定＝31（従来どおり暦月で集計）。
@@ -542,8 +550,7 @@ class AppState extends ChangeNotifier {
   //   ⚠️ 終わったシフトは触らない（通知済み・API節約）。1件ずつ待つ（まとめて投げると混み合う）。
   Future<void> setShiftReminder(ShiftReminder mode) async {
     shiftReminder = mode;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('saved_shift_reminder', mode.index);
+    await _saveDeviceSetting('saved_shift_reminder', mode.index);
     notifyListeners();
     final sync = calendarSync;
     if (!calendarAutoSync || sync == null) return;
@@ -570,8 +577,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> setShortfallAlerts(bool on) async {
     shortfallAlerts = on;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('saved_shortfall_alerts', on);
+    await _saveDeviceSetting('saved_shortfall_alerts', on);
     notifyListeners();
     await syncShortfallsToCalendar();
   }
@@ -2450,22 +2456,19 @@ class AppState extends ChangeNotifier {
 
   Future<void> setShowMonthAfterNext(bool on) async {
     showMonthAfterNext = on;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('saved_show_month_after_next', on);
+    await _saveDeviceSetting('saved_show_month_after_next', on);
     notifyListeners();
   }
 
   Future<void> setShowWalletCash(bool on) async {
     showWalletCash = on;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('saved_show_wallet_cash', on);
+    await _saveDeviceSetting('saved_show_wallet_cash', on);
     notifyListeners();
   }
 
   Future<void> setBackgroundTheme(String key) async {
     backgroundTheme = key;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('saved_background_theme', key);
+    await _saveDeviceSetting('saved_background_theme', key);
     notifyListeners();
   }
 
@@ -2817,8 +2820,7 @@ class AppState extends ChangeNotifier {
       for (var i = 7; i < files.length; i++) {
         await files[i].delete();
       }
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('saved_last_backup_at', lastAutoBackupAt!.toIso8601String());
+      await _saveDeviceSetting('saved_last_backup_at', lastAutoBackupAt!.toIso8601String());
     } catch (_) {}
   }
 
@@ -2848,8 +2850,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> setAutoBackupEnabled(bool on) async {
     autoBackupEnabled = on;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('saved_auto_backup_enabled', on);
+    await _saveDeviceSetting('saved_auto_backup_enabled', on);
     notifyListeners();
     if (on) doAutoBackup();
   }

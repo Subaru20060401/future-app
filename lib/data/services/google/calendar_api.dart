@@ -2,9 +2,9 @@
 //   Phase 4-5 で google_calendar_sync.dart から分けた。中身は移しただけ。
 //   何を書き出すか（シフト・予定・お金の予定）と、作った予定の ID の記録は google_calendar_sync.dart 側。
 import 'package:googleapis/calendar/v3.dart' as gcal;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'google_auth_recovery.dart';
+import '../key_value_store.dart';
 import 'google_auth_service.dart';
 
 class GoogleCalendarApi {
@@ -13,6 +13,8 @@ class GoogleCalendarApi {
 
   String? _calendarId;
   String? lastError;
+  // 💡 専用カレンダーの ID は端末の保存（KeyValueStore）へ。保存できなくても次は名前で探し直せるので tryPut
+  final KeyValueStore _storage = const KeyValueStore();
 
   // 専用カレンダーを用意する（無ければ作る）。使えるようになったら true。
   Future<bool> ensureCalendar() async {
@@ -23,7 +25,7 @@ class GoogleCalendarApi {
       return false;
     }
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _storage.open();
       final saved = prefs.getString(_kCalendarId);
       if (saved != null && saved.isNotEmpty) {
         // 消されていないか確認する（消えていたら作り直す）
@@ -32,7 +34,7 @@ class GoogleCalendarApi {
           _calendarId = saved;
           return true;
         } catch (_) {
-          await prefs.remove(_kCalendarId);
+          await prefs.tryRemove(_kCalendarId);
         }
       }
 
@@ -41,7 +43,7 @@ class GoogleCalendarApi {
       for (final c in list.items ?? const <gcal.CalendarListEntry>[]) {
         if (c.summary == _calendarName && c.id != null) {
           _calendarId = c.id;
-          await prefs.setString(_kCalendarId, c.id!);
+          await prefs.tryPut(_kCalendarId, c.id!);
           return true;
         }
       }
@@ -57,7 +59,7 @@ class GoogleCalendarApi {
         return false;
       }
       _calendarId = created.id;
-      await prefs.setString(_kCalendarId, created.id!);
+      await prefs.tryPut(_kCalendarId, created.id!);
       return true;
     } catch (e) {
       lastError = _describe(e);

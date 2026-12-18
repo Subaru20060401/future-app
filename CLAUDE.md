@@ -43,7 +43,9 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
     `DateTime.now()` も読まない。ID は `lib/domain/ids.dart`（`test/architecture_test.dart` で固定）
   - 保存の仕組みは `lib/data/stores/`（`HouseholdStore` が窓口: 保存の列・一時保存・復旧点＝`persistence_engine.dart`、
     起動時の回復＝`startup_recovery.dart`、取り込みの鍵と世代＝`import_gate.dart`、変更時刻）。端末の保存は
-    `lib/data/services/key_value_store.dart` だけを通る（false も失敗）。保存する値を作るのは今は AppState の `_persistedValues`
+    `lib/data/services/key_value_store.dart` だけを通る（false も失敗。失敗しても困らないキャッシュ・トークンの写しは `tryPut`。
+    端末ごとの設定・ドライブ同期の記録も通る。例外は画面ロック・Gemini の API キー・シフト表の読み取りの名前で、Phase 5 で寄せる）。
+    保存する値を作るのは今は AppState の `_persistedValues`
 - 「今日」は `AppState.clockNow()`。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
 - カードのアイコンは `lib/ui/card_icon.dart` の `CardIcon` 1 つ（自分の画像 `cardIcons`＝`saved_card_icons`、無ければ既定のマーク）。
   画像は端末で 96×96 の PNG に縮小して保存（`card_icon_image.dart`）。⚠️ 公式ロゴは同梱しない（配布できる条件の素材が無い）

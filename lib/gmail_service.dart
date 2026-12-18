@@ -4,9 +4,9 @@ import 'package:google_sign_in/google_sign_in.dart' show GoogleSignInAccount;
 import 'package:googleapis/calendar/v3.dart' as gcal;
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:googleapis/gmail/v1.dart' as gmail;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'money_format.dart';
 import 'data/services/google/gmail_api.dart';
+import 'data/services/key_value_store.dart';
 import 'data/services/google/google_auth_recovery.dart';
 import 'data/services/google/google_auth_service.dart';
 // 💡 Google の認証は lib/data/services/google（Phase 4-5）。今までどおり gmail_service.dart から使えるよう再 export する。
@@ -367,6 +367,8 @@ class GmailService implements GmailSyncSource {
   static const String _cacheKey = 'saved_gmail_msg_cache_v2';
   static const List<String> _retiredCacheKeys = ['saved_gmail_msg_cache_v1'];
   static const int _cacheMaxEntries = 4000;
+  // 💡 解析キャッシュは端末の保存（KeyValueStore）へ。保存できなくても次に取り直すだけなので tryPut（以前と同じく失敗は無視）
+  final KeyValueStore _storage = const KeyValueStore();
   final Map<String, GmailCacheEntry> _cache = {};
   bool _cacheLoaded = false;
   bool _cacheDirty = false;
@@ -375,7 +377,7 @@ class GmailService implements GmailSyncSource {
     if (_cacheLoaded) return;
     _cacheLoaded = true;
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _storage.open();
       await _removeRetiredCaches(prefs);
       final raw = prefs.getString(_cacheKey);
       if (raw == null) return;
@@ -401,9 +403,8 @@ class GmailService implements GmailSyncSource {
           _cache.remove(k);
         }
       }
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_cacheKey,
-          jsonEncode({for (final e in _cache.entries) e.key: e.value.toJson()}));
+      final prefs = await _storage.open();
+      await prefs.tryPut(_cacheKey, jsonEncode({for (final e in _cache.entries) e.key: e.value.toJson()}));
     } catch (_) {}
   }
 
@@ -413,18 +414,16 @@ class GmailService implements GmailSyncSource {
     _cacheLoaded = true;
     _cacheDirty = false;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_cacheKey);
+      final prefs = await _storage.open();
+      await prefs.tryRemove(_cacheKey);
       await _removeRetiredCaches(prefs);
     } catch (_) {}
   }
 
   // 前の番号の解析キャッシュを消す（使わないので端末の容量だけを取る）。消せなくても動作には影響しない
-  Future<void> _removeRetiredCaches(SharedPreferences prefs) async {
+  Future<void> _removeRetiredCaches(KeyValueSession prefs) async {
     for (final k in _retiredCacheKeys) {
-      try {
-        if (prefs.containsKey(k)) await prefs.remove(k);
-      } catch (_) {}
+      if (prefs.contains(k)) await prefs.tryRemove(k);
     }
   }
 

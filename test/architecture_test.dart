@@ -139,16 +139,13 @@ void main() {
   });
 
   // 💡 端末の保存（SharedPreferences）を直接使う場所を増やさない。家計データは HouseholdStore → KeyValueStore だけを通る
-  //   （Phase 4-4）。残り（端末ごとの設定・解析のキャッシュ・ロック・API キー）は Phase 4-5 で Service に寄せて減らす。
+  //   （Phase 4-4）。端末ごとの設定・Google のトークン・カレンダーの ID・解析のキャッシュも KeyValueStore を通る（Phase 4-5）。
+  //   残り 3 つは画面と一緒に Phase 5 で作り直す（画面ロックは保存に失敗したときの扱いを決めてから）。
   test('SharedPreferences を直接 import する場所を増やさない', () {
     const allowed = {
-      'lib/app_state.dart', // 端末ごとの設定（ドライブ同期の状態・通知・表示の切り替え・自動バックアップの日時）
-      'lib/data/services/google/calendar_api.dart', // 専用カレンダーの ID（4-5d で KeyValueStore へ）
-      'lib/data/services/google/google_auth_service.dart', // Google のトークン（4-5d で KeyValueStore へ）
-      'lib/data/services/key_value_store.dart', // 家計データの保存の入口
+      'lib/data/services/key_value_store.dart', // 端末の保存の入口（false も失敗）
       'lib/gemini_client.dart', // API キー（local_ 始まり。書き出し・同期に含めない）
-      'lib/gmail_service.dart', // 解析のキャッシュ
-      'lib/lock_service.dart', // 画面ロック
+      'lib/lock_service.dart', // 画面ロック（暗証番号の保存に失敗したときの扱いを Phase 5 で決める）
       'lib/screens/shift_image_import_screen.dart', // 読み取る人の名前（local_ 始まり。同期しない）
     };
     final actual = {
