@@ -11,6 +11,7 @@ import '../app_state.dart';
 import 'calendar_export.dart';
 import 'calendar_linked_actions.dart';
 import 'gmail_link.dart';
+import 'shift_image_reader.dart';
 import '../data/stores/household_store.dart';
 import '../domain/household/household_calc.dart';
 import '../domain/repositories/balance_repository.dart';
@@ -131,3 +132,7 @@ final calendarLinkedActionsProvider = Provider<CalendarLinkedActions>((ref) => r
 
 /// 💡 Gmail 連携の画面の操作（ログイン・解除・過去 2 年分の取得）。lib/app/gmail_link.dart。テストでは偽物に差し替える
 final gmailLinkProvider = Provider<GmailLink>((ref) => AppStateGmailLink(ref.watch(appStateProvider)));
+
+/// 💡 シフト表の画像の読み取り（端末の中・Gemini）と、読み取る人の名前（lib/app/shift_image_reader.dart）。
+///   テストでは偽物に差し替える
+final shiftImageReaderProvider = Provider<ShiftImageReader>((ref) => const DefaultShiftImageReader());

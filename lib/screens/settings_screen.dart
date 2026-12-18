@@ -27,7 +27,7 @@ import '../widgets/app_sheet.dart';
 import '../widgets/billing_link_sheet.dart';
 import '../google_calendar_sync.dart';
 import '../gemini_client.dart';
-import 'shift_image_import_screen.dart';
+import '../widgets/gemini_settings_sheet.dart';
 import '../money_format.dart';
 import '../ui/card_icon.dart';
 import '../ui/card_icon_image.dart';

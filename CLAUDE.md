@@ -179,6 +179,9 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 ## Gemini（シフト表の画像読み取り）
 
 - `lib/gemini_client.dart`。本人の Google AI Studio の API キーでブラウザから直接呼ぶ
+- 画面（`lib/ui/features/shifts/widgets/shift_image_import_screen.dart`）は読み取りの窓口 `shiftImageReaderProvider`
+  （`lib/app/shift_image_reader.dart`。端末の中の読み取り＝`lib/data/services/ocr/`、Gemini）だけを通す。
+  読み取り結果の検証・重複の判定は `lib/domain/shifts/`（`shift_image_import.dart`・`shift_calendar_ocr.dart`）
 - キーは既定でメモリのみ。保存キーは `local_` 始まりで、書き出し・ドライブ同期・診断に含めない。URL に載せない
 - 送るのは画像と名前・年月だけ。応答は `responseSchema` で JSON の形を決め、受け取ったあと自前でも検証し、
   確認画面を経てから登録する（拒否・途中終了なら 1 件も登録しない）

@@ -2,20 +2,25 @@
 // ⚠️ AIの答えをそのまま登録すると、存在しない日・他人のシフト・二重登録が静かに入り、
 //   給料の見込みが狂う。検証・重複・取り消しをここで固める。
 // 💡 ネットワークには出ない（MockClient）。名前などはダミー。
+import 'dart:async';
 import 'dart:convert';
 
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_counter_app/app/providers.dart';
+import 'package:my_counter_app/app/shift_image_reader.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'package:my_counter_app/domain/shifts/shift_calendar_ocr.dart';
+import 'package:my_counter_app/domain/shifts/shift_image_import.dart';
 import 'package:my_counter_app/gemini_client.dart';
-import 'package:my_counter_app/shift_image_import.dart';
-import 'package:my_counter_app/screens/shift_image_import_screen.dart';
+import 'package:my_counter_app/ui/features/shifts/view_models/shift_image_import_view_model.dart';
+import 'package:my_counter_app/ui/features/shifts/widgets/shift_image_import_screen.dart';
+import 'support/fake_shift_image_reader.dart';
 import 'support/test_app.dart' show hostApp, testClock;
 
 String reply(List<Map<String, Object?>> shifts,
@@ -344,8 +349,12 @@ void main() {
     });
   });
 
+  // 💡 画面は読み取りの部品（shiftImageReaderProvider）を偽物に差し替えて開く。画像は ViewModel に直接渡す
+  //   （ファイルの選択は端末の画面なので、テストでは通さない）
   group('確認画面（狭い画面）', () {
-    Future<AppState> pump(WidgetTester t, ShiftReadResult r, {int wage = 1200}) async {
+    final month = DateTime(2026, 11);
+
+    Future<AppState> open(WidgetTester t, FakeShiftImageReader reader, {int wage = 1200}) async {
       await initializeDateFormatting('ja_JP', null);
       t.view.physicalSize = const Size(320, 640);
       t.view.devicePixelRatio = 1.0;
@@ -356,21 +365,16 @@ void main() {
       app.workplaces.add(Workplace(id: 'w1', name: 'カフェ・ロングネームの勤務先', wagePeriods: [
         WagePeriod(hourlyWage: wage),
       ]));
-      await t.pumpWidget(hostApp(app, MaterialApp(
+      await t.pumpWidget(hostApp(
+        app,
+        MaterialApp(
           home: Builder(
             builder: (context) => Scaffold(
               body: Center(
                 child: ElevatedButton(
                   onPressed: () => Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) => ShiftImageImportScreen(
-                        initialMonth: DateTime(2026, 11),
-                        testImage: Uint8List(0),
-                        testResult: r,
-                        testWorkplaceId: 'w1',
-                      ),
-                    ),
+                    MaterialPageRoute(builder: (_) => ShiftImageImportScreen(initialMonth: DateTime(2026, 11, 20))),
                   ),
                   child: const Text('開く'),
                 ),
@@ -378,10 +382,50 @@ void main() {
             ),
           ),
         ),
+        overrides: [shiftImageReaderProvider.overrideWithValue(reader)],
       ));
       await t.tap(find.text('開く'));
       await t.pumpAndSettle();
       return app;
+    }
+
+    ShiftImageImportViewModel vmOf(WidgetTester t) => ProviderScope.containerOf(
+            t.element(find.byType(ShiftImageImportScreen)))
+        .read(shiftImageImportViewModelProvider(month).notifier);
+
+    // 1×1 の PNG（入力の画面は選んだ画像を出すので、読める画像にする）
+    final png = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+
+    Future<void> chooseImage(WidgetTester t) async {
+      vmOf(t).setImage(name: 'shift.png', size: png.length, bytes: png);
+      await t.pump();
+    }
+
+    // 💡 入力の画面は縦に長い（画像は最大 260px）。狭い画面では下のボタン・欄が作られていないので、見えるまで送ってから押す
+    Future<void> scrollTo(WidgetTester t, Finder f) async {
+      await t.scrollUntilVisible(f, 120, scrollable: find.byType(Scrollable).first);
+      await t.pumpAndSettle();
+    }
+
+    Future<void> tapOnDevice(WidgetTester t) async {
+      final f = find.text('この端末で読み取る（無料・送信なし）');
+      await scrollTo(t, f);
+      await t.tap(f);
+    }
+
+    Future<void> openGemini(WidgetTester t) async {
+      final f = find.text('表の形の画像をAI（Gemini）で読む');
+      await scrollTo(t, f);
+      await t.tap(f);
+      await t.pumpAndSettle();
+      await scrollTo(t, find.text('AIで読み取る'));
+    }
+
+    Future<void> readOnDevice(WidgetTester t) async {
+      await chooseImage(t);
+      await tapOnDevice(t);
+      await t.pumpAndSettle();
     }
 
     ShiftReadResult sample() => parseShiftReadJson(
@@ -394,10 +438,14 @@ void main() {
         );
 
     testWidgets('休憩が空欄のうちは登録できず、まとめて入れると登録できる', (t) async {
-      final app = await pump(t, sample());
+      final reader = FakeShiftImageReader(onDevice: (y, m) => CalendarOcrResult(sample(), y, m, true));
+      final app = await open(t, reader);
+      await readOnDevice(t);
+      expect(reader.calls, ['device:2026-11'], reason: '選んだ日の月（日は落とす）で読む');
       expect(t.takeException(), isNull, reason: '320pxでもはみ出さない');
       expect(find.textContaining('記号B'), findsOneWidget);
       expect(find.textContaining('翌2:00'), findsOneWidget);
+      expect(find.textContaining('シフト合計時間」と、読み取った合計が一致'), findsOneWidget);
       expect(find.textContaining('休憩が空欄のシフトが1件'), findsOneWidget);
       final btn = find.widgetWithText(FilledButton, '選んだ2件を登録');
       expect(t.widget<FilledButton>(btn).onPressed, isNull);
@@ -410,11 +458,12 @@ void main() {
       await t.tap(btn);
       await t.pumpAndSettle();
       expect(app.shifts['2026-11-05'], hasLength(1));
+      expect(app.shifts['2026-11-05']!.single.hourlyWage, 1200, reason: '時給は勤務先の設定から');
       expect(app.shifts['2026-11-06']!.single.breakMinutes, 30);
       expect(app.shifts['2026-11-06']!.single.end, DateTime(2026, 11, 7, 2));
       expect(find.textContaining('2件のシフトを登録しました'), findsOneWidget);
 
-      // すぐ元に戻せる
+      // すぐ元に戻せる（画面を閉じた後でも）
       await t.tap(find.text('元に戻す'));
       await t.pumpAndSettle();
       expect(app.shifts.containsKey('2026-11-05'), isFalse);
@@ -422,22 +471,81 @@ void main() {
     });
 
     testWidgets('勤務先に時給が無ければ登録させない', (t) async {
-      await pump(t, parseShiftReadJson(
+      final one = parseShiftReadJson(
         reply([
           {'day': 5, 'start': '9:00', 'end': '17:00', 'breakMinutes': 60},
         ]),
         year: 2026,
         month: 11,
-      ), wage: 0);
+      );
+      await open(t, FakeShiftImageReader(onDevice: (y, m) => CalendarOcrResult(one, y, m)), wage: 0);
+      await readOnDevice(t);
       expect(find.textContaining('時給が設定されていません'), findsOneWidget);
       expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, '選んだ1件を登録')).onPressed,
           isNull);
     });
 
     testWidgets('閉じても何も登録されない', (t) async {
-      final app = await pump(t, sample());
+      final app = await open(t, FakeShiftImageReader(onDevice: (y, m) => CalendarOcrResult(sample(), y, m)));
+      await readOnDevice(t);
       await t.pageBack();
       await t.pumpAndSettle();
+      expect(app.shifts, isEmpty);
+    });
+
+    testWidgets('読み取り中に閉じたら、後から返ってきた結果は使わない（何も登録しない・落ちない）', (t) async {
+      final pending = Completer<CalendarOcrResult>();
+      final app = await open(t, FakeShiftImageReader(onDevice: (y, m) => pending.future));
+      await chooseImage(t);
+      await tapOnDevice(t);
+      await t.pump();
+      expect(find.textContaining('読み取り中'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      pending.complete(CalendarOcrResult(sample(), 2026, 11));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(app.shifts, isEmpty);
+    });
+
+    testWidgets('Gemini: 前に使った名前が入り、送るのは整えた名前。読み取った名前を覚える', (t) async {
+      final reader = FakeShiftImageReader(savedName: 'テスト太郎', gemini: (p, y, m) => sample());
+      await open(t, reader);
+      await chooseImage(t);
+      await openGemini(t);
+      final name = find.widgetWithText(TextField, '表の中の自分の名前');
+      expect(t.widget<TextField>(name).controller!.text, 'テスト太郎');
+      await t.enterText(name, '  テスト花子 ');
+      await t.pump();
+      await scrollTo(t, find.text('AIで読み取る'));
+      await t.tap(find.text('AIで読み取る'));
+      await t.pumpAndSettle();
+      expect(reader.calls, ['remember:テスト花子', 'gemini:テスト花子:2026-11']);
+      expect(find.textContaining('2026年11月 ・ カフェ・ロングネームの勤務先 ・ テスト花子'), findsOneWidget);
+    });
+
+    testWidgets('Gemini: キーが無ければ読み取れず、キーを入れる案内が出る', (t) async {
+      await open(t, FakeShiftImageReader(hasKey: false, savedName: 'テスト', gemini: (p, y, m) => sample()));
+      await chooseImage(t);
+      await openGemini(t);
+      expect(find.text('GeminiのAPIキーが必要です'), findsOneWidget);
+      final btn = find.ancestor(of: find.text('AIで読み取る'), matching: find.byWidgetPredicate((w) => w is ButtonStyleButton));
+      expect(t.widget<ButtonStyleButton>(btn).onPressed, isNull);
+    });
+
+    testWidgets('失敗の理由を出し、1件も登録しない（読み取りの画面のまま）', (t) async {
+      final reader = FakeShiftImageReader(
+          gemini: (p, y, m) => throw const ShiftReadFailure('APIキーが正しくありません。設定で入れ直してください'));
+      reader.savedName = 'テスト';
+      final app = await open(t, reader);
+      await chooseImage(t);
+      await openGemini(t);
+      await t.tap(find.text('AIで読み取る'));
+      await t.pumpAndSettle();
+      final error = find.text('APIキーが正しくありません。設定で入れ直してください');
+      await scrollTo(t, error);
+      expect(error, findsOneWidget);
+      expect(find.textContaining('を登録'), findsNothing);
       expect(app.shifts, isEmpty);
     });
   });

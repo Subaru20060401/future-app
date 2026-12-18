@@ -7,7 +7,8 @@
 //   ・給与はAIに計算させない（勤務先の設定と既存の計算を使う）
 import 'dart:convert';
 
-import 'app_state.dart';
+import '../models/shift.dart';
+import '../rules/date_keys.dart';
 
 class ShiftCandidate {
   DateTime date; // 勤務日（開始日）
@@ -140,7 +141,7 @@ void markDuplicates(
     c.duplicate = false;
     c.overlapWith = null;
     final sig = '${c.start.toIso8601String()}|${c.end.toIso8601String()}';
-    final dayShifts = existing[dateKey(c.date)] ?? const <ShiftData>[];
+    final dayShifts = existing[dayKey(c.date)] ?? const <ShiftData>[];
     final exact = dayShifts.any((s) =>
         sameWp(s) && s.start == c.start && s.end == c.end);
     if (exact || !seen.add(sig)) {

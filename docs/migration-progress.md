@@ -537,7 +537,7 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 | 5-1 | 土台: flutter_riverpod 3.5.0・根の `ProviderScope`（自動の再試行なし）・`lib/app/providers.dart`（時計・今・今日・AppState の橋渡し・Store・リビジョン・計算・Repository）・Store のリビジョンの通知・画面のテストの入口 `hostApp` | **済み**（下の 5-1 の記録） |
 | 5-2 | 小さな画面から ViewModel へ（予算・ゴミ箱・推移・履歴・カードの設定・勤務先の一覧）。ViewModel の形（不変の状態・操作・Command）を決めて記録する | **済み**（下の 5-2 の記録） |
 | 5-3 | 中くらいの画面（勤務先の編集・給料の期間・予定の編集・やること・内訳・入出金の履歴・Gmail） | **済み**（下の 5-3a・5-3b の記録） |
-| 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 進行中（5-4a・5-4b 済み。下の記録。残りは画像の読み取り＝5-4c） |
+| 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 済み（5-4a・5-4b・5-4c。下の記録） |
 | 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 未着手 |
 | 5-6 | ホーム（数字・確認待ち・お知らせ）と設定（Google・ドライブ・バックアップ・表示・ロック・診断） | 未着手 |
 | 5-7 | 起動の手順（`lib/app/startup.dart`）・端末の設定・ドライブ同期の状態・バックアップ・読込と取り込みを AppState から移す（中身は変えない。自動同期の作り直しは Phase 6）。Store・Repository を Provider の側で作る | 未着手 |
@@ -721,7 +721,36 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 - 検証: `flutter test` 959 件成功・46 件スキップ（UTC と Asia/Tokyo。5-4a から +19）、`flutter analyze` 91 件（すべて info。
   足した画面のテストの非推奨 3 件。`lib/` は 50 のまま）、Web のビルド成功（main.dart.js 6,382,211 バイト。5-4a から +12,729 バイト）
 
+### 5-4c の記録（画像からシフトを読み取る画面）
+- 移した画面: `lib/screens/shift_image_import_screen.dart` → `ui/features/shifts/widgets/shift_image_import_screen.dart`
+  （シフトの入力の一つなので shifts の機能に置いた）。ViewModel は `shiftImageImportViewModelProvider`（引数は最初の年月。
+  日は落とす。閉じたら入力も読み取りの結果も捨てる＝autoDispose）。読み取りの状態（実行中・失敗の理由）は `CommandState`
+- 読み取りの窓口 `ShiftImageReader`（`lib/app/shift_image_reader.dart`、`shiftImageReaderProvider`）: この端末の中で読む・
+  Gemini で読む・Gemini のキーがあるか・読み取る人の名前（端末にだけ残す `local_shift_person_name`。以前と同じキー。
+  `KeyValueStore` を通す＝SharedPreferences を直接使う場所から画面を外した）。Gemini の失敗は `ShiftReadFailure` にして返し、
+  ViewModel は Gemini の型を知らない。テストは偽物（`test/support/fake_shift_image_reader.dart`）に差し替える
+  （以前の画面にあったテスト用の引数 `testImage`・`testResult` は消した）
+- 置き場所を移したもの（中身は変えていない）: 読み取り結果の検証・重複の判定（`lib/shift_image_import.dart`）と
+  カレンダー形式の画面の読み取り（`lib/shift_calendar_ocr.dart`）を `lib/domain/shifts/` へ（`dateKey` → `dayKey`。同じ形）。
+  端末の文字読み取り（web/ocr.js を呼ぶ `ocr_digits*.dart`）は `lib/data/services/ocr/` へ。service は domain を import しない
+  決まりなので、JSON の文字列をそのまま返し、読み方は domain の `OcrPage.fromJson` にした。⚠️ 形が違う・位置の欠けた語は
+  以前と同じく失敗（＝1 件も登録しない）。読み飛ばしにはしていない
+- Gemini のキーとモデルの設定のシート（`showGeminiSettingsSheet`）は設定の画面からも開くので `lib/widgets/gemini_settings_sheet.dart`
+  に分けた。⚠️ まだ `GeminiClient` を直接使う（5-7 で端末の設定と一緒に ViewModel へ移す）。シートを閉じたら ViewModel が
+  キーの有無を確かめ直す
+- 決まりは以前のまま（画面の文言・順番・見た目も変えていない）: 画像は JPEG・PNG・WebP・8MB まで／勤務先が無ければ読めない／
+  端末で読んで何も無ければ警告を理由に出す／画面の月が違えばその月に合わせる／重複は既定で外し「すべて選ぶ」でも選ばない／
+  直したら重複を確かめ直す／時給が無い・休憩が空欄・1 件も選んでいなければ登録しない／閉じた後に返ってきた結果は使わない／
+  登録の「元に戻す」は登録したものだけ消す
+- ⚠️ 気づいたが変えていないこと（Phase 7 の UI で見る）: 狭い画面では、選んだ画像（最大 260px）の下にボタンが隠れ、
+  Gemini で読んで失敗したときの理由は上の方（勤務先の下）に出るので、下までスクロールしていると見えない（以前から同じ）
+- テスト: `shift_image_import_view_model_test`（15）・`shift_image_import_test` の画面（3 → 7。読み取り中に閉じる・Gemini の名前・
+  キーが無い・失敗の理由）・`shift_calendar_ocr_test`（+2。`OcrPage.fromJson`）。変異: 登録できない状態でも登録する・直しても重複を
+  確かめ直さない・「すべて選ぶ」で重複も選ぶ・名前を整えずに送る・位置の欠けた語を読み飛ばす、のどれでもテストが落ちるのを確かめた
+- 検証: `flutter test` 979 件成功・46 件スキップ（UTC と Asia/Tokyo。5-4b から +20）、`flutter analyze` 92 件（すべて info。
+  `lib/` は 51＝分けた Gemini のシートの material の非推奨 1 件）、Web のビルド成功（main.dart.js 6,385,999 バイト。5-4b から +3,788 バイト）
+
 ## 次の作業
-1. Phase 5-4c（画像からシフトを読み取る画面を ViewModel へ。Command・読み取りの部品の Provider・読み取る人の名前を端末の設定へ）
-2. 5-5〜5-8
+1. Phase 5-5（支払いの画面を ViewModel へ）
+2. 5-6〜5-8
 3. Phase 5 の完了で止まり、GPT の中間レビューを受ける（コミット SHA・PR・変更・テスト結果・既知の問題・未検証を報告）

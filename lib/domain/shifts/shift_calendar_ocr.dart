@@ -10,6 +10,8 @@
 //     （読み違えた「1」などは多数決で負ける）
 // ⚠️ 推測で埋めない。時刻が1つしか無いマスは警告。画面の「シフト合計時間」が読めたら、
 //   読み取った合計と比べる。休憩はこの画面に無いので未確定のまま（確認画面で本人が入れる）。
+import 'dart:convert';
+
 import 'shift_image_import.dart';
 
 class OcrWord {
@@ -26,6 +28,27 @@ class OcrPage {
   final double height;
   final List<OcrWord> words;
   const OcrPage(this.width, this.height, this.words);
+
+  /// web/ocr.js が返す JSON（{w, h, words: [{t, x0, y0, x1, y1}]}）を読む（w・h が無ければ 0＝不明）。
+  /// ⚠️ 形が違えば FormatException（＝1 件も登録しない）。位置の欠けた語も読み飛ばさずに失敗にする
+  factory OcrPage.fromJson(String raw) {
+    const bad = FormatException('文字の読み取り結果の形式が正しくありません');
+    final Object? m;
+    try {
+      m = jsonDecode(raw);
+    } on FormatException {
+      throw bad;
+    }
+    if (m is! Map) throw bad;
+    double size(Object? v) => v == null ? 0 : (v is num ? v.toDouble() : throw bad);
+    double pos(Object? v) => v is num ? v.toDouble() : throw bad;
+    final words = m['words'] ?? const [];
+    if (words is! List) throw bad;
+    return OcrPage(size(m['w']), size(m['h']), [
+      for (final e in words)
+        if (e is Map) OcrWord('${e['t'] ?? ''}', pos(e['x0']), pos(e['y0']), pos(e['x1']), pos(e['y1'])),
+    ]);
+  }
 }
 
 class CalendarOcrResult {

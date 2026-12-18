@@ -233,7 +233,6 @@ void main() {
       'lib/data/services/key_value_store.dart', // 端末の保存の入口（false も失敗）
       'lib/gemini_client.dart', // API キー（local_ 始まり。書き出し・同期に含めない）
       'lib/lock_service.dart', // 画面ロック（暗証番号の保存に失敗したときの扱いを Phase 5 で決める）
-      'lib/screens/shift_image_import_screen.dart', // 読み取る人の名前（local_ 始まり。同期しない）
     };
     final actual = {
       for (final f in dartFiles('lib'))

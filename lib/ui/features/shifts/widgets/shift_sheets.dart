@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../money_format.dart';
-import '../../../../screens/shift_image_import_screen.dart';
+import 'shift_image_import_screen.dart';
 import '../../../../widgets/app_sheet.dart';
 import '../../events/widgets/event_edit_screen.dart';
 import '../view_models/recurring_shift_view_model.dart';
