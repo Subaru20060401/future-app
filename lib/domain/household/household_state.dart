@@ -81,6 +81,7 @@ class HouseholdState {
   /// 計算に渡す読み取り専用の見え方。数値・日時はこの時点の値、コレクションは包むだけで写さない。
   HouseholdData view() => HouseholdData(
         shifts: shifts,
+        events: events,
         workplaces: workplaces,
         cardPaymentDays: cardPaymentDays,
         cardClosingDays: cardClosingDays,
@@ -105,6 +106,7 @@ class HouseholdState {
         paypayTransfers: paypayTransfers,
         receivedTransfers: receivedTransfers,
         handledDrawIds: handledDrawIds,
+        balanceHistory: balanceHistory,
         budgets: budgets,
         goalAmount: goalAmount,
         goalDate: goalDate,

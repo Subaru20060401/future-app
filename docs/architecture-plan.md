@@ -156,6 +156,10 @@ lib/
   見え方に仮の明細を足したリストを渡す、変化は `revision`）。一方、そのもの（identical）で「まだデータにあるか」を見ている所
   （カレンダーの予定 ID・取り消し）の意味が変わり、静かな不具合を作る危険が大きい。書き換えは取引の中だけ（画面は関数で渡す）、
   計算は書き換えない（差分テストで確かめる）、で守る
+- **Phase 4-8 の仕上げ**（2026-12-18）: AppState に残っていた表示用の計算（入出金の一覧・未登録のカード名・直近の予定・
+  シフトの定型・勤務先からシフトを作る）を `HouseholdCalc`・`IncomeCalc` へ移した（見え方に予定 `events` と入出金の履歴
+  `balanceHistory` を足した）。これで AppState は「家計データの転送・Repository と計算への委譲・外部への副作用の段取り・
+  端末の設定・同期とバックアップ・読込と取り込み」だけになった。残りの行き先は `docs/migration-progress.md` の 4-8 の表
 
 ### 4.2 Domain の計算
 - `ForecastEngine(HouseholdData data, DateTime today)` — 今の `_forecastLinesOf` とその材料（`drawBreakdownOf`・`cardBillAmountOf`・

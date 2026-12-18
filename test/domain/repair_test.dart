@@ -32,6 +32,7 @@ class Messy {
 
   BillingRules get billing => BillingRules(HouseholdData(
         shifts: shifts,
+        events: const {},
         workplaces: workplaces,
         cardPaymentDays: const {},
         cardClosingDays: const {},
@@ -56,6 +57,7 @@ class Messy {
         paypayTransfers: const [],
         receivedTransfers: const {},
         handledDrawIds: const {},
+        balanceHistory: const [],
         budgets: const {},
         goalAmount: 0,
         goalDate: null,

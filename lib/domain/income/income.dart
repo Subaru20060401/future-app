@@ -38,6 +38,32 @@ class IncomeCalc with HouseholdView {
     return result ?? sorted.first;
   }
 
+  // 勤務先＋勤務日＋時刻から、給料情報をスナップショットした ShiftData を生成（Phase 4-8 で AppState から移した）。
+  // 後から勤務先設定を変えても過去のシフト給与は変わらない。
+  ShiftData buildShiftFromWorkplace(
+    Workplace w,
+    DateTime date,
+    DateTime start,
+    DateTime end, {
+    int breakMinutes = 0,
+    int? overrideWage,
+  }) {
+    final period = wagePeriodFor(w, date);
+    return ShiftData(
+      workplace: w.name,
+      workplaceId: w.id,
+      hourlyWage: overrideWage ?? period?.hourlyWage ?? 0,
+      start: start,
+      end: end,
+      breakMinutes: breakMinutes,
+      transportPerDay: period?.transportPerDay ?? 0,
+      transportMonthlyCap: period?.transportMonthlyCap ?? 0,
+      nightMultiplier: period?.nightMultiplier ?? 1.0,
+      overtimeMultiplier: period?.overtimeMultiplier ?? 1.0,
+      holidayMultiplier: period?.holidayMultiplier ?? 1.0,
+    );
+  }
+
   // 指定月に入る予定の入金（まだ受け取っていないもの）
   List<({PlannedIncome income, DateTime date})> plannedIncomesIn(DateTime month) {
     final out = <({PlannedIncome income, DateTime date})>[];

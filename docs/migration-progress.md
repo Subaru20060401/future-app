@@ -19,7 +19,7 @@
 | 1 設計・状態管理の選定・移行計画 | **済み**（GPT レビュー第 1 回を反映） | `docs/architecture-plan.md`・`design-system.md`・`testing-strategy.md`・`review-handoff.md` |
 | 2 テストと CI | **済み**（2026-12-18） | 時計の固定・画面の今日・PR の CI・依存の向きと自動検査 |
 | 3 メールから予定の削除 | **済み**（2026-12-18） | データは残し、読み書き・書き出しの対象外（Q5） |
-| 4 データ・Domain・保存・同期の整理 | 進行中（4-1〜4-7 済み） | 下の「Phase 4 の進め方」 |
+| 4 データ・Domain・保存・同期の整理 | **済み**（4-1〜4-8。4-7 は不採用と判断） | 下の「Phase 4 の進め方」 |
 | 5 全機能の MVVM 化 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 6 自動更新・同期 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 7 新機能 | 未着手 | |
@@ -114,7 +114,7 @@
 | 4-6e | 残高・入出金・確認待ち（`applyDraw`・`skipDraw` の二重に引かない判定）・予定支出の「払った」と取り消し・給料・予定入金・PayPay・予算・目標 | **済み** |
 | 4-6f | Gmail の作り直し（`reconcilePayments`）の照合を `domain/gmail` へ、反映をカードの Repository へ。シフトの CSV 取り込み。カレンダーの記録 | **済み** |
 | 4-7 | 不変のモデル: フィールドを final にして `copyWith`。Store の取引でスナップショットを置き換え、変わったときだけリビジョンを上げる | **判断済み: 不採用**（下の 4-7 の記録。代わりの守りを足した） |
-| 4-8 | 仕上げ: AppState が委譲だけになっていることを確かめる（行数・責務）。文書の更新 | 未着手 |
+| 4-8 | 仕上げ: AppState が委譲だけになっていることを確かめる（行数・責務）。文書の更新 | **済み**（下の 4-8 の記録） |
 
 ### 4-1 の記録（2026-12-18）
 - `test/support/random_household.dart`: 種から架空の家計データを作る（カード・明細・請求予定・銀行確定（ずれ・判定できない日を含む）・分割・ローン・
@@ -500,6 +500,35 @@
   増えた 1 件は新しいテストの material の非推奨で、他のテストと同じ種類）、Web のビルド成功（main.dart.js 6,277,681 バイト）
 - Phase 9 の性能の測定で再構築の量が問題になったら、構造共有を改めて検討する（そのときは identical の判定を ID に置き換えてから）
 
+### 4-8 の記録（仕上げ — AppState に残る責務と行き先）
+- 行数: AppState は調査の時点で 6,367 行（`docs/architecture-survey.md`）→ 2,281（4-6f の前）→ 1,812（4-6f）→ **1,731**（4-8）。
+  計算・保存・Repository・Gmail の照合・CSV を外へ出した
+- 4-8 で外へ出したもの（中身はそのまま。AppState は同じ名前で呼ぶだけ）:
+  - 入出金の一覧（`balanceLedger`）・未登録のカード名（`unregisteredCardNames`）・直近の予定（`upcomingSchedule`）・
+    シフトの定型（`recentShiftTemplates`）→ `HouseholdCalc`。勤務先からシフトを作る（`buildShiftFromWorkplace`）→ `IncomeCalc`
+  - 計算の見え方（`HouseholdData`）に予定（`events`）と入出金の履歴（`balanceHistory`）を足した（変更できない包み）
+  - 使われていない `hasPayment` を消した。テストだけが使う自己修復の 2 つ（`repairLoanBillingLinks`・`cleanupInstallmentDuplicates`。
+    取引の外で正本を書き換える）に `@visibleForTesting` を付けた（アプリは `repairData` を通る）
+  - テスト: `test/domain/household_calc_test.dart` +5（AppState を通さずに直接。未登録のカード名からローンの請求名を除く判定を消すと失敗する
+    ことを確かめた）。AppState 経由のテスト（`balance_ledger_test` など）と差分テストの記録（入出金の履歴・直近の予定を含む）はそのまま一致
+- **AppState に残る責務と行き先**（Phase 5 で AppState と provider パッケージを外す。設計 §11）:
+
+| 残っているもの | 量（数えたもの） | 中身 | 行き先 |
+|---|---|---|---|
+| 家計データの転送 | getter・setter と注釈で 100 行 | `payments` などの getter（正本 `HouseholdState` を指す）・テスト用の setter | Phase 5: Repository の Provider（`revision` で読み直す）。setter はテストの準備ごと Store へ |
+| Repository への委譲 | 呼び出し 85 か所 | `addShift`・`applyDraw` などの変更系（取引は Repository の中） | Phase 5: ViewModel が Repository を直接呼ぶ |
+| 計算への委譲 | 呼び出し 125 か所（約 160 行） | `forecastMonths`・`pendingDraws` など（`HouseholdCalc` を毎回作る） | Phase 5: 派生の Provider（`(revision, today)` で 1 回だけ計算。設計 §4.3） |
+| 外部への副作用の段取り | 約 230 行 | シフト・予定の書き出し、給料日・シフト前・残高不足の通知（取り込み中は待つ・世代を比べてやり直す） | Phase 6: カレンダーの書き出しを `SyncCoordinator` の下へ（自動同期と同じ決まりで 1 回だけ走らせる） |
+| 端末の設定 | 6 項目 | 翌々月の表示・財布・背景・自動バックアップ・ドライブ同期・起動時のログイン | Phase 5: 端末の設定の Provider（端末ごと。Q4 のホームの並びと同じ置き場所）。保存の失敗を出すのは Phase 6 |
+| ドライブ同期の状態 | 約 140 行 | 同期済みの時刻・相手の時刻・どちらが変わったかの判定（`decideSyncState`） | Phase 6: `DriveSyncRepository`＋`SyncCoordinator`（両方変わったら選ばせる・複数タブ） |
+| バックアップ | 約 150 行 | 書き出し・自動バックアップ（ドライブ）・CSV | 書き出しの形は `HouseholdCodec` に済み。自動バックアップは Phase 6（同期と同じ決まり） |
+| 取り込み中の変更の停止 | 約 60 行 | `dataLocked`・`runWhenEditable`・`runWithDataLock`・`_ensureEditable` | 中身は Store の `ImportGate`。窓口は Phase 5 で Store の Provider へ |
+| 保存・読込 | 約 200 行 | 読込（自己修復・初回の種・ID の振り直し・読み終えてから 1 回保存）・取り込み（復旧点）・保存のやり直し | Phase 5 の最後: 起動の手順（`bootstrap`）と Store へ。読込の途中で保存しない決まりはそのまま |
+
+- 画面の決まり（Phase 5 で ViewModel にするまで）: 画面は AppState の同じ名前のメソッドを呼ぶ。家計データの setter（`@visibleForTesting`）は使わない
+- 検証: `flutter test` 860 件成功・46 件スキップ（UTC と Asia/Tokyo）、`flutter analyze` 85 件（すべて info。`lib/` は 50 のまま）、
+  Web のビルド成功（main.dart.js 6,278,045 バイト）
+
 ## 次の作業
-1. Phase 4-8（仕上げ: AppState の責務・行数の確認、文書）
-2. Phase 5 → GPT の中間レビューで止まる
+1. Phase 5（Riverpod 3・コード生成なしで全画面を MVVM に。最後に AppState と provider パッケージを外す）
+2. Phase 5 の完了で止まり、GPT の中間レビューを受ける（コミット SHA・PR・変更・テスト結果・既知の問題・未検証を報告）

@@ -12,6 +12,10 @@ import 'package:my_counter_app/domain/rules/date_keys.dart';
 
 /// 空の家計データ（必要なところだけ引数で埋める）
 HouseholdData household({
+  Map<String, List<ShiftData>>? shifts,
+  Map<String, List<EventData>>? events,
+  List<BalanceEntry>? balanceHistory,
+  List<Loan>? loans,
   List<Payment>? payments,
   Map<String, int>? cardPaymentDays,
   int currentBalance = 0,
@@ -19,14 +23,15 @@ HouseholdData household({
   Set<String>? handledDrawIds,
 }) =>
     HouseholdData(
-      shifts: {},
+      shifts: shifts ?? {},
+      events: events ?? {},
       workplaces: [],
       cardPaymentDays: cardPaymentDays ?? {},
       cardClosingDays: {},
       payments: payments ?? [],
       installments: [],
       subscriptions: [],
-      loans: [],
+      loans: loans ?? [],
       plannedExpenses: [],
       paidPlannedExpenseKeys: {},
       withdrawals: [],
@@ -44,6 +49,7 @@ HouseholdData household({
       paypayTransfers: [],
       receivedTransfers: {},
       handledDrawIds: handledDrawIds ?? {},
+      balanceHistory: balanceHistory ?? [],
       budgets: {},
       goalAmount: 0,
       goalDate: null,
@@ -127,6 +133,100 @@ void main() {
       // 💡 包みは元のコレクションの見え方（写しではない）: 元を変えると見え方も変わる
       payments.add(usage('三井OLIVE', 2000, DateTime(2026, 12, 2)));
       expect(data.payments, hasLength(2));
+    });
+  });
+
+  group('AppState から移した表示用の計算（Phase 4-8）', () {
+    test('入出金の一覧: 履歴とデビットの明細を新しい順に並べる（記録のみ・クレジットは出さない）', () {
+      final calc = HouseholdCalc(
+        household(
+          balanceHistory: [
+            BalanceEntry(
+                id: 'b1', kind: BalanceEntryKind.deposit, label: '給料', amount: 80000, at: DateTime(2026, 12, 10), balanceAfter: 180000),
+          ],
+          payments: [
+            Payment(id: 'd1', cardName: '楽天デビット', amount: 1200, paymentDate: DateTime(2026, 12, 12), note: 'コンビニ'),
+            Payment(id: 'd2', cardName: '楽天デビット', amount: 500, paymentDate: DateTime(2026, 12, 11), infoOnly: true),
+            usage('楽天カード', 3000, DateTime(2026, 12, 13)),
+          ],
+        ),
+        now,
+      );
+      final rows = calc.balanceLedger();
+      expect([for (final r in rows) '${r.label}|${r.amount}|${r.isDeposit}'], ['楽天デビット（コンビニ）|1200|false', '給料|80000|true']);
+      expect(rows.last.balanceAfter, 180000);
+    });
+
+    test('未登録のカード名: 設定のカード・その他・ローンの請求名を除き、多い順に数える', () {
+      final calc = HouseholdCalc(
+        household(
+          cardPaymentDays: {'楽天カード': 27},
+          loans: [
+            Loan(id: 'l1', name: 'バイク', principal: 300000, totalCount: 24, startMonth: DateTime(2026, 1), bankBillingNames: ['ジヤツクス']),
+          ],
+          payments: [
+            usage('楽天カード', 1000, DateTime(2026, 12, 1)),
+            Payment(id: 'j1', cardName: 'ジヤツクス', amount: 12500, paymentDate: DateTime(2026, 12, 27), source: PaymentSource.bank),
+            usage('ミツビシUFJニコス', 2000, DateTime(2026, 12, 2)),
+            Payment(id: 'x2', cardName: 'ミツビシUFJニコス', amount: 3000, paymentDate: DateTime(2026, 12, 3)),
+            usage('エポス', 4000, DateTime(2026, 12, 4)),
+            usage('その他', 5000, DateTime(2026, 12, 5)),
+          ],
+        ),
+        now,
+      );
+      expect([for (final u in calc.unregisteredCardNames) '${u.name}:${u.count}'], ['ミツビシUFJニコス:2', 'エポス:1']);
+    });
+
+    test('直近の予定: 終わったものは出さず、終日の予定はその日の先頭', () {
+      // 今は 12/18 10:00。12/18 のシフト 6:00–9:00 は終わっている。12/18 の 13:00–17:00 は出す。
+      final calc = HouseholdCalc(
+        household(
+          shifts: {
+            '2026-12-18': [
+              ShiftData(workplace: 'カフェ', hourlyWage: 1100, start: DateTime(2026, 12, 18, 6), end: DateTime(2026, 12, 18, 9)),
+              ShiftData(workplace: '書店', hourlyWage: 1100, start: DateTime(2026, 12, 18, 13), end: DateTime(2026, 12, 18, 17)),
+            ],
+          },
+          events: {
+            '2026-12-19': [
+              EventData(id: 'e1', title: '歯医者', start: DateTime(2026, 12, 19, 15), end: DateTime(2026, 12, 19, 16)),
+              EventData(id: 'e2', title: '誕生日', allDay: true),
+            ],
+          },
+        ),
+        now,
+      );
+      expect([for (final e in calc.upcomingSchedule()) '${dayKey(e.start)}|${e.title}|${e.isShift}|${e.allDay}'],
+          ['2026-12-18|書店|true|false', '2026-12-19|誕生日|false|true', '2026-12-19|歯医者|false|false']);
+    });
+
+    test('シフトの定型: 新しい日から同じ形を 1 回ずつ、上限まで', () {
+      ShiftData s(String day, int h) => ShiftData(
+          workplace: 'カフェ', hourlyWage: 1100, start: DateTime.parse('$day 0$h:00'), end: DateTime.parse('$day 0$h:00').add(const Duration(hours: 3)));
+      final calc = HouseholdCalc(
+        household(shifts: {
+          '2026-12-01': [s('2026-12-01', 9)],
+          '2026-12-05': [s('2026-12-05', 9)], // 同じ形（9 時から 3 時間）
+          '2026-12-03': [s('2026-12-03', 6)],
+        }),
+        now,
+      );
+      expect([for (final t in calc.recentShiftTemplates()) t.startHour], [9, 6]);
+      expect(calc.recentShiftTemplates(limit: 1), hasLength(1));
+    });
+
+    test('勤務先からシフトを作る: その日の給料の区間を写す（後から設定を変えても変わらない）', () {
+      final w = Workplace(id: 'wp1', name: 'カフェ', wagePeriods: [
+        WagePeriod(hourlyWage: 1000, transportPerDay: 300),
+        WagePeriod(effectiveFrom: DateTime(2026, 12, 1), hourlyWage: 1100, transportPerDay: 400),
+      ]);
+      final calc = HouseholdCalc(household(), now);
+      final nov = calc.income.buildShiftFromWorkplace(w, DateTime(2026, 11, 30), DateTime(2026, 11, 30, 9), DateTime(2026, 11, 30, 12));
+      final dec = calc.income.buildShiftFromWorkplace(w, DateTime(2026, 12, 1), DateTime(2026, 12, 1, 9), DateTime(2026, 12, 1, 12),
+          breakMinutes: 15, overrideWage: 1200);
+      expect([nov.workplaceId, nov.hourlyWage, nov.transportPerDay], ['wp1', 1000, 300]);
+      expect([dec.hourlyWage, dec.transportPerDay, dec.breakMinutes], [1200, 400, 15]);
     });
   });
 

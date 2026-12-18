@@ -337,8 +337,6 @@ class AppState extends ChangeNotifier {
   final Completer<void> _loaded = Completer<void>();
   Future<void> get ready => _loaded.future;
 
-  String _formatDate(DateTime date) => dateKey(date);
-
   // 💡 一括追加でも衝突しないユニークID（マイクロ秒＋連番）
   int _idCounter = 0;
   String _id() => '${DateTime.now().microsecondsSinceEpoch}-${_idCounter++}';
@@ -648,34 +646,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  // 💡 過去のシフトから定型（勤務先＋時刻＋休憩）を新しい順に重複なく抽出。
-  //   「履歴から追加」でワンタップ再入力するために使う。
+  // 💡 過去のシフトから定型（勤務先＋時刻＋休憩）を新しい順に重複なく抽出（中身は HouseholdCalc。Phase 4-8）
   List<({String? workplaceId, String workplace, int hourlyWage, int startHour, int startMinute, int endHour, int endMinute, int breakMinutes})>
-      recentShiftTemplates({int limit = 8}) {
-    // 日付キー新しい順に走査
-    final keys = shifts.keys.toList()..sort((a, b) => b.compareTo(a));
-    final seen = <String>{};
-    final out = <({String? workplaceId, String workplace, int hourlyWage, int startHour, int startMinute, int endHour, int endMinute, int breakMinutes})>[];
-    for (final k in keys) {
-      for (final s in shifts[k]!) {
-        final sig = '${s.workplaceId ?? s.workplace}|${s.start.hour}:${s.start.minute}'
-            '|${s.end.hour}:${s.end.minute}|${s.breakMinutes}';
-        if (!seen.add(sig)) continue;
-        out.add((
-          workplaceId: s.workplaceId,
-          workplace: s.workplace,
-          hourlyWage: s.hourlyWage,
-          startHour: s.start.hour,
-          startMinute: s.start.minute,
-          endHour: s.end.hour,
-          endMinute: s.end.minute,
-          breakMinutes: s.breakMinutes,
-        ));
-        if (out.length >= limit) return out;
-      }
-    }
-    return out;
-  }
+      recentShiftTemplates({int limit = 8}) => _calc.recentShiftTemplates(limit: limit);
 
   // 💡 複数日のシフトをまとめて追加（繰り返し入力用。保存・通知は1回だけ）
   void addShiftsBulk(Iterable<({DateTime date, ShiftData shift})> entries) {
@@ -715,31 +688,11 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  // 勤務先＋勤務日＋時刻から、給料情報をスナップショットした ShiftData を生成。
+  // 勤務先＋勤務日＋時刻から、給料情報をスナップショットした ShiftData を生成（中身は IncomeCalc。Phase 4-8）。
   // 後から勤務先設定を変えても過去のシフト給与は変わらない。
-  ShiftData buildShiftFromWorkplace(
-    Workplace w,
-    DateTime date,
-    DateTime start,
-    DateTime end, {
-    int breakMinutes = 0,
-    int? overrideWage,
-  }) {
-    final period = wagePeriodFor(w, date);
-    return ShiftData(
-      workplace: w.name,
-      workplaceId: w.id,
-      hourlyWage: overrideWage ?? period?.hourlyWage ?? 0,
-      start: start,
-      end: end,
-      breakMinutes: breakMinutes,
-      transportPerDay: period?.transportPerDay ?? 0,
-      transportMonthlyCap: period?.transportMonthlyCap ?? 0,
-      nightMultiplier: period?.nightMultiplier ?? 1.0,
-      overtimeMultiplier: period?.overtimeMultiplier ?? 1.0,
-      holidayMultiplier: period?.holidayMultiplier ?? 1.0,
-    );
-  }
+  ShiftData buildShiftFromWorkplace(Workplace w, DateTime date, DateTime start, DateTime end,
+          {int breakMinutes = 0, int? overrideWage}) =>
+      _calc.income.buildShiftFromWorkplace(w, date, start, end, breakMinutes: breakMinutes, overrideWage: overrideWage);
 
   // ───── 予定 ─────
   String newEventId() => 'ev-${_id()}';
@@ -812,22 +765,12 @@ class AppState extends ChangeNotifier {
   // 💡 既存の行も起動時・取り込み時に照合する。銀行の行は消さず正本として残す（中身は lib/domain/household/repair.dart）。
   //   自動紐づけは名前が一致する場合か、表記が既知のジャックスに限定する。
   //   同社のローンが複数ある場合や、金額・予定日が合わない場合は選んでもらう。
+  // ⚠️ 取引の外で正本を書き換える（保存しない）。テストで照合の結果を見るためだけに残す（アプリは repairData を通る）
+  @visibleForTesting
   bool repairLoanBillingLinks() => repair.repairLoanBillingLinks(payments, loans, billing: _calc.billing);
 
-  // 💡 設定に登録されていないカード名で入っている明細（＝割れている候補）。
-  List<({String name, int count})> get unregisteredCardNames {
-    final counts = <String, int>{};
-    for (final p in payments) {
-      final n = p.cardName.trim();
-      if (n.isEmpty || n == kOtherCard) continue;
-      if (cardPaymentDays.containsKey(n)) continue;
-      if (loanForBankBillingName(n) != null) continue;
-      counts[n] = (counts[n] ?? 0) + 1;
-    }
-    final out = [for (final e in counts.entries) (name: e.key, count: e.value)];
-    out.sort((a, b) => b.count.compareTo(a.count));
-    return out;
-  }
+  // 💡 設定に登録されていないカード名で入っている明細（＝割れている候補）。中身は HouseholdCalc（Phase 4-8）
+  List<({String name, int count})> get unregisteredCardNames => _calc.unregisteredCardNames;
 
   // 💡 割れているカード名を1つにまとめる（銀行表記 → 自分が付けた名前）。
   void mergeCardName(String from, String to) => renameOrMergeCard(from, to);
@@ -853,18 +796,11 @@ class AppState extends ChangeNotifier {
 
   void setPaymentNote(String paymentId, String note) => _cardRepo.setPaymentNote(paymentId, note);
 
-  // 同じカード名・金額・日付の支払いが既にあるか
-  bool hasPayment(String cardName, int amount, DateTime date) {
-    return payments.any((p) =>
-        p.cardName == cardName &&
-        p.amount == amount &&
-        _formatDate(p.paymentDate) == _formatDate(date));
-  }
-
   // 💡 分割払いへ移したはずの決済がカード側にも残っていたら取り除く（二重計上の自己修復）。
   //   旧バージョンで変換した明細は sourceId の記録が無く復活しうるため、
   //   起動時と取り込み時に既存の分割払いと突き合わせて掃除する。手動追加は対象外。
-  // ⚠️ 取り込み・起動時の自己修復（repairData）からも呼ぶので、取り込み中でも断らない（保存はしない）
+  // ⚠️ 取引の外で正本を書き換える（保存しない）。テストで掃除の結果を見るためだけに残す（アプリは repairData を通る）
+  @visibleForTesting
   int cleanupInstallmentDuplicates() => repair.cleanupInstallmentDuplicates(payments, installments);
 
   // 💡 Gmailの取得結果を正本として、確認できた範囲の自動明細を作り直す（照合の本体は lib/domain/gmail/reconcile.dart。
@@ -1005,35 +941,8 @@ class AppState extends ChangeNotifier {
   /// 給料はもう入力した残高に入っている → 残高は変えず、受け取り済みにする（予想でも二重に足さない）。
   void markSalaryIncluded(String workplaceId, DateTime payDate) => _balanceRepo.markSalaryIncluded(workplaceId, payDate);
 
-  // 💡 入出金の履歴に並べるものを1本化する。
-  //   デビットは口座から即時に出ていくお金なのに、残高そのものを書き換えない
-  //   （予想の起点で差し引く方式）ため、履歴に出てこなかった。
-  // ⚠️ デビットを BalanceEntry として保存してはいけない。
-  //   Gmailの取り込みは「自動明細の作り直し」なので、明細が変わったときに
-  //   履歴だけが残ってズレる。表示のたびに明細から作ること。
-  List<LedgerRow> balanceLedger() {
-    final out = <LedgerRow>[
-      for (final e in balanceHistory)
-        LedgerRow(
-          at: e.at,
-          label: e.label,
-          amount: e.amount,
-          isDeposit: e.kind == BalanceEntryKind.deposit,
-          entry: e,
-          balanceAfter: e.balanceAfter,
-        ),
-      for (final p in payments)
-        if (_isDebit(p.cardName) && !p.infoOnly)
-          LedgerRow(
-            at: p.paymentDate,
-            label: p.note.isEmpty ? p.cardName : '${p.cardName}（${p.note}）',
-            amount: p.amount,
-            isDeposit: false,
-          ),
-    ];
-    out.sort((a, b) => b.at.compareTo(a.at)); // 新しい順
-    return out;
-  }
+  // 💡 入出金の一覧（入出金の履歴＋デビットの明細。中身は lib/domain/household/household_calc.dart。Phase 4-8）
+  List<LedgerRow> balanceLedger() => _calc.balanceLedger();
 
   // 💡 過去の入金・引き落としを履歴だけに書き足す（残高は変えない）。
   //   履歴機能を付ける前に反映した分を、後から記録として残すために使う。
@@ -1084,30 +993,9 @@ class AppState extends ChangeNotifier {
   // 反映済み/スキップ済みの引き落としID（同じものを何度も聞かない）
   Set<String> get handledDrawIds => _h.handledDrawIds;
 
-  // 💡 ホームに出す「今日・直近の予定」（シフトと予定をまとめて時刻順）。
-  //   終わったものは出さない。終日の予定はその日の先頭に置く。
+  // 💡 ホームに出す「今日・直近の予定」（シフトと予定をまとめて時刻順。中身は HouseholdCalc。Phase 4-8）
   List<({DateTime start, DateTime? end, String title, bool isShift, bool allDay})>
-      upcomingSchedule({int days = 3, DateTime? from}) {
-    final now = from ?? clockNow();
-    final today = DateTime(now.year, now.month, now.day);
-    final out = <({DateTime start, DateTime? end, String title, bool isShift, bool allDay})>[];
-    for (var i = 0; i < days; i++) {
-      final day = today.add(Duration(days: i));
-      final key = dateKey(day);
-      for (final s in shifts[key] ?? const <ShiftData>[]) {
-        if (s.end.isBefore(now)) continue;
-        out.add((start: s.start, end: s.end, title: s.workplace, isShift: true, allDay: false));
-      }
-      for (final e in events[key] ?? const <EventData>[]) {
-        final start = e.allDay || e.start == null ? day : e.start!;
-        final end = e.end;
-        if (!e.allDay && end != null && end.isBefore(now)) continue;
-        out.add((start: start, end: e.allDay ? null : end, title: e.title, isShift: false, allDay: e.allDay));
-      }
-    }
-    out.sort((a, b) => a.start.compareTo(b.start));
-    return out;
-  }
+      upcomingSchedule({int days = 3, DateTime? from}) => _calc.upcomingSchedule(days: days, from: from);
 
   // 💡 確認待ちの引き落としを残高から引く（残高の編集日時も更新するので二重計上しない）。戻り値: 実際に引いたら true。
   // ⚠️ 同じ引き落とし（同じ ID）は一度だけ。処理済みなら何もしない（連打・古い画面からの再操作・
@@ -1170,7 +1058,6 @@ class AppState extends ChangeNotifier {
   List<({DateTime month, DateTime expectedDate})> billMonthCandidatesOf(Payment p) => _calc.billing.billMonthCandidatesOf(p);
   List<Payment> get unresolvedBankBills => _calc.billing.unresolvedBankBills;
   DateTime? subscriptionFirstDrawMonth(String method, DateTime? startMonth) => _calc.billing.subscriptionFirstDrawMonth(method, startMonth);
-  bool _isDebit(String card) => _calc.billing.isDebitCard(card);
   DateTime cardDrawDateOf(String cardName, DateTime month) => _calc.billing.cardDrawDateOf(cardName, month);
   DateTime drawDateOf(String label, DateTime payMonth) => _calc.billing.drawDateOf(label, payMonth);
   DateTime? drawDateForUsage(String cardName, DateTime usageDate) => _calc.billing.drawDateForUsage(cardName, usageDate);

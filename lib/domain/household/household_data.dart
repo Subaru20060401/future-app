@@ -11,6 +11,7 @@ import '../models/models.dart';
 class HouseholdData {
   HouseholdData({
     required Map<String, List<ShiftData>> shifts,
+    required Map<String, List<EventData>> events,
     required List<Workplace> workplaces,
     required Map<String, int> cardPaymentDays,
     required Map<String, int> cardClosingDays,
@@ -35,12 +36,14 @@ class HouseholdData {
     required List<PayPayTransfer> paypayTransfers,
     required Map<String, String> receivedTransfers,
     required Set<String> handledDrawIds,
+    required List<BalanceEntry> balanceHistory,
     required Map<String, int> budgets,
     required this.goalAmount,
     required this.goalDate,
     required Map<String, int> actualSalaries,
     required Map<String, int> actualSalariesByWp,
   })  : shifts = UnmodifiableMapView(shifts),
+        events = UnmodifiableMapView(events),
         workplaces = UnmodifiableListView(workplaces),
         cardPaymentDays = UnmodifiableMapView(cardPaymentDays),
         cardClosingDays = UnmodifiableMapView(cardClosingDays),
@@ -61,12 +64,14 @@ class HouseholdData {
         paypayTransfers = UnmodifiableListView(paypayTransfers),
         receivedTransfers = UnmodifiableMapView(receivedTransfers),
         handledDrawIds = UnmodifiableSetView(handledDrawIds),
+        balanceHistory = UnmodifiableListView(balanceHistory),
         budgets = UnmodifiableMapView(budgets),
         actualSalaries = UnmodifiableMapView(actualSalaries),
         actualSalariesByWp = UnmodifiableMapView(actualSalariesByWp);
 
-  // ── シフト・勤務先・実給料 ──
+  // ── シフト・予定・勤務先・実給料 ──
   final Map<String, List<ShiftData>> shifts; // "yyyy-MM-dd" → その日のシフト
+  final Map<String, List<EventData>> events; // "yyyy-MM-dd" → その日の予定（直近の予定の表示に使う）
   final List<Workplace> workplaces;
   final Map<String, int> actualSalaries; // 旧: "yyyy-MM" → 月合計の実給料
   final Map<String, int> actualSalariesByWp; // "yyyy-MM|勤務先キー" → 実給料
@@ -99,6 +104,7 @@ class HouseholdData {
   final DateTime? balanceUpdatedAt; // 予想のゲート（入金・引落の反映でも進む）
   final DateTime? balanceEnteredAt; // 残高そのものを入力した時刻（反映の推定に使う）
   final Set<String> handledDrawIds; // 処理済みの確認待ちの ID
+  final List<BalanceEntry> balanceHistory; // 入出金の履歴（入出金の一覧に使う）
 
   // ── 予算・目標 ──
   final Map<String, int> budgets; // 支出の内訳のラベル → 月の予算
@@ -111,6 +117,7 @@ mixin HouseholdView {
   HouseholdData get data;
 
   Map<String, List<ShiftData>> get shifts => data.shifts;
+  Map<String, List<EventData>> get events => data.events;
   List<Workplace> get workplaces => data.workplaces;
   Map<String, int> get actualSalaries => data.actualSalaries;
   Map<String, int> get actualSalariesByWp => data.actualSalariesByWp;
@@ -137,6 +144,7 @@ mixin HouseholdView {
   DateTime? get balanceUpdatedAt => data.balanceUpdatedAt;
   DateTime? get balanceEnteredAt => data.balanceEnteredAt;
   Set<String> get handledDrawIds => data.handledDrawIds;
+  List<BalanceEntry> get balanceHistory => data.balanceHistory;
   Map<String, int> get budgets => data.budgets;
   int get goalAmount => data.goalAmount;
   DateTime? get goalDate => data.goalDate;

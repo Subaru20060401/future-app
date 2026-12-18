@@ -3,8 +3,10 @@
 import '../expense/expense.dart';
 import '../forecast/forecast_engine.dart';
 import '../income/income.dart';
+import '../models/models.dart';
 import '../pending/pending.dart';
 import '../rules/billing_rules.dart';
+import '../rules/date_keys.dart';
 import 'household_data.dart';
 
 class HouseholdCalc with HouseholdView {
@@ -45,6 +47,108 @@ class HouseholdCalc with HouseholdView {
       final salary = income.salaryOf(m);
       final spent = expense.expenseBreakdownOf(m).fold(0, (s, e) => s + e.amount);
       out.add((month: m, income: salary, expense: spent));
+    }
+    return out;
+  }
+
+  // ───── 入出金の一覧（Phase 4-8 で AppState から移した）─────
+  // 💡 入出金の履歴に並べるものを1本化する。
+  //   デビットは口座から即時に出ていくお金なのに、残高そのものを書き換えない
+  //   （予想の起点で差し引く方式）ため、履歴に出てこなかった。
+  // ⚠️ デビットを BalanceEntry として保存してはいけない。
+  //   Gmailの取り込みは「自動明細の作り直し」なので、明細が変わったときに
+  //   履歴だけが残ってズレる。表示のたびに明細から作ること。
+  List<LedgerRow> balanceLedger() {
+    final out = <LedgerRow>[
+      for (final e in balanceHistory)
+        LedgerRow(
+          at: e.at,
+          label: e.label,
+          amount: e.amount,
+          isDeposit: e.kind == BalanceEntryKind.deposit,
+          entry: e,
+          balanceAfter: e.balanceAfter,
+        ),
+      for (final p in payments)
+        if (billing.isDebitCard(p.cardName) && !p.infoOnly)
+          LedgerRow(
+            at: p.paymentDate,
+            label: p.note.isEmpty ? p.cardName : '${p.cardName}（${p.note}）',
+            amount: p.amount,
+            isDeposit: false,
+          ),
+    ];
+    out.sort((a, b) => b.at.compareTo(a.at)); // 新しい順
+    return out;
+  }
+
+  // ───── カード名の確認（Phase 4-8 で AppState から移した）─────
+  // 💡 設定に登録されていないカード名で入っている明細（＝割れている候補）。
+  List<({String name, int count})> get unregisteredCardNames {
+    final counts = <String, int>{};
+    for (final p in payments) {
+      final n = p.cardName.trim();
+      if (n.isEmpty || n == BillingRules.kOtherCard) continue;
+      if (cardPaymentDays.containsKey(n)) continue;
+      if (billing.loanForBankBillingName(n) != null) continue;
+      counts[n] = (counts[n] ?? 0) + 1;
+    }
+    final out = [for (final e in counts.entries) (name: e.key, count: e.value)];
+    out.sort((a, b) => b.count.compareTo(a.count));
+    return out;
+  }
+
+  // ───── シフト・予定（Phase 4-8 で AppState から移した）─────
+  // 💡 ホームに出す「今日・直近の予定」（シフトと予定をまとめて時刻順）。
+  //   終わったものは出さない。終日の予定はその日の先頭に置く。
+  List<({DateTime start, DateTime? end, String title, bool isShift, bool allDay})>
+      upcomingSchedule({int days = 3, DateTime? from}) {
+    final now = from ?? this.now;
+    final today = DateTime(now.year, now.month, now.day);
+    final out = <({DateTime start, DateTime? end, String title, bool isShift, bool allDay})>[];
+    for (var i = 0; i < days; i++) {
+      final day = today.add(Duration(days: i));
+      final key = dayKey(day);
+      for (final s in shifts[key] ?? const <ShiftData>[]) {
+        if (s.end.isBefore(now)) continue;
+        out.add((start: s.start, end: s.end, title: s.workplace, isShift: true, allDay: false));
+      }
+      for (final e in events[key] ?? const <EventData>[]) {
+        final start = e.allDay || e.start == null ? day : e.start!;
+        final end = e.end;
+        if (!e.allDay && end != null && end.isBefore(now)) continue;
+        out.add((start: start, end: e.allDay ? null : end, title: e.title, isShift: false, allDay: e.allDay));
+      }
+    }
+    out.sort((a, b) => a.start.compareTo(b.start));
+    return out;
+  }
+
+  // 💡 過去のシフトから定型（勤務先＋時刻＋休憩）を新しい順に重複なく抽出。
+  //   「履歴から追加」でワンタップ再入力するために使う。
+  List<({String? workplaceId, String workplace, int hourlyWage, int startHour, int startMinute, int endHour, int endMinute, int breakMinutes})>
+      recentShiftTemplates({int limit = 8}) {
+    // 日付キー新しい順に走査
+    final keys = shifts.keys.toList()..sort((a, b) => b.compareTo(a));
+    final seen = <String>{};
+    final out = <({String? workplaceId, String workplace, int hourlyWage, int startHour, int startMinute, int endHour, int endMinute, int breakMinutes})>[];
+    for (final k in keys) {
+      for (final s in shifts[k]!) {
+        final sig = '${s.workplaceId ?? s.workplace}|${s.start.hour}:${s.start.minute}'
+            '|${s.end.hour}:${s.end.minute}|${s.breakMinutes}';
+        if (!seen.add(sig)) continue;
+        out.add((
+          workplaceId: s.workplaceId,
+          workplace: s.workplace,
+          hourlyWage: s.hourlyWage,
+          startHour: s.start.hour,
+          startMinute: s.start.minute,
+          endHour: s.end.hour,
+          endMinute: s.end.minute,
+          breakMinutes: s.breakMinutes,
+        ));
+        if (out.length >= limit) return out;
+      }
     }
     return out;
   }
