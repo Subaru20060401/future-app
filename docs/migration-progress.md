@@ -105,7 +105,7 @@
 | 4-2 | Domain の置き場所（移動だけ）: `lib/models`→`lib/domain/models`、`finance/billing_dates`・`japanese_holidays`→`lib/domain/rules`、`finance/forecast`→`lib/domain/forecast`。ID の採番を時刻に依らない `lib/domain/ids.dart` へ。依存の検査を domain に向ける | **済み** |
 | 4-3 | `HouseholdData`（家計データの読み取り専用の見え方）と計算の移動: 予想・確認待ち・支出・給料・請求の計算を `lib/domain` の純粋な関数へ移し、AppState はそれを呼ぶだけにする | **済み** |
 | 4-4 | `HouseholdStore`（`lib/data/stores`）: 保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・自己修復を移す（全量保存のまま。§15 S1）。読込の途中の直接書き込み 2 つ（Phase 2 の既知の例外）もここで保存の列に寄せる | **済み** |
-| 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | 進行中（4-5a 解析の移動・4-5b 認証と Gmail API 済み） |
+| 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | 進行中（4-5a 解析の移動・4-5b 認証と Gmail API・4-5c ドライブとカレンダーの API 済み） |
 | 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする | 未着手 |
 | 4-7 | 不変のモデル: フィールドを final にして `copyWith`。Store の取引でスナップショットを置き換え、変わったときだけリビジョンを上げる | 未着手 |
 | 4-8 | 仕上げ: AppState が委譲だけになっていることを確かめる（行数・責務）。文書の更新 | 未着手 |
@@ -237,6 +237,16 @@
     SharedPreferences を直接使う場所に認証を足した（gmail_service はキャッシュだけ）
   - 検証: `flutter test` 759 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・解析の警告 0（info 84 のまま）・
     Web ビルド成功（`main.dart.js` 6,256,303 バイト）
+- **4-5c ドライブとカレンダーの API を `lib/data/services/google` へ（動作は変えない）**
+  - `drive_backup_file.dart`: `DriveSnapshot`（ファイルの中身）・`DriveStore`（読み書きと認証の窓口。テストの偽物が実装する）・
+    `GoogleDriveStore`（appDataFolder の `pocket_maid_backup.json` を探す・読む・書く）。`drive_sync.dart` から切り出し、
+    `GmailService.instance` 経由だった認証を `GoogleAuthService.instance` に直接向けた（窓口は委譲だけなので同じ動き）。
+    どちらが新しいかの判定（`decideSyncState`）と競合の扱いは `drive_sync.dart` に残した（再 export するので import はそのまま）
+  - `calendar_api.dart`（`GoogleCalendarApi`）: 専用カレンダーの用意（保存した ID の確認・同じ名前の再利用・作成）・予定の作成/更新
+    （消されていたら作り直す）・削除・エラーの案内。`GoogleCalendarSync` は何を書き出すか（シフト・予定・お金の予定）と、作った予定の
+    ID の記録（取り込み中は待つ・取り消されていたら作った予定を消す）だけを持つ
+  - ⚠️ ドライブとカレンダーはネットワークを使うのでテストが無い（以前から）。切り出しはスクリプトで行い、diff で確かめた
+  - 検証: `flutter test` 759 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・解析の警告 0（info 84 のまま）
 
 ## 次の作業
 1. Phase 4-5 の続き（上の表）

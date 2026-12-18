@@ -51,7 +51,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   （金額は +/− と言葉、状態は「確定」「見込み」「要確認」の文字、カレンダーの印は形も変える）。
   金額の表記は `money_format.dart` の `yen()` 1 か所（¥85,000 ／ −¥5,000 ／ +¥5,000）
 - Google 連携（Gmail・Drive・Calendar）の窓口は `lib/gmail_service.dart` の `GmailService.instance`。同じトークンを使う。
-  中身は `lib/data/services/google/`（認証＝`google_auth_service.dart`、Gmail API の呼び出し＝`gmail_api.dart`）
+  中身は `lib/data/services/google/`（認証＝`google_auth_service.dart`、Gmail API の呼び出し＝`gmail_api.dart`、
+  ドライブのファイル＝`drive_backup_file.dart`、カレンダー＝`calendar_api.dart`）
 - カレンダーは Google カレンダーの専用カレンダー「ポケットメイド」へ一方向で書き出す
   （`lib/google_calendar_sync.dart`）。iOS/Mac の純正カレンダーには端末側で Google アカウントを
   追加すれば届く。Apple 側の連携（`calendar_sync.dart`）は二重になるので繋いでいない

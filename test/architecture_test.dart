@@ -143,11 +143,11 @@ void main() {
   test('SharedPreferences を直接 import する場所を増やさない', () {
     const allowed = {
       'lib/app_state.dart', // 端末ごとの設定（ドライブ同期の状態・通知・表示の切り替え・自動バックアップの日時）
+      'lib/data/services/google/calendar_api.dart', // 専用カレンダーの ID（4-5d で KeyValueStore へ）
       'lib/data/services/google/google_auth_service.dart', // Google のトークン（4-5d で KeyValueStore へ）
       'lib/data/services/key_value_store.dart', // 家計データの保存の入口
       'lib/gemini_client.dart', // API キー（local_ 始まり。書き出し・同期に含めない）
       'lib/gmail_service.dart', // 解析のキャッシュ
-      'lib/google_calendar_sync.dart', // 専用カレンダーの ID
       'lib/lock_service.dart', // 画面ロック
       'lib/screens/shift_image_import_screen.dart', // 読み取る人の名前（local_ 始まり。同期しない）
     };

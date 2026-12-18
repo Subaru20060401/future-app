@@ -5,27 +5,14 @@
 //   ⚠️ 家計データなので「新しい方で黙って上書き」はしない。
 //     どちらも変わっている（＝競合）ときは呼び出し側に判断させる。
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 
-import 'package:googleapis/drive/v3.dart' as drive;
-
 import 'app_state.dart';
+import 'data/services/google/drive_backup_file.dart';
 import 'gmail_service.dart';
-
-// ドライブ上の中身
-class DriveSnapshot {
-  final DateTime updatedAt; // 書き込んだ端末での更新時刻
-  final String device; // 書き込んだ端末の名前（表示用）
-  final String json; // AppState.exportJson() の中身
-
-  const DriveSnapshot({
-    required this.updatedAt,
-    required this.device,
-    required this.json,
-  });
-}
+// 💡 ドライブのファイルの読み書きは lib/data/services/google/drive_backup_file.dart（Phase 4-5）。今までどおり使えるよう再 export する
+export 'data/services/google/drive_backup_file.dart';
 
 // 同期の状況
 enum DriveSyncState {
@@ -120,108 +107,6 @@ String describeDriveError(String raw) {
     return '通信に失敗しました。電波の良い場所でもう一度お試しください。';
   }
   return '同期に失敗: $raw';
-}
-
-// 💡 ドライブ上のファイルの読み書きと、認証の窓口。
-//   テストで偽物に差し替えて「送信中・認証待ち・再試行中の変更が未同期として残るか」を確かめる。
-abstract interface class DriveStore {
-  Future<GoogleAccessState> ensureAccess();
-  Future<T> withFreshToken<T>(Future<T> Function() run);
-  Future<void> invalidateRejectedToken();
-  Future<DriveSnapshot?> read();
-  Future<void> write({required DateTime updatedAt, required String device, required String dataJson});
-}
-
-class GoogleDriveStore implements DriveStore {
-  static const String fileName = 'pocket_maid_backup.json';
-  static const String _appFolder = 'appDataFolder';
-
-  String? _fileId; // 見つけたファイルID（毎回探さないように覚える）
-
-  @override
-  Future<GoogleAccessState> ensureAccess() => GmailService.instance.ensureAccess();
-
-  @override
-  Future<T> withFreshToken<T>(Future<T> Function() run) =>
-      GmailService.instance.withFreshToken(run);
-
-  @override
-  Future<void> invalidateRejectedToken() => GmailService.instance.invalidateRejectedToken();
-
-  Future<String?> _findFileId(drive.DriveApi api) async {
-    if (_fileId != null) return _fileId;
-    final res = await api.files.list(
-      spaces: _appFolder,
-      q: "name = '$fileName' and trashed = false",
-      $fields: 'files(id,modifiedTime)',
-      pageSize: 10,
-    );
-    final files = res.files;
-    if (files == null || files.isEmpty) return null;
-    return _fileId = files.first.id;
-  }
-
-  // ドライブの中身を読む。無ければ null。
-  @override
-  Future<DriveSnapshot?> read() async {
-    final api = await GmailService.instance.driveApi();
-    if (api == null) return null;
-    final id = await _findFileId(api);
-    if (id == null) return null;
-
-    final media =
-        await api.files.get(
-              id,
-              downloadOptions: drive.DownloadOptions.fullMedia,
-            )
-            as drive.Media;
-
-    final bytes = <int>[];
-    await for (final chunk in media.stream) {
-      bytes.addAll(chunk);
-    }
-    final map = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-    final at = DateTime.tryParse(map['updatedAt'] as String? ?? '');
-    if (at == null) return null;
-    return DriveSnapshot(
-      updatedAt: at,
-      device: map['device'] as String? ?? '不明な端末',
-      json: jsonEncode(map['data']),
-    );
-  }
-
-  // ドライブへ書き込む（無ければ作る）。
-  @override
-  Future<void> write({
-    required DateTime updatedAt,
-    required String device,
-    required String dataJson,
-  }) async {
-    final api = await GmailService.instance.driveApi();
-    if (api == null) throw StateError('Googleに未連携です');
-
-    final payload = jsonEncode({
-      'updatedAt': updatedAt.toIso8601String(),
-      'device': device,
-      'data': jsonDecode(dataJson),
-    });
-    final bytes = utf8.encode(payload);
-    final media = drive.Media(Stream.value(bytes), bytes.length);
-
-    final id = await _findFileId(api);
-    if (id == null) {
-      final created = await api.files.create(
-        drive.File()
-          ..name = fileName
-          ..parents = [_appFolder],
-        uploadMedia: media,
-        $fields: 'id',
-      );
-      _fileId = created.id;
-    } else {
-      await api.files.update(drive.File(), id, uploadMedia: media);
-    }
-  }
 }
 
 // 💡 最後に分かった同期の状態（開いている間だけ。保存しない）。
