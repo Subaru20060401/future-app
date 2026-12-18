@@ -177,29 +177,31 @@ void main() {
     }
   });
 
-  // 💡 家計データのキーを書く入口は saveData だけ（CLAUDE.md）。直接書くと保存の列を飛ばして古い値で上書きされる。
-  //   保存する全キー（_persistedValues）を読み取り、ほかの場所で同じキーを書いていないかを見る。
-  test('家計データのキーは AppState の保存の列（_persistedValues）からだけ書く', () {
-    final app = File('lib/app_state.dart').readAsStringSync();
-    final start = app.indexOf('Map<String, Object> _persistedValues(');
+  // 💡 家計データのキーを書く入口は saveData（Store の保存の列）だけ（CLAUDE.md）。直接書くと保存の列を飛ばして古い値で上書きされる。
+  //   保存する全キー（HouseholdCodec.toStorage。Phase 4-6a で AppState の _persistedValues から移した）を読み取り、
+  //   ほかの場所で同じキーを書いていないかを見る。
+  test('家計データのキーは保存の列（HouseholdCodec.toStorage）からだけ書く', () {
+    const codecPath = 'lib/domain/household/household_codec.dart';
+    final codec = File(codecPath).readAsStringSync();
+    final start = codec.indexOf('static Map<String, Object> toStorage(');
     expect(start, isNot(-1));
-    final end = app.indexOf('};', start);
+    final end = codec.indexOf('      };', start);
     final keys = RegExp(r"'(saved_[a-z0-9_]+)'\s*:")
-        .allMatches(app.substring(start, end))
+        .allMatches(codec.substring(start, end))
         .map((m) => m.group(1)!)
         .toSet();
     expect(keys, contains('saved_payments'));
     expect(keys.length, greaterThan(40));
 
-    // ① AppState の中で、保存の列を通さずに家計のキーを直接書いていない
+    // ① 対応表（codec）は値を作って読むだけで、端末に直接書かない
     //   💡 Phase 2 で見つけた例外 2 つ（読込の途中の一度きりの移行・初回の既定のカード）は、
     //     Phase 4-4 で読込の終わりに保存の列で書くようにした（test/data/startup_writes_test.dart）。
     final direct = RegExp(r"""\.(?:set\w+|remove|put\w*)\(\s*'(saved_[a-z0-9_]+)'""");
-    final found = {for (final m in direct.allMatches(app)) m.group(1)!}.intersection(keys);
-    expect(found, isEmpty, reason: 'app_state.dart が家計のキーを保存の列を通さずに書いている');
-    // ② ほかのファイルは家計のキーを文字列として持たない（読み書きは AppState を通す）
+    final found = {for (final m in direct.allMatches(codec)) m.group(1)!}.intersection(keys);
+    expect(found, isEmpty, reason: '$codecPath が家計のキーを保存の列を通さずに書いている');
+    // ② ほかのファイル（AppState も）は家計のキーを文字列として持たない（読み書きは HouseholdStore を通す）
     for (final f in dartFiles('lib')) {
-      if (f.path == 'lib/app_state.dart') continue;
+      if (f.path == codecPath) continue;
       final code = codeOf(f);
       for (final k in keys) {
         expect(code.contains("'$k'"), isFalse, reason: '${f.path} が家計のキー $k を直接使っている');

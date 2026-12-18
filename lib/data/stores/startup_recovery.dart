@@ -5,13 +5,14 @@
 //   書き戻せなかったら、記録を残したまま「回復待ち」にし、記録の値で読む（PersistedReader）。
 import 'dart:convert';
 
+import '../../domain/household/household_codec.dart' show StoredValues;
 import '../services/key_value_store.dart';
 import 'persistence_engine.dart';
 
 /// 起動時の読み込み用の読み取り口。
 /// 💡 戻すべき記録（一時保存・復旧点）を端末に書き戻せなかったときは、その記録の値を優先して読む
 ///   （混ざった保存を正常なデータとして読まない）。
-class PersistedReader {
+class PersistedReader implements StoredValues {
   PersistedReader(this._kv, this._overlay);
   final KeyValueSession _kv;
   final Map<String, Object>? _overlay;
@@ -21,9 +22,13 @@ class PersistedReader {
     return o != null && o.containsKey(k) ? o[k] : _kv.get(k);
   }
 
+  @override
   String? getString(String k) => _read(k) as String?;
+  @override
   int? getInt(String k) => _read(k) as int?;
+  @override
   bool? getBool(String k) => _read(k) as bool?;
+  @override
   List<String>? getStringList(String k) {
     final v = _read(k);
     return v == null ? null : [for (final e in v as List) '$e'];

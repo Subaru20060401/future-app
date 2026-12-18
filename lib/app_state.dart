@@ -15,6 +15,7 @@ import 'domain/models/workplace.dart';
 import 'domain/expense/expense.dart';
 import 'domain/forecast/forecast_engine.dart';
 import 'domain/household/household_calc.dart';
+import 'domain/household/household_codec.dart';
 import 'domain/household/household_data.dart';
 import 'domain/household/keys.dart';
 import 'domain/pending/draw_ids.dart';
@@ -198,15 +199,16 @@ const List<int> kShortfallReminderMinutes = [3 * 1440 - 9 * 60, 1440 - 9 * 60];
 String dateKey(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
 class AppState extends ChangeNotifier {
-  final Map<String, List<ShiftData>> shifts = {};
-  final List<Workplace> workplaces = [];
-  final Map<String, List<EventData>> events = {};
+  Map<String, List<ShiftData>> get shifts => _h.shifts;
+  List<Workplace> get workplaces => _h.workplaces;
+  Map<String, List<EventData>> get events => _h.events;
 
   // Appleカレンダー自動連携（ON/OFF）と、その実装フック。
-  bool calendarAutoSync = false;
+  bool get calendarAutoSync => _h.calendarAutoSync;
+  set calendarAutoSync(bool v) => _h.calendarAutoSync = v;
   CalendarSyncHook? calendarSync;
   // 給料日・引き落とし日のカレンダーイベントID（key="payday_WPID_YYYYMM" or "payment_CARDNAME_YYYYMM"）
-  final Map<String, String> specialCalendarIds = {};
+  Map<String, String> get specialCalendarIds => _h.specialCalendarIds;
 
   // 自動バックアップ
   bool autoBackupEnabled = true;
@@ -225,16 +227,11 @@ class AppState extends ChangeNotifier {
   //   埋め込むと (1)既定のカードを二度と削除できない
   //   (2)別端末で消したカードが同期のたびに復活する、という不具合になる。
   //   代わりに、初回起動時だけ下の種をデータとして書き込む。
-  Map<String, int> cardPaymentDays = {};
+  Map<String, int> get cardPaymentDays => _h.cardPaymentDays;
 
   // 初回起動時にだけ配る初期カード（以後はただのデータ。削除も同期もできる）
-  static const Map<String, int> kSeedCardPaymentDays = {
-    '三井OLIVE': 26,
-    '楽天カード': 29,
-    'PayPayカード': 27,
-    'Amazonマスター': 26, // 三井と同じ
-    'メルカード': 26, // 三井と同じ
-  };
+  set cardPaymentDays(Map<String, int> v) => _h.cardPaymentDays = v;
+  static const Map<String, int> kSeedCardPaymentDays = HouseholdCodec.kSeedCardPaymentDays;
 
   // ───── Googleドライブ同期 ─────
   // 💡 家計データなので「新しい方で黙って上書き」はしない。
@@ -246,7 +243,8 @@ class AppState extends ChangeNotifier {
   //   ⚠️ 他人からデータを守る仕組みではない（データはこの端末の中にある）。
   //     端末を他人が触るのを防ぎたいときはパスコードロック（LockService）を使う。
   bool requireGoogleLogin = false;
-  DateTime? dataUpdatedAt; // この端末のデータが最後に変わった時刻
+  DateTime? get dataUpdatedAt => _h.dataUpdatedAt; // この端末のデータが最後に変わった時刻
+  set dataUpdatedAt(DateTime? v) => _h.dataUpdatedAt = v;
   DateTime? driveSyncedAt; // 最後にドライブとそろえた時刻
   DateTime? driveKnownRemoteAt; // そのときのドライブ側の更新時刻
 
@@ -297,35 +295,47 @@ class AppState extends ChangeNotifier {
   // 💡 カード別の締め日（1〜28、31＝月末締め）。未設定＝31（従来どおり暦月で集計）。
   //   締め日を月末以外にすると、その月の引き落としは
   //   「前々月の締め日の翌日 〜 前月の締め日」の利用ぶんになる。
-  Map<String, int> cardClosingDays = {};
+  Map<String, int> get cardClosingDays => _h.cardClosingDays;
   // 💡 カードごとの自分の画像（アイコン用に縮小した PNG を base64 で）。無いカードは既定のマーク。
+  set cardClosingDays(Map<String, int> v) => _h.cardClosingDays = v;
   //   キーはカード名（名前を変える・まとめると付け替わる）。書き出し・ドライブ同期にも入る。
-  Map<String, String> cardIcons = {};
+  Map<String, String> get cardIcons => _h.cardIcons;
+  set cardIcons(Map<String, String> v) => _h.cardIcons = v;
 
-  final Map<String, List<TodoData>> todos = {};
-  List<Payment> payments = [];
-  List<Installment> installments = [];
-  List<Subscription> subscriptions = [];
-  List<Loan> loans = [];
-  List<PlannedExpense> plannedExpenses = [];
-  final Set<String> paidPlannedExpenseKeys = {};
-  List<Withdrawal> withdrawals = [];
+  Map<String, List<TodoData>> get todos => _h.todos;
+  List<Payment> get payments => _h.payments;
+  set payments(List<Payment> v) => _h.payments = v;
+  List<Installment> get installments => _h.installments;
+  set installments(List<Installment> v) => _h.installments = v;
+  List<Subscription> get subscriptions => _h.subscriptions;
+  set subscriptions(List<Subscription> v) => _h.subscriptions = v;
+  List<Loan> get loans => _h.loans;
+  set loans(List<Loan> v) => _h.loans = v;
+  List<PlannedExpense> get plannedExpenses => _h.plannedExpenses;
+  set plannedExpenses(List<PlannedExpense> v) => _h.plannedExpenses = v;
+  Set<String> get paidPlannedExpenseKeys => _h.paidPlannedExpenseKeys;
+  List<Withdrawal> get withdrawals => _h.withdrawals;
+  set withdrawals(List<Withdrawal> v) => _h.withdrawals = v;
 
-  int currentBalance = 0;
+  int get currentBalance => _h.currentBalance;
   // 財布の中の現金（手動編集）。口座残高とは別に保持し、予想残高の起点に加える。
-  int walletCash = 0;
+  set currentBalance(int v) => _h.currentBalance = v;
+  int get walletCash => _h.walletCash;
   // #6 残高を最後に編集した日時。これより後のイベント（デビット/引き落とし/給料）だけ
+  set walletCash(int v) => _h.walletCash = v;
   //    予測に反映する（編集時点の残高には過去分が既に含まれているため二重計上を防ぐ）。
-  DateTime? balanceUpdatedAt;
+  DateTime? get balanceUpdatedAt => _h.balanceUpdatedAt;
   // 💡 利用者が通帳・アプリの残高を見て「残高そのもの」を入力した時刻。
+  set balanceUpdatedAt(DateTime? v) => _h.balanceUpdatedAt = v;
   //   balanceUpdatedAt（予想のゲート）は入金・引き落としの反映でも進むので、
   //   「この引き落としは入力した残高に含まれているか」の判断には使えない
   //   （1件引いただけで、他の引き落としまで含まれているように見えてしまう）。
   //   旧データには無い（null＝判断できない）。
-  DateTime? balanceEnteredAt;
+  DateTime? get balanceEnteredAt => _h.balanceEnteredAt;
 
   // カードごとの分割金利（年率%）
-  final Map<String, double> cardInterestRates = {};
+  set balanceEnteredAt(DateTime? v) => _h.balanceEnteredAt = v;
+  Map<String, double> get cardInterestRates => _h.cardInterestRates;
   double interestRateOf(String card) => cardInterestRates[card] ?? 15.0;
   void setInterestRate(String card, double rate) {
     _ensureEditable();
@@ -335,7 +345,8 @@ class AppState extends ChangeNotifier {
   }
 
   // 初回の全期間取得が済んだか（2回目以降は先月+今月だけ取得）
-  bool gmailFirstSyncDone = false;
+  bool get gmailFirstSyncDone => _h.gmailFirstSyncDone;
+  set gmailFirstSyncDone(bool v) => _h.gmailFirstSyncDone = v;
   void markGmailSynced() {
     _ensureEditable();
     if (!gmailFirstSyncDone) {
@@ -347,23 +358,24 @@ class AppState extends ChangeNotifier {
   // 分割へ変換済みの明細（再取得で復活させないため）。
   //   dupKey（カード|金額|日時|種別）は日時・金額が変わると外れるので、
   //   メール由来の一意キー(sourceId)でも照合する（削除の墓石と同じ二重構え）。
-  final Set<String> convertedPaymentKeys = {};
-  final Set<String> convertedSourceIds = {};
+  Set<String> get convertedPaymentKeys => _h.convertedPaymentKeys;
+  Set<String> get convertedSourceIds => _h.convertedSourceIds;
 
   // 💡 残高へ畳み込み済みのデビット（もう差し引かない）。
   // ⚠️ 基準日(balanceUpdatedAt)は「日付」単位なので、同じ日のデビットは
   //   畳み込んだ後もまだ「基準日より後」と判定される。記録しておかないと
   //   二重に引かれる。キーは削除の墓石と同じ dupKey（取り込みの作り直しで
   //   明細のidが変わっても外れないように）。
-  final Set<String> foldedDebitKeys = {};
+  Set<String> get foldedDebitKeys => _h.foldedDebitKeys;
 
   // ───── ゴミ箱（削除した支払い）と墓石（更新で復活させない）─────
   // 削除した支払いを退避するフォルダ（PCのゴミ箱と同じ。復元可能）。
-  List<Payment> trashedPayments = [];
+  List<Payment> get trashedPayments => _h.trashedPayments;
   // 更新(Gmail取込)で再追加させないための墓石。
+  set trashedPayments(List<Payment> v) => _h.trashedPayments = v;
   //   sourceId（メール由来の一意キー）と dupKey（カード|金額|日時|種別）の両方で照合。
-  final Set<String> deletedSourceIds = {};
-  final Set<String> deletedDupKeys = {};
+  Set<String> get deletedSourceIds => _h.deletedSourceIds;
+  Set<String> get deletedDupKeys => _h.deletedDupKeys;
 
   // 💡 時計を差し替えられるようにする（テストで「今日」を固定するため）。
   //   ⚠️ 計算・判定は必ず clockNow() を使う。DateTime.now() を直接読むと、
@@ -378,9 +390,15 @@ class AppState extends ChangeNotifier {
   // いまの日時（注入した時計）
   DateTime clockNow() => _clock();
 
-  // 💡 保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・変更時刻（lib/data/stores。Phase 4-4）。
-  //   家計データそのものと、保存する値を作ること（_persistedValues）は、Phase 4-6・4-7 までここが持つ。
-  late final HouseholdStore _store = HouseholdStore(clock: _clock, onChanged: notifyListeners);
+  // 💡 家計データの正本・保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・変更時刻（lib/data/stores。Phase 4-4・4-6a）。
+  //   保存する値・読み方・書き出しの形は HouseholdCodec（lib/domain/household/household_codec.dart）。
+  late final HouseholdStore _store = HouseholdStore(clock: _clock, onChanged: notifyListeners)
+    ..afterCommitSucceeded = _maybeAutoBackup;
+  // 💡 家計データの正本（Store が持つ。Phase 4-6a）。上の同じ名前の項目はここを指す
+  HouseholdState get _h => _store.state;
+
+  /// 家計データが変わるたびに増える番号（取引・取り込み・読込。画面だけの通知では増えない）
+  int get revision => _store.revision;
 
   // 💡 端末に保存したデータを読み終えたか。
   // ⚠️ 読み終える前の画面は初期値（残高0円・明細なし）なので、そのまま出すと
@@ -427,7 +445,7 @@ class AppState extends ChangeNotifier {
   //   ・給料日を変えたら、まだ来ていない給料日のイベントは新しい日付へ移す
   //   ・もう来た給料日（その日付で通知済み）は動かさない（同じ月の通知が二度出るため）
   //   ・日付も内容も同じなら書き直さない（API節約）
-  final Map<String, String> specialCalendarSigs = {};
+  Map<String, String> get specialCalendarSigs => _h.specialCalendarSigs;
   bool _paydaySyncRunning = false;
   bool _paydaySyncAgain = false;
 
@@ -947,7 +965,7 @@ class AppState extends ChangeNotifier {
 
   // 💡 メール由来の明細に書いたメモは、次の取り込みで自動データが作り直されると
   //   消えてしまう。sourceId をキーに別で覚えておき、reconcile 後に貼り直す。
-  final Map<String, String> paymentNotes = {};
+  Map<String, String> get paymentNotes => _h.paymentNotes;
 
   // ───── Amazonの明細（支払いカードが分からない問題）─────
   // 💡 Amazonの注文・発送メールには「どのカードで払ったか」が書いていない。
@@ -960,7 +978,7 @@ class AppState extends ChangeNotifier {
   //   （例: 「ミツビシUFJニコス」）。自分が設定で付けた名前（例: 「三菱UFJカード」）
   //   とは一致しないため、同じカードが2つに割れてしまう。
   //   取り込んだ名前 → まとめ先の名前 を覚えて突き合わせる。
-  final Map<String, String> cardAliases = {};
+  Map<String, String> get cardAliases => _h.cardAliases;
 
   void linkBankBillingToLoan(String name, String loanId) {
     _ensureEditable();
@@ -987,7 +1005,7 @@ class AppState extends ChangeNotifier {
 
   // ════════════ 引き落としの「請求の月」 ════════════
   // 💡 実際の引落日と「何月の請求か」は別の概念。決め方は BillingRules.billMonthOfLabel（lib/domain/rules/billing_rules.dart）。
-  final Map<String, String> bankBillMonths = {}; // 明細のキー → 'yyyy-MM'（利用者が選んだ請求の月）
+  Map<String, String> get bankBillMonths => _h.bankBillMonths; // 明細のキー → 'yyyy-MM'（利用者が選んだ請求の月）
 
   /// 請求の月を利用者が選ぶ（判定できない銀行確定のため）。null で選択を取り消す。
   void setBankBillMonth(Payment p, DateTime? billMonth) {
@@ -1108,7 +1126,7 @@ class AppState extends ChangeNotifier {
   bool isAmazonPayment(Payment p) => p.sourceId.startsWith(kAmazonSourcePrefix);
 
   // sourceId → 付け替え先のカード名
-  final Map<String, String> amazonCardOverrides = {};
+  Map<String, String> get amazonCardOverrides => _h.amazonCardOverrides;
 
   // 💡 同じカード・同じ日・同じ金額の「本物の明細」が既にあるか。
   //   あるならカード会社の通知が来たということなので、手の付け替えは不要になる。
@@ -1632,9 +1650,10 @@ class AppState extends ChangeNotifier {
   }
 
   // ════════════ 予定入金 ════════════
-  List<PlannedIncome> plannedIncomes = [];
+  List<PlannedIncome> get plannedIncomes => _h.plannedIncomes;
   // 受け取り済みの予定入金（キー: "id|yyyy-MM"）
-  final Set<String> receivedPlannedKeys = {};
+  set plannedIncomes(List<PlannedIncome> v) => _h.plannedIncomes = v;
+  Set<String> get receivedPlannedKeys => _h.receivedPlannedKeys;
 
   void addPlannedIncome(
       {required String title, required int amount, required DateTime date, bool monthly = false}) {
@@ -1696,15 +1715,17 @@ class AppState extends ChangeNotifier {
   }
 
   // ════════════ 残高の増減履歴 ════════════
-  List<BalanceEntry> balanceHistory = [];
+  List<BalanceEntry> get balanceHistory => _h.balanceHistory;
 
   // 💡 給料を受け取り済みの「勤務先×支払月」（キー: "wpId|yyyy-MM"）。
+  set balanceHistory(List<BalanceEntry> v) => _h.balanceHistory = v;
   //   入金の選択肢から、もう入金済みのバイトを外すために使う。
-  final Set<String> paidSalaryKeys = {};
+  Set<String> get paidSalaryKeys => _h.paidSalaryKeys;
   // この月までの給料はすべて受け取り済みとみなす（初期移行用）。
-  DateTime? salaryPaidThroughMonth;
+  DateTime? get salaryPaidThroughMonth => _h.salaryPaidThroughMonth;
 
   /// 給料を受け取った → 残高に足して、その月の給料を受け取り済みにする（実給料にも記録）。
+  set salaryPaidThroughMonth(DateTime? v) => _h.salaryPaidThroughMonth = v;
   /// [amount] が 0 以下なら、残高は変えずに受け取り済みだけにする。
   void receiveSalary(String workplaceId, DateTime payDate, int amount) {
     _ensureEditable();
@@ -1845,14 +1866,15 @@ class AppState extends ChangeNotifier {
 
   // ════════════ 口座への入金 ════════════
   // 未処理の入金通知（アプリ起動時にポップアップで金額を聞く）
-  List<DepositNotice> pendingDeposits = [];
+  List<DepositNotice> get pendingDeposits => _h.pendingDeposits;
   // 入力済み/スキップ済みのメールID（同じ通知を何度も出さない）
-  final Set<String> handledDepositIds = {};
+  set pendingDeposits(List<DepositNotice> v) => _h.pendingDeposits = v;
+  Set<String> get handledDepositIds => _h.handledDepositIds;
 
   // ───── PayPayからの出金（口座への入金予定） ─────
-  final List<PayPayTransfer> paypayTransfers = [];
+  List<PayPayTransfer> get paypayTransfers => _h.paypayTransfers;
   // 💡 受け取り済みにした出金 → そのとき反映した入金の識別子（取り消しで戻すため）
-  final Map<String, String> receivedTransfers = {};
+  Map<String, String> get receivedTransfers => _h.receivedTransfers;
 
   // 💡 口座として追っているのは三井住友銀行だけ（それ以外への出金は残高に関係しない）
   static bool _isTrackedBank(String bank) => bank.contains('三井住友');
@@ -1879,22 +1901,6 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  // 💡 保存・書き出しから読み戻す（端末の保存とドライブ同期の両方で使う）。
-  //   置き換え（マージしない）。古いバックアップには項目が無いので空になる。
-  void _loadTransfers(Object? list, Object? received) {
-    paypayTransfers
-      ..clear()
-      ..addAll([
-        for (final e in (list is List ? list : const []))
-          if (e is Map<String, dynamic>) PayPayTransfer.fromJson(e),
-      ].whereType<PayPayTransfer>());
-    receivedTransfers
-      ..clear()
-      ..addAll({
-        if (received is Map)
-          for (final e in received.entries) '${e.key}': '${e.value}',
-      });
-  }
 
   // 💡 入金を口座残高へ加算する（手入力・通知どちらも共通）。
   //   残高の編集日時も更新するので、この入金が予想残高で二重計上されない。
@@ -1962,7 +1968,7 @@ class AppState extends ChangeNotifier {
 
   // ════════════ 口座からの引き落とし ════════════
   // 反映済み/スキップ済みの引き落としID（同じものを何度も聞かない）
-  final Set<String> handledDrawIds = {};
+  Set<String> get handledDrawIds => _h.handledDrawIds;
 
   // 💡 ホームに出す「今日・直近の予定」（シフトと予定をまとめて時刻順）。
   //   終わったものは出さない。終日の予定はその日の先頭に置く。
@@ -2082,38 +2088,7 @@ class AppState extends ChangeNotifier {
   // 💡 Phase 4-3: 予想・確認待ち・支出・収入・請求の計算は lib/domain の純粋な計算のクラスにある。
   //   AppState は呼ぶたびに今の値で家計データの見え方（HouseholdData）を作り、計算に渡すだけ。
   //   ⚠️ 計算の規則を変えるときは lib/domain の側を変える（ここに計算を書き足さない）。
-  HouseholdData _householdData() => HouseholdData(
-        shifts: shifts,
-        workplaces: workplaces,
-        cardPaymentDays: cardPaymentDays,
-        cardClosingDays: cardClosingDays,
-        payments: payments,
-        installments: installments,
-        subscriptions: subscriptions,
-        loans: loans,
-        plannedExpenses: plannedExpenses,
-        paidPlannedExpenseKeys: paidPlannedExpenseKeys,
-        withdrawals: withdrawals,
-        currentBalance: currentBalance,
-        balanceUpdatedAt: balanceUpdatedAt,
-        balanceEnteredAt: balanceEnteredAt,
-        foldedDebitKeys: foldedDebitKeys,
-        cardAliases: cardAliases,
-        bankBillMonths: bankBillMonths,
-        plannedIncomes: plannedIncomes,
-        receivedPlannedKeys: receivedPlannedKeys,
-        paidSalaryKeys: paidSalaryKeys,
-        salaryPaidThroughMonth: salaryPaidThroughMonth,
-        pendingDeposits: pendingDeposits,
-        paypayTransfers: paypayTransfers,
-        receivedTransfers: receivedTransfers,
-        handledDrawIds: handledDrawIds,
-        budgets: budgets,
-        goalAmount: goalAmount,
-        goalDate: goalDate,
-        actualSalaries: actualSalaries,
-        actualSalariesByWp: actualSalariesByWp,
-      );
+  HouseholdData _householdData() => _h.view();
 
   HouseholdCalc get _calc => HouseholdCalc(_householdData(), clockNow());
 
@@ -2282,7 +2257,7 @@ class AppState extends ChangeNotifier {
   static String? _plannedKeyOfDrawId(String drawId) => plannedKeyOfDrawId(drawId);
 
   // ───── 予算（カテゴリ別の月上限。カテゴリ名＝支出内訳のラベル）─────
-  final Map<String, int> budgets = {};
+  Map<String, int> get budgets => _h.budgets;
   void setBudget(String category, int amount) {
     _ensureEditable();
     if (amount <= 0) {
@@ -2295,8 +2270,10 @@ class AppState extends ChangeNotifier {
   }
 
   // ───── 目標貯金（目標額＋目標年月）─────
-  int goalAmount = 0; // 0 = 未設定
-  DateTime? goalDate; // 目標年月（その月末までに達成したい）
+  int get goalAmount => _h.goalAmount; // 0 = 未設定
+  set goalAmount(int v) => _h.goalAmount = v;
+  DateTime? get goalDate => _h.goalDate; // 目標年月（その月末までに達成したい）
+  set goalDate(DateTime? v) => _h.goalDate = v;
   void setGoal(int amount, DateTime? date) {
     _ensureEditable();
     goalAmount = amount;
@@ -2307,9 +2284,9 @@ class AppState extends ChangeNotifier {
 
   // ───── 実給料（手入力）─────
   // 旧: 月合計（yyyy-MM → 金額）。後方互換のため残す。
-  final Map<String, int> actualSalaries = {};
+  Map<String, int> get actualSalaries => _h.actualSalaries;
   // 新: 勤務先別（"yyyy-MM|wpKey" → 金額）。#3
-  final Map<String, int> actualSalariesByWp = {};
+  Map<String, int> get actualSalariesByWp => _h.actualSalariesByWp;
 
   void setActualSalaryOfWorkplace(DateTime month, String wpKey, int? amount) {
     _ensureEditable();
@@ -2544,55 +2521,7 @@ class AppState extends ChangeNotifier {
     final map = {
       'version': 1,
       'exportedAt': clockNow().toIso8601String(),
-      'shifts': shifts.map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList())),
-      'workplaces': workplaces.map((e) => e.toJson()).toList(),
-      'actualSalaries': actualSalaries,
-      'actualSalariesByWp': actualSalariesByWp,
-      'balanceUpdatedAt': balanceUpdatedAt?.toIso8601String(),
-      'balanceEnteredAt': balanceEnteredAt?.toIso8601String(),
-      'paymentNotes': paymentNotes,
-      'amazonCardOverrides': amazonCardOverrides,
-      'cardAliases': cardAliases,
-      'bankBillMonths': bankBillMonths,
-      // 💡 カレンダーのイベントIDは同じGoogleアカウントで共通。別の端末で同じ給料日を
-      //   二重に作らないよう、同期データにも入れる。
-      'specialCalendarIds': specialCalendarIds,
-      'specialCalendarSigs': specialCalendarSigs,
-      'cardPaymentDays': cardPaymentDays,
-      'cardClosingDays': cardClosingDays,
-      'cardIcons': cardIcons,
-      'events': events.map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList())),
-      'todos': todos.map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList())),
-      'payments': payments.map((e) => e.toJson()).toList(),
-      'installments': installments.map((e) => e.toJson()).toList(),
-      'subscriptions': subscriptions.map((e) => e.toJson()).toList(),
-      'loans': loans.map((e) => e.toJson()).toList(),
-      'plannedExpenses': plannedExpenses.map((e) => e.toJson()).toList(),
-      'paidPlannedExpenseKeys': paidPlannedExpenseKeys.toList(),
-      'withdrawals': withdrawals.map((e) => e.toJson()).toList(),
-      'currentBalance': currentBalance,
-      'walletCash': walletCash,
-      'pendingDeposits': pendingDeposits.map((e) => e.toJson()).toList(),
-      'paypayTransfers': paypayTransfers.map((e) => e.toJson()).toList(),
-      'receivedTransfers': receivedTransfers,
-      'handledDepositIds': handledDepositIds.toList(),
-      'handledDrawIds': handledDrawIds.toList(),
-      'balanceHistory': balanceHistory.map((e) => e.toJson()).toList(),
-      'paidSalaryKeys': paidSalaryKeys.toList(),
-      'plannedIncomes': plannedIncomes.map((e) => e.toJson()).toList(),
-      'receivedPlannedKeys': receivedPlannedKeys.toList(),
-      'salaryPaidThroughMonth': salaryPaidThroughMonth?.toIso8601String(),
-      'cardInterestRates': cardInterestRates,
-      'convertedPaymentKeys': convertedPaymentKeys.toList(),
-      'foldedDebitKeys': foldedDebitKeys.toList(),
-      'convertedSourceIds': convertedSourceIds.toList(),
-      'trashedPayments': trashedPayments.map((e) => e.toJson()).toList(),
-      'deletedSourceIds': deletedSourceIds.toList(),
-      'deletedDupKeys': deletedDupKeys.toList(),
-      'gmailFirstSyncDone': gmailFirstSyncDone,
-      'goalAmount': goalAmount,
-      'goalDate': goalDate?.toIso8601String(),
-      'budgets': budgets,
+      ...HouseholdCodec.toExport(_h),
     };
     return const JsonEncoder.withIndent('  ').convert(map);
   }
@@ -2981,160 +2910,16 @@ class AppState extends ChangeNotifier {
   // [repair]: 取り込んだ後に自己修復するか。⚠️ 失敗時の巻き戻しでは修復しない（元の状態にそのまま戻す）
   void _importJson(String text, {bool repair = true}) {
     final map = jsonDecode(text) as Map<String, dynamic>;
-
-    shifts.clear();
-    (map['shifts'] as Map?)?.forEach((k, v) =>
-        shifts[k] = (v as List).map((e) => ShiftData.fromJson(e)).toList());
-
-    workplaces
-      ..clear()
-      ..addAll((map['workplaces'] as List? ?? []).map((e) => Workplace.fromJson(e)));
-
-    actualSalaries.clear();
-    (map['actualSalaries'] as Map?)?.forEach((k, v) {
-      if (v is int) actualSalaries[k] = v;
-    });
-    actualSalariesByWp.clear();
-    (map['actualSalariesByWp'] as Map?)?.forEach((k, v) {
-      if (v is int) actualSalariesByWp[k] = v;
-    });
-    final buaStr = map['balanceUpdatedAt'] as String?;
-    balanceUpdatedAt = (buaStr != null && buaStr.isNotEmpty) ? DateTime.tryParse(buaStr) : null;
-    // 💡 旧版の書き出しには無い → null（含まれているか判断できない＝利用者に聞く）
-    final beaStr = map['balanceEnteredAt'] as String?;
-    balanceEnteredAt = (beaStr != null && beaStr.isNotEmpty) ? DateTime.tryParse(beaStr) : null;
-    paymentNotes.clear();
-    (map['paymentNotes'] as Map?)?.forEach((k, v) {
-      if (v is String) paymentNotes['$k'] = v;
-    });
-    amazonCardOverrides.clear();
-    (map['amazonCardOverrides'] as Map?)?.forEach((k, v) {
-      if (v is String) amazonCardOverrides['$k'] = v;
-    });
-    cardAliases.clear();
-    (map['cardAliases'] as Map?)?.forEach((k, v) {
-      if (v is String) cardAliases['$k'] = v;
-    });
-    bankBillMonths.clear();
-    (map['bankBillMonths'] as Map?)?.forEach((k, v) {
-      if (v is String) bankBillMonths['$k'] = v;
-    });
-    specialCalendarIds.clear();
-    (map['specialCalendarIds'] as Map?)?.forEach((k, v) {
-      if (v is String) specialCalendarIds['$k'] = v;
-    });
-    specialCalendarSigs.clear();
-    (map['specialCalendarSigs'] as Map?)?.forEach((k, v) {
-      if (v is String) specialCalendarSigs['$k'] = v;
-    });
-    // 💡 マージだと、別端末で削除したカードが取り込みのたびに復活する。置き換える。
-    final cpd = map['cardPaymentDays'] as Map?;
-    if (cpd != null) {
-      cardPaymentDays.clear();
-      cpd.forEach((k, v) {
-        if (v is int) cardPaymentDays['$k'] = v;
-      });
-    }
-    cardClosingDays.clear();
-    (map['cardClosingDays'] as Map?)?.forEach((k, v) {
-      if (v is int) cardClosingDays[k] = v;
-    });
-    cardIcons.clear();
-    (map['cardIcons'] as Map?)?.forEach((k, v) {
-      if (v is String && v.isNotEmpty) cardIcons['$k'] = v;
-    });
-
-    events.clear();
-    (map['events'] as Map?)?.forEach((k, v) =>
-        events[k] = (v as List).map((e) => EventData.fromJson(e)).toList());
-
-    todos.clear();
-    (map['todos'] as Map?)?.forEach((k, v) =>
-        todos[k] = (v as List).map((e) => TodoData.fromJson(e)).toList());
-
-    payments = (map['payments'] as List? ?? []).map((e) => Payment.fromJson(e)).toList();
-    installments =
-        (map['installments'] as List? ?? []).map((e) => Installment.fromJson(e)).toList();
-    subscriptions =
-        (map['subscriptions'] as List? ?? []).map((e) => Subscription.fromJson(e)).toList();
-    loans = (map['loans'] as List? ?? []).map((e) => Loan.fromJson(e)).toList();
-    plannedExpenses = (map['plannedExpenses'] as List? ?? [])
-        .map((e) => PlannedExpense.fromJson(e))
-        .toList();
-    paidPlannedExpenseKeys
-      ..clear()
-      ..addAll((map['paidPlannedExpenseKeys'] as List? ?? []).map((e) => '$e'));
-    withdrawals =
-        (map['withdrawals'] as List? ?? []).map((e) => Withdrawal.fromJson(e)).toList();
-
-    currentBalance = map['currentBalance'] ?? currentBalance;
-    walletCash = map['walletCash'] ?? walletCash;
-    pendingDeposits = (map['pendingDeposits'] as List? ?? [])
-        .map((e) => DepositNotice.fromJson(e))
-        .toList();
-    _loadTransfers(map['paypayTransfers'], map['receivedTransfers']);
-    handledDepositIds
-      ..clear()
-      ..addAll((map['handledDepositIds'] as List? ?? []).map((e) => e.toString()));
-    handledDrawIds
-      ..clear()
-      ..addAll((map['handledDrawIds'] as List? ?? []).map((e) => e.toString()));
-    balanceHistory = (map['balanceHistory'] as List? ?? [])
-        .map((e) => BalanceEntry.fromJson(e))
-        .toList();
-    paidSalaryKeys
-      ..clear()
-      ..addAll((map['paidSalaryKeys'] as List? ?? []).map((e) => e.toString()));
-    plannedIncomes = (map['plannedIncomes'] as List? ?? [])
-        .map((e) => PlannedIncome.fromJson(e))
-        .toList();
-    receivedPlannedKeys
-      ..clear()
-      ..addAll((map['receivedPlannedKeys'] as List? ?? []).map((e) => e.toString()));
-    final sptStr = map['salaryPaidThroughMonth'] as String?;
-    salaryPaidThroughMonth =
-        (sptStr != null && sptStr.isNotEmpty) ? DateTime.tryParse(sptStr) : null;
-
-    cardInterestRates.clear();
-    (map['cardInterestRates'] as Map?)?.forEach((k, v) {
-      cardInterestRates[k] = (v as num).toDouble();
-    });
-
-    convertedPaymentKeys
-      ..clear()
-      ..addAll((map['convertedPaymentKeys'] as List? ?? []).map((e) => e.toString()));
-    foldedDebitKeys
-      ..clear()
-      ..addAll((map['foldedDebitKeys'] as List? ?? []).map((e) => e.toString()));
-    convertedSourceIds
-      ..clear()
-      ..addAll((map['convertedSourceIds'] as List? ?? []).map((e) => e.toString()));
-
-    trashedPayments =
-        (map['trashedPayments'] as List? ?? []).map((e) => Payment.fromJson(e)).toList();
-    deletedSourceIds
-      ..clear()
-      ..addAll((map['deletedSourceIds'] as List? ?? []).map((e) => e.toString()));
-    deletedDupKeys
-      ..clear()
-      ..addAll((map['deletedDupKeys'] as List? ?? []).map((e) => e.toString()));
-
-    gmailFirstSyncDone = map['gmailFirstSyncDone'] ?? gmailFirstSyncDone;
-    goalAmount = map['goalAmount'] ?? 0;
-    final gd = map['goalDate'] as String?;
-    goalDate = (gd != null && gd.isNotEmpty) ? DateTime.tryParse(gd) : null;
-
-    budgets.clear();
-    (map['budgets'] as Map?)?.forEach((k, v) {
-      if (v is int) budgets[k] = v;
-    });
+    // 💡 置き換え（マージしない）。中身は HouseholdCodec.readExport（lib/domain/household/household_codec.dart）
+    HouseholdCodec.readExport(_h, map);
+    _store.bumpRevision();
     if (repair) repairData(); // 起動時と同じ自己修復（B8）。保存は importJson がまとめて行う
   }
 
   // ════════════════ 保存・読込 ════════════════
   // 💡 保存は「全部そろったときだけ有効」にする（一時保存 → 全キー → 一時保存を消す）。
   //   仕組みは HouseholdStore（lib/data/stores/persistence_engine.dart・startup_recovery.dart）。
-  //   ここは保存する値を作り（_persistedValues）、読み込んだ値を家計データに入れる。
+  //   保存する値・読み方は HouseholdCodec。ここは端末ごとの設定の読込と、読込・取り込みの手順（いつ保存するか）を持つ。
   static const String kPendingWriteKey = PersistenceEngine.kPendingWriteKey;
   static const String kRestorePointKey = PersistenceEngine.kRestorePointKey;
 
@@ -3153,10 +2938,10 @@ class AppState extends ChangeNotifier {
   /// 保存データが整っていない可能性がある間は、正常なコピー（ドライブ・バックアップ）を上書きしない
   bool get uploadsBlocked => _store.uploadsBlocked;
 
-  // 保存する全キーと値（この瞬間の状態）。キー・型は以前の saveData と同じ。
+  // 保存する全キーと値（この瞬間の状態。HouseholdCodec.toStorage）。キー・型は以前の saveData と同じ。
   // 💡 廃止した機能（メールから予定を探す。2026-12 に削除）の保存キー。
   //   読まない・書かない・書き出さない・消さない（設計 §13 Q5）。端末に残っている値はそのまま残る。
-  //   ⚠️ _persistedValues に戻さないこと（戻すと空の値で上書きされる）。登録済みの予定・シフトは saved_events・saved_shifts にあり、
+  //   ⚠️ 保存する値（HouseholdCodec.toStorage）に戻さないこと（戻すと空の値で上書きされる）。登録済みの予定・シフトは saved_events・saved_shifts にあり、
   //     提案への参照を持たないので影響しない。test/retired_mail_schedule_test.dart で固定。
   static const List<String> kRetiredKeys = [
     'saved_schedule_suggestions',
@@ -3165,59 +2950,8 @@ class AppState extends ChangeNotifier {
     'local_mail_schedule_scan_at',
   ];
 
-  Map<String, Object> _persistedValues({required bool includeUpdatedAt}) => {
-        if (includeUpdatedAt && dataUpdatedAt != null)
-          'saved_data_updated_at': dataUpdatedAt!.toIso8601String(),
-      'saved_shifts': jsonEncode(shifts),
-      'saved_payment_notes': jsonEncode(paymentNotes),
-      'saved_amazon_overrides': jsonEncode(amazonCardOverrides),
-      'saved_card_aliases': jsonEncode(cardAliases),
-      'saved_bank_bill_months': jsonEncode(bankBillMonths),
-      'saved_special_calendar_ids': jsonEncode(specialCalendarIds),
-      'saved_special_calendar_sigs': jsonEncode(specialCalendarSigs),
-      'saved_actual_salaries': jsonEncode(actualSalaries),
-      'saved_actual_salaries_by_wp': jsonEncode(actualSalariesByWp),
-      'saved_balance_updated_at': balanceUpdatedAt?.toIso8601String() ?? '',
-      'saved_balance_entered_at': balanceEnteredAt?.toIso8601String() ?? '',
-      'saved_goal_amount': goalAmount,
-      'saved_goal_date': goalDate?.toIso8601String() ?? '',
-      'saved_budgets': jsonEncode(budgets),
-      'saved_workplaces': jsonEncode(workplaces.map((e) => e.toJson()).toList()),
-      'saved_events': jsonEncode(events),
-      'saved_todos': jsonEncode(todos.map( (k, v) => MapEntry(k, v.map((t) => t.toJson()).toList()))),
-      'saved_payments': jsonEncode(payments.map((e) => e.toJson()).toList()),
-      'saved_installments': jsonEncode(installments.map((e) => e.toJson()).toList()),
-      'saved_subscriptions': jsonEncode(subscriptions.map((e) => e.toJson()).toList()),
-      'saved_loans': jsonEncode(loans.map((e) => e.toJson()).toList()),
-      'saved_planned_expenses': jsonEncode(plannedExpenses.map((e) => e.toJson()).toList()),
-      'saved_paid_planned_expenses': paidPlannedExpenseKeys.toList(),
-      'saved_withdrawals': jsonEncode(withdrawals.map((e) => e.toJson()).toList()),
-      'saved_balance': currentBalance,
-      'saved_wallet_cash': walletCash,
-      'saved_pending_deposits': jsonEncode(pendingDeposits.map((e) => e.toJson()).toList()),
-      'saved_handled_deposit_ids': handledDepositIds.toList(),
-      'saved_paypay_transfers': jsonEncode(paypayTransfers.map((e) => e.toJson()).toList()),
-      'saved_received_transfers': jsonEncode(receivedTransfers),
-      'saved_handled_draw_ids': handledDrawIds.toList(),
-      'saved_balance_history': jsonEncode(balanceHistory.map((e) => e.toJson()).toList()),
-      'saved_paid_salary_keys': paidSalaryKeys.toList(),
-      'saved_planned_incomes': jsonEncode(plannedIncomes.map((e) => e.toJson()).toList()),
-      'saved_received_planned_keys': receivedPlannedKeys.toList(),
-      'saved_salary_paid_through': salaryPaidThroughMonth?.toIso8601String() ?? '',
-      'saved_card_rates': jsonEncode(cardInterestRates),
-      'saved_converted_keys': convertedPaymentKeys.toList(),
-      'saved_folded_debit_keys': foldedDebitKeys.toList(),
-      'saved_converted_source_ids': convertedSourceIds.toList(),
-      'saved_trashed_payments': jsonEncode(trashedPayments.map((e) => e.toJson()).toList()),
-      'saved_deleted_source_ids': deletedSourceIds.toList(),
-      'saved_deleted_dup_keys': deletedDupKeys.toList(),
-      'saved_calendar_autosync': calendarAutoSync,
-      'saved_first_sync': gmailFirstSyncDone,
-        // ⚠️ カードの引落日・締め日も毎回書く（B1）。空でもキーを書く（無いと初回起動とみなされる）
-        'saved_card_payment_days': jsonEncode(cardPaymentDays),
-        'saved_card_closing_days': jsonEncode(cardClosingDays),
-        'saved_card_icons': jsonEncode(cardIcons),
-      };
+  Map<String, Object> _persistedValues({required bool includeUpdatedAt}) =>
+      _store.persistedValues(includeUpdatedAt: includeUpdatedAt);
 
   // 💡 変更時刻・同期の基準時刻は、時計が同じ値を返しても必ず増える値にする（HouseholdStore.issueStamp）。
   //   ⚠️ 取り込みを始めた時刻と、その後の編集の時刻が同じだと、編集が「同期済み」に紛れる（GPT 実装レビュー P1）。
@@ -3238,13 +2972,10 @@ class AppState extends ChangeNotifier {
       f.catchError((_) {});
       return f;
     }
-    if (markModified) dataUpdatedAt = issueStamp();
-    final f = _store.write(_persistedValues(includeUpdatedAt: markModified));
+    // 💡 変更時刻を進め、リビジョンを上げて保存の列に並べる（HouseholdStore.commit）。
     // ⚠️ 呼び出し側の多くは待たない。失敗は storageIssue で画面に出すので、未処理の例外にしない
     //   （待っている呼び出し側には、そのまま例外が届く）。
-    f.catchError((_) {});
-    f.then((_) => _maybeAutoBackup(), onError: (_) {});
-    return f;
+    return _store.commit(markModified: markModified); // 成功したら自動バックアップを予約（afterCommitSucceeded）
   }
 
   /// 保存をやり直す（保存に失敗・回復待ちのとき、画面のボタンから）。成功したら true。
@@ -3299,150 +3030,10 @@ class AppState extends ChangeNotifier {
     var firstWrite = false; // 初回の既定のカード・一度きりの移行（変更時刻は変えずに保存する）
     var salaryMigration = false;
 
-    final shiftsStr = pv.getString('saved_shifts');
-    if (shiftsStr != null) {
-      (jsonDecode(shiftsStr) as Map<String, dynamic>).forEach((k, v) {
-        shifts[k] = (v as List).map((e) => ShiftData.fromJson(e)).toList();
-      });
-    }
-
-    final actualSalStr = pv.getString('saved_actual_salaries');
-    if (actualSalStr != null) {
-      (jsonDecode(actualSalStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is int) actualSalaries[k] = v;
-      });
-    }
-    final actualSalWpStr = pv.getString('saved_actual_salaries_by_wp');
-    if (actualSalWpStr != null) {
-      (jsonDecode(actualSalWpStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is int) actualSalariesByWp[k] = v;
-      });
-    }
-    final buaStr = pv.getString('saved_balance_updated_at');
-    balanceUpdatedAt = (buaStr != null && buaStr.isNotEmpty) ? DateTime.tryParse(buaStr) : null;
-    final beaStr = pv.getString('saved_balance_entered_at');
-    balanceEnteredAt = (beaStr != null && beaStr.isNotEmpty) ? DateTime.tryParse(beaStr) : null;
-    goalAmount = pv.getInt('saved_goal_amount') ?? 0;
-    final goalStr = pv.getString('saved_goal_date');
-    goalDate = (goalStr != null && goalStr.isNotEmpty) ? DateTime.tryParse(goalStr) : null;
-    final budgetsStr = pv.getString('saved_budgets');
-    if (budgetsStr != null) {
-      (jsonDecode(budgetsStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is int) budgets[k] = v;
-      });
-    }
-
-    final workplacesStr = pv.getString('saved_workplaces');
-    if (workplacesStr != null) {
-      workplaces
-        ..clear()
-        ..addAll((jsonDecode(workplacesStr) as List)
-            .map((e) => Workplace.fromJson(e)));
-    }
-
-    final eventsStr = pv.getString('saved_events');
-    if (eventsStr != null) {
-      (jsonDecode(eventsStr) as Map<String, dynamic>).forEach((k, v) {
-        events[k] = (v as List).map((e) => EventData.fromJson(e)).toList();
-      });
-    }
-
-    final todosStr = pv.getString('saved_todos');
-    if (todosStr != null) {
-      (jsonDecode(todosStr) as Map<String, dynamic>).forEach((k, v) {
-        todos[k] = (v as List).map((e) => TodoData.fromJson(e)).toList();
-      });
-    }
-
-    final paymentsStr = pv.getString('saved_payments');
-    if (paymentsStr != null) {
-      payments = (jsonDecode(paymentsStr) as List)
-          .map((e) => Payment.fromJson(e))
-          .toList();
-      // 旧データの重複IDを振り直し（Keyの衝突・巻き込み削除を防ぐ）
-      final seen = <String>{};
-      var dedupped = false;
-      for (final p in payments) {
-        if (!seen.add(p.id)) {
-          p.id = _id();
-          dedupped = true;
-        }
-      }
-      if (dedupped) repaired = true;
-    }
-
-    final installStr = pv.getString('saved_installments');
-    if (installStr != null) {
-      installments = (jsonDecode(installStr) as List)
-          .map((e) => Installment.fromJson(e))
-          .toList();
-    }
-
-    final subsStr = pv.getString('saved_subscriptions');
-    if (subsStr != null) {
-      subscriptions = (jsonDecode(subsStr) as List)
-          .map((e) => Subscription.fromJson(e))
-          .toList();
-    }
-
-    final loanStr = pv.getString('saved_loans');
-    if (loanStr != null) {
-      loans = (jsonDecode(loanStr) as List).map((e) => Loan.fromJson(e)).toList();
-    }
-
-    final peStr = pv.getString('saved_planned_expenses');
-    if (peStr != null) {
-      plannedExpenses = (jsonDecode(peStr) as List)
-          .map((e) => PlannedExpense.fromJson(e))
-          .toList();
-    }
-    paidPlannedExpenseKeys
-      ..clear()
-      ..addAll(pv.getStringList('saved_paid_planned_expenses') ?? []);
-
-    final wdStr = pv.getString('saved_withdrawals');
-    if (wdStr != null) {
-      withdrawals = (jsonDecode(wdStr) as List)
-          .map((e) => Withdrawal.fromJson(e))
-          .toList();
-    }
-
-    currentBalance = pv.getInt('saved_balance') ?? 0;
-    walletCash = pv.getInt('saved_wallet_cash') ?? 0;
-    final ptStr = pv.getString('saved_paypay_transfers');
-    final rtStr = pv.getString('saved_received_transfers');
-    _loadTransfers(ptStr == null ? null : jsonDecode(ptStr),
-        rtStr == null ? null : jsonDecode(rtStr));
-    final pdStr = pv.getString('saved_pending_deposits');
-    if (pdStr != null) {
-      pendingDeposits =
-          (jsonDecode(pdStr) as List).map((e) => DepositNotice.fromJson(e)).toList();
-    }
-    handledDepositIds
-      ..clear()
-      ..addAll(pv.getStringList('saved_handled_deposit_ids') ?? const []);
-    handledDrawIds
-      ..clear()
-      ..addAll(pv.getStringList('saved_handled_draw_ids') ?? const []);
-    final histStr = pv.getString('saved_balance_history');
-    if (histStr != null) {
-      balanceHistory =
-          (jsonDecode(histStr) as List).map((e) => BalanceEntry.fromJson(e)).toList();
-    }
-    paidSalaryKeys
-      ..clear()
-      ..addAll(pv.getStringList('saved_paid_salary_keys') ?? const []);
-    final planStr = pv.getString('saved_planned_incomes');
-    if (planStr != null) {
-      plannedIncomes =
-          (jsonDecode(planStr) as List).map((e) => PlannedIncome.fromJson(e)).toList();
-    }
-    receivedPlannedKeys
-      ..clear()
-      ..addAll(pv.getStringList('saved_received_planned_keys') ?? const []);
-    final sptStr = pv.getString('saved_salary_paid_through');
-    salaryPaidThroughMonth =
-        (sptStr != null && sptStr.isNotEmpty) ? DateTime.tryParse(sptStr) : null;
+    // 💡 家計データ（HouseholdCodec.readStorage）。ここでは保存しない（直したこと・初回の書き込みは印だけ）
+    final report = HouseholdCodec.readStorage(_h, pv, newId: _id);
+    if (report.reassignedIds) repaired = true; // 旧データの重複した明細の ID を振り直した
+    if (report.seededCards) firstWrite = true; // 初回起動: 既定のカードを書き込んだ
     // 💡 一度だけの移行: 2026年8月までの給料は受け取り済みとして扱う
     //   （既存ユーザーは8月分まで入金済みのため、9月分から選択肢に出す）
     //   ⚠️ 家計のキーは保存の列で書く（以前は直接書いていて、一時保存を飛ばしていた）。済み印は保存が成功してから書く
@@ -3452,34 +3043,7 @@ class AppState extends ChangeNotifier {
       salaryMigration = true;
     }
 
-    final ratesStr = pv.getString('saved_card_rates');
-    if (ratesStr != null) {
-      (jsonDecode(ratesStr) as Map<String, dynamic>).forEach((k, v) {
-        cardInterestRates[k] = (v as num).toDouble();
-      });
-    }
-    convertedPaymentKeys
-      ..clear()
-      ..addAll(pv.getStringList('saved_converted_keys') ?? const []);
-    foldedDebitKeys
-      ..clear()
-      ..addAll(pv.getStringList('saved_folded_debit_keys') ?? const []);
-    convertedSourceIds
-      ..clear()
-      ..addAll(pv.getStringList('saved_converted_source_ids') ?? const []);
-
-    final trashStr = pv.getString('saved_trashed_payments');
-    if (trashStr != null) {
-      trashedPayments =
-          (jsonDecode(trashStr) as List).map((e) => Payment.fromJson(e)).toList();
-    }
-    deletedSourceIds
-      ..clear()
-      ..addAll(pv.getStringList('saved_deleted_source_ids') ?? const []);
-    deletedDupKeys
-      ..clear()
-      ..addAll(pv.getStringList('saved_deleted_dup_keys') ?? const []);
-    calendarAutoSync = pv.getBool('saved_calendar_autosync') ?? false;
+    // ── 端末ごとの設定（家計データではない。書き出し・ドライブ同期に入らない） ──
     final reminderIdx = pv.getInt('saved_shift_reminder');
     shiftReminder = reminderIdx != null &&
             reminderIdx >= 0 &&
@@ -3491,70 +3055,8 @@ class AppState extends ChangeNotifier {
     showMonthAfterNext = pv.getBool('saved_show_month_after_next') ?? true;
     showWalletCash = pv.getBool('saved_show_wallet_cash') ?? true;
     backgroundTheme = pv.getString('saved_background_theme') ?? 'pink';
-    final cpdStr = pv.getString('saved_card_payment_days');
-    if (cpdStr == null) {
-      // 初回起動：種をデータとして書き込む（以後はここを通らない）。⚠️ 保存の列で書く（読み終えてから）
-      cardPaymentDays = Map<String, int>.from(kSeedCardPaymentDays);
-      firstWrite = true;
-    } else {
-      // 保存済みの内容で「置き換える」。消したカードが復活しないように。
-      cardPaymentDays
-        ..clear()
-        ..addAll({
-          for (final e in (jsonDecode(cpdStr) as Map<String, dynamic>).entries)
-            if (e.value is int) e.key: e.value as int
-        });
-    }
-    final bbmStr = pv.getString('saved_bank_bill_months');
-    if (bbmStr != null) {
-      (jsonDecode(bbmStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String) bankBillMonths[k] = v;
-      });
-    }
-    final caStr = pv.getString('saved_card_aliases');
-    if (caStr != null) {
-      (jsonDecode(caStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String) cardAliases[k] = v;
-      });
-    }
-    for (final (key, target) in [
-      ('saved_special_calendar_ids', specialCalendarIds),
-      ('saved_special_calendar_sigs', specialCalendarSigs),
-    ]) {
-      final s = pv.getString(key);
-      if (s == null) continue;
-      (jsonDecode(s) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String) target[k] = v;
-      });
-    }
-    final aoStr = pv.getString('saved_amazon_overrides');
-    if (aoStr != null) {
-      (jsonDecode(aoStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String) amazonCardOverrides[k] = v;
-      });
-    }
-    final pnStr = pv.getString('saved_payment_notes');
-    if (pnStr != null) {
-      (jsonDecode(pnStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String) paymentNotes[k] = v;
-      });
-    }
-    final iconStr = pv.getString('saved_card_icons');
-    if (iconStr != null) {
-      (jsonDecode(iconStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String && v.isNotEmpty) cardIcons[k] = v;
-      });
-    }
-    final ccdStr = pv.getString('saved_card_closing_days');
-    if (ccdStr != null) {
-      (jsonDecode(ccdStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is int) cardClosingDays[k] = v;
-      });
-    }
     final lbaStr = pv.getString('saved_last_backup_at');
     if (lbaStr != null && lbaStr.isNotEmpty) lastAutoBackupAt = DateTime.tryParse(lbaStr);
-
-    gmailFirstSyncDone = pv.getBool('saved_first_sync') ?? false;
 
     driveSyncEnabled = pv.getBool('saved_drive_sync_enabled') ?? false;
     requireGoogleLogin = pv.getBool('saved_require_google_login') ?? false;
@@ -3563,9 +3065,9 @@ class AppState extends ChangeNotifier {
       return (s == null || s.isEmpty) ? null : DateTime.tryParse(s);
     }
 
-    dataUpdatedAt = readAt('saved_data_updated_at');
     driveSyncedAt = readAt('saved_drive_synced_at');
     driveKnownRemoteAt = readAt('saved_drive_remote_at');
+    _store.bumpRevision();
 
     if (repairData()) repaired = true;
     // 💡 IDの無い旧シフトに採番したIDを保存する（次の起動で別のIDにならないように）

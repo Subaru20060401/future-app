@@ -1,8 +1,7 @@
 // 💡 家計データの読み取り専用の見え方（設計 §4.1）。計算（lib/domain の各計算）はこれだけを読む。
 //   ・コレクションは変更できない包み（Unmodifiable*View）で渡す。計算の中から家計データを書き換えられない
-//   ・数値・日時は作った時点の値。AppState は計算を呼ぶたびに今の値で作り直す（Phase 4-3）
-//   ⚠️ 中の 1 件ずつ（Payment など）はまだ変更できるクラス。不変にするのは Phase 4-7（copyWith）。
-//     Phase 4-4 で保存の正本（HouseholdStore）が持つスナップショットにする。
+//   ・数値・日時は作った時点の値。正本（HouseholdState。Phase 4-6a）の view() で、計算を呼ぶたびに今の値で作り直す（Phase 4-3）
+//   ⚠️ 中の 1 件ずつ（Payment など）はまだ変更できるクラス。不変にするかは Phase 4-7 で決める。
 import 'dart:collection';
 
 import '../models/models.dart';

@@ -19,7 +19,7 @@
 | 1 設計・状態管理の選定・移行計画 | **済み**（GPT レビュー第 1 回を反映） | `docs/architecture-plan.md`・`design-system.md`・`testing-strategy.md`・`review-handoff.md` |
 | 2 テストと CI | **済み**（2026-12-18） | 時計の固定・画面の今日・PR の CI・依存の向きと自動検査 |
 | 3 メールから予定の削除 | **済み**（2026-12-18） | データは残し、読み書き・書き出しの対象外（Q5） |
-| 4 データ・Domain・保存・同期の整理 | 進行中（4-1〜4-5 済み） | 下の「Phase 4 の進め方」 |
+| 4 データ・Domain・保存・同期の整理 | 進行中（4-1〜4-5・4-6a 済み） | 下の「Phase 4 の進め方」 |
 | 5 全機能の MVVM 化 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 6 自動更新・同期 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 7 新機能 | 未着手 | |
@@ -106,7 +106,13 @@
 | 4-3 | `HouseholdData`（家計データの読み取り専用の見え方）と計算の移動: 予想・確認待ち・支出・給料・請求の計算を `lib/domain` の純粋な関数へ移し、AppState はそれを呼ぶだけにする | **済み** |
 | 4-4 | `HouseholdStore`（`lib/data/stores`）: 保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・自己修復を移す（全量保存のまま。§15 S1）。読込の途中の直接書き込み 2 つ（Phase 2 の既知の例外）もここで保存の列に寄せる | **済み** |
 | 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | **済み** |
-| 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする | 未着手 |
+| 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする。下の 4-6a〜4-6f に分けて進める | 進行中 |
+| 4-6a | 家計データの正本を Store へ: 全項目を `HouseholdState`（domain）に、保存・読込・書き出し・取り込みの形を `HouseholdCodec` に。Store が正本・`revision`・`transact` を持つ。AppState の項目は同じ名前の転送にする | **済み** |
+| 4-6b | Repository の枠（抽象・実装・結線・依存の検査）と、シフト・勤務先・予定・やること | 未着手 |
+| 4-6c | カード・明細（ゴミ箱・墓石・メモ・Amazon の付け替え・別名・請求の月・引落日・締め日・アイコン・金利） | 未着手 |
+| 4-6d | 分割・定期・ローン・予定支出 | 未着手 |
+| 4-6e | 残高・入出金・確認待ち（`applyDraw`・`skipDraw` の二重に引かない判定）・給料・予定入金・PayPay・予算・目標 | 未着手 |
+| 4-6f | Gmail の作り直し（`reconcilePayments`）の照合を `domain/gmail` へ、反映をカードの Repository へ。シフトの CSV 取り込み | 未着手 |
 | 4-7 | 不変のモデル: フィールドを final にして `copyWith`。Store の取引でスナップショットを置き換え、変わったときだけリビジョンを上げる | 未着手 |
 | 4-8 | 仕上げ: AppState が委譲だけになっていることを確かめる（行数・責務）。文書の更新 | 未着手 |
 
@@ -266,6 +272,37 @@
   - 検証: `flutter test` 766 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・解析の警告 0（info 84 のまま）・Web ビルド成功
     （`main.dart.js` 6,257,073 バイト）
 
+### 4-6 の記録
+- **進め方の判断（2026-12-18）**: 設計の 4-6（Repository）は Store の取引（`transact`）を使う前提だが、`transact` と家計データの正本は
+  4-7 の予定だった。Repository が書き換える先が無いので、**正本と `transact`・`revision` を先に作る（4-6a）**。不変のモデル（4-7）とは
+  分けた（不変にしなくても、正本を 1 か所に置いて書き換えの入口を `transact` に絞れば、Repository は作れる。不変にするかは
+  Repository が揃ってから、変更の箇所を数えて 4-7 で決める）
+  - ⚠️ Gmail・ドライブ・カレンダーの同期の Repository（設計 §5 の `GmailSyncRepository` など）は Phase 6 で作る。自動同期（§6）で
+    取得・反映の流れを作り直すので、4-6 で移すと 2 回移すことになる。4-6 では家計データを変える側（明細の作り直しの反映など）だけを移す
+- **4-6a 家計データの正本を Store へ（動作は変えない）**
+  - `lib/domain/household/household_state.dart`（`HouseholdState`）: 保存・書き出しする家計データの全 49 項目。`view()` で計算に渡す
+    読み取り専用の見え方（`HouseholdData`）を作る（以前の AppState の `_householdData()`）
+  - `lib/domain/household/household_codec.dart`（`HouseholdCodec`）: 保存キー（`toStorage`＝以前の `_persistedValues`）・読込（`readStorage`＝
+    `_loadDataInner` の家計データの部分）・書き出し（`toExport`＝`exportJson` の中身）・取り込み（`readExport`＝`_importJson`）。
+    本文はスクリプトで移し、`s.` を付けただけ。読込で見つけたこと（重複 ID の振り直し・初回の既定のカード）は戻り値で返し、保存するかは
+    AppState が読み終えてから決める（以前と同じ）。一度きりの給料の移行は端末の印を見るので AppState に残した
+  - `HouseholdStore`: 正本（`state`）・`revision`（家計データが変わるたびに増える。画面だけの通知では増えない）・`commit`（以前の
+    `saveData` の中身）・`transact`（取り込み中なら始める前に断る → 変える → 保存の列 → 通知。何も変えなければ `tx.unchanged()`）・
+    `afterCommitSucceeded`（保存が成功したあと。AppState は 1 日 1 回の自動バックアップの予約を渡す＝以前の `saveData` と同じ）
+  - AppState: 家計データの項目は同じ名前の転送（`List<Payment> get payments => _h.payments;` と、以前に代入できた項目は setter も）。
+    宣言の位置・コメントはそのまま。画面・テストは変えていない。3,622 → 3,125 行
+  - 保存の入口の検査（`architecture_test`）: 家計のキーの文字列を持ってよいのは `household_codec.dart` だけ（AppState も持たない）
+  - テスト（18 件）:
+    - `test/domain/household_codec_test.dart`（8）: 全項目に値を入れた家計データが保存・書き出しの両方で往復して変わらない／
+      `HouseholdState` の全項目が 4 つの形すべてに出てくる（ソースの検査。書き出しに入れない 2 項目＝変更時刻・カレンダーの自動書き出しは
+      明記した例外）／初回の既定のカード・空の表なら戻さない・重複 ID の振り直し・古いバックアップの読み方。
+      壊して確かめた（保存から財布を外す → 2 件失敗、取り込みから目標の年月を外す → 2 件失敗。戻すと通る）
+    - `test/data/household_store_test.dart`（+6）: 取引の保存・通知・リビジョン、何も変えないとき、取り込み中は中身を実行せず断る、
+      例外のとき、保存の失敗が漏れない・成功したときだけ後の処理、`markModified: false`
+    - `test/data/revision_test.dart`（4）: AppState の入口ごと（読込・変更・何も変えない操作・保存のやり直し・取り込み）
+  - 検証: `flutter test` 784 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・差分テスト一致・解析の警告 0（info 84 のまま）・
+    Web ビルド成功（`main.dart.js` 6,259,320 バイト）
+
 ## 次の作業
-1. Phase 4-6（Repository）から順に進める（上の表）
+1. Phase 4-6b（Repository の枠と、シフト・勤務先・予定・やること）から順に進める（上の表）
 2. Phase 5 → GPT の中間レビューで止まる

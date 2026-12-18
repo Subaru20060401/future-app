@@ -3,11 +3,13 @@
 //   ・PersistenceEngine（persistence_engine.dart）: 一時保存 → 全キー → 一時保存を消す・直列化とまとめ・復旧点・false も失敗
 //   ・StartupRecovery（startup_recovery.dart）: 起動時に途中で止まった保存・取り込みを整った状態へ戻す
 //   ・ImportGate（import_gate.dart）: 取り込みの鍵と世代（取り込み中は変更を断る・自動の処理は待つ）
-//   ここは保存の状態（storageIssue）と変更時刻（issueStamp）を持ち、部品をつなぐだけ。
-//   ⚠️ 家計データそのもの（と保存する値を作ること）は、Phase 4-6・4-7 まで AppState が持つ。
-//     保存する値は AppState の _persistedValues が作り、ここへ渡す（家計データのキーを書く入口は saveData だけ）。
+//   ここは家計データの正本（state。Phase 4-6a）・リビジョン・保存の状態（storageIssue）・変更時刻（issueStamp）を持ち、部品をつなぐ。
+//   💡 家計データを変える入口は transact（取り込み中は断る → 変える → リビジョンを上げて保存の列に並べる → 通知）。
+//     AppState の保存する公開メソッドは、4-6 の Repository へ移るまで saveData（＝commit）を使う。
 import 'dart:async';
 
+import '../../domain/household/household_codec.dart';
+import '../../domain/household/household_state.dart';
 import '../services/key_value_store.dart';
 import 'import_gate.dart';
 import 'persistence_engine.dart';
@@ -16,6 +18,19 @@ import 'startup_recovery.dart';
 export 'import_gate.dart' show DataLock, DataLockedException, ImportGate;
 export 'persistence_engine.dart' show StorageIssue, StorageWriteFailure, PersistenceEngine;
 export 'startup_recovery.dart' show PersistedReader;
+export '../../domain/household/household_state.dart' show HouseholdState;
+
+/// 1 回の取引の中身（transact に渡す）。
+class HouseholdTx {
+  HouseholdTx._(this.data);
+
+  /// 家計データ（取引の中でだけ書き換える）
+  final HouseholdState data;
+  bool _unchanged = false;
+
+  /// 何も変えなかった（保存・リビジョン・通知をしない）。⚠️ 書き換えたあとに呼ばない（保存されずに消える）
+  void unchanged() => _unchanged = true;
+}
 
 class HouseholdStore {
   HouseholdStore({
@@ -31,8 +46,56 @@ class HouseholdStore {
   }
 
   final DateTime Function() clock;
-  final void Function() onChanged; // 保存の状態が変わったとき（画面への通知）
+  final void Function() onChanged; // 家計データ・保存の状態が変わったとき（画面への通知）
   late final PersistenceEngine _engine;
+
+  // ───── 家計データの正本 ─────
+  /// 家計データ（端末に保存し、書き出し・ドライブ同期する全項目）
+  final HouseholdState state = HouseholdState();
+
+  // 💡 家計データが変わるたびに増える番号（取引・取り込み・読込）。画面だけの通知（保存の状態など）では増えない。
+  //   予想の計算の使い回し・ドライブの自動保存の予約（Phase 5・6）はこれで「中身が変わったか」を知る。
+  int _revision = 0;
+  int get revision => _revision;
+
+  /// 家計データが変わった（取引の外で変えたとき: 読込・取り込み・AppState の saveData）
+  void bumpRevision() => _revision++;
+
+  /// 保存する全キーと値（この瞬間の状態）
+  Map<String, Object> persistedValues({required bool includeUpdatedAt}) =>
+      HouseholdCodec.toStorage(state, includeUpdatedAt: includeUpdatedAt);
+
+  /// commit の保存が成功したあとに呼ぶ（AppState: 1 日 1 回の自動バックアップの予約）。
+  /// 💡 初回の書き込み・取り込みの復旧点などの直接の write では呼ばない（以前の saveData と同じ）
+  void Function()? afterCommitSucceeded;
+
+  /// この端末での変更として保存の列に並べる（変更時刻を進める・リビジョンを上げる）。
+  /// [markModified] が false なら変更時刻もリビジョンも変えない（保存のやり直し・取り込みの保存）。
+  /// 💡 呼び出し側の多くは待たない。失敗は storageIssue で画面に出すので、未処理の例外にしない（待っている側には届く）
+  Future<void> commit({bool markModified = true}) {
+    if (markModified) {
+      state.dataUpdatedAt = issueStamp();
+      _revision++;
+    }
+    final f = write(persistedValues(includeUpdatedAt: markModified));
+    f.catchError((_) {});
+    f.then((_) => afterCommitSucceeded?.call(), onError: (_) {});
+    return f;
+  }
+
+  /// 家計データを変える取引。取り込み中なら始める前に断る（DataLockedException。何も変えない）。
+  /// [body] の中で state を書き換え、終わったら保存の列に並べて通知する。何も変えなかったら tx.unchanged()。
+  /// ⚠️ [body] が例外を投げたら保存も通知もしない（以前の各メソッドと同じ。途中まで変えたものは残る）。
+  /// 戻り値は [body] の戻り値。[label] は今は使わない（Undo の記録・診断で使う。Phase 7）
+  T transact<T>(String label, T Function(HouseholdTx tx) body) {
+    gate.ensureEditable();
+    final tx = HouseholdTx._(state);
+    final result = body(tx);
+    if (tx._unchanged) return result;
+    commit();
+    onChanged();
+    return result;
+  }
 
   /// 取り込みの鍵と世代
   final ImportGate gate = ImportGate();
@@ -80,7 +143,7 @@ class HouseholdStore {
 
   // ───── 保存 ─────
 
-  /// 家計データの全キー（[values]）を保存の列に並べる。⚠️ 呼ぶのは AppState.saveData だけ
+  /// 家計データの全キー（[values]）を保存の列に並べる。⚠️ 呼ぶのは commit と AppState の読込・取り込みだけ
   Future<void> write(Map<String, Object> values) => _engine.write(values);
 
   /// 走っている保存・並んでいる保存が全部終わるまで待つ（取り込みの鍵を持っている間に呼ぶ）

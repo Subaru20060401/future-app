@@ -231,6 +231,93 @@ void main() {
     });
   });
 
+  // 💡 家計データを変える入口（Phase 4-6a）。取り込み中は始める前に断る・変えたら保存の列に並べて通知・リビジョンを上げる
+  group('取引（transact）とリビジョン', () {
+    test('変えたら: 変更時刻を進めて全キーを保存し、リビジョンを上げて通知する。戻り値はそのまま返す', () async {
+      final s = await useStore();
+      final store = newStore();
+      final r = store.transact('残高', (tx) {
+        tx.data.currentBalance = 5000;
+        return 'ok';
+      });
+      expect(r, 'ok');
+      expect(store.revision, 1);
+      expect(notified, 1);
+      expect(store.state.dataUpdatedAt, t);
+      await store.drain();
+      final all = await s.getAll();
+      expect(all[f('saved_balance')], 5000);
+      expect(all[f('saved_data_updated_at')], t.toIso8601String());
+      expect(all.containsKey(f('saved_payments')), isTrue, reason: '保存は全キー（差分ではない）');
+    });
+
+    test('何も変えなかった（unchanged）なら保存・通知・リビジョンをしない', () async {
+      final s = await useStore();
+      final store = newStore();
+      store.transact('なし', (tx) => tx.unchanged());
+      expect(store.revision, 0);
+      expect(notified, 0);
+      expect(store.state.dataUpdatedAt, isNull);
+      await store.drain();
+      expect(s.keys, isEmpty);
+    });
+
+    test('取り込み中は始める前に断る（中身を実行しない・何も変えない）', () async {
+      final s = await useStore();
+      final store = newStore();
+      final lock = store.gate.acquire('取り込み');
+      var ran = false;
+      expect(() => store.transact('残高', (tx) => ran = true), throwsA(isA<DataLockedException>()));
+      expect(ran, isFalse);
+      expect(store.revision, 0);
+      store.gate.release(lock);
+      store.transact('残高', (tx) => ran = true);
+      expect(ran, isTrue);
+      expect(store.revision, 1);
+      await store.drain();
+      expect(s.keys, isNotEmpty);
+    });
+
+    test('中身が例外を投げたら保存も通知もしない（例外はそのまま届く）', () async {
+      final s = await useStore();
+      final store = newStore();
+      expect(() => store.transact<void>('失敗', (tx) => throw StateError('x')), throwsStateError);
+      expect(store.revision, 0);
+      expect(notified, 0);
+      await store.drain();
+      expect(s.keys, isEmpty);
+    });
+
+    test('保存に失敗しても例外は呼び出し側に漏れない（保存の状態に出る）。成功したときだけ後の処理を呼ぶ', () async {
+      final s = await useStore();
+      var after = 0;
+      final store = newStore()..afterCommitSucceeded = () => after++;
+      s.failFrom = 0;
+      store.transact('残高', (tx) => tx.data.currentBalance = 1);
+      await store.drain();
+      expect(store.storageIssue, StorageIssue.saveFailed);
+      expect(after, 0);
+      expect(store.revision, 1, reason: 'メモリでは変わっている（以前と同じ。次の保存で書く）');
+      s.failFrom = null;
+      store.transact('残高', (tx) => tx.data.currentBalance = 2);
+      await store.drain();
+      await Future<void>.delayed(Duration.zero);
+      expect(store.storageIssue, isNull);
+      expect(after, 1);
+    });
+
+    test('commit(markModified: false) は変更時刻もリビジョンも変えない（保存のやり直し・取り込みの保存）', () async {
+      await useStore();
+      final store = newStore();
+      await store.commit(markModified: false);
+      expect(store.revision, 0);
+      expect(store.state.dataUpdatedAt, isNull);
+      await store.commit();
+      expect(store.revision, 1);
+      expect(store.state.dataUpdatedAt, t);
+    });
+  });
+
   test('端末ごとの印（putDeviceValue）も false を失敗にする', () async {
     final s = await useStore();
     s.falseOnSet = {f('migrated_x')};

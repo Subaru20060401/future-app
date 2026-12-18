@@ -45,7 +45,9 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
     起動時の回復＝`startup_recovery.dart`、取り込みの鍵と世代＝`import_gate.dart`、変更時刻）。端末の保存は
     `lib/data/services/key_value_store.dart` だけを通る（false も失敗。失敗しても困らないキャッシュ・トークンの写しは `tryPut`。
     端末ごとの設定・ドライブ同期の記録も通る。例外は画面ロック・Gemini の API キー・シフト表の読み取りの名前で、Phase 5 で寄せる）。
-    保存する値を作るのは今は AppState の `_persistedValues`
+    家計データの正本は Store の `HouseholdState`（`lib/domain/household/household_state.dart`。AppState の同じ名前の項目はここを指す）。
+    保存キー・読込・書き出しの形は `HouseholdCodec`（`household_codec.dart`）。家計データを変える入口は Store の `transact`
+    （取り込み中は断る・保存の列・`revision` を上げる）と AppState の `saveData`
 - 「今日」は `AppState.clockNow()`。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
 - カードのアイコンは `lib/ui/card_icon.dart` の `CardIcon` 1 つ（自分の画像 `cardIcons`＝`saved_card_icons`、無ければ既定のマーク）。
   画像は端末で 96×96 の PNG に縮小して保存（`card_icon_image.dart`）。⚠️ 公式ロゴは同梱しない（配布できる条件の素材が無い）
@@ -114,7 +116,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - 保存（`saveData`）はカードの引落日・締め日も毎回書く。`importJson` は保存の完了を待つ（`Future`）
 - **保存は全部そろったときだけ有効**: 一時保存（`saved_pending_write`）→ 全キー → 一時保存を消す。取り込みは先に
   復旧点（`saved_restore_point`）を書く。どちらも書けなければ既存のキーを上書きしない。起動時に残っていれば整った状態へ戻す。
-  保存キーを足すときは `_persistedValues` に足す（読込・書き出し・取り込みも忘れずに。往復テストが落ちる）
+  項目を足すときは `HouseholdState` と `HouseholdCodec` の 4 つの形（保存・読込・書き出し・取り込み）に足す
+  （足し忘れると `test/domain/household_codec_test.dart` が落ちる）
 - 保存が整っていない間（`uploadsBlocked`）は、ドライブへの保存・自動バックアップをしない。取り込みと診断は使える
 - **取り込み中（`dataLocked`）は家計データの変更を受け付けない**（受け付けてから失敗の巻き戻しで消すと、入力が黙って消える）。
   保存する公開メソッドは先頭で `_ensureEditable()`（付け忘れると `architecture_test` が落ちる）。自動の処理は `runWhenEditable` で

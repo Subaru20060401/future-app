@@ -129,6 +129,10 @@ lib/
 - **Phase 4-5b で作った形**（2026-12-18）: `lib/data/services/google/` に `GoogleAuthService`（認証）と `GmailApiService`（Gmail API の
   呼び出し・ペース配分）。`GmailService.instance` は窓口として残り、取得の組み立て（どのメールを取り、どう解析し、取りこぼしをどう数えるか）と
   解析キャッシュを持つ。これは 4-6 で `GmailSyncRepository` になる（Service は通信だけ、という §1 の分け方に合わせる）
+- **Phase 4-6a で作った形**（2026-12-18）: 家計データの正本 `HouseholdState`（`lib/domain/household`。全 49 項目）を Store が持ち、
+  保存キー・読込・書き出しの形は `HouseholdCodec` 1 か所にした。Store は `revision` と `transact(label, (tx) => ...)` を持つ
+  （取り込み中は始める前に断る・何も変えなければ `tx.unchanged()`・変えたら保存の列と通知）。**正本はまだ書き換えられる入れ物**で、
+  不変のスナップショット（構造共有）にするかは 4-7 で決める（`docs/migration-progress.md` の 4-6 の記録）
 - 機能ごとの Repository は Store を受け取り、`transact` で自分のデータだけを変える。
   カード名の変更のように複数のコレクションにまたがるものは、Card の Repository が 1 回の取引で行う
 

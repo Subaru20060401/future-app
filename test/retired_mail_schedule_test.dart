@@ -1,6 +1,6 @@
 // 💡 廃止した「メールから予定を探す」のデータの扱い（2026-12、設計 §13 Q5）。
 //   既存のデータは消さず、読み書き・書き出しの対象外にする。登録済みの予定・シフトは残す。
-//   ⚠️ 戻すと（_persistedValues などに足すと）、端末に残っている提案の記録を空の値で上書きしてしまう。
+//   ⚠️ 戻すと（HouseholdCodec.toStorage などに足すと）、端末に残っている提案の記録を空の値で上書きしてしまう。
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
