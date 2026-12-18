@@ -14,11 +14,21 @@ class Messy {
   final payments = <Payment>[];
   final installments = <Installment>[];
   final loans = <Loan>[];
+  final plannedExpenses = <PlannedExpense>[];
+  final handledDrawIds = <String>{};
+  final paidPlannedExpenseKeys = <String>{};
   var _n = 0;
   String newId() => 'wp-${_n++}';
 
   RepairTarget get target => RepairTarget(
-      shifts: shifts, workplaces: workplaces, payments: payments, installments: installments, loans: loans);
+      shifts: shifts,
+      workplaces: workplaces,
+      payments: payments,
+      installments: installments,
+      loans: loans,
+      plannedExpenses: plannedExpenses,
+      handledDrawIds: handledDrawIds,
+      paidPlannedExpenseKeys: paidPlannedExpenseKeys);
 
   BillingRules get billing => BillingRules(HouseholdData(
         shifts: shifts,
@@ -76,8 +86,11 @@ void main() {
         id: 'i1', name: 'テレビ (2026-03-11)', cardName: '三井住友', totalAmount: 60000,
         installmentCount: 6, remainingMonths: 3, monthlyAmount: 10000));
     m.shifts['2026-11-02'] = [shift('カフェ', DateTime(2026, 11, 2, 10), id: 'sh-a', eventId: 'ev-a')];
+    m.plannedExpenses.add(PlannedExpense(id: 'pe', title: '車検', amount: 80000, date: DateTime(2026, 11, 24)));
+    m.handledDrawIds.add('plan:pe:2026-11'); // 以前の「まとめて確認」で処理済みの印だけ付いた
 
     expect(m.repair(), isTrue);
+    expect(m.paidPlannedExpenseKeys, {'pe|2026-11'});
     expect(m.payments.single.cardName, '三井OLIVE');
     expect(m.installments.single.cardName, '三井OLIVE');
     expect(m.installments.single.startDate, DateTime(2026, 3, 11)); // 名前の日付から戻す
@@ -133,6 +146,28 @@ void main() {
       expect(m.workplaces.map((w) => w.name), ['既存', '新しい店']);
       expect(m.workplaces.last.colorValue, palette[1]);
       expect(m.shifts['2026-11-01']!.map((s) => s.workplaceId), ['wp-x', 'wp-0']);
+    });
+  });
+
+  group('処理済みの予定支出に払い済みの印（markHandledPlannedExpensesPaid）', () {
+    test('処理済みの予定支出の回だけ付ける（消した予定支出・ほかの種類の確認待ちには付けない）。2 回目は何も変えない', () {
+      final m = Messy();
+      m.plannedExpenses.addAll([
+        PlannedExpense(id: 'pe', title: '車検', amount: 80000, date: DateTime(2026, 11, 24)),
+        PlannedExpense(id: 'club', title: '部費', amount: 3000, date: DateTime(2026, 10, 1), monthly: true),
+      ]);
+      m.handledDrawIds.addAll([
+        'plan:pe:2026-11',
+        'plan:club:2026-10',
+        'plan:club:2026-11',
+        'plan:gone:2026-11', // 消した予定支出（削除で払い済みの記録も消している）
+        'sub:s1:2026-11',
+        'loan:pc:2026-11',
+      ]);
+      m.paidPlannedExpenseKeys.add('club|2026-10'); // 1 件ずつ確認した回は既に付いている
+      expect(markHandledPlannedExpensesPaid(m.handledDrawIds, m.paidPlannedExpenseKeys, m.plannedExpenses), isTrue);
+      expect(m.paidPlannedExpenseKeys, {'pe|2026-11', 'club|2026-10', 'club|2026-11'});
+      expect(markHandledPlannedExpensesPaid(m.handledDrawIds, m.paidPlannedExpenseKeys, m.plannedExpenses), isFalse);
     });
   });
 

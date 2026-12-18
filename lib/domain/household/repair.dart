@@ -8,6 +8,7 @@
 import '../models/money.dart';
 import '../models/shift.dart';
 import '../models/workplace.dart';
+import '../pending/draw_ids.dart';
 import '../rules/billing_rules.dart';
 import '../rules/date_keys.dart';
 import '../rules/japanese_holidays.dart';
@@ -20,12 +21,18 @@ class RepairTarget {
     required this.payments,
     required this.installments,
     required this.loans,
+    required this.plannedExpenses,
+    required this.handledDrawIds,
+    required this.paidPlannedExpenseKeys,
   });
   final Map<String, List<ShiftData>> shifts;
   final List<Workplace> workplaces;
   final List<Payment> payments;
   final List<Installment> installments;
   final List<Loan> loans;
+  final List<PlannedExpense> plannedExpenses;
+  final Set<String> handledDrawIds;
+  final Set<String> paidPlannedExpenseKeys;
 }
 
 /// 全部の自己修復。何か直したら true（呼び出し側が保存する）。
@@ -67,6 +74,26 @@ bool repairHousehold(
   // 分割へ移した決済がカード側に残っていたら掃除（旧バージョンの取りこぼしを自己修復）
   if (cleanupInstallmentDuplicates(target.payments, target.installments) > 0) changed = true;
   if (repairLoanBillingLinks(target.payments, target.loans, billing: billing)) changed = true;
+  if (markHandledPlannedExpensesPaid(target.handledDrawIds, target.paidPlannedExpenseKeys, target.plannedExpenses)) {
+    changed = true;
+  }
+  return changed;
+}
+
+/// 処理済みにした予定支出の確認待ちに、払い済みの印を付ける。変えたら true。
+/// ⚠️ 2026-12-18 まで「まとめて確認」は処理済みの印だけを付け、払い済みを付けていなかった。予想は予定支出を払い済みの印で
+///   外すので、確認待ちからは消えたのに予想からは引かれ続けていた。ほかの処理（引く・確認した・払った）は両方を付ける。
+/// 💡 処理済みの記録から決まる（推測で作らない）。消した予定支出のぶんは付けない（削除で払い済みの記録も消しているため）。
+bool markHandledPlannedExpensesPaid(
+    Set<String> handledDrawIds, Set<String> paidPlannedExpenseKeys, List<PlannedExpense> plannedExpenses) {
+  final ids = {for (final e in plannedExpenses) e.id};
+  var changed = false;
+  for (final drawId in handledDrawIds) {
+    final key = plannedKeyOfDrawId(drawId);
+    if (key == null) continue;
+    if (!ids.contains(key.substring(0, key.lastIndexOf('|')))) continue;
+    if (paidPlannedExpenseKeys.add(key)) changed = true;
+  }
   return changed;
 }
 

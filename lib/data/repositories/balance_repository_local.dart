@@ -382,12 +382,15 @@ class BalanceRepositoryLocal implements BalanceRepository {
         return (count: count, amount: amount);
       });
 
-  // 💡 過去分の一括整理用。以前と同じく処理済みの記録だけを付ける（何も無くても保存する）
+  // 💡 過去分の一括整理用。1 件ずつの「確認した」と同じ手順（予定支出は払い済みにもする）。
+  // ⚠️ 2026-12-18 まで処理済みの印だけを付けていて、予定支出が予想から外れなかった（repair.markHandledPlannedExpensesPaid で直す）
   @override
   void skipDraws(List<String> ids) => _store.transact('引き落としをまとめて確認', (tx) {
+        var changed = false;
         for (final id in ids) {
-          tx.data.handledDrawIds.add(id);
+          if (_skipDraw(tx.data, id)) changed = true;
         }
+        if (!changed) tx.unchanged();
       });
 
   // 💡 確認待ちと同じ ID で処理するので、確認待ちにも二度と出ない（二重に引かない）。

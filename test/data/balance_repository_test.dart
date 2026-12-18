@@ -104,12 +104,15 @@ void main() {
       expect(s().paidPlannedExpenseKeys, isEmpty);
     });
 
-    test('まとめて確認: 処理済みの記録だけ（何も無くても保存する＝以前と同じ）', () {
-      repo.skipDraws(['a', 'b']);
-      repo.skipDraws([]);
-      expect(s().handledDrawIds, {'a', 'b'});
+    test('まとめて確認: 1 件ずつの「確認した」と同じ（予定支出は払い済みにもする）。何も変わらなければ保存しない', () {
+      final plan = plannedDrawId('e1', DateTime(2026, 12, 5));
+      repo.skipDraws(['a', plan]);
+      expect(s().handledDrawIds, {'a', plan});
+      expect(s().paidPlannedExpenseKeys, {plannedExpenseKey('e1', DateTime(2026, 12))});
       expect(s().currentBalance, 100000);
-      expect(store.revision, 2);
+      repo.skipDraws([]);
+      repo.skipDraws(['a']);
+      expect(store.revision, 1);
     });
   });
 

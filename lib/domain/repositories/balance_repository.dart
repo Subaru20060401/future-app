@@ -67,7 +67,7 @@ abstract interface class BalanceRepository {
   /// まとめて引く（処理済みは飛ばす）。引いた件数と金額
   ({int count, int amount}) applyDraws(List<({String id, int amount, String label})> draws);
 
-  /// まとめて処理済みにする（残高は変えない）
+  /// まとめて処理済みにする（残高は変えない。1 件ずつの skipDraw と同じく予定支出は払い済みにもする）。何も変わらなければ保存しない
   void skipDraws(List<String> ids);
 
   /// 予定支出を払った。[subtract] なら残高から引く（確認待ちと同じ ID。二重に引かない）。
