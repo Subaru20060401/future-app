@@ -1,0 +1,258 @@
+// 💡 引き落とし・請求の規則（請求の月・引落日・締め期間・カード名のまとめ）。家計データから決まる部分。
+//   日付だけで決まる規則は billing_dates.dart。ここはカードの設定・銀行確定・ローンを見る。
+import '../household/household_data.dart';
+import '../household/keys.dart';
+import '../models/models.dart';
+import 'billing_dates.dart';
+
+// 引き落としの請求の月の決まり方
+enum BillMonthStatus {
+  matched, // 設定の引落日から一意に決まった
+  userChosen, // 利用者が選んだ
+  unresolved, // 判定できない（日付の月として扱い、確認待ちに出す）
+  noSetting, // 引落日の設定が無い（日付の月として扱う）
+}
+
+class BillingRules with HouseholdView {
+  BillingRules(this.data);
+
+  @override
+  final HouseholdData data;
+
+  String resolveCardName(String name) => cardAliases[name] ?? name;
+
+  // 💡 大小文字・全角英数・空白・法人略称・ジャックスの銀行表記を吸収する。
+  //   類似度は候補の並び順にだけ使い、曖昧な名前では自動統合しない。
+  static String billingNameKey(String name) {
+    var s = String.fromCharCodes(name.runes.map((r) =>
+        r >= 0xff01 && r <= 0xff5e ? r - 0xfee0 : r)).toLowerCase();
+    s = s.replaceAll('ｼﾞｬｯｸｽ', 'jaccs')
+        .replaceAll('ｼﾞﾔﾂｸｽ', 'jaccs')
+        .replaceAll('ジャックス', 'jaccs')
+        .replaceAll('ジヤツクス', 'jaccs')
+        .replaceAll(RegExp(r'株式会社|有限会社|\(カ\)|（カ）|㈱'), '');
+    return s.replaceAll(RegExp(r'[\s\u3000・（）()\-ー_]'), '');
+  }
+
+  static bool billingNamesSimilar(String a, String b) {
+    final x = billingNameKey(a);
+    final y = billingNameKey(b);
+    return x.isNotEmpty && y.isNotEmpty &&
+        (x.contains(y) || y.contains(x) ||
+         (x.contains('jaccs') && y.contains('jaccs')));
+  }
+
+  Loan? loanForBankBillingName(String name) {
+    final key = billingNameKey(resolveCardName(name));
+    final matches = loans.where((l) =>
+        l.bankBillingNames.any((n) => billingNameKey(resolveCardName(n)) == key));
+    // ⚠️ 壊れたバックアップ等で複数に紐づいていたら、勝手に一方を消さない。
+    return matches.length == 1 ? matches.single : null;
+  }
+
+  String billRecordKey(Payment p) =>
+      p.sourceId.isNotEmpty ? p.sourceId : paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source);
+
+  // 設定から計算した、その請求の月の引落日（ローンは返済日、カードは引落日。未設定は27日）
+  DateTime expectedDrawDate(String label, DateTime billMonth) {
+    final loan = loanForBankBillingName(label);
+    final day = loan?.payDay ?? cardPaymentDays[label] ?? drawDayOf(label);
+    return drawDateInMonth(day, billMonth);
+  }
+
+  // ════════════ 引き落としの「請求の月」 ════════════
+  // 💡 実際の引落日（銀行確定・請求予定に載っている日付）と、その引き落としが「何月の請求か」は別の概念。
+  //   ふだんは同じ月だが、月末払いが休みで翌月にずれると（10/31土 → 11/2）、11/2 の引落は10月の請求。
+  //   ⚠️ 日付の月で数えると、11月の請求と取り違えて同じ額を2回引き、11月の請求が消えていた。
+  //   決め方（金額では決めない。同じカード・同じ額でも別の請求のことがあるため）:
+  //   ・利用者が選んだ月（bankBillMonths）があればそれ
+  //   ・設定の引落日から計算した日付が、候補（日付の月・前月）のうち ちょうど1つと一致すれば、その月
+  //   ・一致しない／両方と一致する（支払日の設定を変えた、通常と違う振替日など）→ 判定できない。
+  //     集計は日付の月で扱い（以前と同じ）、確認待ちに出して利用者に選んでもらい、影響する予想に「要確認」を付ける
+  // 💡 [key] は明細のキー（billRecordKey）。取り込み前の重複判定ではキーが無いこともある。
+  ({DateTime month, BillMonthStatus status}) billMonthOfLabel(String label, DateTime date,
+      {String? key}) {
+    final dateMonth = DateTime(date.year, date.month);
+    final chosen = key == null ? null : bankBillMonths[key];
+    if (chosen != null) {
+      final m = DateTime.tryParse('$chosen-01');
+      if (m != null) return (month: DateTime(m.year, m.month), status: BillMonthStatus.userChosen);
+    }
+    // 💡 引落日の設定が無いカード（ローンでもない）は、照らし合わせる手がかりが無い。
+    //   日付の月として扱い、確認待ちには出さない（出すと設定していないカードの確定がすべて「要確認」になる）。
+    //   ⚠️ 未設定のカードは予想でも仮に27日として扱っているので、27日以降が全部休みの月（2月など）に
+    //     翌月へずれると、この取り違えが残りうる。引落日を設定すれば判定に乗る。
+    if (!cardPaymentDays.containsKey(label) && loanForBankBillingName(label) == null) {
+      return (month: dateMonth, status: BillMonthStatus.noSetting);
+    }
+    final day = DateTime(date.year, date.month, date.day);
+    final prev = DateTime(date.year, date.month - 1);
+    final candidates = [
+      for (final m in [prev, dateMonth])
+        if (expectedDrawDate(label, m) == day) m,
+    ];
+    if (candidates.length == 1) return (month: candidates.single, status: BillMonthStatus.matched);
+    return (month: dateMonth, status: BillMonthStatus.unresolved);
+  }
+
+  /// 銀行確定・請求予定の明細が何月の請求か（とその決まり方）
+  ({DateTime month, BillMonthStatus status}) billMonthOf(Payment p) =>
+      billMonthOfLabel(p.cardName, p.paymentDate, key: billRecordKey(p));
+
+  bool isBillOf(Payment p, DateTime billMonth) {
+    final m = billMonthOf(p).month;
+    return m.year == billMonth.year && m.month == billMonth.month;
+  }
+
+  /// 請求の月の候補（日付の前月・日付の月）と、今の設定から計算した各月の引落日（選ぶ画面で見せる）
+  List<({DateTime month, DateTime expectedDate})> billMonthCandidatesOf(Payment p) => [
+        for (final m in [
+          DateTime(p.paymentDate.year, p.paymentDate.month - 1),
+          DateTime(p.paymentDate.year, p.paymentDate.month),
+        ])
+          (month: m, expectedDate: expectedDrawDate(p.cardName, m)),
+      ];
+
+  /// 請求の月を判定できない銀行確定（利用者が選んでいないもの）
+  List<Payment> get unresolvedBankBills => [
+        for (final p in payments)
+          if (p.source == PaymentSource.bank && !p.infoOnly &&
+              billMonthOf(p).status == BillMonthStatus.unresolved)
+            p,
+      ];
+
+  // 💡 判定できない銀行確定が影響しうる「カード × 請求の月」（日付の月とその前月）
+  Set<String> get billsNeedingReview => {
+        for (final p in unresolvedBankBills) ...{
+          '${p.cardName}|${ymNoPad(DateTime(p.paymentDate.year, p.paymentDate.month))}',
+          '${p.cardName}|${ymNoPad(DateTime(p.paymentDate.year, p.paymentDate.month - 1))}',
+        },
+      };
+
+  bool hasLoanBankBill(Loan loan, DateTime payMonth,
+      {DateTime? onDate, int minimumAmount = 0}) => payments.any((p) =>
+      p.source == PaymentSource.bank && !p.infoOnly &&
+      isBillOf(p, payMonth) &&
+      p.amount >= minimumAmount &&
+      (onDate == null || (p.paymentDate.year == onDate.year &&
+          p.paymentDate.month == onDate.month && p.paymentDate.day == onDate.day)) &&
+      loanForBankBillingName(p.cardName)?.id == loan.id);
+
+  /// 開始月から、最初に口座から落ちる月（画面の説明用）。
+  /// 口座振替・手動払いは開始月そのもの、カード払いは翌月（カードの請求として落ちる）。
+  DateTime? subscriptionFirstDrawMonth(String method, DateTime? startMonth) {
+    if (startMonth == null) return null;
+    final card = method.isNotEmpty && method != kManualPayMethod;
+    return DateTime(startMonth.year, startMonth.month + (card ? 1 : 0));
+  }
+
+  // ────── #5 #6 デビット即時引き落とし ──────
+  bool isDebitCard(String card) => card.contains('デビット');
+
+  // 💡 予想残高の引き落としソース判定：口座から実際に引き落とされないものは除外。
+  bool excludedFromDraw(String label) =>
+      label.contains('デビット') ||
+      label.contains('ポイントペイ') ||
+      label == 'ATM';
+
+  // 引き落とし項目の「引き落とし日(日)」を推定（ゲート判定用）。
+  // 💡 そのカードの、その月の実際の引き落とし日。
+  //   設定した日が土日祝なら翌営業日にずれる（カードの引き落としは後ろ倒しが一般的）。
+  DateTime cardDrawDateOf(String cardName, DateTime month) =>
+      drawDateInMonth(cardPaymentDays[cardName] ?? 27, month);
+
+  int drawDayOf(String label) {
+    final card = cardPaymentDays[label];
+    if (card != null) return card;
+    // ローンは名前がそのままラベルになる。自分の返済日で落ちる。
+    for (final l in loans) {
+      if (l.isFromAccount && l.name == label) return l.payDay;
+    }
+    if (label == '定期支払い' && subscriptions.isNotEmpty) {
+      return subscriptions.map((s) => s.payDay).reduce((a, b) => a < b ? a : b);
+    }
+    return 27; // 分割など、日付が無いものは月末寄りの27日とみなす
+  }
+
+  // 💡 n月にその項目が口座から引き落とされる日。
+  //   銀行の引落確定が来ていれば、そこに載っている実際の日付を使う。
+  //   無ければ設定した引き落とし日（土日祝なら翌営業日）。
+  // ⚠️ 反映済みかどうか（残高の基準日より前か）の判定はこの日付で行う。
+  //   設定日で判定すると、実際の日付とズレたとき「残高から引いたのに予想でも
+  //   また引く」二重計上や、逆に「まだ落ちていないのに予想から消える」が起きる。
+  DateTime drawDateOf(String label, DateTime payMonth) {
+    DateTime? bankDate;
+    for (final p in payments) {
+      if (p.source != PaymentSource.bank || p.cardName != label) continue;
+      if (!isBillOf(p, payMonth)) continue; // 請求の月で選ぶ（日付は実際の引落日のまま）
+      final d = DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day);
+      if (bankDate == null || d.isAfter(bankDate)) bankDate = d;
+    }
+    if (bankDate != null) return bankDate; // ⚠️ 確定の日付は再調整しない
+    return drawDateInMonth(drawDayOf(label), payMonth);
+  }
+
+  // 💡 この日に使ったら、どの引き落とし日に入るか（手入力の画面と明細の詳細で見せる）。
+  //   締め日・引落日が設定されていないカードは null（推測で日付を出さない）。
+  //   ⚠️ 計算（drawBreakdownOf / cardClosingPeriodOf）と同じ決まりにすること：
+  //     月末締め … 利用月の翌月
+  //     n日締め  … n日までの利用は翌月、n+1日以降は翌々月
+  DateTime? drawDateForUsage(String cardName, DateTime usageDate) {
+    if (!cardPaymentDays.containsKey(cardName)) return null;
+    final payMonth =
+        payMonthOfUsage(closingDay: closingDayOf(cardName), usageDate: usageDate);
+    return drawDateOf(cardName, payMonth);
+  }
+
+  // 💡 カード選択に出す一覧。設定で登録したカードに加え、
+  //   既存の明細・分割・定期に出てくるカード名も拾う。
+  //   （設定で追加したのに選べない／過去データのカードが選べない、を防ぐ）
+  static const String kOtherCard = 'その他';
+
+  List<String> get cardChoices {
+    final out = <String>[];
+    void add(String? name) {
+      final n = (name ?? '').trim();
+      if (n.isEmpty || n == kOtherCard) return;
+      if (!out.contains(n)) out.add(n);
+    }
+
+    for (final k in cardPaymentDays.keys) {
+      add(k);
+    }
+    for (final p in payments) {
+      add(p.cardName);
+    }
+    for (final i in installments) {
+      add(i.cardName);
+    }
+    for (final s in subscriptions) {
+      if (s.isCardPayment) add(s.method);
+    }
+    out.add(kOtherCard); // 「その他」は必ず最後
+    return out;
+  }
+
+  // カードの締め日（未設定＝31＝月末締め）
+  int closingDayOf(String cardName) => cardClosingDays[cardName] ?? 31;
+
+  bool isMonthEndClosing(String cardName) => isMonthEndClosingDay(closingDayOf(cardName));
+
+  // 締め日の表示用ラベル
+  String closingLabelOf(String cardName) =>
+      isMonthEndClosing(cardName) ? '月末締め' : '${closingDayOf(cardName)}日締め';
+
+  // 💡 内訳に出す表示名。締め日が月末以外のカードは対象期間も添える
+  //   （「なぜこの金額なのか」が分からなくなるため）。
+  String drawLabelOf(String label, DateTime payMonth) {
+    if (!cardPaymentDays.containsKey(label) || isMonthEndClosing(label)) return label;
+    final r = cardClosingPeriodOf(label, payMonth);
+    return '$label（${r.start.month}/${r.start.day}〜${r.end.month}/${r.end.day}利用）';
+  }
+
+  // 💡 payMonth に引き落とされる利用の対象期間。
+  //   締め日 C なら「前々月C日の翌日 〜 前月C日」。
+  //   月末締め(31)ならちょうど前月1日〜前月末日になり、従来の暦月集計と一致する。
+  ({DateTime start, DateTime end}) cardClosingPeriodOf(String cardName, DateTime payMonth) =>
+      closingPeriod(closingDay: closingDayOf(cardName), payMonth: payMonth);
+}

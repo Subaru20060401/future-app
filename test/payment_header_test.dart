@@ -2,12 +2,12 @@
 // （UI改善計画 2026-10-14 の段階2）。データは架空。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/gmail_sync.dart';
-import 'package:my_counter_app/screens/payment_screen.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
 import 'package:my_counter_app/widgets/sync_status.dart';
+import 'support/test_app.dart' show hostApp, testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,9 +21,9 @@ void main() {
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
-    final now = DateTime.now();
+    final now = testClock();
     app.payments.addAll([
       Payment(id: 'a', cardName: longCredit, amount: 1234567,
           paymentDate: DateTime(now.year, now.month, 3), source: PaymentSource.usage),
@@ -36,9 +36,7 @@ void main() {
       installmentCount: 12, remainingMonths: 12, monthlyAmount: 3000, interestRate: 0,
       startDate: DateTime(now.year, now.month),
     ));
-    await t.pumpWidget(ChangeNotifierProvider.value(
-      value: app,
-      child: const MaterialApp(home: PaymentScreen()),
+    await t.pumpWidget(hostApp(app, const MaterialApp(home: PaymentScreen()),
     ));
     await t.pumpAndSettle();
     return app;
@@ -111,13 +109,11 @@ void main() {
     });
 
     testWidgets('失敗のときはホームの一行に再試行が出る（消える通知だけにしない）', (t) async {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: GmailSyncResult(missed: 2));
       addTearDown(() => lastGmailSync.value = null);
-      await t.pumpWidget(ChangeNotifierProvider.value(
-        value: app,
-        child: const MaterialApp(home: Scaffold(body: SyncStatusBar())),
+      await t.pumpWidget(hostApp(app, const MaterialApp(home: Scaffold(body: SyncStatusBar())),
       ));
       expect(find.textContaining('反映を見送りました'), findsOneWidget);
       expect(find.text('再試行'), findsOneWidget);
@@ -125,16 +121,14 @@ void main() {
     });
 
     testWidgets('一度も連携していない人には「期限切れ」も「未連携」も出さない', (t) async {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       addTearDown(() => lastGmailSync.value = null);
       for (final r in [
         GmailSyncResult(needsPermission: true),
       ]) {
         lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: r);
-        await t.pumpWidget(ChangeNotifierProvider.value(
-          value: app,
-          child: const MaterialApp(home: Scaffold(body: SyncStatusBar())),
+        await t.pumpWidget(hostApp(app, const MaterialApp(home: Scaffold(body: SyncStatusBar())),
         ));
         expect(find.text('再試行'), findsNothing);
         expect(find.textContaining('期限'), findsNothing);
@@ -142,13 +136,11 @@ void main() {
     });
 
     testWidgets('成功のときは再試行を出さない', (t) async {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: GmailSyncResult(fetched: 3));
       addTearDown(() => lastGmailSync.value = null);
-      await t.pumpWidget(ChangeNotifierProvider.value(
-        value: app,
-        child: const MaterialApp(home: Scaffold(body: SyncStatusBar())),
+      await t.pumpWidget(hostApp(app, const MaterialApp(home: Scaffold(body: SyncStatusBar())),
       ));
       expect(find.textContaining('メールを確認しました'), findsOneWidget);
       expect(find.text('再試行'), findsNothing);

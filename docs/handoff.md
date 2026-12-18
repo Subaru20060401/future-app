@@ -28,6 +28,12 @@ Gmail の取りこぼし・件数上限・2年分の作り直し範囲、バッ�
   Google がトークンを受け付けるかまでは保証しない）。「表示用の連携状態」「操作前の復帰 `ensureAccess`」
   「API に拒否された後の `withFreshToken`」の役割で整理する。症状が出たら `authDiagnostics` の実値を見てから
 
+- **給料の入金を履歴から取り消すと、その勤務先の受け取り済みが全部の月で外れる**（最初の版から。2026-12-18 の Phase 4-6e で気づいた）。
+  履歴（`BalanceEntry`）の時刻は記録した時刻で給料日ではないので、外す月を決められず、勤務先の全部の月を外している。
+  前に受け取った月が確認待ち（`dueSalaries`）に戻ることがある（`salaryPaidThroughMonth` より後の月）。金額が黙って変わるのではなく、
+  確認待ちに出る形。正しく直すには給料の入金の履歴に給料日を持たせる（以前の履歴には無いので、推測で作らない）。
+  今の動きは `test/data/balance_repository_test.dart` で固定している。直すかどうか・直し方はレビューで決める
+
 ## B. 重複（残り）
 
 - `PlannedExpense` と `PlannedIncome` はクラスの形が同じ。ただし意味が違うので、形が同じだけで統合しない
@@ -67,11 +73,7 @@ Face ID（`local_auth`）、端末通知（`flutter_local_notifications` / `noti
 - **Android（Galaxy）での Google ログインは未確認**: 端末を Galaxy に変え、Chrome から PWA としてインストール済み。
   リダイレクト認証に切り替える `isPopupUnfriendly` は iPhone/iPad しか見ていない。
   Android で連携できなければ、ここに Android を足す
-- **メールから予定を提案する機能**（計画書 `docs/mail-schedule-proposal-plan-2026-10-25.md`）:
-  2026-10-25 本人と決定: **課金しない → AIを使わず端末内の規則で読む方式（B）**。主端末は Galaxy。
-  処理済みの履歴は予定の終わりから90日（確認待ち・予約⇔登録先の対応は消さない）。
-  済み: 段階A（架空メール30件の評価セット＝test/mail_schedule_rules_test.dart）、B（固定ID・保存・承認）、
-  C（確認画面・一覧）、D（Gmail取得。設定の「メールから予定を探す」を押したときだけ。初回30日・次は前回から24時間重ね）。
-  ⚠️ 実メールでの読み取り精度は未確認。読めない書き方が見つかったら、架空化した例を評価セットに足してから規則を直す。
-  まだ無いもの: 起動時の自動確認（計画では任意ON）、送信元の除外設定、承認の途中保存ジャーナル、
-  カレンダー同期の失敗時の再試行キュー、入力中の下書きの保存、英語メール、添付の読み取り
+- **メールから予定を提案する機能は 2026-12 に削除した**（全面刷新の Phase 3。ユーザーの依頼）。
+  端末に残っている提案の記録（`saved_schedule_suggestions`・`saved_mail_entity_links`・`local_mail_schedule_*`）は
+  消さず、読み書き・書き出しの対象外にした（`AppState.kRetiredKeys`）。登録済みの予定・シフトは残る。
+  当時の計画・評価の文書は `docs/archive/mail-schedule/` に移した

@@ -158,7 +158,7 @@ Future<void> _editPlanned(
   final titleCtrl = TextEditingController(text: existing?.title ?? '');
   final amountCtrl =
       TextEditingController(text: existing != null ? existing.amount.toString() : '');
-  var date = existing?.date ?? DateTime.now();
+  var date = existing?.date ?? appState.clockNow();
   var monthly = existing?.monthly ?? false;
 
   await showDialog<void>(

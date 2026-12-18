@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/gmail_service.dart';
 import 'package:my_counter_app/gmail_sync.dart';
+import 'support/test_app.dart' show testClock;
 
 class FakeGmail implements GmailSyncSource {
   List<ParsedPayment> cards = [];
@@ -79,11 +80,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  final now = DateTime.now();
+  final now = testClock();
   final thisMonth = DateTime(now.year, now.month, 1);
 
   Future<AppState> appWith(List<Payment> ps) async {
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
     app.payments.addAll(ps);
     return app;

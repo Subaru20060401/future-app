@@ -1,0 +1,47 @@
+{
+  "forecastMonths3_ms_avg_big=false": 12.7938,
+  "home_numbers_ms_avg_big=false": 34.296800000000005,
+  "homeNotices_ms_avg_big=false": 4.8616,
+  "exportJson_ms_big=false": 5.219,
+  "exportJson_chars_big=false": 23707,
+  "saveData_ms_big=false": 11.975,
+  "prefs_chars_big=false": 16742,
+  "payments_big=false": 23,
+  "forecastMonths3_ms_avg_big=true": 12.68225,
+  "home_numbers_ms_avg_big=true": 50.3956,
+  "homeNotices_ms_avg_big=true": 5.861800000000001,
+  "exportJson_ms_big=true": 22.439,
+  "exportJson_chars_big=true": 702654,
+  "saveData_ms_big=true": 29.408,
+  "prefs_chars_big=true": 472956,
+  "payments_big=true": 2023,
+  "forecast_calls_first_build": 6,
+  "forecast_calls_one_notify": 6,
+  "_note": "VM（flutter test）上の計測。test/support/rich_fixture.dart の架空データ。big=明細2,000件・シフト400件を追加。計測コードは docs/perf/perf_probe_test.dart.txt",
+  "browser_startup_runs": [
+    {
+      "load_ms": 92,
+      "flutter_view_ms": 1709,
+      "home_text_ms": 2118,
+      "js_heap_mb": 48.1
+    },
+    {
+      "load_ms": 40,
+      "flutter_view_ms": 1348,
+      "home_text_ms": 1454,
+      "js_heap_mb": 48.1
+    },
+    {
+      "load_ms": 41,
+      "flutter_view_ms": 1301,
+      "home_text_ms": 1414,
+      "js_heap_mb": 48.1
+    }
+  ],
+  "browser_note": "Chromium・ローカル配信・通常データ。計測コードは docs/perf/browser_startup.js.txt",
+  "web_build": {
+    "seconds": 48,
+    "main_dart_js_bytes": 6329912,
+    "main_dart_js_gzip_bytes": 1612335
+  }
+}

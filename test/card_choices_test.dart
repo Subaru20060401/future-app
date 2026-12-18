@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -9,7 +10,7 @@ void main() {
 
   group('cardChoices', () {
     test('初期カードを配ると並び、「その他」が最後に来る', () {
-      final app = AppState()
+      final app = AppState(clock: testClock)
         ..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
       expect(app.cardChoices.first, '三井OLIVE');
       expect(app.cardChoices.last, AppState.kOtherCard);
@@ -17,7 +18,7 @@ void main() {
     });
 
     test('設定で追加したカードが選択肢に入る', () {
-      final app = AppState()
+      final app = AppState(clock: testClock)
         ..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays)
         ..setCardPaymentDay('セゾンカード', 4);
       expect(app.cardChoices, contains('セゾンカード'));
@@ -25,7 +26,7 @@ void main() {
     });
 
     test('明細にしかないカードも選択肢に残る（過去データを選べる）', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       app.payments.add(Payment(
         id: 'p1',
         cardName: '廃止したカード',
@@ -37,7 +38,7 @@ void main() {
     });
 
     test('分割払いのカードも選択肢に入る', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       app.installments.add(Installment(
         id: 'i1',
         name: 'PC',
@@ -52,7 +53,7 @@ void main() {
     });
 
     test('カードを外せる（型に焼き付いていない）', () {
-      final app = AppState()
+      final app = AppState(clock: testClock)
         ..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
       expect(app.cardChoices, contains('楽天カード'));
       app.removeCard('楽天カード');
@@ -60,12 +61,12 @@ void main() {
     });
 
     test('外したカードは取り込みで復活しない', () {
-      final src = AppState()
+      final src = AppState(clock: testClock)
         ..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
       src.removeCard('メルカード');
 
       // 既定入りの端末が、削除済みのデータを取り込む
-      final dst = AppState()
+      final dst = AppState(clock: testClock)
         ..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
       dst.importJson(src.exportJson());
       expect(dst.cardPaymentDays.containsKey('メルカード'), isFalse);
@@ -73,7 +74,7 @@ void main() {
     });
 
     test('明細が残っているカードは、外しても選択肢に残る', () {
-      final app = AppState()
+      final app = AppState(clock: testClock)
         ..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
       app.payments.add(Payment(
         id: 'p1',
@@ -87,7 +88,7 @@ void main() {
     });
 
     test('重複せず、空文字も入らない', () {
-      final app = AppState()..setCardPaymentDay('楽天カード', 27);
+      final app = AppState(clock: testClock)..setCardPaymentDay('楽天カード', 27);
       app.payments.addAll([
         Payment(
             id: 'p1',

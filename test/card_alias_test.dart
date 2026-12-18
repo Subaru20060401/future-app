@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -20,7 +21,7 @@ void main() {
   final d = DateTime(2026, 9, 10);
 
   AppState withCard() =>
-      AppState()..setCardPaymentDay('三菱UFJカード', 10);
+      AppState(clock: testClock)..setCardPaymentDay('三菱UFJカード', 10);
 
   group('割れているカード名', () {
     test('登録していない名前の明細を見つけられる', () {
@@ -94,7 +95,7 @@ void main() {
         ..reconcilePayments([item('ミツビシUFJニコス', 8000, d, 'b1#0')]);
       app.mergeCardName('ミツビシUFJニコス', '三菱UFJカード');
 
-      final restored = AppState()..importJson(app.exportJson());
+      final restored = AppState(clock: testClock)..importJson(app.exportJson());
       expect(restored.cardAliases['ミツビシUFJニコス'], '三菱UFJカード');
       expect(restored.resolveCardName('ミツビシUFJニコス'), '三菱UFJカード');
     });
@@ -104,7 +105,7 @@ void main() {
   //   ⚠️ カード名は明細以外にもいろいろな場所に文字列で入っている。
   //     1か所でも残ると、金額が予想から消えたり削除した明細が復活する。
   group('登録済みカードどうしをまとめる', () {
-    AppState twoCards() => AppState()
+    AppState twoCards() => AppState(clock: testClock)
       ..setCardPaymentDay('三菱UFJ', 10)
       ..setCardClosingDay('三菱UFJ', 15)
       ..setCardPaymentDay('MUFGカード', 10);
@@ -198,7 +199,7 @@ void main() {
 
   group('カード名を変える（まとめ先が無い場合）', () {
     test('締め日・引き落とし日を引き継いで、名前だけ変わる', () {
-      final app = AppState()
+      final app = AppState(clock: testClock)
         ..setCardPaymentDay('三菱UFJ', 10)
         ..setCardClosingDay('三菱UFJ', 15);
       app.renameOrMergeCard('三菱UFJ', '三菱UFJカード');
@@ -212,7 +213,7 @@ void main() {
     });
 
     test('空の名前や同じ名前では何も壊さない', () {
-      final app = AppState()..setCardPaymentDay('三菱UFJ', 10);
+      final app = AppState(clock: testClock)..setCardPaymentDay('三菱UFJ', 10);
       app.renameOrMergeCard('三菱UFJ', '   ');
       app.renameOrMergeCard('三菱UFJ', '三菱UFJ');
       expect(app.cardPaymentDays['三菱UFJ'], 10);

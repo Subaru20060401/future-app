@@ -55,6 +55,8 @@ dependencies:
   web: ^1.1.0 # Web版のダウンロード保存に使用
   crypto: ^3.0.6 # パスコードのハッシュ化
   local_auth: ^2.3.0 # Face ID / Touch ID（端末アプリのみ）
+  # 💡 状態管理（Phase 5。コード生成なし＝riverpod_generator・build_runner は使わない）。移行中は provider と併用し、最後に provider を外す
+  flutter_riverpod: ^3.5.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

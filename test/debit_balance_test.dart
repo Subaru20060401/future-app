@@ -6,6 +6,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -18,12 +19,12 @@ void main() {
         amount: amount,
         // ⚠️ 「1時間前」にすると、0時台に流したとき前日になり残高に入っている扱いになる。
         //   残高を書いた後に使った、という順番だけを作る。
-        paymentDate: DateTime.now(),
+        paymentDate: testClock(),
         source: PaymentSource.usage,
       );
 
   AppState withDebit() {
-    final app = AppState();
+    final app = AppState(clock: testClock);
     app.updateBalance(100000); // ここが基準日になる
     app.payments.add(debit(3000));
     return app;
@@ -70,7 +71,7 @@ void main() {
     test('開き直しても二重に引かれない（畳み込み済みが保たれる）', () {
       final app = withDebit();
       app.addDeposit(80000); // ここでデビットを残高へ畳み込む
-      final restored = AppState()..importJson(app.exportJson());
+      final restored = AppState(clock: testClock)..importJson(app.exportJson());
       expect(restored.currentBalance, 177000);
       expect(restored.debitsAfterSnapshot(), 0); // もう引かない
       expect(restored.effectiveBalance, 177000);
@@ -83,7 +84,7 @@ void main() {
         id: 'd2',
         cardName: '三井OLIVE（デビット）',
         amount: 500,
-        paymentDate: DateTime.now(),
+        paymentDate: testClock(),
         source: PaymentSource.usage,
       ));
       expect(app.debitsAfterSnapshot(), 500);

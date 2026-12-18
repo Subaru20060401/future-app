@@ -6,13 +6,14 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   Future<AppState> filled() async {
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
     app.addShift(
       DateTime(2026, 10, 5),

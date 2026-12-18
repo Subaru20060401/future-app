@@ -4,20 +4,22 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:provider/provider.dart'; // 💡 追加
-import 'app_state.dart'; // 💡 追加
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:provider/provider.dart';
+import 'app/providers.dart';
+import 'app_state.dart';
 import 'background_themes.dart';
 import 'gmail_service.dart';
-import 'google_redirect_auth.dart';
+import 'data/services/google/google_redirect_auth.dart';
 import 'lock_service.dart';
 import 'notification_service.dart';
 import 'google_calendar_sync.dart';
 import 'drive_sync.dart';
 import 'gmail_sync.dart';
-import 'screens/calendar_screen.dart';
+import 'ui/features/calendar/widgets/calendar_screen.dart';
 import 'screens/income_screen.dart';
-import 'screens/todo_screen.dart';
-import 'screens/payment_screen.dart';
+import 'ui/features/todo/widgets/todo_screen.dart';
+import 'ui/features/payments/widgets/payment_screen.dart';
 import 'screens/settings_screen.dart';
 import 'widgets/app_gate.dart';
 import 'gemini_client.dart';
@@ -64,7 +66,7 @@ void main() async {
   //   iPhone/Macの純正カレンダーには、端末側でGoogleアカウントを追加すれば届く。
   //   端末アプリ専用だった device_calendar と違い、Web版でも動く。
   //   ⚠️ 両方つなぐと同じ予定が二重に出るので、Apple側は繋がない。
-  appState.calendarSync = GoogleCalendarSync(appState);
+  appState.calendarSync = GoogleCalendarSync(appState.calendarExport);
   // 💡 保存の容量が足りないとき、作り直せる Gmail の解析キャッシュを消して空きを作る（補助策）
   appState.freeStorageSpace = GmailService.instance.clearCache;
   if (!kIsWeb) {
@@ -75,10 +77,16 @@ void main() async {
   }
 
   runApp(
-    // 💡 アプリ全体を「共有金庫（Provider）」で包み込む
-    ChangeNotifierProvider.value(
-      value: appState,
-      child: const MyApp(),
+    // 💡 Riverpod（Phase 5）の根。移行中は今の AppState を渡し、同じ家計データ・Repository を使う。
+    //   ⚠️ 自動の再試行はしない（noAutomaticRetry。設計 §15 A6）
+    ProviderScope(
+      retry: noAutomaticRetry,
+      overrides: [appStateProvider.overrideWithValue(appState)],
+      // 💡 まだ移していない画面は、今までどおり provider パッケージで AppState を読む（Phase 5 の最後に外す）
+      child: ChangeNotifierProvider.value(
+        value: appState,
+        child: const MyApp(),
+      ),
     ),
   );
 }

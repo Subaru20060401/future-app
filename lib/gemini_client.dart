@@ -10,7 +10,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'shift_image_import.dart';
+import 'domain/shifts/shift_image_import.dart';
 
 class GeminiException implements Exception {
   final String message;

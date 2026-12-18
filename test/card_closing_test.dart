@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -17,14 +18,14 @@ void main() {
 
   group('締め日の既定値', () {
     test('未設定は月末締め（従来どおり）', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       expect(app.closingDayOf('楽天カード'), 31);
       expect(app.isMonthEndClosing('楽天カード'), isTrue);
       expect(app.closingLabelOf('楽天カード'), '月末締め');
     });
 
     test('月末締めの対象期間は前月まるごと', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       final r = app.cardClosingPeriodOf('楽天カード', DateTime(2026, 9));
       expect(r.start, DateTime(2026, 8, 1));
       expect(r.end, DateTime(2026, 8, 31));
@@ -33,7 +34,7 @@ void main() {
 
   group('締め日を設定したとき', () {
     test('15日締めは「前々月16日〜前月15日」が対象', () {
-      final app = AppState()..setCardClosingDay('楽天カード', 15);
+      final app = AppState(clock: testClock)..setCardClosingDay('楽天カード', 15);
       expect(app.closingLabelOf('楽天カード'), '15日締め');
       final r = app.cardClosingPeriodOf('楽天カード', DateTime(2026, 9));
       expect(r.start, DateTime(2026, 7, 16));
@@ -41,7 +42,7 @@ void main() {
     });
 
     test('締め日が月の日数を超える月は月末に丸める', () {
-      final app = AppState()..setCardClosingDay('楽天カード', 30);
+      final app = AppState(clock: testClock)..setCardClosingDay('楽天カード', 30);
       // 2026年3月引き落とし → 対象は 1/31〜2/28（2月は28日まで）
       final r = app.cardClosingPeriodOf('楽天カード', DateTime(2026, 3));
       expect(r.end, DateTime(2026, 2, 28));
@@ -49,7 +50,7 @@ void main() {
     });
 
     test('締め期間の利用だけを合計する', () {
-      final app = AppState()..setCardClosingDay('楽天カード', 15);
+      final app = AppState(clock: testClock)..setCardClosingDay('楽天カード', 15);
       app.payments.addAll([
         usage('楽天カード', 1000, DateTime(2026, 7, 15)), // 期間外（前の締め）
         usage('楽天カード', 2000, DateTime(2026, 7, 16)), // 期間内（初日）
@@ -60,7 +61,7 @@ void main() {
     });
 
     test('銀行の引落確定がある月はその金額が正本', () {
-      final app = AppState()..setCardClosingDay('楽天カード', 15);
+      final app = AppState(clock: testClock)..setCardClosingDay('楽天カード', 15);
       app.payments.addAll([
         usage('楽天カード', 2000, DateTime(2026, 8, 1)),
         Payment(
@@ -75,7 +76,7 @@ void main() {
     });
 
     test('内訳ラベルに対象期間が付く', () {
-      final app = AppState()
+      final app = AppState(clock: testClock)
         ..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays)
         ..setCardClosingDay('楽天カード', 15);
       expect(app.drawLabelOf('楽天カード', DateTime(2026, 9)), '楽天カード（7/16〜8/15利用）');
@@ -86,7 +87,7 @@ void main() {
 
   group('引き落とし内訳への反映', () {
     test('締め日を変えると引き落とし額が変わる', () {
-      final app = AppState()..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
+      final app = AppState(clock: testClock)..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
       app.payments.addAll([
         usage('楽天カード', 1000, DateTime(2026, 7, 20)),
         usage('楽天カード', 5000, DateTime(2026, 8, 20)),
@@ -110,8 +111,8 @@ void main() {
     });
 
     test('締め日は保存・復元される', () {
-      final app = AppState()..setCardClosingDay('楽天カード', 15);
-      final restored = AppState()..importJson(app.exportJson());
+      final app = AppState(clock: testClock)..setCardClosingDay('楽天カード', 15);
+      final restored = AppState(clock: testClock)..importJson(app.exportJson());
       expect(restored.closingDayOf('楽天カード'), 15);
     });
   });
@@ -139,7 +140,7 @@ void main() {
 
     test('分割払いも請求に合算される（月末締めと同じ額になる）', () {
       // 15日締め・翌月10日払い: 9/16〜10/15 の利用が11月の引き落とし
-      final app = AppState()
+      final app = AppState(clock: testClock)
         ..setCardPaymentDay('三菱UFJカード', 10)
         ..setCardClosingDay('三菱UFJカード', 15);
       app.payments.add(usage('三菱UFJカード', 20000, DateTime(2026, 9, 20)));
@@ -147,14 +148,14 @@ void main() {
       expect(drawOf(app, '三菱UFJカード', DateTime(2026, 11)), 30000);
 
       // 月末締めのカードと同じ扱いであること
-      final other = AppState()..setCardPaymentDay('楽天カード', 27);
+      final other = AppState(clock: testClock)..setCardPaymentDay('楽天カード', 27);
       other.payments.add(usage('楽天カード', 20000, DateTime(2026, 10, 20)));
       other.installments.add(monthly('楽天カード', 10000));
       expect(drawOf(other, '楽天カード', DateTime(2026, 11)), 30000);
     });
 
     test('カード払いのローンも合算される', () {
-      final app = AppState()
+      final app = AppState(clock: testClock)
         ..setCardPaymentDay('三菱UFJカード', 10)
         ..setCardClosingDay('三菱UFJカード', 15);
       app.loans.add(Loan(
@@ -171,7 +172,7 @@ void main() {
     });
 
     test('銀行の引落確定がある月は足さない（確定額が正本）', () {
-      final app = AppState()
+      final app = AppState(clock: testClock)
         ..setCardPaymentDay('三菱UFJカード', 10)
         ..setCardClosingDay('三菱UFJカード', 15);
       app.installments.add(monthly('三菱UFJカード', 10000));
@@ -190,7 +191,7 @@ void main() {
     //   実際の引き落とし日で決める。設定した日（土日祝ずらし込み）で決めると、
     //   日付がズレたときに「残高から引いたのに予想でもまた引く」二重計上になる。
     test('銀行確定の実際の日付が基準日より前なら、予想ではもう引かない', () {
-      final app = AppState()..setCardPaymentDay('三菱UFJカード', 10);
+      final app = AppState(clock: testClock)..setCardPaymentDay('三菱UFJカード', 10);
       // 11月の引き落としは 11/6 に実際に落ちた（設定の10日より前）
       app.payments.add(Payment(
         id: 'b1',
@@ -205,7 +206,7 @@ void main() {
     });
 
     test('銀行確定の実際の日付が基準日より後なら、予想で引く', () {
-      final app = AppState()..setCardPaymentDay('三菱UFJカード', 10);
+      final app = AppState(clock: testClock)..setCardPaymentDay('三菱UFJカード', 10);
       app.payments.add(Payment(
         id: 'b1',
         cardName: '三菱UFJカード',
@@ -226,12 +227,12 @@ void main() {
       ('楽天カード', 31, 27),
     ]) {
       test('$card（${closing == 31 ? '月末' : '$closing日'}締め・$payDay日払い）：表示する引落日と計算が一致する', () {
-        final app = AppState()..setCardPaymentDay(card, payDay);
+        final app = AppState(clock: testClock)..setCardPaymentDay(card, payDay);
         if (closing != 31) app.setCardClosingDay(card, closing);
         // 9/1〜10/31 の毎日について、1円ずつ使ったとして確かめる
         for (var d = DateTime(2026, 9, 1); d.isBefore(DateTime(2026, 11, 1)); d = d.add(const Duration(days: 1))) {
           final shown = app.drawDateForUsage(card, d)!;
-          final probe = AppState()..setCardPaymentDay(card, payDay);
+          final probe = AppState(clock: testClock)..setCardPaymentDay(card, payDay);
           if (closing != 31) probe.setCardClosingDay(card, closing);
           probe.addPayment(cardName: card, amount: 1, date: d);
           final payMonth = DateTime(shown.year, shown.month);
@@ -242,7 +243,7 @@ void main() {
     }
 
     test('三菱：9/20の利用は11/10、10/16の利用は12/10、引落日の11/10と入れると12/10', () {
-      final app = AppState()
+      final app = AppState(clock: testClock)
         ..setCardPaymentDay('三菱UFJカード', 10)
         ..setCardClosingDay('三菱UFJカード', 15);
       expect(app.drawDateForUsage('三菱UFJカード', DateTime(2026, 9, 20)), DateTime(2026, 11, 10));
@@ -252,11 +253,11 @@ void main() {
     });
 
     test('締め日・引落日が未登録のカードは日付を出さない（推測しない）', () {
-      expect(AppState().drawDateForUsage('知らないカード', DateTime(2026, 9, 20)), isNull);
+      expect(AppState(clock: testClock).drawDateForUsage('知らないカード', DateTime(2026, 9, 20)), isNull);
     });
 
     test('注記の「うち分割払い」と合計が食い違わない', () {
-      final app = AppState()
+      final app = AppState(clock: testClock)
         ..setCardPaymentDay('三菱UFJカード', 10)
         ..setCardClosingDay('三菱UFJカード', 15);
       app.installments.add(monthly('三菱UFJカード', 10000));

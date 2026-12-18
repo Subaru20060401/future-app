@@ -8,19 +8,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/widgets/payment_row.dart';
+import 'package:my_counter_app/domain/models/money.dart' show PaymentSource;
+import 'package:my_counter_app/ui/features/payments/view_models/card_payments_view_model.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/payment_row.dart';
 
 void main() {
   const longName = 'とても長い名前のテスト用クレジットカード（デビット）';
-  Payment payment({
+  PaymentLine payment({
     String card = longName,
     int amount = 1234567,
     String note = '長い利用先のメモ。駅前のお店でまとめて買ったもの。あとで分割にするかもしれない',
     bool paid = false,
     bool infoOnly = false,
   }) =>
-      Payment(
+      PaymentLine(
         id: 'p1',
         cardName: card,
         amount: amount,
@@ -29,6 +30,8 @@ void main() {
         note: note,
         paid: paid,
         infoOnly: infoOnly,
+        canMoveCard: true,
+        canInstallment: true,
       );
 
   final actions = PaymentActions(
@@ -39,7 +42,7 @@ void main() {
     onInstallment: () {},
   );
 
-  Future<void> pumpRow(WidgetTester t, Payment p, {required double width, double scale = 1.0}) async {
+  Future<void> pumpRow(WidgetTester t, PaymentLine p, {required double width, double scale = 1.0}) async {
     t.view.physicalSize = Size(width, 900);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);

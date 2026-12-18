@@ -19,17 +19,15 @@ import '../background_themes.dart';
 import '../notification_service.dart';
 import '../gmail_service.dart';
 import '../gmail_sync.dart';
-import 'gmail_screen.dart';
-import 'card_settings_screen.dart';
-import 'workplace_list_screen.dart';
-import 'budget_screen.dart';
+import '../ui/features/gmail/widgets/gmail_screen.dart';
+import '../ui/features/cards/widgets/card_settings_screen.dart';
+import '../ui/features/workplaces/widgets/workplace_list_screen.dart';
+import '../ui/features/budget/widgets/budget_screen.dart';
 import '../widgets/app_sheet.dart';
-import '../widgets/billing_link_sheet.dart';
+import '../ui/features/payments/widgets/billing_link_sheet.dart';
 import '../google_calendar_sync.dart';
 import '../gemini_client.dart';
-import 'shift_image_import_screen.dart';
-import 'mail_schedule_screen.dart';
-import '../mail_schedule_service.dart';
+import '../widgets/gemini_settings_sheet.dart';
 import '../money_format.dart';
 import '../ui/card_icon.dart';
 import '../ui/card_icon_image.dart';
@@ -1033,24 +1031,6 @@ class SettingsScreen extends StatelessWidget {
             onTap: () => showGeminiSettingsSheet(context),
           ),
           const Divider(),
-          // 💡 メールから予定・単発バイトを見つける機能（docs/mail-schedule-proposal-plan-2026-10-25.md）。
-          //   AIを使わず、端末の中で決まった書き方の確定メールだけ読む（メールは外に送らない）。
-          _SectionHeader('メールから予定（試験中）',
-              note: 'Gmailから予約・説明会・面接・単発バイトの確定メールを見つけて提案します。'
-                  'メールはこの端末の中で読み、どこにも送りません（AIは使いません）。'
-                  '決まった書き方のメールだけ読めます。登録するかは確認画面で決めます。'),
-          const _MailScanTile(),
-          ListTile(
-            leading: const Icon(Icons.mark_email_unread_outlined, color: Colors.indigo),
-            title: const Text('見つけた予定の一覧'),
-            subtitle: Text('確認待ち ${appState.pendingScheduleSuggestions.length}件'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const MailScheduleScreen()),
-            ),
-          ),
-          const Divider(),
           _SectionHeader('表示・通知'),
           ListTile(
             leading: const Icon(Icons.palette, color: Colors.deepPurple),
@@ -1374,62 +1354,6 @@ class _SectionHeader extends StatelessWidget {
             ),
         ],
       ),
-    );
-  }
-}
-
-// 💡 「メールから予定を探す」。押したときだけ動く（自動では確認しない）。
-//   初回は過去30日、次からは前回確認したところから。
-class _MailScanTile extends StatefulWidget {
-  const _MailScanTile();
-
-  @override
-  State<_MailScanTile> createState() => _MailScanTileState();
-}
-
-class _MailScanTileState extends State<_MailScanTile> {
-  bool _busy = false;
-  DateTime? _lastAt;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadLast();
-  }
-
-  Future<void> _loadLast() async {
-    final key = GmailService.instance.scheduleAccountKey;
-    if (key == null) return;
-    final at = await lastScheduleScanAt(key);
-    if (mounted) setState(() => _lastAt = at);
-  }
-
-  Future<void> _run() async {
-    final appState = context.read<AppState>();
-    if (!await ensureGoogleConnected(context)) return;
-    setState(() => _busy = true);
-    final r = await scanScheduleMails(appState);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    await _loadLast();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(r.message),
-      duration: const Duration(seconds: 6),
-    ));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      leading: _busy
-          ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-          : const Icon(Icons.manage_search, color: Colors.indigo),
-      title: const Text('メールから予定を探す'),
-      subtitle: Text(_lastAt == null
-          ? 'まだ確認していません（初回は過去30日を確認）'
-          : '前回の確認: ${DateFormat('M/d HH:mm').format(_lastAt!)}（その続きから確認）'),
-      onTap: _busy ? null : _run,
     );
   }
 }

@@ -318,7 +318,7 @@ Future<void> showManualDepositDialog(BuildContext context, AppState appState) as
                   isDense: true,
                 ),
               ),
-              if (appState.workplacesAwaitingSalary(DateTime.now()).isNotEmpty) ...[
+              if (appState.workplacesAwaitingSalary(appState.clockNow()).isNotEmpty) ...[
                 const SizedBox(height: 12),
                 const Text('給料の場合はバイトを選択',
                     style: TextStyle(fontSize: 12, color: Colors.grey)),
@@ -327,7 +327,7 @@ Future<void> showManualDepositDialog(BuildContext context, AppState appState) as
                   spacing: 6,
                   runSpacing: 4,
                   children: [
-                    ...appState.workplacesAwaitingSalary(DateTime.now()).map((w) => ChoiceChip(
+                    ...appState.workplacesAwaitingSalary(appState.clockNow()).map((w) => ChoiceChip(
                           avatar: CircleAvatar(
                               backgroundColor: Color(w.colorValue), radius: 6),
                           label: Text(w.name, style: const TextStyle(fontSize: 12)),

@@ -8,7 +8,7 @@
 //   ・「シフト合計時間 : 58:00」が「7:58:00」になる
 //   それでも、マス目（列＝横の位置、行＝日付の並ぶ高さ）から日付を決めるので正しく読めること。
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/shift_calendar_ocr.dart';
+import 'package:my_counter_app/domain/shifts/shift_calendar_ocr.dart';
 
 const width = 923.0;
 const rowY = [725.0, 894.0, 1063.0, 1232.0, 1402.0];
@@ -153,5 +153,30 @@ void main() {
     final r = parseShiftCalendarOcr(OcrPage(width, 2000, [w('1752', 34, 37)]), year: 2026, month: 10);
     expect(r.read.candidates, isEmpty);
     expect(r.read.warnings.single, contains('読み取れませんでした'));
+  });
+
+  group('文字の読み取り結果（web/ocr.js の JSON）を読む', () {
+    test('幅・高さ・語の位置をそのまま読む（幅・高さが無ければ 0＝不明）', () {
+      final p = OcrPage.fromJson('{"w": 1170, "h": 2532, "words": ['
+          '{"t": "9:00", "x0": 10, "y0": 20.5, "x1": 60, "y1": 44}, {"x0": 1, "y0": 2, "x1": 3, "y1": 4}]}');
+      expect((p.width, p.height), (1170.0, 2532.0));
+      expect([for (final x in p.words) (x.text, x.x0, x.y0, x.x1, x.y1)],
+          [('9:00', 10.0, 20.5, 60.0, 44.0), ('', 1.0, 2.0, 3.0, 4.0)]);
+      final empty = OcrPage.fromJson('{"words": []}');
+      expect((empty.width, empty.height), (0.0, 0.0));
+      expect(empty.words, isEmpty);
+    });
+
+    test('JSON でない・形が違う・位置の欠けた語は失敗（読み飛ばさない＝1 件も登録しない）', () {
+      for (final raw in [
+        'not json',
+        '[]',
+        '{"w": "広い", "words": []}',
+        '{"words": {}}',
+        '{"words": [{"t": "9:00", "x0": 10, "y0": 20, "x1": 60}]}',
+      ]) {
+        expect(() => OcrPage.fromJson(raw), throwsA(isA<FormatException>()), reason: raw);
+      }
+    });
   });
 }

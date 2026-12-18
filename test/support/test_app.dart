@@ -2,8 +2,19 @@
 //   ・「今日」を固定する（実行した日で結果が変わらないように）
 //   ・保存データの読み込みが終わってから中身を入れる
 //     （⚠️ 読み込みより先に項目を書くと、読み込みの続きで上書きされる）
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_counter_app/app/providers.dart';
 import 'package:my_counter_app/app_state.dart';
+
+/// 💡 「今」を特に決めていないテストの既定の時刻（2026-12-18 10:00）。
+///   ⚠️ 時計を渡さずに AppState を作ると実行した日で結果が変わる（2026-12-18 に payday_calendar_test が落ちた）。
+///   テストでは必ず時計を渡す（`test/architecture_test.dart` で検出する）。テストのデータもこの時刻から作る。
+final DateTime kTestNow = DateTime(2026, 12, 18, 10);
+DateTime testClock() => kTestNow;
 
 /// 時刻を固定した空の AppState。[prefs] を渡すとその保存データから読み込む。
 Future<AppState> fixedApp(DateTime now, {Map<String, Object>? prefs}) async {
@@ -72,3 +83,18 @@ Future<AppState> clockApp(DateTime Function() clock, {Map<String, Object>? prefs
 /// 書き出しの比較用（書き出した時刻の行だけ除く）
 String exportWithoutStamp(AppState app) =>
     app.exportJson().replaceAll(RegExp(r'"exportedAt": "[^"]*",?\n'), '');
+
+/// 💡 画面のテストの入口（Phase 5）。main.dart と同じ形で包む: Riverpod の根（AppState を渡す・自動の再試行なし）と、
+///   まだ移していない画面のための provider パッケージ。⚠️ 画面のテストは必ずこれで包む（どちらの形の画面も動く）
+Widget hostApp(AppState app, Widget child, {List<Override> overrides = const []}) => ProviderScope(
+      retry: noAutomaticRetry,
+      overrides: [appStateProvider.overrideWithValue(app), ...overrides],
+      child: ChangeNotifierProvider<AppState>.value(value: app, child: child),
+    );
+
+/// 💡 ViewModel・Provider のテストの入口（画面を作らずに Riverpod だけで読む）。main.dart と同じく自動の再試行なし。
+///   ⚠️ 使い終わったら dispose する（`addTearDown(c.dispose)`）。Store の通知が残る
+ProviderContainer containerFor(AppState app) => ProviderContainer(
+      retry: noAutomaticRetry,
+      overrides: [appStateProvider.overrideWithValue(app)],
+    );

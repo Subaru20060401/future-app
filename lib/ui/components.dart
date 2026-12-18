@@ -6,7 +6,7 @@
 //   ⚠️ どれも計算しない。金額や状態は AppState から受け取ったものをそのまま出す。
 import 'package:flutter/material.dart';
 
-import '../finance/forecast.dart' show Certainty, CertaintyLabel;
+import '../domain/forecast/forecast.dart' show Certainty, CertaintyLabel;
 import '../money_format.dart';
 import 'tokens.dart';
 

@@ -4,12 +4,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  AppState app() => AppState()
+  AppState app() => AppState(clock: testClock)
     ..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
 
   void addInst(AppState a, String card, int monthly, DateTime start) {

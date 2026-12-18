@@ -13,7 +13,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/drive_sync.dart';
@@ -184,8 +183,7 @@ void main() {
       blockNext(s, f(AppState.kPendingWriteKey));
       final importing = a.importJson(json);
       await s.entered.future;
-      final now = DateTime.now();
-      final g = FakeGmail()..cards = [mail('楽天カード', 3000, DateTime(now.year, now.month, 1), 'm1')];
+      final g = FakeGmail()..cards = [mail('楽天カード', 3000, DateTime(day.year, day.month, 1), 'm1')];
       final syncing = syncGmail(a, source: g);
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(a.payments, isEmpty); // 取り込み中は反映しない
@@ -379,9 +377,7 @@ void main() {
   });
 
   group('画面: 取り込み中の表示', () {
-    Widget host(AppState app, VoidCallback onTap) => ChangeNotifierProvider.value(
-          value: app,
-          child: MaterialApp(
+    Widget host(AppState app, VoidCallback onTap) => hostApp(app, MaterialApp(
             builder: (context, child) => DataLockOverlay(child: child!),
             home: Scaffold(body: Center(child: ElevatedButton(onPressed: onTap, child: const Text('押す')))),
           ),
@@ -400,9 +396,7 @@ void main() {
       addTearDown(focus.dispose);
       final input = TextEditingController(text: '入力中');
       addTearDown(input.dispose);
-      await tester.pumpWidget(ChangeNotifierProvider.value(
-        value: app,
-        child: MaterialApp(
+      await tester.pumpWidget(hostApp(app, MaterialApp(
           builder: (context, child) => DataLockOverlay(child: child!),
           home: Scaffold(
             body: Column(children: [

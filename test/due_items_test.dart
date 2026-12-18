@@ -94,6 +94,30 @@ void main() {
     expect(a.thisMonthBalance, 216000);
   });
 
+  // 💡 2026-12-18 に見つけた不具合: 「まとめて確認」は処理済みの印だけを付け、予定支出の払い済みを付けていなかった。
+  //   予想は予定支出を払い済みの印で外すので、確認待ちからは消えるのに予想からは引かれ続けた（1 件ずつ確認したときと食い違う）。
+  test('まとめて確認でも、1 件ずつ「もう残高に入っている」にしたときと同じ予想になる', () async {
+    final a = await build();
+    a.skipAllDraws();
+    expect(a.currentBalance, 200000);
+    expect(a.pendingDraws, isEmpty);
+    expect(a.isPlannedExpensePaid('pe', DateTime(2026, 11, 24)), isTrue, reason: '予定支出の一覧でも払い済み');
+    // 11月末 = 200,000 + 5,000(給料) + 11,000(チケット) = 216,000（I Phone・ローンは入っている）
+    expect(a.thisMonthBalance, 216000);
+  });
+
+  test('以前の「まとめて確認」で処理済みの印だけ残った予定支出は、自己修復で払い済みにして予想から外す', () async {
+    final a = await build();
+    a.handledDrawIds.add('plan:pe:2026-11'); // 以前の版の「まとめて確認」が残した形（払い済みの印が無い）
+    // 直す前: 11月末 = 200,000 − 83,000(I Phone・確認済みなのに引かれる) − 10,000(ローン) + 5,000 + 11,000 = 123,000
+    expect(a.thisMonthBalance, 123000);
+    expect(a.repairData(), isTrue);
+    expect(a.isPlannedExpensePaid('pe', DateTime(2026, 11, 24)), isTrue);
+    // 直した後: 11月末 = 200,000 − 10,000(ローン) + 5,000 + 11,000 = 206,000
+    expect(a.thisMonthBalance, 206000);
+    expect(a.repairData(), isFalse);
+  });
+
   test('給料が「もう残高に入っている」なら、残高は変えず予想でも足さない', () async {
     final a = await build();
     a.markSalaryIncluded('cafe', DateTime(2026, 11, 25));

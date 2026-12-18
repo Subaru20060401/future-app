@@ -55,7 +55,7 @@ void main() {
       );
 
   setUp(() async {
-    app = AppState();
+    app = AppState(clock: () => now);
     // ⚠️ 読み込み（loadData）が終わる前に足すと、途中で保存データに上書きされる
     await app.ready;
     cal = FakeCalendar();
@@ -134,7 +134,7 @@ void main() {
   test('作ったイベントの記録は保存・同期で保たれる（開き直しても重複しない）', () async {
     app.calendarAutoSync = true;
     await app.syncPaydaysToCalendar(now: now);
-    final restored = AppState()..importJson(app.exportJson());
+    final restored = AppState(clock: () => now)..importJson(app.exportJson());
     expect(restored.specialCalendarIds, app.specialCalendarIds);
     expect(restored.specialCalendarSigs, app.specialCalendarSigs);
   });
