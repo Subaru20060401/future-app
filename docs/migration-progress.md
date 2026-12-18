@@ -97,7 +97,28 @@
 - ⚠️ 残るリスク: 古い版のアプリ（更新前のタブ・iOS アプリ）が新しい版の書き出し（提案の記録なし）をドライブから取り込むと、
   その端末では提案の記録が空で保存される（古い版の動作）。新しい版の端末のデータは消えない。旧版の混在の検出は Phase 6（設計 §15 A7）
 
+## Phase 4 の進め方（2026-12-18 に決めた小さな段階。各段階でテスト・解析・ビルドを通してコミット・push・CI）
+画面はそのまま動かし、AppState の中身を外へ移して、最後に AppState を委譲だけの窓口にする（設計 §11）。
+| 段階 | 内容 | 状態 |
+|---|---|---|
+| 4-1 | 差分テストの記録: 乱数（種を固定）で作る架空の家計データを多数作り、**今の AppState の出力**（予想の行・最低残高・不足日・確認待ち・支出の内訳・カレンダーの引き落とし・年間集計など）を記録する。以後の段階は毎回これと一致させる | **済み**（`test/regression/parity_test.dart`。120 件・記録は 3ddf624 の出力） |
+| 4-2 | Domain の置き場所（移動だけ）: `lib/models`→`lib/domain/models`、`finance/billing_dates`・`japanese_holidays`→`lib/domain/rules`、`finance/forecast`→`lib/domain/forecast`。ID の採番を時刻に依らない `lib/domain/ids.dart` へ。依存の検査を domain に向ける | 未着手 |
+| 4-3 | `HouseholdData`（家計データの読み取り専用の見え方）と計算の移動: 予想・確認待ち・支出・給料・請求の計算を `lib/domain` の純粋な関数へ移し、AppState はそれを呼ぶだけにする | 未着手 |
+| 4-4 | `HouseholdStore`（`lib/data/stores`）: 保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・自己修復を移す（全量保存のまま。§15 S1）。読込の途中の直接書き込み 2 つ（Phase 2 の既知の例外）もここで保存の列に寄せる | 未着手 |
+| 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | 未着手 |
+| 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする | 未着手 |
+| 4-7 | 不変のモデル: フィールドを final にして `copyWith`。Store の取引でスナップショットを置き換え、変わったときだけリビジョンを上げる | 未着手 |
+| 4-8 | 仕上げ: AppState が委譲だけになっていることを確かめる（行数・責務）。文書の更新 | 未着手 |
+
+### 4-1 の記録（2026-12-18）
+- `test/support/random_household.dart`: 種から架空の家計データを作る（カード・明細・請求予定・銀行確定（ずれ・判定できない日を含む）・分割・ローン・
+  定期・予定の入出金・PayPay・ATM・勤務先・シフト・実給料、確認待ちの一部を処理）。「今」は月末・年末年始・2 月末・うるう年などから選ぶ
+- `test/support/snapshot.dart`: 回帰の記録の項目（`snapshotOf`。forecast_regression_test から移しただけ）＋予想の行・確認待ち・ホームの通知・
+  請求の月・反映の推定・カレンダーの引き落とし・入出金の履歴・状態・扶養の壁（`paritySnapshotOf`）
+- `test/regression/parity_test.dart`: 120 件 × 22 項目のハッシュを `parity_hashes.json` に記録（3ddf624 の出力）。約 33 秒
+  - 偏りの確認: 確認待ちあり 118・不足日あり 101・給料の確認待ち 81・要確認の行 77・予定入金 44・振替 20（120 件中）
+  - 2 回目・`TZ=Asia/Tokyo` でも一致。年末年始の休業日から 1/3 を外すと種 35・44 などで食い違いを検出することを確かめた
+
 ## 次の作業
-1. push して PR の CI を確かめる
-2. Phase 4: データ・Domain・保存・同期の整理（設計 §3〜§8・§15 A1/A2/S1/S2）
-3. Phase 5 → GPT の中間レビューで止まる
+1. Phase 4-2 から順に進める（上の表）
+2. Phase 5 → GPT の中間レビューで止まる

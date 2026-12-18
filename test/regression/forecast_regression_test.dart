@@ -7,69 +7,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
 
 import '../support/rich_fixture.dart';
-
-String _d(DateTime d) => d.toIso8601String().substring(0, 10);
-
-Map<String, Object?> snapshotOf(AppState app) {
-  final now = app.clockNow();
-  final months = [for (var i = -2; i <= 2; i++) DateTime(now.year, now.month + i)];
-  String ym(DateTime m) => '${m.year}-${m.month.toString().padLeft(2, '0')}';
-  final lowest = app.lowestBalanceAhead();
-  return {
-    'balances': {
-      'this': app.thisMonthBalance,
-      'next': app.nextMonthBalance,
-      'after': app.monthAfterNextBalance,
-      'effective': app.effectiveBalance,
-    },
-    'breakdowns': {
-      'this': app.thisMonthBreakdown,
-      'next': app.nextMonthBreakdown,
-      'after': app.monthAfterNextBreakdown,
-    },
-    'cashEvents': [
-      for (final e in app.cashEventsAhead()) '${_d(e.date)} ${e.label} ${e.amount}',
-    ],
-    'lowest': lowest == null ? null : '${_d(lowest.date)} ${lowest.balance}',
-    'shortfalls': [
-      for (final s in app.shortfallDaysAhead()) '${_d(s.date)} ${s.balance} ${s.labels.join('/')}',
-    ],
-    'pendingDraws': [
-      for (final d in app.pendingDraws) '${d.id} ${d.label} ${d.amount} ${_d(d.date)}',
-    ],
-    'months': {
-      for (final m in months)
-        ym(m): {
-          'expense': {for (final e in app.expenseBreakdownOf(m)) e.label: e.amount},
-          'expenseDetail': {
-            for (final e in app.expenseBreakdownOf(m))
-              e.label: [
-                for (final x in app.expenseDetailOf(m, e.label)) '${x.title}|${x.subtitle}|${x.amount}',
-              ],
-          },
-          'draw': {for (final e in app.drawBreakdownOf(m)) e.label: e.amount},
-          'drawDates': {
-            for (final e in app.drawBreakdownOf(m)) e.label: _d(app.drawDateOf(e.label, m)),
-          },
-          'income': {for (final e in app.incomeBreakdownOf(m)) e.label: e.amount},
-          'incomeForecast': app.incomeForecastIn(m),
-          'oneTime': [
-            for (final e in app.oneTimeExpensesIn(m)) '${_d(e.date)} ${e.label} ${e.amount}',
-          ],
-        },
-    },
-    'years': {
-      for (final y in [2026, 2027])
-        '$y': {
-          'salary': app.salaryOfYear(y),
-          'expense': app.expenseOfYear(y),
-        },
-    },
-  };
-}
+import '../support/snapshot.dart';
 
 void main() {
   const update = bool.fromEnvironment('UPDATE_SNAPSHOT');
