@@ -235,6 +235,18 @@ Future<AppState> randomHousehold(int seed) async {
   for (final s in List.of(app.dueSalaries)) {
     if (g.p(0.3)) app.receiveSalary(s.workplace.id, s.payDate, s.amount);
   }
+
+  // 予算・目標貯金（Phase 4-3 で足した項目のため）。
+  // 💡 上の乱数とは別の乱数で作る（上の並びを変えると、既に記録した項目まで変わるため）。
+  //   予算・目標は予想・確認待ちに影響しないので、既存の項目の出力は変わらない。
+  final g2 = _Gen(seed * 7919 + 17);
+  for (final label in [...cards, '定期支払い', 'ATM']) {
+    if (g2.p(0.4)) app.budgets[label] = g2.yen(1000, 60000, step: 1000);
+  }
+  if (g2.p(0.5)) {
+    app.goalAmount = g2.yen(50000, 2000000, step: 10000);
+    app.goalDate = DateTime(now.year, now.month + g2.n(-1, 24));
+  }
   await settle();
   return app;
 }
