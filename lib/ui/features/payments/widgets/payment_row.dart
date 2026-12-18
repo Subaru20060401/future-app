@@ -4,13 +4,15 @@
 //   本文（カード名・種別と日時・利用先・状態）と、金額・操作を分ける。
 //   ・操作は「︙」にまとめ、名前付きで出す（アイコンだけで意味を当てさせない）
 //   ・狭い幅や文字拡大のときは、金額を下段に移す（文字を小さくして詰め込まない）
-// ⚠️ 表示だけのもの。金額の集計・計上の判定はしない（AppState の結果を使う）。
+// ⚠️ 表示だけのもの。金額の集計・計上の判定はしない（ViewModel の行＝PaymentLine を出すだけ）。
+//   Phase 5-5a で lib/widgets から移し、モデル（Payment）の代わりに値を写した行を受け取るようにした。
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../app_state.dart';
-import '../money_format.dart';
-import '../ui/card_icon.dart';
+import '../../../../domain/models/money.dart' show PaymentSource;
+import '../../../../money_format.dart';
+import '../../../card_icon.dart';
+import '../view_models/card_payments_view_model.dart';
 
 // 金額の表記をそろえる（桁区切り・マイナス）。表記は money_format.dart の yen で 1 か所
 String formatYen(int amount) => yen(amount);
@@ -23,19 +25,12 @@ String paymentSourceLabel(PaymentSource s) => switch (s) {
     };
 
 // 利用通知は利用日時（時刻があれば）、それ以外は支払日
-String paymentDateLabel(Payment p) {
+String paymentDateLabel(PaymentLine p) {
   final d = p.paymentDate;
   if (p.source == PaymentSource.usage && (d.hour != 0 || d.minute != 0)) {
     return DateFormat('M/d HH:mm').format(d);
   }
   return DateFormat('M/d').format(d);
-}
-
-// 💡 明細の状態を文字で表す（色や取り消し線だけで伝えない）
-String? paymentStatusLabel(Payment p) {
-  if (p.infoOnly) return '記録のみ';
-  if (p.paid) return '支払済み';
-  return null;
 }
 
 // 明細に対してできる操作（対象外のものは null にして出さない）
@@ -63,7 +58,7 @@ class PaymentRow extends StatelessWidget {
     required this.onTap,
   });
 
-  final Payment payment;
+  final PaymentLine payment;
   final PaymentActions actions;
   final VoidCallback onTap;
 
@@ -73,7 +68,7 @@ class PaymentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = payment;
-    final status = paymentStatusLabel(p);
+    final status = p.statusLabel; // 💡 状態を文字で表す（色や取り消し線だけで伝えない）
     final muted = p.infoOnly || p.paid;
     final amountStyle = TextStyle(
       fontSize: 16,
@@ -209,7 +204,7 @@ enum _Action { note, move, installment, paid, delete }
 
 class _PaymentMenu extends StatelessWidget {
   const _PaymentMenu({required this.payment, required this.actions});
-  final Payment payment;
+  final PaymentLine payment;
   final PaymentActions actions;
 
   @override

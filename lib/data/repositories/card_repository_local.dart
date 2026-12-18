@@ -30,7 +30,10 @@ class CardRepositoryLocal implements CardRepository {
 
   @override
   void togglePaid(String id) => _store.transact('支払い済みを切り替え', (tx) {
-        final p = tx.data.payments.firstWhere((e) => e.id == id);
+        // ⚠️ 画面に出した後で取り込み直し・削除で消えた明細なら何もしない（以前は firstWhere で例外になった）
+        final i = tx.data.payments.indexWhere((e) => e.id == id);
+        if (i < 0) return tx.unchanged();
+        final p = tx.data.payments[i];
         p.paid = !p.paid;
       });
 

@@ -538,7 +538,7 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 | 5-2 | 小さな画面から ViewModel へ（予算・ゴミ箱・推移・履歴・カードの設定・勤務先の一覧）。ViewModel の形（不変の状態・操作・Command）を決めて記録する | **済み**（下の 5-2 の記録） |
 | 5-3 | 中くらいの画面（勤務先の編集・給料の期間・予定の編集・やること・内訳・入出金の履歴・Gmail） | **済み**（下の 5-3a・5-3b の記録） |
 | 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 済み（5-4a・5-4b・5-4c。下の記録） |
-| 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 未着手 |
+| 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 進行中（5-5a＝カードのタブ 済み。下の記録） |
 | 5-6 | ホーム（数字・確認待ち・お知らせ）と設定（Google・ドライブ・バックアップ・表示・ロック・診断） | 未着手 |
 | 5-7 | 起動の手順（`lib/app/startup.dart`）・端末の設定・ドライブ同期の状態・バックアップ・読込と取り込みを AppState から移す（中身は変えない。自動同期の作り直しは Phase 6）。Store・Repository を Provider の側で作る | 未着手 |
 | 5-8 | AppState と provider パッケージを外す・文書 → **GPT の中間レビューで止まる** | 未着手 |
@@ -750,7 +750,30 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 - 検証: `flutter test` 979 件成功・46 件スキップ（UTC と Asia/Tokyo。5-4b から +20）、`flutter analyze` 92 件（すべて info。
   `lib/` は 51＝分けた Gemini のシートの material の非推奨 1 件）、Web のビルド成功（main.dart.js 6,385,999 バイト。5-4b から +3,788 バイト）
 
+### 5-5a の記録（支払い管理の「カード」タブ）
+- 支払い管理の画面（`lib/screens/payment_screen.dart`）は 5 つのタブを 1 つの画面で持っているので、タブごとに移す。
+  まずカードの明細のタブを `ui/features/payments/widgets/card_payments_tab.dart`（View）と `cardPaymentsViewModelProvider`
+  へ移した。残りのタブ（分割・定期・ローン・ATM）と画面の枠（上のゴミ箱・請求名の印）は 5-5b で移す。＋ボタンはタブに応じて
+  `showAddCardUsageDialog`（`cardUsageFormViewModelProvider`）を開く
+- 明細の 1 行（`PaymentRow`）は `lib/widgets` から `ui/features/payments/widgets` へ移し、モデル（`Payment`）の代わりに値を写した
+  `PaymentLine`（Amazon の付け替え・分割ができるかも行に持つ）を受け取るようにした。分割の見込みの表示は
+  `InstallmentPlanPreview` に分けた（分割払いの編集＝5-5b でも使う）
+- 絞り込み（月・カード・並び・引落確定・検索）は ViewModel が持つ。⚠️ 以前は画面がまとめて持っていたので、ほかのタブへ行って
+  戻っても残っていた。タブの中身は切り替えると捨てられるので、カードのタブを生かしておく（keep alive）。テストで確かめた
+  （入力欄にフォーカスがあるとそれだけで生き残るので、外してから確かめる。外さないと keep alive を消してもテストが通っていた）
+- 合計・「うち分割」は計算の `paymentListTotals` のまま。どの引き落としに入るかは押したときだけ求める（`drawOf`。以前と同じ式）
+- **直したこと**:
+  - 「カードの利用を追加」で金額が空・読めないと 0 円の明細ができていた → 保存せず「利用額を入力してください」を出す
+    （桁区切りの「1,500」も読む。マイナスは以前どおり入れられる）
+  - 支払済みの切り替え（`CardRepository.togglePaid`）が、画面に出した後に取り込み直し・削除で消えた明細だと例外になっていた
+    （`firstWhere`）→ ほかの明細の操作と同じく何もしない
+- テスト: `card_payments_view_model_test`（13。手計算: 12 月の合計 9,200＋分割 3,000、楽天で絞ると 6,200＋3,000、
+  三井で 3,000＋0、引落確定を出すと 19,199＋3,000、11 月は 9,500＋0 など）・`payment_tabs_test`（+2。タブを移っても絞り込みが残る・
+  金額が空なら保存しない）・`payment_row_test`（行の型を変えた）。変異: keep alive を外す・金額の確かめを外す・検索中も分割を足す・
+  引落確定を常に出す・`togglePaid` を `firstWhere` に戻す、のどれでもテストが落ちるのを確かめた
+- 検証: `flutter test` は UTC・Asia/Tokyo とも 994 件成功・46 件スキップ（5-4c から +15＝ViewModel 13・画面 2）。`flutter analyze lib/ test/` は 94 件（lib 53。+2 は新しい View 2 つの material の import の info。warning 0）。`flutter build web --release` 成功（main.dart.js 6,388,748 バイト。5-4c から +2,749）
+
 ## 次の作業
-1. Phase 5-5（支払いの画面を ViewModel へ）
+1. Phase 5-5b（支払い管理の残りのタブ＝分割・定期・ローン・ATM と画面の枠）・5-5c（入金・予定支出・予定入金のダイアログ）
 2. 5-6〜5-8
 3. Phase 5 の完了で止まり、GPT の中間レビューを受ける（コミット SHA・PR・変更・テスト結果・既知の問題・未検証を報告）
