@@ -840,7 +840,10 @@ class GmailService implements GmailSyncSource {
   // 💡 更新のたびに同じ1〜2ヶ月分の本文を丸ごと再取得していたのが遅さの原因。
   //   メールIDごとに「解析結果」を保存しておき、2回目以降はID一覧だけ取り直して
   //   新着ぶんの本文だけ取得する。抽出できなかったメールも「空」で覚えて再取得を防ぐ。
-  static const String _cacheKey = 'saved_gmail_msg_cache_v1';
+  // ⚠️ 解析を変えたら番号を上げ、前の番号を _retiredCacheKeys に足す（古い解析結果を使わない・端末の容量を残さない）
+  //   v2（2026-12-18）: 銀行の引落確定の「内容」が次の明細まで読む不具合・年の無い日付の年の決め方を直した
+  static const String _cacheKey = 'saved_gmail_msg_cache_v2';
+  static const List<String> _retiredCacheKeys = ['saved_gmail_msg_cache_v1'];
   static const int _cacheMaxEntries = 4000;
   final Map<String, GmailCacheEntry> _cache = {};
   bool _cacheLoaded = false;
@@ -851,6 +854,7 @@ class GmailService implements GmailSyncSource {
     _cacheLoaded = true;
     try {
       final prefs = await SharedPreferences.getInstance();
+      await _removeRetiredCaches(prefs);
       final raw = prefs.getString(_cacheKey);
       if (raw == null) return;
       final map = jsonDecode(raw) as Map<String, dynamic>;
@@ -889,7 +893,17 @@ class GmailService implements GmailSyncSource {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_cacheKey);
+      await _removeRetiredCaches(prefs);
     } catch (_) {}
+  }
+
+  // 前の番号の解析キャッシュを消す（使わないので端末の容量だけを取る）。消せなくても動作には影響しない
+  Future<void> _removeRetiredCaches(SharedPreferences prefs) async {
+    for (final k in _retiredCacheKeys) {
+      try {
+        if (prefs.containsKey(k)) await prefs.remove(k);
+      } catch (_) {}
+    }
   }
 
   // 💡 未キャッシュのIDだけ本文を取得して解析し、結果をキャッシュに入れる。

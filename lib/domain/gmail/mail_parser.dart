@@ -96,7 +96,7 @@ class MailParser {
           ParsedPayment(
             cardName: _resolveCardName(ruleName, text),
             amount: amount,
-            date: _extractDate(text) ?? m.receivedAt,
+            date: _extractDate(text, m.receivedAt) ?? m.receivedAt,
             snippet: m.snippet.trim(),
             kind: _detectKind(text),
             sourceId: id,
@@ -170,8 +170,11 @@ class MailParser {
         : now;
 
     // 各明細: 引落金額 ... 内容
+    // ⚠️ 正規化で改行は空白になるので、「内容」は改行では止まらない。括弧・次の明細（◆・引落金額）・
+    //   口座引落予定日の手前で止める（止めないと次の明細まで「内容」に入り、カード名を取り違えて後ろの明細が消える）
     final item = RegExp(
-        r'引落金額[:：\s]*([0-9,]+)\s*円[\s\S]{0,40}?内容[:：\s]*([^\n（(]+)');
+        r'引落金額[:：\s]*([0-9,]+)\s*円[\s\S]{0,40}?内容[:：\s]*'
+        r'([^（(]+?)(?=\s*(?:[（(◆]|引落金額|口座引落予定日|$))');
     var idx = 0;
     for (final m in item.allMatches(t)) {
       final amount = int.tryParse(m.group(1)!.replaceAll(',', ''));
@@ -488,7 +491,7 @@ class MailParser {
     if (amount == null || amount < 1) return null;
     final dtStr =
         RegExp(r'決済日時\s*(\d{4}/\d{1,2}/\d{1,2}\s*\d{1,2}:\d{2})').firstMatch(t)?.group(1);
-    final date = (dtStr != null ? _parseDate(dtStr) : null) ?? now;
+    final date = (dtStr != null ? _parseDate(dtStr, now) : null) ?? now;
     final store =
         RegExp(r'店舗名\s*(.+?)\s*決済金額').firstMatch(t)?.group(1)?.trim() ?? '';
     return ParsedPayment(
@@ -508,7 +511,8 @@ class MailParser {
     'ご利用日時', 'ご利用日', '決済日時', '取引日時', '支払い日', '支払日', '口座引落予定日', 'お支払い日'
   ];
 
-  DateTime? _extractDate(String text) {
+  // ref: 年の無い日付の年を決める基準（メールを受け取った日時）
+  DateTime? _extractDate(String text, DateTime ref) {
     final t = normalizeText(text);
     // 日付ラベル近く（空白圧縮後40文字以内）の日付のみ採用。
     // 本文全体の最初の日付を拾うと広告日付や前月分を誤認識するため行わない。
@@ -517,14 +521,13 @@ class MailParser {
       final idx = t.indexOf(kw);
       if (idx < 0) continue;
       final end = (idx + kw.length + 40).clamp(0, t.length);
-      final d = _parseDate(t.substring(idx, end));
+      final d = _parseDate(t.substring(idx, end), ref);
       if (d != null) return d;
     }
     return null;
   }
 
-  DateTime? _parseDate(String text) {
-    // 💡 年の無い「◯月◯日」は、パーサーに渡した「今」から年を決める
+  DateTime? _parseDate(String text, DateTime ref) {
     // 年月日（＋任意で時:分）。時刻があれば取引の識別に使う
     final ymd = RegExp(
             r'(\d{4})[/年.-](\d{1,2})[/月.-](\d{1,2})(?:[\sT]+(\d{1,2}):(\d{2}))?')
@@ -543,8 +546,15 @@ class MailParser {
     if (md != null) {
       final month = int.parse(md.group(1)!);
       final day = int.parse(md.group(2)!);
-      var year = now.year;
-      if (month < now.month - 1) year += 1; // 過去の月なら翌年扱い
+      // 💡 年の無い「◯月◯日」は、基準（メールを受け取った日）の「先月から 12 か月」に入る年にする。
+      //   12 月に受け取った「1月5日」は来年、1 月に受け取った「12月28日」は去年（先月）。
+      //   ⚠️ 基準を「今」にすると、過去 2 年分の取得で古いメールの年がずれる
+      var year = ref.year;
+      if (month < ref.month - 1) {
+        year += 1;
+      } else if (month > ref.month + 10) {
+        year -= 1;
+      }
       return DateTime(year, month, day);
     }
     return null;

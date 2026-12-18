@@ -143,7 +143,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - メールの解析は `lib/domain/gmail/mail_parser.dart` の `MailParser`（Gmail の型を知らない純粋な関数。「今」は外から渡す）。
   取得・キャッシュ・API は `lib/gmail_service.dart`
 - 解析結果をメール ID ごとにキャッシュ（`GmailCacheEntry`）。
-  **パーサーを変えたら `_cacheKey`（`gmail_service.dart`）のバージョンを上げる**（古い解析結果が残るため）
+  **パーサーを変えたら `_cacheKey`（`gmail_service.dart`）のバージョンを上げ、前の番号を `_retiredCacheKeys` に足す**
+  （古い解析結果が残るため。前の番号のキャッシュは読み込み時に消える）
 - 通常の更新は先月 1 日から。過去 2 年分は設定から明示的に実行したときだけ
 - 403 は原因が複数（スコープ不足／API 無効／クォータ）。エラー本文で切り分ける
 
