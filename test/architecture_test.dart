@@ -130,8 +130,7 @@ void main() {
   // ───────────────────────────────────────────────
   // 💡 「今日」は AppState.clockNow()（CLAUDE.md）。新しく DateTime.now() を読むコードを増やさない。
   //   下は 2026-12-18 時点で残っている箇所（数）。どれも「今日」の判定ではない:
-  //   ID の採番・認証/トークンの期限・ロック・ファイル名の時刻・Gmail の受信日時が取れないときの代わり・
-  //   廃止予定のメールから予定（Phase 3 で消す）。
+  //   ID の採番・認証/トークンの期限・ロック・ファイル名の時刻・Gmail の受信日時が取れないときの代わり。
   //   ⚠️ 数が変わったらこの表も直す（減らしたら下げる。増やすなら理由をコメントに書く）。
   //   Phase 4〜5 で ID の採番と Service の時刻を注入に移し、ここを減らす。
   // ───────────────────────────────────────────────
@@ -143,13 +142,11 @@ void main() {
       'lib/google_calendar_sync.dart': 1, // 日付キーが読めないときの代わり
       'lib/google_redirect_auth_web.dart': 4, // 認証の期限・state
       'lib/lock_service.dart': 3, // 画面ロックの猶予
-      'lib/mail_schedule_service.dart': 1, // Phase 3 で削除
       'lib/models/calendar_items.dart': 1, // 古いデータの ID の採番
       'lib/models/shift.dart': 1, // ID の採番
       'lib/notification_service.dart': 1, // 過去の通知を予約しない（端末の実時刻）
       'lib/screens/settings_screen.dart': 1, // 書き出すファイル名の時刻
       'lib/screens/todo_screen.dart': 1, // ID の採番
-      'lib/widgets/mail_schedule_review_sheet.dart': 2, // Phase 3 で削除
     };
     final actual = <String, int>{};
     for (final f in dartFiles('lib')) {
@@ -173,7 +170,6 @@ void main() {
   test('テストは DateTime.now() でデータを作らない', () {
     const allowed = {
       'test/gmail_fetch_scope_test.dart', // トークンの期限（gmail_service は実時刻で判定）
-      'test/gmail_schedule_fetch_test.dart', // 同上
       'test/token_rejection_test.dart', // 同上
     };
     for (final f in dartFiles('test')) {

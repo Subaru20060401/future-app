@@ -67,11 +67,7 @@ Face ID（`local_auth`）、端末通知（`flutter_local_notifications` / `noti
 - **Android（Galaxy）での Google ログインは未確認**: 端末を Galaxy に変え、Chrome から PWA としてインストール済み。
   リダイレクト認証に切り替える `isPopupUnfriendly` は iPhone/iPad しか見ていない。
   Android で連携できなければ、ここに Android を足す
-- **メールから予定を提案する機能**（計画書 `docs/mail-schedule-proposal-plan-2026-10-25.md`）:
-  2026-10-25 本人と決定: **課金しない → AIを使わず端末内の規則で読む方式（B）**。主端末は Galaxy。
-  処理済みの履歴は予定の終わりから90日（確認待ち・予約⇔登録先の対応は消さない）。
-  済み: 段階A（架空メール30件の評価セット＝test/mail_schedule_rules_test.dart）、B（固定ID・保存・承認）、
-  C（確認画面・一覧）、D（Gmail取得。設定の「メールから予定を探す」を押したときだけ。初回30日・次は前回から24時間重ね）。
-  ⚠️ 実メールでの読み取り精度は未確認。読めない書き方が見つかったら、架空化した例を評価セットに足してから規則を直す。
-  まだ無いもの: 起動時の自動確認（計画では任意ON）、送信元の除外設定、承認の途中保存ジャーナル、
-  カレンダー同期の失敗時の再試行キュー、入力中の下書きの保存、英語メール、添付の読み取り
+- **メールから予定を提案する機能は 2026-12 に削除した**（全面刷新の Phase 3。ユーザーの依頼）。
+  端末に残っている提案の記録（`saved_schedule_suggestions`・`saved_mail_entity_links`・`local_mail_schedule_*`）は
+  消さず、読み書き・書き出しの対象外にした（`AppState.kRetiredKeys`）。登録済みの予定・シフトは残る。
+  当時の計画・評価の文書は `docs/archive/mail-schedule/` に移した

@@ -26,7 +26,6 @@ import 'package:my_counter_app/screens/card_settings_screen.dart';
 import 'package:my_counter_app/screens/event_edit_screen.dart';
 import 'package:my_counter_app/screens/history_screen.dart';
 import 'package:my_counter_app/screens/income_screen.dart';
-import 'package:my_counter_app/screens/mail_schedule_screen.dart';
 import 'package:my_counter_app/screens/payment_screen.dart';
 import 'package:my_counter_app/screens/settings_screen.dart';
 import 'package:my_counter_app/screens/todo_screen.dart';
@@ -180,7 +179,6 @@ final allScreens = <Shot>[
   (name: 'event_edit', screen: () => EventEditScreen(day: DateTime(2026, 11, 22)), data: richData),
   (name: 'trash', screen: () => const TrashScreen(), data: richData),
   (name: 'card_rates', screen: () => const CardSettingsScreen(), data: richData),
-  (name: 'mail_schedule', screen: () => const MailScheduleScreen(), data: richData),
 ];
 
 // 主な画面は、幅・文字の大きさ・データの量を変えて撮る

@@ -12,8 +12,6 @@ import 'finance/billing_dates.dart';
 import 'finance/forecast.dart';
 import 'japanese_holidays.dart';
 import 'workplace_styles.dart';
-import 'mail_schedule_models.dart';
-export 'mail_schedule_models.dart';
 import 'models/calendar_items.dart';
 import 'models/money.dart';
 import 'models/shift.dart';
@@ -257,7 +255,6 @@ enum HomeNoticeKind {
   plannedIncome, // 予定入金の受け取り確認
   salary, // 給料の入金確認（給料日が過ぎて、まだ受け取っていない）
   installmentWithoutCard, // カード未設定の分割払い（予想から漏れる可能性）
-  scheduleSuggestion, // メールから見つけた予定・単発バイトの提案（承認するまで何も登録しない）
   bankBillMonthUnknown, // 請求の月を判定できない銀行確定（利用者が選ぶ）
 }
 
@@ -272,7 +269,6 @@ class HomeNotice {
   final DepositNotice? deposit;
   final ({PlannedIncome income, DateTime date})? planned;
   final ({Workplace workplace, DateTime payDate, int amount})? salary;
-  final ScheduleSuggestion? suggestion;
   final Payment? bankRecord;
 
   const HomeNotice({
@@ -285,7 +281,6 @@ class HomeNotice {
     this.deposit,
     this.planned,
     this.salary,
-    this.suggestion,
     this.bankRecord,
   });
 }
@@ -402,9 +397,6 @@ class AppState extends ChangeNotifier {
   List<Loan> loans = [];
   List<PlannedExpense> plannedExpenses = [];
   final Set<String> paidPlannedExpenseKeys = {};
-  // 💡 メールから見つけた予定の提案と、予約⇔登録先の対応（mail_schedule_models.dart）
-  List<ScheduleSuggestion> scheduleSuggestions = [];
-  final Map<String, MailEntityLink> mailEntityLinks = {};
   List<Withdrawal> withdrawals = [];
 
   int currentBalance = 0;
@@ -2646,405 +2638,7 @@ class AppState extends ChangeNotifier {
         detail: 'どのカードの請求に入るか決めると、予想が正確になります',
       ));
     }
-    // 💡 予定の提案は、お金の確認待ちの後ろに置く（入出金の確認を埋もれさせない）。
-    //   変更・取消を先に、そのあと新しい予定を日付順に。保留中はホームに出さない。
-    for (final sg in pendingScheduleSuggestions) {
-      out.add(HomeNotice(
-        kind: HomeNoticeKind.scheduleSuggestion,
-        title: switch (sg.action) {
-          SuggestionAction.add => sg.kind == SuggestionKind.shift
-              ? '勤務の確定が見つかりました：${sg.title}'
-              : '予定が見つかりました：${sg.title}',
-          SuggestionAction.change => '予定の変更：${sg.title}',
-          SuggestionAction.cancel => '予定の取消：${sg.title}',
-        },
-        detail: [
-          scheduleWhenLabel(sg),
-          if (sg.location.isNotEmpty) sg.location,
-          if (sg.sample) '見本',
-        ].join('／'),
-        date: sg.start,
-        suggestion: sg,
-      ));
-    }
     return out;
-  }
-
-  // ───── メールから見つけた予定の提案 ─────
-  // 💡 承認するまで、予定・シフト・収入・残高には何も入れない。
-  //   登録・状態の更新は必ずここを通す（画面から addShift と状態更新を別々に呼ばない）。
-
-  // ホームに出す提案（保留を除く）。変更・取消が先、そのあと開始日の順
-  List<ScheduleSuggestion> get pendingScheduleSuggestions {
-    final list =
-        scheduleSuggestions.where((s) => s.status == SuggestionStatus.pending).toList();
-    int rank(ScheduleSuggestion s) => s.action == SuggestionAction.add ? 1 : 0;
-    list.sort((a, b) {
-      final r = rank(a).compareTo(rank(b));
-      if (r != 0) return r;
-      return (a.start ?? DateTime(9999)).compareTo(b.start ?? DateTime(9999));
-    });
-    return list;
-  }
-
-  // 「11月12日 14:00〜15:30」のような日時の見出し
-  static String scheduleWhenLabel(ScheduleSuggestion s) {
-    final st = s.start;
-    if (st == null) return '日時未定';
-    final d = '${st.month}月${st.day}日';
-    if (s.allDay) return '$d（終日）';
-    String hm(DateTime t) => '${t.hour}:${t.minute.toString().padLeft(2, '0')}';
-    final e = s.end;
-    if (e == null) return '$d ${hm(st)}〜（終了未定）';
-    final nextDay = e.day != st.day || e.month != st.month;
-    return '$d ${hm(st)}〜${nextDay ? '翌' : ''}${hm(e)}';
-  }
-
-  String _linkKey(String accountKey, String entityKey) => '$accountKey|$entityKey';
-
-  void _setMailEntityLinks(List raw) {
-    mailEntityLinks
-      ..clear()
-      ..addAll({
-        for (final e in raw)
-          if (e is Map<String, dynamic>)
-            _linkKey('${e['accountKey'] ?? ''}', '${e['entityKey'] ?? ''}'):
-                MailEntityLink.fromJson(e),
-      });
-  }
-
-  // 💡 新しい提案を受け取る。同じID（同じメールの同じ予約）は増やさない。
-  //   ・確認待ち／保留のものは中身を新しくする（版を上げる）
-  //   ・登録済み・却下済みのものは触らない（同じ通知で再提案しない）
-  //   ・本人が消した予約の「追加」は復活させない
-  //   戻り値は新しく増えた件数。
-  int addScheduleSuggestions(Iterable<ScheduleSuggestion> incoming) {
-    _ensureEditable();
-    final alreadyOpen = scheduleSuggestions.where((s) => s.isOpen).map((s) => s.id).toSet();
-    final ordered = incoming.toList()..sort((a, b) {
-      final byTime = a.receivedAt.compareTo(b.receivedAt);
-      if (byTime != 0) return byTime;
-      return a.action.index.compareTo(b.action.index);
-    });
-    for (final sg in ordered) {
-      final link = mailEntityLinks[_linkKey(sg.accountKey, sg.entityKey)];
-      if (sg.action == SuggestionAction.add && link != null && link.removed) continue;
-      bool sameEntity(ScheduleSuggestion o) =>
-          o.id != sg.id && o.accountKey == sg.accountKey && o.entityKey == sg.entityKey;
-      if (sg.action == SuggestionAction.add) {
-        // 💡 不要にした同じ予約を、別メールのリマインドで再提案しない。
-        if (scheduleSuggestions.any((o) => sameEntity(o) &&
-            o.action == SuggestionAction.add && o.status == SuggestionStatus.rejected)) {
-          continue;
-        }
-        if (scheduleSuggestions.any((o) => sameEntity(o) &&
-            o.action == SuggestionAction.cancel &&
-            !o.receivedAt.isBefore(sg.receivedAt))) {
-          continue;
-        }
-        // 💡 同じ予約の前日案内・リマインドは、新しい提案にしない（登録済み、または確認待ちが既にある）
-        if (link != null && !link.removed) continue;
-        if (scheduleSuggestions.any((o) =>
-            sameEntity(o) && o.action == SuggestionAction.add && o.isOpen)) {
-          continue;
-        }
-      }
-      if (sg.action != SuggestionAction.add && (link == null || link.removed)) {
-        // 💡 取消は照合用の履歴に残す。取り消す相手が無い通知は確認待ちに出さない。
-        if (sg.action == SuggestionAction.cancel) {
-          for (final o in scheduleSuggestions.where((o) =>
-              sameEntity(o) && o.action == SuggestionAction.add &&
-              o.isOpen && !o.receivedAt.isAfter(sg.receivedAt))) {
-            o.status = SuggestionStatus.superseded;
-          }
-          sg.status = SuggestionStatus.superseded;
-        } else {
-          continue;
-        }
-      }
-      final i = scheduleSuggestions.indexWhere((e) => e.id == sg.id);
-      if (i < 0) {
-        scheduleSuggestions.add(sg);
-        continue;
-      }
-      final old = scheduleSuggestions[i];
-      if (!old.isOpen &&
-          !(old.status == SuggestionStatus.superseded &&
-              old.rulesVersion < sg.rulesVersion)) {
-        continue;
-      }
-      sg
-        ..version = old.version + 1
-        ..status = old.isOpen ? old.status : sg.status;
-      scheduleSuggestions[i] = sg;
-    }
-    saveData();
-    notifyListeners();
-    // ⚠️ 同じ取得内で取り消された候補を「見つかった件数」に含めない。
-    return scheduleSuggestions.where((s) => s.isOpen && !alreadyOpen.contains(s.id)).length;
-  }
-
-  int retireOldScheduleSuggestions() {
-    var count = 0;
-    for (final s in scheduleSuggestions) {
-      if (!s.sample && s.status == SuggestionStatus.pending &&
-          s.rulesVersion < kScheduleRulesVersion) {
-        s.status = SuggestionStatus.superseded;
-        count++;
-      }
-    }
-    return count;
-  }
-
-  // 💡 再解析で対象外になったメールの未操作候補も下げる。
-  void reconcileScheduleScan(String account, Set<String> messageIds,
-      List<ScheduleSuggestion> found) {
-    final valid = found.map((s) => s.id).toSet();
-    for (final s in scheduleSuggestions) {
-      if (!s.sample && s.accountKey == account &&
-          s.status == SuggestionStatus.pending &&
-          messageIds.contains(s.messageId) && !valid.contains(s.id)) {
-        s.status = SuggestionStatus.superseded;
-      }
-    }
-  }
-
-  void holdScheduleSuggestion(String id) => _setSuggestionStatus(id, SuggestionStatus.held);
-  void rejectScheduleSuggestion(String id) =>
-      _setSuggestionStatus(id, SuggestionStatus.rejected);
-
-  // 💡 本人の操作で保留・不要から確認待ちへ戻す。登録済みや取消履歴は戻さない。
-  void reopenScheduleSuggestion(String id) {
-    _ensureEditable();
-    final s = scheduleSuggestions.where((e) => e.id == id).firstOrNull;
-    if (s == null || (s.status != SuggestionStatus.held &&
-        s.status != SuggestionStatus.rejected)) {
-      return;
-    }
-    s.status = SuggestionStatus.pending;
-    saveData();
-    notifyListeners();
-  }
-
-  void _setSuggestionStatus(String id, SuggestionStatus st) {
-    _ensureEditable();
-    final s = scheduleSuggestions.where((e) => e.id == id).firstOrNull;
-    if (s == null || !s.isOpen) return;
-    s.status = st;
-    saveData();
-    notifyListeners();
-  }
-
-  // 💡 確認画面で直した内容を提案に書き戻す（承認の前に呼ぶ）。版を上げる。
-  void editScheduleSuggestion(
-    String id, {
-    required String title,
-    required DateTime? start,
-    required DateTime? end,
-    required bool allDay,
-    required String location,
-  }) {
-    _ensureEditable();
-    final s = scheduleSuggestions.where((e) => e.id == id).firstOrNull;
-    if (s == null || !s.isOpen) return;
-    s
-      ..title = title.trim()
-      ..start = start
-      ..end = allDay ? null : end
-      ..allDay = allDay
-      ..location = location.trim()
-      ..version = s.version + 1;
-    saveData();
-    notifyListeners();
-  }
-
-  // 💡 処理済みの提案の履歴は、予定の終わりから90日で消す（2026-10-25 本人と決めた目安）。
-  //   確認待ち・保留は消さない。予約⇔登録先の対応（mailEntityLinks）は残すので、
-  //   消した予約を復活させない仕組みは期間に関係なく効く。
-  static const Duration kSuggestionHistoryKeep = Duration(days: 90);
-
-  int pruneScheduleSuggestions(DateTime now) {
-    _ensureEditable();
-    final limit = now.subtract(kSuggestionHistoryKeep);
-    final before = scheduleSuggestions.length;
-    scheduleSuggestions.removeWhere((s) {
-      if (s.isOpen) return false;
-      final last = s.end ?? s.start ?? s.receivedAt;
-      return last.isBefore(limit);
-    });
-    final removed = before - scheduleSuggestions.length;
-    if (removed > 0) {
-      saveData();
-      notifyListeners();
-    }
-    return removed;
-  }
-
-  // 💡 見本の提案（架空の説明会・面接・単発バイト）を入れる機能は 2026-11 に削除した。
-  //   残っている未承認の見本は、起動時と取り込み時に片付ける（repairData → _removeSampleSuggestions）。
-  //   ⚠️ 見本かどうかは sample の印だけで決める。「面接」などのタイトルで消すと、本物の予定まで消える。
-  //     承認済みの見本（本人が登録した予定・シフトにつながっている）は、記録として残す。
-  //   保存はしない（呼び出し側がまとめて保存する）。何度走らせても同じ結果。
-  int _removeSampleSuggestions() {
-    final before = scheduleSuggestions.length;
-    scheduleSuggestions.removeWhere((s) => s.sample && s.status != SuggestionStatus.approved);
-    return before - scheduleSuggestions.length;
-  }
-
-  ({String dateKey, int index})? _findShiftById(String id) {
-    for (final e in shifts.entries) {
-      final i = e.value.indexWhere((s) => s.id == id);
-      if (i >= 0) return (dateKey: e.key, index: i);
-    }
-    return null;
-  }
-
-  ({String dateKey, int index})? _findEventById(String id) {
-    for (final e in events.entries) {
-      final i = e.value.indexWhere((x) => x.id == id);
-      if (i >= 0) return (dateKey: e.key, index: i);
-    }
-    return null;
-  }
-
-  // 💡 提案を承認して、予定またはシフトとして登録する。戻り値は「できなかった理由」（null＝登録した）。
-  //   ・登録先のIDは予約の安定IDから決める。途中で落ちてやり直しても、同じ予定・シフトに上書きされる
-  //   ・シフトは勤務先を選び、休憩を本人が入れてから（給与は勤務先の設定で計算。AIには計算させない）
-  //   ・変更・取消は、先に登録した予定／シフトにだけ当てる。見つからなければ何もしない
-  //   as: 予定として／シフトとして、の本人の選択（提案の種類と違ってもよい）
-  String? approveScheduleSuggestion(
-    String id, {
-    SuggestionKind? as,
-    String? workplaceId,
-    int? breakMinutes,
-  }) {
-    _ensureEditable();
-    final s = scheduleSuggestions.where((e) => e.id == id).firstOrNull;
-    if (s == null) return '提案が見つかりません';
-    if (!s.isOpen) return 'この提案はもう処理済みです';
-    final kind = as ?? s.kind;
-    final key = _linkKey(s.accountKey, s.entityKey);
-    final link = mailEntityLinks[key];
-
-    if (s.blockers.isNotEmpty) return s.blockers.first;
-
-    if (s.action == SuggestionAction.add) {
-      final targetId = mailTargetId(s.accountKey, s.entityKey);
-      if (kind == SuggestionKind.event) {
-        upsertEvent(EventData(
-          id: targetId,
-          title: s.title.trim(),
-          location: s.location,
-          url: s.url,
-          memo: [
-            if (s.sender.isNotEmpty) '${s.sender}からのメール',
-            if (s.evidence.isNotEmpty) s.evidence,
-          ].join('\n'),
-          allDay: s.allDay,
-          start: s.start,
-          end: s.allDay ? null : s.end,
-        ));
-      } else {
-        final w = workplaceById(workplaceId);
-        if (w == null) return '勤務先を選んでください';
-        if (breakMinutes == null || breakMinutes < 0) return '休憩時間を入れてください';
-        if (s.allDay || s.end == null) return '勤務の開始・終了時刻が必要です';
-        final day = DateTime(s.start!.year, s.start!.month, s.start!.day);
-        final shift = buildShiftFromWorkplace(w, day, s.start!, s.end!,
-            breakMinutes: breakMinutes)
-          ..id = targetId;
-        final at = _findShiftById(targetId);
-        if (at != null) {
-          updateShift(at.dateKey, at.index, shift);
-        } else {
-          addShift(day, shift);
-        }
-      }
-      mailEntityLinks[key] = MailEntityLink(
-        entityKey: s.entityKey,
-        accountKey: s.accountKey,
-        targetRef: '${kind.name}:$targetId',
-        approvedVersion: s.version,
-      );
-      s.targetRef = '${kind.name}:$targetId';
-    } else {
-      // 変更・取消は、登録済みの予定／シフトに当てる
-      if (link == null || link.removed) {
-        return s.action == SuggestionAction.cancel
-            ? '取り消す予定が見つかりません（まだ登録していないか、もう消してあります）'
-            : '変更する予定が見つかりません（先に元の予定を登録してください）';
-      }
-      final sep = link.targetRef.indexOf(':');
-      final type = link.targetRef.substring(0, sep);
-      final targetId = link.targetRef.substring(sep + 1);
-      if (type == SuggestionKind.event.name) {
-        final at = _findEventById(targetId);
-        if (at == null) return '登録した予定が見つかりません（手で消した可能性があります）';
-        if (s.action == SuggestionAction.cancel) {
-          removeEvent(at.dateKey, at.index);
-          link.removed = true;
-        } else {
-          final e = events[at.dateKey]![at.index];
-          if (s.title.trim().isNotEmpty) e.title = s.title.trim();
-          e
-            ..start = s.start
-            ..end = s.allDay ? null : s.end
-            ..allDay = s.allDay;
-          if (s.location.isNotEmpty) e.location = s.location;
-          upsertEvent(e);
-        }
-      } else {
-        final at = _findShiftById(targetId);
-        if (at == null) return '登録したシフトが見つかりません（手で消した可能性があります）';
-        if (s.action == SuggestionAction.cancel) {
-          removeShift(at.dateKey, at.index);
-          link.removed = true;
-        } else {
-          if (s.allDay || s.end == null) return '勤務の開始・終了時刻が必要です';
-          final old = shifts[at.dateKey]![at.index];
-          final w = workplaceById(old.workplaceId);
-          final day = DateTime(s.start!.year, s.start!.month, s.start!.day);
-          final moved = w != null
-              ? buildShiftFromWorkplace(w, day, s.start!, s.end!,
-                  breakMinutes: breakMinutes ?? old.breakMinutes,
-                  overrideWage: old.hourlyWage)
-              : ShiftData(
-                  workplace: old.workplace,
-                  hourlyWage: old.hourlyWage,
-                  start: s.start!,
-                  end: s.end!,
-                  breakMinutes: breakMinutes ?? old.breakMinutes,
-                );
-          if (dateKey(day) == at.dateKey) {
-            updateShift(at.dateKey, at.index, moved);
-          } else {
-            // 日付が変わったら箱を移す（IDとカレンダーの予定は同じまま）
-            moved
-              ..id = old.id
-              ..calendarEventId = old.calendarEventId;
-            final list = shifts[at.dateKey]!..removeAt(at.index);
-            if (list.isEmpty) shifts.remove(at.dateKey);
-            addShift(day, moved);
-          }
-        }
-      }
-      link.approvedVersion = s.version;
-      s.targetRef = link.targetRef;
-    }
-    s.status = SuggestionStatus.approved;
-    // 同じ予約・同じ種類の、まだ開いている古い提案は置き換わったことにする
-    for (final o in scheduleSuggestions) {
-      if (!identical(o, s) &&
-          o.isOpen &&
-          o.accountKey == s.accountKey &&
-          o.entityKey == s.entityKey &&
-          o.action == s.action) {
-        o.status = SuggestionStatus.superseded;
-      }
-    }
-    saveData();
-    notifyListeners();
-    return null;
   }
 
   // 💡 ホームに出す「今日・直近の予定」（シフトと予定をまとめて時刻順）。
@@ -5003,8 +4597,6 @@ class AppState extends ChangeNotifier {
       'loans': loans.map((e) => e.toJson()).toList(),
       'plannedExpenses': plannedExpenses.map((e) => e.toJson()).toList(),
       'paidPlannedExpenseKeys': paidPlannedExpenseKeys.toList(),
-      'scheduleSuggestions': scheduleSuggestions.map((e) => e.toJson()).toList(),
-      'mailEntityLinks': mailEntityLinks.values.map((e) => e.toJson()).toList(),
       'withdrawals': withdrawals.map((e) => e.toJson()).toList(),
       'currentBalance': currentBalance,
       'walletCash': walletCash,
@@ -5552,10 +5144,6 @@ class AppState extends ChangeNotifier {
     plannedExpenses = (map['plannedExpenses'] as List? ?? [])
         .map((e) => PlannedExpense.fromJson(e))
         .toList();
-    scheduleSuggestions = (map['scheduleSuggestions'] as List? ?? [])
-        .map((e) => ScheduleSuggestion.fromJson(e))
-        .toList();
-    _setMailEntityLinks(map['mailEntityLinks'] as List? ?? const []);
     paidPlannedExpenseKeys
       ..clear()
       ..addAll((map['paidPlannedExpenseKeys'] as List? ?? []).map((e) => '$e'));
@@ -5653,6 +5241,17 @@ class AppState extends ChangeNotifier {
       storageIssue == StorageIssue.recoveryPending || storageIssue == StorageIssue.unrecoverable;
 
   // 保存する全キーと値（この瞬間の状態）。キー・型は以前の saveData と同じ。
+  // 💡 廃止した機能（メールから予定を探す。2026-12 に削除）の保存キー。
+  //   読まない・書かない・書き出さない・消さない（設計 §13 Q5）。端末に残っている値はそのまま残る。
+  //   ⚠️ _persistedValues に戻さないこと（戻すと空の値で上書きされる）。登録済みの予定・シフトは saved_events・saved_shifts にあり、
+  //     提案への参照を持たないので影響しない。test/retired_mail_schedule_test.dart で固定。
+  static const List<String> kRetiredKeys = [
+    'saved_schedule_suggestions',
+    'saved_mail_entity_links',
+    'local_mail_schedule_rules',
+    'local_mail_schedule_scan_at',
+  ];
+
   Map<String, Object> _persistedValues({required bool includeUpdatedAt}) => {
         if (includeUpdatedAt && dataUpdatedAt != null)
           'saved_data_updated_at': dataUpdatedAt!.toIso8601String(),
@@ -5678,8 +5277,6 @@ class AppState extends ChangeNotifier {
       'saved_subscriptions': jsonEncode(subscriptions.map((e) => e.toJson()).toList()),
       'saved_loans': jsonEncode(loans.map((e) => e.toJson()).toList()),
       'saved_planned_expenses': jsonEncode(plannedExpenses.map((e) => e.toJson()).toList()),
-      'saved_schedule_suggestions': jsonEncode(scheduleSuggestions.map((e) => e.toJson()).toList()),
-      'saved_mail_entity_links': jsonEncode(mailEntityLinks.values.map((e) => e.toJson()).toList()),
       'saved_paid_planned_expenses': paidPlannedExpenseKeys.toList(),
       'saved_withdrawals': jsonEncode(withdrawals.map((e) => e.toJson()).toList()),
       'saved_balance': currentBalance,
@@ -6066,14 +5663,6 @@ class AppState extends ChangeNotifier {
           .map((e) => PlannedExpense.fromJson(e))
           .toList();
     }
-    final sgStr = pv.getString('saved_schedule_suggestions');
-    if (sgStr != null) {
-      scheduleSuggestions = (jsonDecode(sgStr) as List)
-          .map((e) => ScheduleSuggestion.fromJson(e))
-          .toList();
-    }
-    final mlStr = pv.getString('saved_mail_entity_links');
-    if (mlStr != null) _setMailEntityLinks(jsonDecode(mlStr) as List);
     paidPlannedExpenseKeys
       ..clear()
       ..addAll(pv.getStringList('saved_paid_planned_expenses') ?? []);
@@ -6263,8 +5852,7 @@ class AppState extends ChangeNotifier {
   @visibleForTesting
   bool repairData() {
     // 💡 「三井住友」は「三井OLIVE」に統合
-    var changed = retireOldScheduleSuggestions() > 0;
-    if (_removeSampleSuggestions() > 0) changed = true; // 削除した「見本の提案」の残り
+    var changed = false;
     for (final p in payments) {
       if (p.cardName == '三井住友') {
         p.cardName = '三井OLIVE';

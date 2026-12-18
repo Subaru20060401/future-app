@@ -8,7 +8,6 @@ import 'add_entry_sheets.dart';
 import 'app_sheet.dart';
 import 'deposit_dialog.dart';
 import 'planned_income_sheet.dart';
-import 'mail_schedule_review_sheet.dart';
 import '../money_format.dart';
 
 // 💡 請求の月を判定できない銀行確定を、どの月の請求か選んでもらう。
@@ -68,8 +67,6 @@ Future<void> openHomeNotice(
       await showPlannedIncomeSheet(context, appState);
     case HomeNoticeKind.salary:
       await showSalaryDialog(context, appState, notice.salary!);
-    case HomeNoticeKind.scheduleSuggestion:
-      await showSuggestionReviewSheet(context, appState, notice.suggestion!);
     case HomeNoticeKind.bankBillMonthUnknown:
       await showBankBillMonthDialog(context, appState, notice.bankRecord!);
     case HomeNoticeKind.installmentWithoutCard:
@@ -98,7 +95,6 @@ IconData _iconOf(HomeNoticeKind kind) => switch (kind) {
       HomeNoticeKind.plannedIncome => Icons.event_available,
       HomeNoticeKind.salary => Icons.payments_outlined,
       HomeNoticeKind.installmentWithoutCard => Icons.credit_card_off,
-      HomeNoticeKind.scheduleSuggestion => Icons.mark_email_unread_outlined,
       HomeNoticeKind.bankBillMonthUnknown => Icons.help_outline,
     };
 
@@ -108,7 +104,6 @@ Color _colorOf(HomeNoticeKind kind) => switch (kind) {
       HomeNoticeKind.plannedIncome => Colors.teal,
       HomeNoticeKind.salary => Colors.green,
       HomeNoticeKind.installmentWithoutCard => Colors.orange,
-      HomeNoticeKind.scheduleSuggestion => Colors.indigo,
       HomeNoticeKind.bankBillMonthUnknown => Colors.orange,
     };
 

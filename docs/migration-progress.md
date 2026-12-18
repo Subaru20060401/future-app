@@ -18,7 +18,7 @@
 | 0 現状調査・変更前の記録 | **済み**（2026-12-18） | `docs/architecture-survey.md`・`docs/screenshots/before/` |
 | 1 設計・状態管理の選定・移行計画 | **済み**（GPT レビュー第 1 回を反映） | `docs/architecture-plan.md`・`design-system.md`・`testing-strategy.md`・`review-handoff.md` |
 | 2 テストと CI | **済み**（2026-12-18） | 時計の固定・画面の今日・PR の CI・依存の向きと自動検査 |
-| 3 メールから予定の削除 | 未着手 | |
+| 3 メールから予定の削除 | **済み**（2026-12-18） | データは残し、読み書き・書き出しの対象外（Q5） |
 | 4 データ・Domain・保存・同期の整理 | 未着手 | |
 | 5 全機能の MVVM 化 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 6 自動更新・同期 | 未着手 | 完了後に GPT の中間レビューで止まる |
@@ -79,7 +79,25 @@
   `flutter analyze --no-fatal-infos lib/` は警告 0（info 52 は変更前と同じ）。Web ビルド成功（44 秒）
 - 試してだめだったこと: `faketime` で日付をずらして全テストを流す（`flutter_tester` が止まる・Dart VM が異常終了）。`docs/testing-strategy.md` §4.1
 
+## Phase 3 の記録（2026-12-18）
+- 消したもの（コード）: `lib/mail_schedule_rules.dart`・`mail_schedule_service.dart`・`mail_schedule_models.dart`・
+  `screens/mail_schedule_screen.dart`・`widgets/mail_schedule_review_sheet.dart`、Gmail の予定用の取得（`fetchScheduleMails` ほか）、
+  AppState の提案・対応関係（フィールド・承認/保留/却下・ホームの確認待ち・書き出し/取り込み/保存/読込・自己修復の片付け）、
+  設定の「メールから予定（試験中）」の節、ホームの通知の種類、評価用の `tools/evaluate_mail_schedule.dart`・`render_mail_schedule_report.py`
+- 残したもの: 端末の保存キー 4 つ（`AppState.kRetiredKeys`）は**読まない・書かない・書き出さない・消さない**。登録済みの予定・シフトは残る
+  （提案への参照を持たない）。当時の文書は `docs/archive/mail-schedule/` へ移した
+- テスト: 機能を消したので、その機能のテスト 9 ファイル（成功 120 件・スキップ 2 件）を消した
+  （`mail_schedule_*` 7 ファイル、`gmail_schedule_fetch_test`、見本の提案の片付けの `sample_suggestion_cleanup_test`）。
+  代わりに `test/retired_mail_schedule_test.dart`（6 件）で、古いキーを書かない・消さない・値が残る、書き出しに含めない、
+  以前の版のバックアップ（提案入り）を取り込める、登録済みの予定が残る、ホームに出ない、を確かめる。
+  保存の列に古いキーを戻すと 2 件落ちることも確かめた
+- 撮影のハーネスから、消した画面を外した
+- 検証: `flutter test` 687 成功・46 スキップ（撮影 46）・失敗 0。`flutter analyze`（全体）は警告・エラー 0（info 84）、`lib/` は info 50。
+  Web ビルド成功。`main.dart.js` 6,329,912 → 6,237,582 バイト（gzip 1,612,335 → 1,584,498）
+- ⚠️ 残るリスク: 古い版のアプリ（更新前のタブ・iOS アプリ）が新しい版の書き出し（提案の記録なし）をドライブから取り込むと、
+  その端末では提案の記録が空で保存される（古い版の動作）。新しい版の端末のデータは消えない。旧版の混在の検出は Phase 6（設計 §15 A7）
+
 ## 次の作業
-1. push して PR の CI（pr-check.yml）が通るのを確かめる
-2. Phase 3: メールから予定の機能を外す（データは消さず、読み書き・書き出しの対象外。登録済みの予定は残す — Q5）
-3. Phase 4〜5 → GPT の中間レビューで止まる
+1. push して PR の CI を確かめる
+2. Phase 4: データ・Domain・保存・同期の整理（設計 §3〜§8・§15 A1/A2/S1/S2）
+3. Phase 5 → GPT の中間レビューで止まる
