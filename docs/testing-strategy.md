@@ -22,14 +22,14 @@
 | 種類 | 対象 | 置き場所（Phase 4 以降） |
 |---|---|---|
 | Domain の単体 | 予想・締め日・請求の月・給料・定期（開始/終了月）・分割/ローン・確認待ち・自由に使える金額・変化理由・シミュレーション | `test/domain/` |
-| 差分テスト | 旧 AppState と新 `ForecastEngine` を同じデータで比べる（架空データ＋乱数で作る大量のデータ） | `test/domain/forecast_parity_test.dart`（Phase 4〜5 の間だけ。旧を消すときに外す） |
+| 差分テスト | 移す前の AppState の出力（記録）と、移した後の出力を同じデータで比べる（架空データ＋乱数で作る 120 件） | `test/regression/parity_test.dart`・`parity_hashes.json`（4-1 で作った。記録の取り直しは理由をコミットに書く） |
 | Store・Repository | 取引・保存の直列化・一時保存・復旧点・false・取り込みの鍵・自己修復・往復・古いバックアップ・Undo | `test/data/` |
 | Service | 偽の HTTP で Gmail・Drive（付加情報だけの判定）・Calendar の入出力 | `test/data/services/` |
 | ViewModel | 画面の状態（読み込み・空・失敗・データ）と操作（Command）。`ProviderContainer` で偽物に差し替え | `test/ui/<feature>/` |
 | Widget | 表示・はみ出し（幅 320/390/PC、文字 1.3 倍）・タップ領域・読み上げ・操作の流れ | `test/ui/<feature>/` |
 | 自動同期 | きっかけ（起動・復帰・表示・オンライン・変更・日付・定期）、単一実行、バックオフ、非表示で止まる、タイマーの破棄、複数タブ、ループしない | `test/sync/`（偽の時計とタイマー: `fake_async`） |
 | 失敗 | 通信失敗・認証切れ（画面を出さない）・クォータ・一部失敗（反映しない） | `test/sync/`・`test/data/` |
-| 保存の途中終了・復旧 | 今の `storage_recovery`・`save_paths` を Store に向け直す | `test/data/` |
+| 保存の途中終了・復旧 | AppState を通した試験（`storage_recovery`・`save_paths`・`import_lock`）はそのまま残し、Store の部品を直接試す試験を足す（4-4: `test/data/household_store_test.dart`・`import_gate_test.dart`・`startup_writes_test.dart`） | `test/data/` |
 | 日付 | 0 時・月末・年末年始・うるう年をまたぐ | `test/domain/`・`test/sync/` |
 | 移行 | 古いバックアップ（2026-11 以前の形・メールから予定のデータ入り）を読む | `test/data/migration_test.dart` |
 | 依存の向き | `docs/architecture-plan.md` §1 の規則 | `test/architecture_test.dart` |

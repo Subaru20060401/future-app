@@ -119,6 +119,10 @@ lib/
     独立した工程として検討する（未完了の一時記録を上書きしない・削除キーを戻す・連続失敗などを全量と同等以上と証明できたときだけ）
   - 取り込み: `runWithLock`（今の `DataLock`・`_dataGeneration`）、`importJson` は置き換え、自己修復（`repairData`）を通す
   - Undo のための取引の記録（§9.4）
+- **Phase 4-4 で作った形**（2026-12-18）: 保存の仕組みだけを先に移した。`HouseholdStore`（窓口・保存の状態・変更時刻）が
+  `PersistenceEngine`（一時保存・保存の列・復旧点）・`StartupRecovery`（起動時の回復と読み取り口）・`ImportGate`（取り込みの鍵と世代）をつなぐ。
+  端末の保存は `KeyValueStore`（`lib/data/services`）だけを通る。家計データ・保存する値の作成（`_persistedValues`）・`transact` は
+  まだ無く、AppState が持つ（4-6・4-7）。§15 A1 の `TabCoordinator` は Phase 6、`UndoJournal` は Phase 7
 - 機能ごとの Repository は Store を受け取り、`transact` で自分のデータだけを変える。
   カード名の変更のように複数のコレクションにまたがるものは、Card の Repository が 1 回の取引で行う
 
@@ -156,14 +160,15 @@ lib/
 | 定期の開始月（＋今回の終了月） | `Subscription.isUsedIn` | `domain/models`（同じ判定 1 か所） |
 | 日付が過ぎた支払い・入金は確認待ち・処理済みは予想から外す | `pendingDraws`・`dueSalaries` | `PendingQueue`（`domain/pending`。4-3 で移した。ID は `draw_ids.dart`） |
 | 確認待ちは二重に引かない | `applyDraw`・`skipDraw` | `BalanceRepository`（判定は Store の取引の中） |
-| 取り込み中は変更を断る・自動の処理は待つ | `DataLock`・`runWhenEditable` | `HouseholdStore` |
-| 保存は全部そろったときだけ有効・false も失敗 | `_writeValues`・`_checked` | `HouseholdStore`＋`KeyValueStore` |
+| 取り込み中は変更を断る・自動の処理は待つ | `DataLock`・`runWhenEditable` | `HouseholdStore`（4-4 で `ImportGate` に移した） |
+| 保存は全部そろったときだけ有効・false も失敗 | `_writeValues`・`_checked` | `HouseholdStore`＋`KeyValueStore`（4-4 で `PersistenceEngine`・`StartupRecovery`・`KeyValueStore` に移した） |
 | 家計データのキーを書く入口は 1 つ | `saveData` | `HouseholdStore.transact` だけ（Repository も直接書かない） |
-| 自己修復は 1 か所・何度走らせても同じ | `repairData` | `domain/household/repair.dart`（純粋関数）を Store が呼ぶ |
+| 自己修復は 1 か所・何度走らせても同じ | `repairData` | `domain/household/repair.dart`（4-4 で移した。今はモデルが変更可能なのでその場で直す。4-7 で新しい値を返す形にし、Store が呼ぶ） |
+| 読込の途中で保存しない（読み終える前の中身で端末を上書きしない） | `_loadDataInner` | 読み終えてから 1 回だけ保存（4-4 で直した。4-6 以降は Store の起動処理） |
 | Gmail の作り直し・1 件でも失敗したら反映しない・削除した明細を復活させない | `reconcilePayments` | `domain/gmail/reconcile`＋`GmailSyncRepository` |
 | カレンダーの予定を二重に作らない | `_recordSpecialEvent`・`_dataGeneration` | `CalendarSyncRepository` |
 | ドライブは勝手に上書き・マージしない | `decideSyncState` | `DriveSyncRepository`（同じ純粋関数） |
-| 変更時刻は必ず増える | `issueStamp` | `HouseholdStore` |
+| 変更時刻は必ず増える | `issueStamp` | `HouseholdStore`（4-4 で移した） |
 
 各行に対応する既存テストはそのまま残し、移した先の部品を直接試すテストを足す。
 

@@ -76,6 +76,14 @@ void main() {
               !(to.startsWith('lib/data/repositories/') && to != from));
     });
 
+    test('lib/data/stores は repositories・ui・AppState を import しない（保存の仕組みだけ。業務の判断は持たない）', () {
+      expectImports(
+          'lib/data/stores',
+          (to, _) => !_startsWithAny(to, [
+                'lib/data/repositories/', 'lib/ui/', 'lib/app/', 'lib/screens/', 'lib/widgets/', 'lib/app_state.dart',
+              ]));
+    });
+
     test('lib/data は画面の部品（material・widgets・cupertino）と ui を import しない', () {
       expectImports(
           'lib/data',
@@ -128,6 +136,25 @@ void main() {
     expect(actual, allowed);
   });
 
+  // 💡 端末の保存（SharedPreferences）を直接使う場所を増やさない。家計データは HouseholdStore → KeyValueStore だけを通る
+  //   （Phase 4-4）。残り（端末ごとの設定・解析のキャッシュ・ロック・API キー）は Phase 4-5 で Service に寄せて減らす。
+  test('SharedPreferences を直接 import する場所を増やさない', () {
+    const allowed = {
+      'lib/app_state.dart', // 端末ごとの設定（ドライブ同期の状態・通知・表示の切り替え・自動バックアップの日時）
+      'lib/data/services/key_value_store.dart', // 家計データの保存の入口
+      'lib/gemini_client.dart', // API キー（local_ 始まり。書き出し・同期に含めない）
+      'lib/gmail_service.dart', // トークン・解析のキャッシュ
+      'lib/google_calendar_sync.dart', // 専用カレンダーの ID
+      'lib/lock_service.dart', // 画面ロック
+      'lib/screens/shift_image_import_screen.dart', // 読み取る人の名前（local_ 始まり。同期しない）
+    };
+    final actual = {
+      for (final f in dartFiles('lib'))
+        if (codeOf(f).contains('package:shared_preferences/')) f.path,
+    };
+    expect(actual, allowed);
+  });
+
   // 💡 テストは必ず時計を渡す（2026-12-18 に、時計を渡さないテストが実際の日付で落ちた。調査 B-1）。
   test('テストは時計を渡して AppState を作る', () {
     final bare = RegExp(r'\bAppState\(\s*\)');
@@ -165,16 +192,11 @@ void main() {
     expect(keys.length, greaterThan(40));
 
     // ① AppState の中で、保存の列を通さずに家計のキーを直接書いていない
-    //   ⚠️ 既知の例外（2026-12-18 時点。どちらも読込の途中の一度きりの書き込み）。
-    //     Phase 4 で Store の起動時の移行（StartupRecovery）に移し、保存の列で書いてからここを空にする。
-    //     ここで直そうとすると起動のたびに全量の保存が走り、回復待ちなど起動時の挙動が変わるため、保存の作り直しと一緒に行う。
-    const knownDirect = {
-      'saved_salary_paid_through', // 2026-08 までの給料を受け取り済みにする一度きりの移行
-      'saved_card_payment_days', // 初回起動の既定のカード（kSeedCardPaymentDays）の書き込み
-    };
-    final direct = RegExp(r"""\.(?:set\w+|remove)\(\s*'(saved_[a-z0-9_]+)'""");
+    //   💡 Phase 2 で見つけた例外 2 つ（読込の途中の一度きりの移行・初回の既定のカード）は、
+    //     Phase 4-4 で読込の終わりに保存の列で書くようにした（test/data/startup_writes_test.dart）。
+    final direct = RegExp(r"""\.(?:set\w+|remove|put\w*)\(\s*'(saved_[a-z0-9_]+)'""");
     final found = {for (final m in direct.allMatches(app)) m.group(1)!}.intersection(keys);
-    expect(found, knownDirect, reason: 'app_state.dart が家計のキーを保存の列を通さずに書いている（減らしたら表も直す）');
+    expect(found, isEmpty, reason: 'app_state.dart が家計のキーを保存の列を通さずに書いている');
     // ② ほかのファイルは家計のキーを文字列として持たない（読み書きは AppState を通す）
     for (final f in dartFiles('lib')) {
       if (f.path == 'lib/app_state.dart') continue;

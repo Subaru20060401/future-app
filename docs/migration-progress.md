@@ -19,7 +19,7 @@
 | 1 設計・状態管理の選定・移行計画 | **済み**（GPT レビュー第 1 回を反映） | `docs/architecture-plan.md`・`design-system.md`・`testing-strategy.md`・`review-handoff.md` |
 | 2 テストと CI | **済み**（2026-12-18） | 時計の固定・画面の今日・PR の CI・依存の向きと自動検査 |
 | 3 メールから予定の削除 | **済み**（2026-12-18） | データは残し、読み書き・書き出しの対象外（Q5） |
-| 4 データ・Domain・保存・同期の整理 | 未着手 | |
+| 4 データ・Domain・保存・同期の整理 | 進行中（4-1〜4-4 済み） | 下の「Phase 4 の進め方」 |
 | 5 全機能の MVVM 化 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 6 自動更新・同期 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 7 新機能 | 未着手 | |
@@ -104,7 +104,7 @@
 | 4-1 | 差分テストの記録: 乱数（種を固定）で作る架空の家計データを多数作り、**今の AppState の出力**（予想の行・最低残高・不足日・確認待ち・支出の内訳・カレンダーの引き落とし・年間集計など）を記録する。以後の段階は毎回これと一致させる | **済み**（`test/regression/parity_test.dart`。120 件・記録は 3ddf624 の出力） |
 | 4-2 | Domain の置き場所（移動だけ）: `lib/models`→`lib/domain/models`、`finance/billing_dates`・`japanese_holidays`→`lib/domain/rules`、`finance/forecast`→`lib/domain/forecast`。ID の採番を時刻に依らない `lib/domain/ids.dart` へ。依存の検査を domain に向ける | **済み** |
 | 4-3 | `HouseholdData`（家計データの読み取り専用の見え方）と計算の移動: 予想・確認待ち・支出・給料・請求の計算を `lib/domain` の純粋な関数へ移し、AppState はそれを呼ぶだけにする | **済み** |
-| 4-4 | `HouseholdStore`（`lib/data/stores`）: 保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・自己修復を移す（全量保存のまま。§15 S1）。読込の途中の直接書き込み 2 つ（Phase 2 の既知の例外）もここで保存の列に寄せる | 未着手 |
+| 4-4 | `HouseholdStore`（`lib/data/stores`）: 保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・自己修復を移す（全量保存のまま。§15 S1）。読込の途中の直接書き込み 2 つ（Phase 2 の既知の例外）もここで保存の列に寄せる | **済み** |
 | 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | 未着手 |
 | 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする | 未着手 |
 | 4-7 | 不変のモデル: フィールドを final にして `copyWith`。Store の取引でスナップショットを置き換え、変わったときだけリビジョンを上げる | 未着手 |
@@ -152,6 +152,45 @@
 - 残り（4-4 以降）: 変更系（applyDraw など）・保存・取り込み・Gmail の作り直し・カレンダー連携・CSV は AppState のまま。
   `upcomingSchedule`・`balanceLedger`・`buildShiftFromWorkplace` など計算に近いものも残っている（4-6 の Repository と一緒に移す）
 
+### 4-4 の記録（2026-12-18）
+- 作ったもの:
+  - `lib/data/services/key_value_store.dart`（`KeyValueStore`）: 端末の保存の入口。false も失敗（例外）。開くたびに
+    `SharedPreferences.getInstance()` を取り直す（以前と同じ。テストの「再起動」で差し替えた保存先を使う）。4-5 の一部を先に作った
+  - `lib/data/stores/persistence_engine.dart`（`PersistenceEngine`）: 一時保存 → 全キー → 一時保存と復旧点を消す、保存の列（直列化・まとめ）、
+    復旧点の書き込み、取り込み失敗の書き戻し、空きを作ってからの 1 回のやり直し。`StorageIssue`・`StorageWriteFailure` もここ
+  - `lib/data/stores/startup_recovery.dart`（`StartupRecovery`・`PersistedReader`）: 起動時の回復と、戻せなかった記録の値を優先する読み取り口
+  - `lib/data/stores/import_gate.dart`（`ImportGate`・`DataLock`・`DataLockedException`）: 取り込みの鍵と世代・待ち合わせ・変更を断る
+  - `lib/data/stores/household_store.dart`（`HouseholdStore`。126 行）: 上をつなぐ窓口。保存の状態（`storageIssue`・`recoveredOnStartup`・
+    `uploadsBlocked`）と変更時刻（`issueStamp`）を持つ
+  - `lib/domain/household/repair.dart`: 自己修復（`repairHousehold`・`migrateWorkplaces`・`cleanupInstallmentDuplicates`・
+    `repairLoanBillingLinks`・`matchesInstallment`）。時計を読まない（勤務先の ID と色は呼び出し側から受け取る）
+- 移し方: 本文はそのまま移した。AppState は同じ名前の公開 API（`storageIssue`・`acquireDataLock`・`runWhenEditable`・`issueStamp`・
+  `repairData`・`kPendingWriteKey` など）を残し、中身は Store・domain を呼ぶだけ。4,008 行 → 3,621 行
+  - 家計データそのもの・保存する値を作ること（`_persistedValues`）・読み込んだ値を入れること・取り込み中の正しい中身（`_lockSnapshot`）は
+    AppState のまま（家計データを Store に移す 4-6・4-7 で移す）。**設計 §4.1 の `transact`・不変のスナップショット・リビジョンは 4-7**
+  - 端末ごとの設定（ドライブ同期の状態・通知・表示の切り替え・自動バックアップの日時）の直接の書き込みは AppState に残した（家計データではない。4-5 で Service へ）
+- 直したこと（動作が変わる）:
+  - ⚠️ **読込の途中の保存**（2026-12-18 に見つけた。本番 58d564a にもある）: ID が重なった旧データの明細を振り直すと、読込の途中で
+    `saveData()` を呼んでいた。保存する値はその瞬間の全項目なので、まだ読んでいない残高・定期支払いなどが空の値で端末に書かれ、
+    次に起動すると残高が 0 円になる（メモリは正しいので、その起動の間は気づけない）。変更前のコードで再現するテストを書いて確かめてから直した
+    （`test/data/startup_writes_test.dart`。変更前は「期待 50000・実際 0」で失敗）。読み終えてから 1 回だけ保存する
+  - Phase 2 の既知の例外 2 つ（一度きりの給料の移行・初回の既定のカード）を、読込の終わりに保存の列で書くようにした。
+    変更時刻は付けない（以前の直接の書き込みと同じ）・自動バックアップも予約しない（空のデータでその日のバックアップを使い切らないため）。
+    一度きりの移行の済み印（端末ごとの印）は保存が成功してから書く。失敗したら印を書かず、次の起動でもう一度行う（`??=` なので結果は同じ）。
+    初回の保存は読み終える前に待つ（以前も直接の書き込みを待っていた）。`architecture_test` の既知の例外の表は空にした
+    - 💡 Phase 2 で「起動時のテスト 6 件の前提が変わる」と見送った理由: 済み印を保存と別に（待たずに）書くと、テストの準備で写した保存に
+      印が入らず、再起動のたびに全量の保存が走って書き込みの回数がずれた。保存を待ってから印を書く形にして、既存の起動時のテストは全部そのまま通った
+- テスト（35 件追加。694 → 729。既存のテストは変えていない）:
+  - `test/data/household_store_test.dart`（19）: 書く順番・まとめ・false・空きを作るやり直し・回復不能は普通の保存で消えない・drain・
+    起動時の回復（書き直し・回復待ち・壊れた記録・復旧点の照合 2 通り）・取り込み失敗の巻き戻し 3 通り・復旧点の失敗・端末の印の false
+  - `test/data/import_gate_test.dart`（5）・`test/data/startup_writes_test.dart`（4）・`test/domain/repair_test.dart`（5）
+  - `architecture_test`（2）: `lib/data/stores` の依存の向き、`SharedPreferences` を直接 import する場所の表（7 ファイル。4-5 で減らす）
+  - 壊して確かめた: 済み印を保存の前に書く → 2 件失敗、回復不能を普通の保存で消す → 1 件失敗（戻すと通る）
+- 検証: `flutter test` 729 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo` の両方）・差分テスト 27 項目×120 件一致・
+  解析の警告 0（info 84 のまま）・Web ビルド成功（`main.dart.js` 6,249,318 → 6,253,463 バイト）
+- 気づいたが今回は変えないこと（記録だけ）: 回復不能（記録が壊れていた）の間に普通の保存が成功すると、その起動の間は「回復不能」のままだが、
+  一時保存が消えるので次の起動では正常に見える（以前から同じ動作）。取り込み直しを促す表示を起動をまたいで残すかは Phase 6 の同期の状態の表示と一緒に決める
+
 ## 次の作業
-1. Phase 4-4 から順に進める（上の表）
+1. Phase 4-5 から順に進める（上の表）
 2. Phase 5 → GPT の中間レビューで止まる

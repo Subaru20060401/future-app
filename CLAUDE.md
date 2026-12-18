@@ -41,6 +41,9 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
     **計算を変えるときは lib/domain の側を変える**（AppState に計算を書き足さない）
   - ⚠️ `lib/domain` は `dart:*` と `lib/domain` だけを import する（AppState・画面・外部サービス・Flutter は不可）。
     `DateTime.now()` も読まない。ID は `lib/domain/ids.dart`（`test/architecture_test.dart` で固定）
+  - 保存の仕組みは `lib/data/stores/`（`HouseholdStore` が窓口: 保存の列・一時保存・復旧点＝`persistence_engine.dart`、
+    起動時の回復＝`startup_recovery.dart`、取り込みの鍵と世代＝`import_gate.dart`、変更時刻）。端末の保存は
+    `lib/data/services/key_value_store.dart` だけを通る（false も失敗）。保存する値を作るのは今は AppState の `_persistedValues`
 - 「今日」は `AppState.clockNow()`。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
 - カードのアイコンは `lib/ui/card_icon.dart` の `CardIcon` 1 つ（自分の画像 `cardIcons`＝`saved_card_icons`、無ければ既定のマーク）。
   画像は端末で 96×96 の PNG に縮小して保存（`card_icon_image.dart`）。⚠️ 公式ロゴは同梱しない（配布できる条件の素材が無い）
@@ -100,8 +103,10 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - 既定のカードは `kSeedCardPaymentDays` を **初回起動時だけ** 書き込む。コードに焼き付けない。
   `importJson` は **置き換え**（マージすると別端末で消したものが復活する）
 - **計算を直しても、既に作られた行は消えない。** 起動時・取り込み時に自己修復する処理を入れること。
-  自己修復は `repairData()` の 1 か所（読込と `importJson` の両方が通る）。何度走らせても同じ結果にし、
-  失った情報（予定の ID など）を推測で作らない
+  自己修復は `repairData()` の 1 か所（読込と `importJson` の両方が通る。中身は `lib/domain/household/repair.dart`）。
+  何度走らせても同じ結果にし、失った情報（予定の ID など）を推測で作らない
+- **読込の途中で保存しない**（保存する値はその瞬間の全項目。読み終える前に保存すると、まだ読んでいない残高などを
+  空の値で端末に書く。2026-12-18 に ID の振り直しで踏んだ）。直したもの・初回の書き込みは印を付け、読み終えてから 1 回保存する
 - 保存（`saveData`）はカードの引落日・締め日も毎回書く。`importJson` は保存の完了を待つ（`Future`）
 - **保存は全部そろったときだけ有効**: 一時保存（`saved_pending_write`）→ 全キー → 一時保存を消す。取り込みは先に
   復旧点（`saved_restore_point`）を書く。どちらも書けなければ既存のキーを上書きしない。起動時に残っていれば整った状態へ戻す。
