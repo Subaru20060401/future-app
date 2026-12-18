@@ -54,7 +54,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 
 - **二重計上ゲート**: 残高を手で書いた日（`balanceUpdatedAt`）より後の支出だけ予想から引く。
   ゲートは「残高の予想」だけに使う。履歴・推移・年間支出（利用月の支出）には使わない
-- 金額は 3 つの意味を混ぜない（`docs/architecture-plan.md` §11）:
+- 金額は 3 つの意味を混ぜない（`docs/archive/2026-11-refactor/architecture-plan.md` §11）:
   ① 利用月の支出（`expenseBreakdownOf`）② 支払日の入出金 ③ 残高の予想（②のうちゲートより後）
 - **予想の式は 1 か所**: 月末・内訳・日ごとの並び・最低残高・足りない日は、すべて `forecastMonths` の行から作る。
   足し引きを増やすときは `_forecastLinesOf` にだけ足す
@@ -151,8 +151,10 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 ## 未対応の課題
 
 `docs/handoff.md` にまとめてある。作業を始める前に読むこと。
-2026-11 の再構築（調査・設計・進捗・レビュー用の案内）は `docs/survey.md`・`docs/architecture-plan.md`・
-`docs/refactor-progress.md`・`docs/review-handoff.md`・`docs/prepublish-review-plan.md`。
+**2026-12 からの全面刷新（MVVM・自動同期・新機能）が進行中。作業を始める前に `docs/migration-progress.md` を読むこと。**
+調査 `docs/architecture-survey.md`・設計 `docs/architecture-plan.md`・デザイン `docs/design-system.md`・
+テスト方針 `docs/testing-strategy.md`・レビュー案内 `docs/review-handoff.md`。
+2026-11 の再構築の文書は `docs/archive/2026-11-refactor/` に移した（履歴として残す）。
 
 ## Web 固有
 
