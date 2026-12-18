@@ -7,6 +7,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/data/repositories/card_repository_local.dart';
 import 'package:my_counter_app/data/stores/household_store.dart';
+import 'package:my_counter_app/domain/gmail/reconcile.dart';
 import 'package:my_counter_app/domain/household/keys.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 
@@ -120,6 +121,59 @@ void main() {
     expect(store.state.cardIcons, isEmpty);
   });
 
+  group('Gmail の作り直し（照合の本体は domain/gmail/reconcile.dart。中身は reconcile_test などが AppState を通して見る）', () {
+    MailPayment item(int amount, String sourceId, {PaymentSource source = PaymentSource.usage}) => (
+          cardName: 'A',
+          amount: amount,
+          date: DateTime(2026, 12, 3, 12),
+          source: source,
+          sourceId: sourceId,
+          note: '',
+        );
+
+    test('1 回の取引で作り直す（保存・リビジョン 1 回）。確認できたメールの明細は入れ替え、手入力は残す', () async {
+      store.state.payments
+        ..add(mail('old', 'A', 500, sourceId: 'msg1#0'))
+        ..add(Payment(id: 'm1', cardName: 'A', amount: 900, paymentDate: DateTime(2026, 12, 9), source: PaymentSource.manual));
+      // 💡 受信日時はメールの ID（sourceId の # より前）ごと
+      final r = repo.reconcilePayments([item(700, 'msg1#0')], mailReceivedAt: {'msg1': DateTime(2026, 12, 3, 13)});
+      expect(r, (added: 1, removed: 1)); // 500 → 700
+      expect(store.revision, 1);
+      expect(store.state.payments.map((p) => (p.amount, p.source)).toSet(),
+          {(700, PaymentSource.usage), (900, PaymentSource.manual)});
+      final made = store.state.payments.firstWhere((p) => p.source == PaymentSource.usage);
+      expect(made.id, startsWith('id')); // ID は渡した採番
+      expect(made.mailReceivedAt, DateTime(2026, 12, 3, 13));
+      await store.drain();
+      expect(await prefs.getAll(), contains('flutter.saved_payments'));
+    });
+
+    test('削除した明細（墓石）・分割へ移した明細は戻さない', () {
+      store.state.deletedSourceIds.add('gmail#1');
+      store.state.convertedSourceIds.add('gmail#2');
+      final r = repo.reconcilePayments([item(500, 'gmail#1'), item(600, 'gmail#2'), item(700, 'gmail#3')]);
+      expect(r, (added: 1, removed: 0));
+      expect(store.state.payments.single.sourceId, 'gmail#3');
+    });
+
+    test('何も変わらなくても保存する（以前と同じ。明細の ID は作り直すたびに新しくなる）', () {
+      repo.reconcilePayments([item(500, 'gmail#1')]);
+      final id = store.state.payments.single.id;
+      final r = repo.reconcilePayments([item(500, 'gmail#1')]);
+      expect(r, (added: 0, removed: 0));
+      expect(store.revision, 2);
+      expect(store.state.payments.single.id, isNot(id));
+    });
+
+    test('初回の全期間取得の印は 1 回だけ保存する', () {
+      repo.markGmailSynced();
+      expect(store.state.gmailFirstSyncDone, isTrue);
+      expect(store.revision, 1);
+      repo.markGmailSynced();
+      expect(store.revision, 1);
+    });
+  });
+
   test('取り込み中はどの変更も始める前に断る（何も変えない）', () async {
     final p = mail('p1', 'A', 500, sourceId: 'gmail#1');
     store.state.payments.add(p);
@@ -142,6 +196,8 @@ void main() {
       'setCardClosingDay': () => repo.setCardClosingDay('A', 1),
       'removeCard': () => repo.removeCard('A'),
       'setInterestRate': () => repo.setInterestRate('A', 1),
+      'reconcilePayments': () => repo.reconcilePayments([]),
+      'markGmailSynced': () => repo.markGmailSynced(),
     };
     for (final c in calls.entries) {
       expect(c.value, throwsA(isA<DataLockedException>()), reason: c.key);

@@ -32,12 +32,7 @@ class GoogleCalendarSync implements CalendarSyncHook {
       await appState.runWhenEditable(() {
         // ⚠️ 書き出している間に取り消された（まとめて登録→すぐ「元に戻す」）・取り込みで置き換わったなら、
         //   作った予定を消す。IDが付く前に消されると予定だけが残ってしまうため。
-        if (!appState.hasShift(s)) {
-          deleteEvent(id);
-          return;
-        }
-        s.calendarEventId = id;
-        appState.saveData();
+        if (!appState.recordShiftCalendarId(s, id)) deleteEvent(id);
       });
     }
   }
@@ -57,10 +52,8 @@ class GoogleCalendarSync implements CalendarSyncHook {
     if (id != null && id != e.calendarEventId) {
       // 💡 取り込み中なら、終わるまで待ってから記録する
       await appState.runWhenEditable(() {
-        // 取り込みで置き換わった予定（もうデータに無い）には記録しない
-        if (!appState.events.values.any((l) => l.any((x) => identical(x, e)))) return;
-        e.calendarEventId = id;
-        appState.saveData();
+        // 取り込みで置き換わった予定（もうデータに無い）には記録しない（以前と同じく、作った予定は消さない）
+        appState.recordEventCalendarId(e, id);
       });
     }
   }

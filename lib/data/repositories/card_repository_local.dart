@@ -1,5 +1,6 @@
 // 💡 カードと明細の Repository（Phase 4-6c。AppState の同じ名前のメソッドの本文を移した）。
 //   家計データは Store の取引（transact）の中でだけ変える。保存するかどうかは以前と同じ（shift_repository_local.dart の冒頭）。
+import '../../domain/gmail/reconcile.dart';
 import '../../domain/household/keys.dart';
 import '../../domain/models/models.dart';
 import '../../domain/repositories/card_repository.dart';
@@ -99,7 +100,7 @@ class CardRepositoryLocal implements CardRepository {
         if (hasRealChargeLike(s.payments, cardName, p.paymentDate, p.amount, exceptId: p.id)) {
           // カード会社の通知で既に計上済み。付け替えを取り消して情報のみに戻す。
           s.amazonCardOverrides.remove(p.sourceId);
-          p.cardName = 'Amazonマスター';
+          p.cardName = kAmazonDefaultCard;
           p.infoOnly = true;
           return false;
         }
@@ -241,4 +242,19 @@ class CardRepositoryLocal implements CardRepository {
   @override
   void setInterestRate(String card, double rate) =>
       _store.transact('分割の金利', (tx) => tx.data.cardInterestRates[card] = rate);
+
+  // 💡 照合の本体は lib/domain/gmail/reconcile.dart。1 回の取引（保存 1 回）で作り直す。
+  //   ⚠️ 何も変わらなくても保存する（以前と同じ。明細の ID は作り直すたびに新しくなる）。
+  //     自動同期（Phase 6）で「変わらないのに保存・ドライブへ上げる」のを止めるときは、ここで判定を足す
+  @override
+  ({int added, int removed}) reconcilePayments(Iterable<MailPayment> items,
+          {DateTime? since, Map<String, DateTime>? mailReceivedAt}) =>
+      _store.transact('Gmail の明細を作り直す',
+          (tx) => reconcileMailPayments(tx.data, items, newId: _newId, since: since, mailReceivedAt: mailReceivedAt));
+
+  @override
+  void markGmailSynced() => _store.transact('Gmail の初回取得済み', (tx) {
+        if (tx.data.gmailFirstSyncDone) return tx.unchanged();
+        tx.data.gmailFirstSyncDone = true;
+      });
 }

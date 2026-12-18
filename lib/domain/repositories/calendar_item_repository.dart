@@ -1,5 +1,7 @@
 // 💡 予定とやることの Repository の抽象（設計 §1・§15 A2。実装は lib/data/repositories）。
 //   ⚠️ カレンダーへの書き出し（外部への副作用）はここでしない（今は AppState。Phase 6 でカレンダーの同期の Repository へ）。
+//   💡 書き出した予定の ID・置いた日付と内容の記録（家計データ）と、自動書き出しの ON/OFF はここで変える（Phase 4-6f）。
+//     作った予定を消すかどうかは戻り値を見て呼び出し側が決める。
 import '../models/models.dart';
 
 abstract interface class CalendarItemRepository {
@@ -20,4 +22,21 @@ abstract interface class CalendarItemRepository {
 
   /// その日の同じ ID のやることを消す
   void removeTodo(String dateKey, String id);
+
+  /// カレンダーへの自動書き出しの ON/OFF（家計データ。全端末で共有）。同じ値でも保存する（以前と同じ）
+  void setCalendarAutoSync(bool on);
+
+  /// シフトに書き出した予定の ID を記録する。そのシフトがもうデータに無ければ（取り消し・取り込みで置き換わった）
+  /// 何もしないで false（呼び出し側が作った予定を消す）
+  bool recordShiftCalendarId(ShiftData shift, String calendarId);
+
+  /// 予定に書き出した予定の ID を記録する。その予定がもうデータに無ければ何もしないで false
+  bool recordEventCalendarId(EventData event, String calendarId);
+
+  /// 給料日・残高不足などの予定の記録（キー → 予定の ID と、置いた日付・内容）。
+  /// [sig] が null なら内容の記録を消す（取り込みで中身が変わった＝やり直しで決め直す）
+  void recordSpecialEvent(String key, String calendarId, String? sig);
+
+  /// 給料日・残高不足などの予定の記録を消す（予定そのものを消すかは呼び出し側）。消すものが無ければ何もしない（保存しない）
+  void forgetSpecialEvents(Iterable<String> keys);
 }

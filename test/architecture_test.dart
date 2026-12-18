@@ -43,6 +43,29 @@ void main() {
     expect(missing, isEmpty, reason: '取り込み中の変更を断っていないメソッド');
   });
 
+  // 💡 家計データを変える入口は Repository（Store の取引）だけ（Phase 4-6f で全部移した）。
+  //   saveData を直接呼ぶのは、読込・取り込み・保存のやり直し（AppState の中の手順）だけにする。
+  //   ⚠️ 外から saveData を呼ぶと、取り込み中の断り・リビジョン・保存の判断が取引と別の経路になる（4-6 で寄せたものが戻る）。
+  test('saveData を呼ぶのは AppState の読込・取り込み・保存のやり直しだけ（ほかは Repository の取引）', () {
+    for (final f in dartFiles('lib')) {
+      if (f.path.endsWith('lib/app_state.dart')) continue;
+      expect(codeOf(f).contains('saveData('), isFalse, reason: '${f.path} が saveData を呼んでいる（Repository を通す）');
+    }
+    final lines = File('lib/app_state.dart').readAsLinesSync();
+    final member = RegExp(r'^  [^ /}@]');
+    final name = RegExp(r'([A-Za-z_]\w*)\s*(?:<[^>]*>)?\(');
+    const allowed = {'saveData', 'retryStorage', '_importJsonLocked', '_loadDataInner'};
+    final callers = <String>{};
+    String? current;
+    for (final l in lines) {
+      if (member.hasMatch(l)) current = name.firstMatch(l)?.group(1);
+      if (l.trimLeft().startsWith('//')) continue;
+      if (l.contains('saveData(') && current != null) callers.add(current);
+    }
+    expect(callers.difference(allowed), isEmpty, reason: 'saveData を直接呼んでいるメソッド');
+    expect(callers, containsAll(['_importJsonLocked', '_loadDataInner', 'retryStorage']));
+  });
+
   // ───────────────────────────────────────────────
   // 💡 2026-12 の全面刷新（docs/architecture-plan.md §1・§15 A2）の依存の向き。
   //   まだ無い層はファイルが 0 件なので素通りする（作った時点から効く）。

@@ -98,6 +98,9 @@ void main() {
       app.reconcilePayments([amazon, item('楽天カード', 3000, d, 'mail-r1')]);
       final az = app.payments.firstWhere((p) => app.isAmazonPayment(p));
       expect(az.infoOnly, isTrue, reason: '二重計上になるので付け替えは取り消される');
+      // 💡 付け替えの記録も消し、Amazonマスター の記録のみに戻す（付け替えたときの見送りと同じ。次の取り込みを待たない）
+      expect(az.cardName, 'Amazonマスター');
+      expect(app.amazonCardOverrides, isEmpty);
       expect(app.paymentTotalsByCardOf(DateTime(2026, 9))['楽天カード'], 3000);
     });
 

@@ -14,12 +14,14 @@ import 'domain/models/shift.dart';
 import 'domain/models/workplace.dart';
 import 'domain/expense/expense.dart';
 import 'domain/forecast/forecast_engine.dart';
+import 'domain/gmail/reconcile.dart';
 import 'domain/household/household_calc.dart';
 import 'domain/household/household_codec.dart';
 import 'domain/household/household_data.dart';
 import 'domain/household/keys.dart';
 import 'domain/pending/pending.dart';
 import 'domain/rules/billing_rules.dart';
+import 'domain/shifts/shift_csv.dart';
 import 'domain/rules/installment_rules.dart' as installment;
 import 'domain/household/repair.dart' as repair;
 import 'data/repositories/balance_repository_local.dart';
@@ -45,111 +47,11 @@ export 'domain/expense/expense.dart' show ExpenseKind;
 export 'domain/forecast/forecast_engine.dart' show CashEvent;
 export 'domain/pending/pending.dart' show HomeNotice, HomeNoticeKind, DrawReflection;
 export 'domain/rules/billing_rules.dart' show BillMonthStatus;
+export 'domain/gmail/reconcile.dart' show MailPayment;
+export 'domain/shifts/shift_csv.dart' show CsvImportResult;
 // 💡 保存の状態・取り込みの鍵は lib/data/stores（Phase 4-4）。画面からは今までどおり app_state.dart で使える。
 export 'data/stores/household_store.dart' show StorageIssue, StorageWriteFailure, DataLock, DataLockedException;
 import 'money_format.dart';
-
-// ───────────────────────── CSV取り込み用の補助 ─────────────────────────
-// シフトCSVの1行（給与列を「答え」として持ち、設定の逆算に使う）
-class _CsvShiftRow {
-  final String workplace;
-  final DateTime start;
-  final DateTime end;
-  final int breakMinutes;
-  final int hourlyWage;
-  final int earnings;
-
-  _CsvShiftRow({
-    required this.workplace,
-    required this.start,
-    required this.end,
-    required this.breakMinutes,
-    required this.hourlyWage,
-    required this.earnings,
-  });
-
-  double get hours {
-    final m = end.difference(start).inMinutes - breakMinutes;
-    return m <= 0 ? 0 : m / 60.0;
-  }
-
-  double get nightHours => nightOverlapMinutes(start, end) / 60.0;
-
-  bool get isWeekend =>
-      start.weekday == DateTime.saturday || start.weekday == DateTime.sunday;
-
-  // ShiftData.wageEarnings と同じ計算（交通費は含めない）
-  int wageWith(double nm, double om, double hm) {
-    final h = hours;
-    if (h <= 0) return 0;
-    var total = hourlyWage * h;
-    if (nm > 1.0) total += nightHours * hourlyWage * (nm - 1.0);
-    if (om > 1.0 && h > 8) total += (h - 8) * hourlyWage * (om - 1.0);
-    if (hm > 1.0 && isWeekend) total += h * hourlyWage * (hm - 1.0);
-    return total.round();
-  }
-}
-
-// 逆算で求めた勤務先の給料設定
-class _WageFit {
-  final int transportPerDay;
-  final double nightMultiplier;
-  final double overtimeMultiplier;
-  final double holidayMultiplier;
-
-  const _WageFit({
-    this.transportPerDay = 0,
-    this.nightMultiplier = 1.0,
-    this.overtimeMultiplier = 1.0,
-    this.holidayMultiplier = 1.0,
-  });
-}
-
-// CSV取り込みの結果（画面に出す件数のまとめ）
-class CsvImportResult {
-  final int imported; // 取り込んだ件数
-  final int skipped; // 同じシフトが既にあってスキップした件数
-  final int failed; // 行として読めなかった件数
-  final int mismatched; // 給与を再現できなかった件数
-
-  const CsvImportResult({
-    this.imported = 0,
-    this.skipped = 0,
-    this.failed = 0,
-    this.mismatched = 0,
-  });
-}
-
-// カンマ区切りを1行ぶん分解する（"" のエスケープに対応）
-List<String> _splitCsvLine(String line) {
-  final out = <String>[];
-  final buf = StringBuffer();
-  var inQuotes = false;
-  for (var i = 0; i < line.length; i++) {
-    final c = line[i];
-    if (inQuotes) {
-      if (c == '"') {
-        if (i + 1 < line.length && line[i + 1] == '"') {
-          buf.write('"');
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        buf.write(c);
-      }
-    } else if (c == '"') {
-      inQuotes = true;
-    } else if (c == ',') {
-      out.add(buf.toString());
-      buf.clear();
-    } else {
-      buf.write(c);
-    }
-  }
-  out.add(buf.toString());
-  return out;
-}
 
 // 💡 カレンダー連携のフック。実装は lib/google_calendar_sync.dart（Googleカレンダー）。
 //   AppState はプラットフォーム依存を持たないよう、この抽象だけ参照する（テストでは null）。
@@ -354,13 +256,7 @@ class AppState extends ChangeNotifier {
   // 初回の全期間取得が済んだか（2回目以降は先月+今月だけ取得）
   bool get gmailFirstSyncDone => _h.gmailFirstSyncDone;
   set gmailFirstSyncDone(bool v) => _h.gmailFirstSyncDone = v;
-  void markGmailSynced() {
-    _ensureEditable();
-    if (!gmailFirstSyncDone) {
-      gmailFirstSyncDone = true;
-      saveData();
-    }
-  }
+  void markGmailSynced() => _cardRepo.markGmailSynced();
 
   // 分割へ変換済みの明細（再取得で復活させないため）。
   //   dupKey（カード|金額|日時|種別）は日時・金額が変わると外れるので、
@@ -403,7 +299,8 @@ class AppState extends ChangeNotifier {
     ..afterCommitSucceeded = _maybeAutoBackup;
   // 💡 家計データを変える窓口（Phase 4-6。Store の取引を使う）。画面は今は AppState の同じ名前のメソッドを呼ぶ。
   //   ⚠️ カレンダーへの書き出しなどの外部への副作用は AppState に残した（Repository の戻り値で何をするか決める）
-  late final ShiftRepository _shiftRepo = ShiftRepositoryLocal(_store);
+  late final ShiftRepository _shiftRepo =
+      ShiftRepositoryLocal(_store, newWorkplaceId: newWorkplaceId, workplacePalette: _workplacePalette);
   late final CalendarItemRepository _calendarItemRepo = CalendarItemRepositoryLocal(_store);
   late final CardRepository _cardRepo = CardRepositoryLocal(_store, _id);
   late final CommitmentRepository _commitmentRepo = CommitmentRepositoryLocal(_store, _id);
@@ -430,18 +327,16 @@ class AppState extends ChangeNotifier {
   String _id() => '${DateTime.now().microsecondsSinceEpoch}-${_idCounter++}';
 
   // Appleカレンダー自動連携のON/OFF。ON時は権限取得＋既存を全同期。
+  // 💡 ON/OFF の記録は予定とやることの Repository（Phase 4-6f）。書き出し（外部への副作用）はここ。
   Future<bool> setCalendarAutoSync(bool on) async {
-    _ensureEditable();
-    calendarAutoSync = on;
-    saveData();
-    notifyListeners();
+    _calendarItemRepo.setCalendarAutoSync(on);
     if (on && calendarSync != null) {
       final ok = await calendarSync!.enableAndSyncAll();
       if (!ok) {
-        // 権限が得られなければOFFへ戻す
-        calendarAutoSync = false;
-        saveData();
-        notifyListeners();
+        // 権限が得られなければOFFへ戻す。
+        // ⚠️ 待っている間に取り込みが始まっていたら戻さない（取り込みが中身を置き換える。以前は保存の安全網で
+        //   取り込み前の中身へ巻き戻していた＝不具合の経路。カードの画像を戻すときと同じ扱いにした）
+        if (!dataLocked) _calendarItemRepo.setCalendarAutoSync(false);
       } else {
         await syncPaydaysToCalendar(); // 給料日も書き出す
         await syncShortfallsToCalendar(); // 残高不足の見込みも
@@ -546,18 +441,15 @@ class AppState extends ChangeNotifier {
             calendarSync?.deleteEvent(calId);
           } else if (existing.isEmpty) {
             if (stillWanted()) {
-              specialCalendarIds[key] = calId;
-              specialCalendarSigs.remove(key); // 内容は新しい中身で決め直す（やり直しで書き直される）
-              saveData();
+              // 内容は新しい中身で決め直す（やり直しで書き直される）
+              _calendarItemRepo.recordSpecialEvent(key, calId, null);
             } else {
               calendarSync?.deleteEvent(calId);
             }
           }
           return false;
         }
-        specialCalendarIds[key] = calId;
-        specialCalendarSigs[key] = sig;
-        saveData();
+        _calendarItemRepo.recordSpecialEvent(key, calId, sig);
         return true;
       });
 
@@ -667,20 +559,17 @@ class AppState extends ChangeNotifier {
         _shortfallSyncAgain = true;
         return;
       }
-      var changed = false;
-      for (final key in specialCalendarIds.keys
+      final stale = specialCalendarIds.keys
           .where((k) => k.startsWith(_shortfallPrefix) && !wanted.contains(k))
-          .toList()) {
+          .toList();
+      for (final key in stale) {
         final placed = _sigDate(specialCalendarSigs[key]);
         // ⚠️ もう来た日は通知済み。予定は記録として残し、管理からだけ外す
         if (placed == null || !placed.isBefore(today)) {
           calendarSync!.deleteEvent(specialCalendarIds[key]!);
         }
-        specialCalendarIds.remove(key);
-        specialCalendarSigs.remove(key);
-        changed = true;
       }
-      if (changed) saveData();
+      _calendarItemRepo.forgetSpecialEvents(stale); // 無ければ保存しない（以前と同じ）
     });
   }
 
@@ -711,7 +600,10 @@ class AppState extends ChangeNotifier {
   }
 
   // そのシフト（同じもの）がまだ登録されているか
-  bool hasShift(ShiftData s) => shifts.values.any((l) => l.any((x) => identical(x, s)));
+  // 💡 カレンダーへ書き出した予定の ID を記録する（lib/google_calendar_sync.dart から。取り込み中は runWhenEditable の中で呼ぶ）。
+  //   そのシフト・予定がもうデータに無ければ記録せず false（シフトなら呼び出し側が作った予定を消す）
+  bool recordShiftCalendarId(ShiftData s, String calendarId) => _calendarItemRepo.recordShiftCalendarId(s, calendarId);
+  bool recordEventCalendarId(EventData e, String calendarId) => _calendarItemRepo.recordEventCalendarId(e, calendarId);
 
   // 💡 まとめて登録したものだけを取り消す。
   //   ⚠️ 位置（index）ではなく、そのシフト自体で探す（元からあったシフトを巻き込まない）。
@@ -930,17 +822,10 @@ class AppState extends ChangeNotifier {
   //   （test/card_alias_test.dart で全部の行き先を固定している）
   void renameOrMergeCard(String from, String to) => _cardRepo.renameOrMergeCard(from, to);
 
-  static const String kAmazonSourcePrefix = amazonSourcePrefix;
-
   bool isAmazonPayment(Payment p) => isAmazonSourceId(p.sourceId);
 
   // sourceId → 付け替え先のカード名
   Map<String, String> get amazonCardOverrides => _h.amazonCardOverrides;
-
-  // 💡 同じカード・同じ日・同じ金額の「本物の明細」が既にあるか。
-  //   あるならカード会社の通知が来たということなので、手の付け替えは不要になる。
-  bool _hasRealChargeLike(String card, DateTime date, int amount, {String? exceptId}) =>
-      hasRealChargeLike(payments, card, date, amount, exceptId: exceptId);
 
   // 💡 Amazonの明細を「実際に使ったカード」へ付け替える。
   //   すでに同じ日・同じ金額の明細がそのカードにあるなら、二重になるので付け替えない。
@@ -957,171 +842,17 @@ class AppState extends ChangeNotifier {
         _formatDate(p.paymentDate) == _formatDate(date));
   }
 
-  String _ym(DateTime d) => '${d.year}-${d.month}';
-
-  // 💡 すでに分割払いへ登録済みの決済と一致するか（カード・金額・利用日が同じ。lib/domain/household/repair.dart）。
-  //   分割に移した明細がGmail再取得で復活して二重計上になるのを防ぐ。
-  bool _matchesInstallment(String card, int amount, DateTime date) =>
-      repair.matchesInstallment(installments, card, amount, date);
-
   // 💡 分割払いへ移したはずの決済がカード側にも残っていたら取り除く（二重計上の自己修復）。
   //   旧バージョンで変換した明細は sourceId の記録が無く復活しうるため、
   //   起動時と取り込み時に既存の分割払いと突き合わせて掃除する。手動追加は対象外。
   // ⚠️ 取り込み・起動時の自己修復（repairData）からも呼ぶので、取り込み中でも断らない（保存はしない）
   int cleanupInstallmentDuplicates() => repair.cleanupInstallmentDuplicates(payments, installments);
 
-  // 💡 Gmailの取得結果を正本として、確認できた範囲の自動明細を作り直す。
-  //   ・重複は「カード＋金額＋利用日時」で1件に統合
-  //   ・銀行確定(bank)が同カード・同月の請求予定(billing)を上書き
-  //   ・同日・同額で付け替え先のカード通知と重複したAmazon明細は記録のみ残す
-  //   ・支払済み(paid)は引き継ぎ、手動追加(manual)・変換済みは保持
-  //   戻り値は (追加, 削除)。
-  ({int added, int removed}) reconcilePayments(
-      Iterable<({String cardName, int amount, DateTime date, PaymentSource source, String sourceId, String note})> rawItems,
-      {DateTime? since, Map<String, DateTime>? mailReceivedAt}) {
-    _ensureEditable();
-    bool inWindow(DateTime d) => since == null || !d.isBefore(since);
-    String mailId(String sourceId) => sourceId.startsWith(kAmazonSourcePrefix)
-        ? sourceId
-        : sourceId.split('#').first;
-
-    // 💡 銀行表記などの別名を、自分が付けたカード名に寄せてから照合する
-    final items = rawItems.map((it) => (
-          cardName: resolveCardName(it.cardName),
-          amount: it.amount,
-          date: it.date,
-          source: it.source,
-          sourceId: it.sourceId,
-          note: it.note,
-        )).toList();
-
-    // ⚠️ 請求予定の引落日は受信日より後になる。明細の日付で削除すると、
-    //   検索範囲外のメールから作った明細まで消える。受信日時と確認済みIDで範囲を決める。
-    //   受信日時の無い旧データは、元メールを再取得できるまで保持する。
-    final checkedIds = {
-      ...?mailReceivedAt?.keys,
-      for (final it in items)
-        if (it.sourceId.isNotEmpty) mailId(it.sourceId),
-    };
-    bool replace(Payment p) {
-      if (p.source == PaymentSource.manual) return false;
-      if (checkedIds.contains(mailId(p.sourceId))) return true;
-      if (mailReceivedAt == null) return inWindow(p.paymentDate);
-      return p.mailReceivedAt != null && inWindow(p.mailReceivedAt!);
-    }
-    final retained = payments.where((p) =>
-        p.source != PaymentSource.manual && !replace(p)).toList();
-
-    // 銀行確定があるカード月（請求予定を抑制）
-    // 💡 「カード|請求の月」。日付の月ではなく請求の月で比べる（休みで翌月にずれた引落の
-    //   銀行確定が、翌月の別の請求予定を消さないように）。
-    String billKeyOf(String card, DateTime date, String sourceId) =>
-        '$card|${_ym(_billMonthOf(card, date, key: sourceId.isEmpty ? null : sourceId).month)}';
-    final bankKeys = <String>{
-      for (final p in retained.where((p) => p.source == PaymentSource.bank))
-        '${resolveCardName(p.cardName)}|${_ym(billMonthOf(p).month)}',
-    };
-    for (final it in items.where((e) => e.source == PaymentSource.bank)) {
-      bankKeys.add(billKeyOf(it.cardName, it.date, it.sourceId));
-    }
-
-    // 望ましい自動集合を構築（重複・変換済み・銀行に上書きされた予測を除外）
-    final desired = <({String cardName, int amount, DateTime date, PaymentSource source, String sourceId, String note})>[];
-    final seen = <String>{
-      // ⚠️ Amazonは後でカード通知と照合する。ここで通知を落とすと正本が入らない。
-      for (final p in retained.where((p) => !isAmazonPayment(p)))
-        _dupKey(resolveCardName(p.cardName), p.amount, p.paymentDate, p.source),
-    };
-    for (final it in items) {
-      // 💡 取得できた明細は日付にかかわらず追加する。since は既存明細を消す範囲だけ。
-      final key = _dupKey(it.cardName, it.amount, it.date, it.source);
-      // 💡 分割へ移動済みは復活させない。dupKey（日時・金額が変われば外れる）に加え、
-      //   sourceId と「既存の分割払いと一致するか」でも照合して取りこぼしを防ぐ。
-      if (convertedPaymentKeys.contains(key)) continue;
-      if (it.sourceId.isNotEmpty && convertedSourceIds.contains(it.sourceId)) continue;
-      if (_matchesInstallment(it.cardName, it.amount, it.date)) continue;
-      // 💡 ユーザーが削除した明細は更新で復活させない（墓石照合）。
-      if (deletedDupKeys.contains(key)) continue;
-      if (it.sourceId.isNotEmpty && deletedSourceIds.contains(it.sourceId)) continue;
-      if (it.source == PaymentSource.billing &&
-          bankKeys.contains(billKeyOf(it.cardName, it.date, it.sourceId))) {
-        continue; // 銀行確定が優先
-      }
-      if (!seen.add(key)) continue; // 同内容（同時刻）は1件に統合
-      desired.add(it);
-    }
-
-    // 💡 手動追加と「同じカード・同じ年月日・同じ金額」の正式取り込み(メール確認)が来たら、
-    //   重複しないよう手動の方を削除し、正式の明細に置き換える（メール受信が遅いカード対策）。
-    String dayKey(String card, int amount, DateTime d) =>
-        '$card|${_formatDate(d)}|$amount';
-    final officialDayKeys = <String>{
-      for (final it in desired) dayKey(it.cardName, it.amount, it.date),
-    };
-    payments.removeWhere((p) =>
-        p.source == PaymentSource.manual &&
-        officialDayKeys.contains(dayKey(p.cardName, p.amount, p.paymentDate)));
-
-    // 既存の自動データ: paid を引き継ぐ
-    final paidByKey = <String, bool>{};
-    final infoOnlyBySource = <String, bool>{};
-    final receivedBySource = <String, DateTime?>{};
-    final beforeKeys = <String>{};
-    for (final p in payments
-        .where((p) => p.source != PaymentSource.manual)) {
-      final k = _dupKey(p.cardName, p.amount, p.paymentDate, p.source);
-      paidByKey[k] = p.paid;
-      if (p.sourceId.isNotEmpty) {
-        infoOnlyBySource[p.sourceId] = p.infoOnly;
-        receivedBySource[p.sourceId] = p.mailReceivedAt;
-      }
-      beforeKeys.add(k);
-    }
-
-    // 💡 確認できる範囲だけ入れ替え、保持した請求予定も銀行確定があれば除く。
-    payments.removeWhere((p) => replace(p) ||
-        (p.source == PaymentSource.billing &&
-         bankKeys.contains(
-             '${resolveCardName(p.cardName)}|${_ym(_billMonthOf(resolveCardName(p.cardName), p.paymentDate, key: p.sourceId.isEmpty ? null : p.sourceId).month)}')));
-    for (final it in desired) {
-      final k = _dupKey(it.cardName, it.amount, it.date, it.source);
-      final card = amazonCardOverrides[it.sourceId] ?? it.cardName;
-      payments.add(Payment(
-        id: _id(),
-        cardName: card,
-        amount: it.amount,
-        paymentDate: it.date,
-        source: it.source,
-        paid: paidByKey[k] ?? false,
-        sourceId: it.sourceId,
-        mailReceivedAt: mailReceivedAt?[mailId(it.sourceId)] ?? receivedBySource[it.sourceId],
-        // 手で書いたメモがあれば、メール由来の利用先より優先して残す
-        note: paymentNotes[it.sourceId] ?? it.note,
-        infoOnly: infoOnlyBySource[it.sourceId] ?? false,
-      ));
-    }
-
-    // 💡 期間外として保持したAmazon明細も、今回届いたカード通知と突き合わせる。
-    //   付け替え時と同じ判定を使い、重複分は記録だけ残す。
-    for (final p in payments.where(isAmazonPayment)) {
-      if (_hasRealChargeLike(p.cardName, p.paymentDate, p.amount, exceptId: p.id)) {
-        amazonCardOverrides.remove(p.sourceId);
-        p.cardName = 'Amazonマスター';
-        p.infoOnly = true;
-      }
-    }
-    cleanupInstallmentDuplicates(); // 分割へ移した決済が残っていれば取り除く
-    repairLoanBillingLinks();
-    final desiredKeys = {
-      for (final p in payments.where((p) => p.source != PaymentSource.manual))
-        _dupKey(p.cardName, p.amount, p.paymentDate, p.source),
-    };
-    final added = desiredKeys.difference(beforeKeys).length;
-    final removed = beforeKeys.difference(desiredKeys).length;
-    saveData();
-    notifyListeners();
-    return (added: added, removed: removed);
-  }
+  // 💡 Gmailの取得結果を正本として、確認できた範囲の自動明細を作り直す（照合の本体は lib/domain/gmail/reconcile.dart。
+  //   反映はカードの Repository の取引。Phase 4-6f）。戻り値は自動明細の (追加, 削除)。
+  ({int added, int removed}) reconcilePayments(Iterable<MailPayment> rawItems,
+          {DateTime? since, Map<String, DateTime>? mailReceivedAt}) =>
+      _cardRepo.reconcilePayments(rawItems, since: since, mailReceivedAt: mailReceivedAt);
 
   void togglePaid(String id) => _cardRepo.togglePaid(id);
 
@@ -1412,8 +1143,6 @@ class AppState extends ChangeNotifier {
   static bool billingNamesSimilar(String a, String b) => BillingRules.billingNamesSimilar(a, b);
   Loan? loanForBankBillingName(String name) => _calc.billing.loanForBankBillingName(name);
   String billRecordKey(Payment p) => _calc.billing.billRecordKey(p);
-  ({DateTime month, BillMonthStatus status}) _billMonthOf(String label, DateTime date,
-      {String? key}) => _calc.billing.billMonthOfLabel(label, date, key: key);
   ({DateTime month, BillMonthStatus status}) billMonthOf(Payment p) => _calc.billing.billMonthOf(p);
   List<({DateTime month, DateTime expectedDate})> billMonthCandidatesOf(Payment p) => _calc.billing.billMonthCandidatesOf(p);
   List<Payment> get unresolvedBankBills => _calc.billing.unresolvedBankBills;
@@ -1546,9 +1275,6 @@ class AppState extends ChangeNotifier {
   List<int> get dataYears => _calc.dataYears;
   List<({DateTime month, int income, int expense})> monthlyTrend(int months) => _calc.monthlyTrend(months);
 
-  // ── 記録のキー（lib/domain/household/keys.dart） ──
-  String _dupKey(String card, int amount, DateTime date, PaymentSource source) => paymentDupKey(card, amount, date, source);
-
   // ───── 予算（カテゴリ別の月上限。カテゴリ名＝支出内訳のラベル）─────
   Map<String, int> get budgets => _h.budgets;
   void setBudget(String category, int amount) => _budgetRepo.setBudget(category, amount);
@@ -1680,205 +1406,14 @@ class AppState extends ChangeNotifier {
     return const JsonEncoder.withIndent('  ').convert(map);
   }
 
-  // CSV（シフトの実績一覧）を書き出す。表計算で見たい人向けの簡易版。
-  String exportShiftsCsv() {
-    final rows = <String>['日付,勤務先,開始,終了,休憩(分),時給,給与'];
-    final keys = shifts.keys.toList()..sort();
-    for (final k in keys) {
-      for (final s in shifts[k]!) {
-        rows.add('$k,${s.workplace},${s.start.toIso8601String()},'
-            '${s.end.toIso8601String()},${s.breakMinutes},${s.hourlyWage},${s.earnings}');
-      }
-    }
-    return rows.join('\n');
-  }
+  // CSV（シフトの実績一覧）を書き出す。表計算で見たい人向けの簡易版（lib/domain/shifts/shift_csv.dart）。
+  String exportShiftsCsv() => shiftsToCsv(shifts);
 
   // ────── CSVインポート ──────
-  // exportShiftsCsv() が書き出した形式のシフトCSVを取り込む。
-  // 💡 CSVには交通費・深夜/残業/休日の割増が載らないので、「給与」列から逆算して
-  //    復元する（そうしないと取り込んだ月の収入がズレる）。
-  CsvImportResult importShiftsCsv(String text, {bool replace = false}) {
-    _ensureEditable();
-    final lines = const LineSplitter()
-        .convert(text.replaceAll('﻿', ''))
-        .where((l) => l.trim().isNotEmpty)
-        .toList();
-    if (lines.isEmpty) return const CsvImportResult();
-
-    // ヘッダー列名 → 位置。未知のヘッダーなら書き出し順の固定位置にフォールバック。
-    const names = ['日付', '勤務先', '開始', '終了', '休憩(分)', '時給', '給与'];
-    final header = _splitCsvLine(lines.first).map((e) => e.trim()).toList();
-    final idx = <String, int>{};
-    for (var i = 0; i < header.length; i++) {
-      idx[header[i]] = i;
-    }
-    final hasHeader = idx.containsKey('日付') && idx.containsKey('開始');
-    for (var i = 0; i < names.length; i++) {
-      idx.putIfAbsent(names[i], () => i);
-    }
-
-    var failed = 0;
-    final parsed = <_CsvShiftRow>[];
-    for (final line in lines.skip(hasHeader ? 1 : 0)) {
-      final f = _splitCsvLine(line);
-      String cell(String name) {
-        final i = idx[name]!;
-        return i < f.length ? f[i].trim() : '';
-      }
-
-      final start = DateTime.tryParse(cell('開始'));
-      final end = DateTime.tryParse(cell('終了'));
-      final wp = cell('勤務先');
-      if (start == null || end == null || wp.isEmpty || !end.isAfter(start)) {
-        failed++;
-        continue;
-      }
-      parsed.add(_CsvShiftRow(
-        workplace: wp,
-        start: start,
-        end: end,
-        breakMinutes: int.tryParse(cell('休憩(分)')) ?? 0,
-        hourlyWage: int.tryParse(cell('時給')) ?? 0,
-        earnings: int.tryParse(cell('給与')) ?? 0,
-      ));
-    }
-    if (parsed.isEmpty) return CsvImportResult(failed: failed);
-
-    // 勤務先ごとに交通費・割増を推定
-    final byWorkplace = <String, List<_CsvShiftRow>>{};
-    for (final r in parsed) {
-      byWorkplace.putIfAbsent(r.workplace, () => []).add(r);
-    }
-    final fits = {
-      for (final e in byWorkplace.entries) e.key: _fitWageSettings(e.value)
-    };
-
-    if (replace) shifts.clear();
-
-    // 既存シフトの重複判定キー（日付+勤務先+開始+終了）
-    String keyOf(String dateKey, ShiftData s) =>
-        '$dateKey|${s.workplace}|${s.start.toIso8601String()}|${s.end.toIso8601String()}';
-    final existing = <String>{};
-    shifts.forEach((k, list) {
-      for (final s in list) {
-        existing.add(keyOf(k, s));
-      }
-    });
-
-    var imported = 0, skipped = 0, mismatched = 0;
-    for (final r in parsed) {
-      final fit = fits[r.workplace]!;
-      final s = ShiftData(
-        workplace: r.workplace,
-        hourlyWage: r.hourlyWage,
-        start: r.start,
-        end: r.end,
-        breakMinutes: r.breakMinutes,
-        transportPerDay: fit.transportPerDay,
-        nightMultiplier: fit.nightMultiplier,
-        overtimeMultiplier: fit.overtimeMultiplier,
-        holidayMultiplier: fit.holidayMultiplier,
-      );
-      final key = dateKey(r.start);
-      final k = keyOf(key, s);
-      if (existing.contains(k)) {
-        skipped++;
-        continue;
-      }
-      existing.add(k);
-      shifts.putIfAbsent(key, () => []).add(s);
-      imported++;
-      if (r.earnings > 0 && s.earnings != r.earnings) mismatched++;
-    }
-
-    // 新しい勤務先は推定した給料情報つきで作る（以後の手入力にも効く）
-    for (final entry in byWorkplace.entries) {
-      if (workplaces.any((w) => w.name == entry.key)) continue;
-      final fit = fits[entry.key]!;
-      final latest = entry.value.reduce((a, b) => a.start.isAfter(b.start) ? a : b);
-      workplaces.add(Workplace(
-        id: newWorkplaceId(),
-        name: entry.key,
-        colorValue:
-            workplaceColorPalette[workplaces.length % workplaceColorPalette.length]
-                .toARGB32(),
-        wagePeriods: [
-          WagePeriod(
-            hourlyWage: latest.hourlyWage,
-            transportPerDay: fit.transportPerDay,
-            nightMultiplier: fit.nightMultiplier,
-            overtimeMultiplier: fit.overtimeMultiplier,
-            holidayMultiplier: fit.holidayMultiplier,
-          ),
-        ],
-      ));
-    }
-
-    _migrateWorkplaces(); // workplaceId の紐付け
-    saveData();
-    notifyListeners();
-    return CsvImportResult(
-      imported: imported,
-      skipped: skipped,
-      failed: failed,
-      mismatched: mismatched,
-    );
-  }
-
-  // 💡 給与列に一致するように交通費と各割増を総当たりで推定する。
-  //    倍率は 1.00〜2.00 の 0.05 刻み。該当行が無い項目はループごと省くので軽い。
-  _WageFit _fitWageSettings(List<_CsvShiftRow> rows) {
-    final hasNight = rows.any((r) => r.nightHours > 0);
-    final hasOvertime = rows.any((r) => r.hours > 8);
-    final hasHoliday = rows.any((r) => r.isWeekend);
-    const steps = 21; // 1.00, 1.05, ... 2.00
-
-    _WageFit? best;
-    var bestHits = -1, bestSimple = 99, bestTransport = 1 << 30;
-    for (var a = 0; a < (hasNight ? steps : 1); a++) {
-      final nm = 1.0 + a * 0.05;
-      for (var b = 0; b < (hasOvertime ? steps : 1); b++) {
-        final om = 1.0 + b * 0.05;
-        for (var c = 0; c < (hasHoliday ? steps : 1); c++) {
-          final hm = 1.0 + c * 0.05;
-          // 残差（= 交通費の候補）の最頻値をとる
-          final counts = <int, int>{};
-          for (final r in rows) {
-            final diff = r.earnings - r.wageWith(nm, om, hm);
-            if (diff < 0) continue;
-            counts[diff] = (counts[diff] ?? 0) + 1;
-          }
-          if (counts.isEmpty) continue;
-          var tp = 0, hits = 0;
-          counts.forEach((k, v) {
-            if (v > hits || (v == hits && k < tp)) {
-              tp = k;
-              hits = v;
-            }
-          });
-          final simple = (nm > 1.0001 ? 1 : 0) +
-              (om > 1.0001 ? 1 : 0) +
-              (hm > 1.0001 ? 1 : 0);
-          // 一致数が多い → 設定が単純 → 交通費が小さい、の順に良いとみなす
-          final better = hits > bestHits ||
-              (hits == bestHits &&
-                  (simple < bestSimple ||
-                      (simple == bestSimple && tp < bestTransport)));
-          if (!better) continue;
-          bestHits = hits;
-          bestSimple = simple;
-          bestTransport = tp;
-          best = _WageFit(
-            transportPerDay: tp,
-            nightMultiplier: nm,
-            overtimeMultiplier: om,
-            holidayMultiplier: hm,
-          );
-        }
-      }
-    }
-    return best ?? const _WageFit();
-  }
+  // exportShiftsCsv() が書き出した形式のシフトCSVを取り込む（シフトの Repository。中身は lib/domain/shifts/shift_csv.dart）。
+  // 💡 CSVには交通費・深夜/残業/休日の割増が載らないので、「給与」列から逆算して復元する。
+  CsvImportResult importShiftsCsv(String text, {bool replace = false}) =>
+      _shiftRepo.importShiftsCsv(text, replace: replace);
 
   // ────── 自動バックアップ ──────
   // 1日1回、アプリのDocumentsディレクトリにJSONを保存。直近7件を保持。
@@ -2272,10 +1807,6 @@ class AppState extends ChangeNotifier {
         newWorkplaceId: newWorkplaceId,
       );
 
-  // 💡 シフトの勤務先名から勤務先を作り、workplaceId を紐づける（自己修復と CSV の取り込みで使う）
-  bool _migrateWorkplaces() =>
-      repair.migrateWorkplaces(shifts, workplaces, palette: _workplacePalette, newId: newWorkplaceId);
-
-  // 自動で作る勤務先の色（ARGB）。domain は Flutter の色を知らないので数値で渡す
+  // 自動で作る勤務先の色（ARGB。自己修復と CSV の取り込みで使う）。domain・data は Flutter の色を知らないので数値で渡す
   static List<int> get _workplacePalette => [for (final c in workplaceColorPalette) c.toARGB32()];
 }

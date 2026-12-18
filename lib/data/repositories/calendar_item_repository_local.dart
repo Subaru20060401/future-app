@@ -53,4 +53,49 @@ class CalendarItemRepositoryLocal implements CalendarItemRepository {
 
   static void _add(HouseholdState s, TodoData todo) =>
       s.todos.putIfAbsent(dayKey(todo.deadline), () => []).add(todo);
+
+  @override
+  void setCalendarAutoSync(bool on) =>
+      _store.transact('カレンダーへの自動書き出し', (tx) => tx.data.calendarAutoSync = on);
+
+  // 💡 そのシフト・予定そのもの（identical）で探す。同じ中身の別のシフトに付けない
+  @override
+  bool recordShiftCalendarId(ShiftData shift, String calendarId) => _store.transact('シフトの予定の ID', (tx) {
+        if (!tx.data.shifts.values.any((l) => l.any((x) => identical(x, shift)))) {
+          tx.unchanged();
+          return false;
+        }
+        shift.calendarEventId = calendarId;
+        return true;
+      });
+
+  @override
+  bool recordEventCalendarId(EventData event, String calendarId) => _store.transact('予定の ID', (tx) {
+        if (!tx.data.events.values.any((l) => l.any((x) => identical(x, event)))) {
+          tx.unchanged();
+          return false;
+        }
+        event.calendarEventId = calendarId;
+        return true;
+      });
+
+  @override
+  void recordSpecialEvent(String key, String calendarId, String? sig) => _store.transact('カレンダーの予定の記録', (tx) {
+        tx.data.specialCalendarIds[key] = calendarId;
+        if (sig == null) {
+          tx.data.specialCalendarSigs.remove(key);
+        } else {
+          tx.data.specialCalendarSigs[key] = sig;
+        }
+      });
+
+  @override
+  void forgetSpecialEvents(Iterable<String> keys) => _store.transact('カレンダーの予定の記録を消す', (tx) {
+        var changed = false;
+        for (final key in keys.toList()) {
+          if (tx.data.specialCalendarIds.remove(key) != null) changed = true;
+          if (tx.data.specialCalendarSigs.remove(key) != null) changed = true;
+        }
+        if (!changed) tx.unchanged();
+      });
 }

@@ -22,6 +22,11 @@ ShiftData shift(DateTime start, {String wp = 'カフェ', String? id, String? ca
       calendarEventId: calId,
     );
 
+var _wpSeq = 0;
+// 💡 勤務先の ID と色は AppState から渡す（CSV の取り込みで新しい勤務先を作るとき）
+ShiftRepositoryLocal _shiftRepo(HouseholdStore store) => ShiftRepositoryLocal(store,
+    newWorkplaceId: () => 'wp-auto-${_wpSeq++}', workplacePalette: const [0xFF112233, 0xFF445566]);
+
 void main() {
   late CountingPrefsStore prefs;
   late HouseholdStore store;
@@ -39,7 +44,7 @@ void main() {
 
   group('シフト', () {
     test('足すと日付のキーに入り、保存・通知・リビジョン', () async {
-      final repo = ShiftRepositoryLocal(store);
+      final repo = _shiftRepo(store);
       final s = shift(DateTime(2026, 12, 20, 9));
       repo.addShift(DateTime(2026, 12, 20), s);
       expect(store.state.shifts['2026-12-20'], [s]);
@@ -49,7 +54,7 @@ void main() {
     });
 
     test('まとめて足す: 保存は 1 回、足したものを返す。空なら何もしない', () async {
-      final repo = ShiftRepositoryLocal(store);
+      final repo = _shiftRepo(store);
       final a = shift(DateTime(2026, 12, 20, 9));
       final b = shift(DateTime(2026, 12, 21, 9));
       final added = repo.addShifts([(date: DateTime(2026, 12, 20), shift: a), (date: DateTime(2026, 12, 21), shift: b)]);
@@ -61,7 +66,7 @@ void main() {
     });
 
     test('まとめて足したものの取り消しは、そのシフト自体で探す（同じ中身の元からあるシフトを巻き込まない）', () async {
-      final repo = ShiftRepositoryLocal(store);
+      final repo = _shiftRepo(store);
       final day = DateTime(2026, 12, 20);
       final original = shift(DateTime(2026, 12, 20, 9), id: 'same');
       repo.addShift(day, original);
@@ -77,7 +82,7 @@ void main() {
     });
 
     test('消す: 消したシフトを返し、その日が空になればキーも消す', () {
-      final repo = ShiftRepositoryLocal(store);
+      final repo = _shiftRepo(store);
       final s = shift(DateTime(2026, 12, 20, 9), calId: 'cal-9');
       repo.addShift(DateTime(2026, 12, 20), s);
       expect(repo.removeShift('2026-12-20', 0), same(s));
@@ -85,13 +90,13 @@ void main() {
     });
 
     test('シフトの無い日を消しても保存する（以前の AppState と同じ）', () {
-      final repo = ShiftRepositoryLocal(store);
+      final repo = _shiftRepo(store);
       expect(repo.removeShift('2026-12-25', 0), isNull);
       expect(store.revision, 1);
     });
 
     test('変更: カレンダーの予定 ID とシフトの ID を引き継ぐ。位置が無ければ何もしない（保存もしない）', () {
-      final repo = ShiftRepositoryLocal(store);
+      final repo = _shiftRepo(store);
       repo.addShift(DateTime(2026, 12, 20), shift(DateTime(2026, 12, 20, 9), id: 'sh-1', calId: 'cal-1'));
       final r = store.revision;
       final next = shift(DateTime(2026, 12, 20, 13));
@@ -108,7 +113,7 @@ void main() {
 
   group('勤務先', () {
     test('消すと、その勤務先の実給料・受け取り済み・給料日の予定の記録だけを消し、予定の記録を返す', () {
-      final repo = ShiftRepositoryLocal(store);
+      final repo = _shiftRepo(store);
       final s = store.state;
       repo.addWorkplace(Workplace(id: 'wp-1', name: 'カフェ'));
       repo.addWorkplace(Workplace(id: 'wp-10', name: '本屋'));
@@ -126,7 +131,7 @@ void main() {
     });
 
     test('変更: 同じ ID が無ければ何もしない。足す・変えるときは給料の区間を日付順に並べる', () {
-      final repo = ShiftRepositoryLocal(store);
+      final repo = _shiftRepo(store);
       expect(repo.updateWorkplace(Workplace(id: 'nope', name: 'x')), isFalse);
       expect(store.revision, 0);
       final w = Workplace(id: 'wp-1', name: 'カフェ', wagePeriods: [
@@ -171,8 +176,116 @@ void main() {
     });
   });
 
+  group('シフトの CSV の取り込み', () {
+    const header = '日付,勤務先,開始,終了,休憩(分),時給,給与';
+
+    test('シフトと新しい勤務先を 1 回の取引で足す（保存 1 回・勤務先の ID と色は渡したもの）', () async {
+      final repo = _shiftRepo(store);
+      final r = store.revision;
+      // 時給1000・4時間 → 4000 + 交通費500 = 4500（交通費は給与の列から逆算する）
+      final result = repo.importShiftsCsv([
+        header,
+        '2026-12-01,本屋,2026-12-01T09:00:00.000,2026-12-01T13:00:00.000,0,1000,4500',
+        '2026-12-02,本屋,2026-12-02T09:00:00.000,2026-12-02T12:00:00.000,0,1000,3500',
+        'こわれた行',
+      ].join('\n'));
+      expect((result.imported, result.skipped, result.failed, result.mismatched), (2, 0, 1, 0));
+      expect(store.revision, r + 1);
+      expect(notified, 1);
+      final wp = store.state.workplaces.single;
+      expect(wp.name, '本屋');
+      expect(wp.id, startsWith('wp-auto-'));
+      expect(wp.colorValue, 0xFF112233); // 勤務先 0 件 → 色の 0 番目
+      expect(wp.wagePeriods.single.transportPerDay, 500);
+      expect(store.state.shifts['2026-12-01']!.single.workplaceId, wp.id);
+      expect(store.state.shifts['2026-12-01']!.single.earnings, 4500);
+      expect(await saved(), isTrue);
+    });
+
+    test('同じシフトは足さない。全部が重複でも保存する（以前と同じ）', () async {
+      final repo = _shiftRepo(store);
+      const csv = '$header\n2026-12-01,本屋,2026-12-01T09:00:00.000,2026-12-01T13:00:00.000,0,1000,4000';
+      repo.importShiftsCsv(csv);
+      final r = store.revision;
+      final second = repo.importShiftsCsv(csv);
+      expect((second.imported, second.skipped), (0, 1));
+      expect(store.state.shifts['2026-12-01'], hasLength(1));
+      expect(store.state.workplaces, hasLength(1)); // 同じ名前の勤務先は作らない
+      expect(store.revision, r + 1);
+    });
+
+    test('置き換えは今のシフトを消してから足す', () {
+      final repo = _shiftRepo(store);
+      repo.addShift(DateTime(2026, 11, 3), shift(DateTime(2026, 11, 3, 9)));
+      final result = repo.importShiftsCsv(
+          '$header\n2026-12-01,本屋,2026-12-01T09:00:00.000,2026-12-01T13:00:00.000,0,1000,4000',
+          replace: true);
+      expect(result.imported, 1);
+      expect(store.state.shifts.keys, ['2026-12-01']);
+    });
+
+    test('1 行も読めなければ何も変えない（保存・通知・リビジョンなし）', () async {
+      final repo = _shiftRepo(store);
+      final r = store.revision;
+      expect(repo.importShiftsCsv('').failed, 0);
+      final bad = repo.importShiftsCsv('$header\n2026-12-01,本屋,開始が無い,2026-12-01T13:00:00.000,0,1000,4000');
+      expect((bad.imported, bad.failed), (0, 1));
+      expect(store.revision, r);
+      expect(notified, 0);
+      expect(store.state.workplaces, isEmpty);
+      expect(await saved(), isFalse);
+    });
+  });
+
+  group('カレンダーの記録（書き出した予定の ID・自動書き出しの ON/OFF）', () {
+    test('自動書き出しの ON/OFF は同じ値でも保存する（以前と同じ）', () {
+      final items = CalendarItemRepositoryLocal(store);
+      items.setCalendarAutoSync(true);
+      expect(store.state.calendarAutoSync, isTrue);
+      items.setCalendarAutoSync(true);
+      expect(store.revision, 2);
+    });
+
+    test('シフト・予定の ID は、そのもの（identical）がデータにあるときだけ記録する', () {
+      final items = CalendarItemRepositoryLocal(store);
+      final s = shift(DateTime(2026, 12, 20, 9));
+      _shiftRepo(store).addShift(DateTime(2026, 12, 20), s);
+      final r = store.revision;
+      // 同じ中身の別のシフト（取り消し・取り込みで置き換わった）には付けない
+      final copy = shift(DateTime(2026, 12, 20, 9));
+      expect(items.recordShiftCalendarId(copy, 'cal-1'), isFalse);
+      expect(copy.calendarEventId, isNull);
+      expect(store.revision, r);
+      expect(items.recordShiftCalendarId(s, 'cal-1'), isTrue);
+      expect(s.calendarEventId, 'cal-1');
+      expect(store.revision, r + 1);
+
+      final e = EventData(id: 'ev-1', title: '面談', start: DateTime(2026, 12, 21, 15));
+      expect(items.recordEventCalendarId(e, 'cal-2'), isFalse);
+      expect(store.revision, r + 1);
+      items.upsertEvent(e);
+      expect(items.recordEventCalendarId(e, 'cal-2'), isTrue);
+      expect(e.calendarEventId, 'cal-2');
+    });
+
+    test('給料日などの記録: 内容が null なら内容の記録を消す。消すものが無ければ保存しない', () {
+      final items = CalendarItemRepositoryLocal(store);
+      items.recordSpecialEvent('payday_wp-1_202612', 'cal-1', '2026-12-25|💰 給料日|12月分');
+      expect(store.state.specialCalendarSigs['payday_wp-1_202612'], startsWith('2026-12-25'));
+      items.recordSpecialEvent('payday_wp-1_202612', 'cal-2', null);
+      expect(store.state.specialCalendarIds, {'payday_wp-1_202612': 'cal-2'});
+      expect(store.state.specialCalendarSigs, isEmpty);
+      final r = store.revision;
+      items.forgetSpecialEvents(['shortfall_20261230']);
+      expect(store.revision, r);
+      items.forgetSpecialEvents(['payday_wp-1_202612']);
+      expect(store.state.specialCalendarIds, isEmpty);
+      expect(store.revision, r + 1);
+    });
+  });
+
   test('取り込み中はどの変更も始める前に断る（何も変えない・保存しない）', () async {
-    final shifts = ShiftRepositoryLocal(store);
+    final shifts = _shiftRepo(store);
     final items = CalendarItemRepositoryLocal(store);
     final s = shift(DateTime(2026, 12, 20, 9));
     shifts.addShift(DateTime(2026, 12, 20), s);
@@ -193,12 +306,21 @@ void main() {
       'addWorkplace': () => shifts.addWorkplace(Workplace(id: 'wp-2', name: '本屋')),
       'updateWorkplace': () => shifts.updateWorkplace(Workplace(id: 'wp-1', name: '変更')),
       'removeWorkplace': () => shifts.removeWorkplace('wp-1'),
+      // ⚠️ 読めない CSV でも、読む前に断る（以前と同じ）
+      'importShiftsCsv': () => shifts.importShiftsCsv('日付,勤務先,開始,終了,休憩(分),時給,給与\n'
+          '2026-12-22,本屋,2026-12-22T09:00:00.000,2026-12-22T13:00:00.000,0,1000,4000'),
+      'importShiftsCsv(空)': () => shifts.importShiftsCsv(''),
       'upsertEvent': () => items.upsertEvent(EventData(id: 'ev-1', title: 'x', start: DateTime(2026, 12, 20))),
       'removeEvent': () => items.removeEvent('2026-12-20', 0),
       'addTodo': () => items.addTodo(TodoData(id: 'td-2', title: 'x', deadline: DateTime(2026, 12, 20))),
       'toggleTodo': () => items.toggleTodo(todo),
       'updateTodo': () => items.updateTodo('2026-12-20', TodoData(id: 'td-1', title: 'y', deadline: DateTime(2026, 12, 21))),
       'removeTodo': () => items.removeTodo('2026-12-20', 'td-1'),
+      'setCalendarAutoSync': () => items.setCalendarAutoSync(true),
+      'recordShiftCalendarId': () => items.recordShiftCalendarId(s, 'cal-x'),
+      'recordEventCalendarId': () => items.recordEventCalendarId(EventData(id: 'ev-9', title: 'x'), 'cal-x'),
+      'recordSpecialEvent': () => items.recordSpecialEvent('payday_wp-1_202612', 'cal-x', 'sig'),
+      'forgetSpecialEvents': () => items.forgetSpecialEvents(['payday_wp-1_202612']),
     };
     for (final c in calls.entries) {
       expect(c.value, throwsA(isA<DataLockedException>()), reason: c.key);
@@ -209,6 +331,9 @@ void main() {
     expect(store.state.events, isEmpty);
     expect(todo.completed, isFalse);
     expect(store.state.todos['2026-12-20'], [same(todo)]);
+    expect(s.calendarEventId, isNull);
+    expect(store.state.calendarAutoSync, isFalse);
+    expect(store.state.specialCalendarIds, isEmpty);
     await store.drain();
     expect(await prefs.getAll(), before);
   });

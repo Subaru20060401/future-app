@@ -19,7 +19,7 @@
 | 1 設計・状態管理の選定・移行計画 | **済み**（GPT レビュー第 1 回を反映） | `docs/architecture-plan.md`・`design-system.md`・`testing-strategy.md`・`review-handoff.md` |
 | 2 テストと CI | **済み**（2026-12-18） | 時計の固定・画面の今日・PR の CI・依存の向きと自動検査 |
 | 3 メールから予定の削除 | **済み**（2026-12-18） | データは残し、読み書き・書き出しの対象外（Q5） |
-| 4 データ・Domain・保存・同期の整理 | 進行中（4-1〜4-5・4-6a〜4-6e 済み） | 下の「Phase 4 の進め方」 |
+| 4 データ・Domain・保存・同期の整理 | 進行中（4-1〜4-6 済み） | 下の「Phase 4 の進め方」 |
 | 5 全機能の MVVM 化 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 6 自動更新・同期 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 7 新機能 | 未着手 | |
@@ -106,13 +106,13 @@
 | 4-3 | `HouseholdData`（家計データの読み取り専用の見え方）と計算の移動: 予想・確認待ち・支出・給料・請求の計算を `lib/domain` の純粋な関数へ移し、AppState はそれを呼ぶだけにする | **済み** |
 | 4-4 | `HouseholdStore`（`lib/data/stores`）: 保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・自己修復を移す（全量保存のまま。§15 S1）。読込の途中の直接書き込み 2 つ（Phase 2 の既知の例外）もここで保存の列に寄せる | **済み** |
 | 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | **済み** |
-| 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする。下の 4-6a〜4-6f に分けて進める | 進行中 |
+| 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする。下の 4-6a〜4-6f に分けて進める | **済み** |
 | 4-6a | 家計データの正本を Store へ: 全項目を `HouseholdState`（domain）に、保存・読込・書き出し・取り込みの形を `HouseholdCodec` に。Store が正本・`revision`・`transact` を持つ。AppState の項目は同じ名前の転送にする | **済み** |
 | 4-6b | Repository の枠（抽象・実装・結線・依存の検査）と、シフト・勤務先・予定・やること | **済み** |
 | 4-6c | カード・明細（ゴミ箱・墓石・メモ・Amazon の付け替え・別名・請求の月・引落日・締め日・アイコン・金利） | **済み** |
 | 4-6d | 分割・定期・ローン・予定支出 | **済み** |
 | 4-6e | 残高・入出金・確認待ち（`applyDraw`・`skipDraw` の二重に引かない判定）・予定支出の「払った」と取り消し・給料・予定入金・PayPay・予算・目標 | **済み** |
-| 4-6f | Gmail の作り直し（`reconcilePayments`）の照合を `domain/gmail` へ、反映をカードの Repository へ。シフトの CSV 取り込み | 未着手 |
+| 4-6f | Gmail の作り直し（`reconcilePayments`）の照合を `domain/gmail` へ、反映をカードの Repository へ。シフトの CSV 取り込み。カレンダーの記録 | **済み** |
 | 4-7 | 不変のモデル: フィールドを final にして `copyWith`。Store の取引でスナップショットを置き換え、変わったときだけリビジョンを上げる | 未着手 |
 | 4-8 | 仕上げ: AppState が委譲だけになっていることを確かめる（行数・責務）。文書の更新 | 未着手 |
 
@@ -427,6 +427,42 @@
   - 検証: `flutter test` 837 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・回帰の記録（`test/regression/`）は変わらず・
     解析の警告 0（info 84 のまま）・Web ビルド成功（`main.dart.js` 6,275,329 バイト）
 
+- **4-6f Gmail の作り直し・シフトの CSV・カレンダーの記録（家計データを変える入口を Repository だけにした）**
+  - Gmail の作り直し: 照合の本体を `lib/domain/gmail/reconcile.dart`（`reconcileMailPayments`）へ移した（中身は以前のまま。
+    請求の月・カード名のまとめは `BillingRules(s.view())`、分割との照合・ローンの紐づけは `repair.dart` の同じ関数）。
+    反映は `CardRepository.reconcilePayments`（1 回の取引）。初回の全期間取得の印 `markGmailSynced` も同じ Repository へ。
+    メールから読んだ明細の型 `MailPayment` は app_state.dart から再 export（gmail_sync.dart はそのまま）
+  - シフトの CSV: 読み取り・給料の設定の推定（総当たり）・反映・書き出しを `lib/domain/shifts/shift_csv.dart` へ
+    （`CsvImportResult` も。app_state.dart から再 export）。反映は `ShiftRepository.importShiftsCsv`（1 回の取引）。
+    勤務先の ID と色は AppState から Repository に渡す（data・domain は Flutter の色を知らないので数値）
+  - カレンダーの記録: 書き出した予定の ID（シフト・予定）・給料日と残高不足の予定の記録・自動書き出しの ON/OFF を
+    `CalendarItemRepository` へ（`recordShiftCalendarId`・`recordEventCalendarId`・`recordSpecialEvent`・`forgetSpecialEvents`・
+    `setCalendarAutoSync`）。作った予定を消すか（外部への副作用）は戻り値を見て呼び出し側（AppState・google_calendar_sync.dart）が決める
+  - これで `saveData` を直接呼ぶのは AppState の読込・取り込み・保存のやり直しだけになった。`architecture_test` に検査を足した
+    （lib のほかのファイルは呼ばない・AppState の中も 4 つのメソッドだけ）
+  - 保存するかどうかは以前と同じ（Gmail の作り直しと自動書き出しの ON/OFF は変わらなくても保存する。CSV は 1 行も読めなければ保存しない。
+    ID の記録は、そのシフト・予定がもうデータに無ければ保存しない。片付ける記録が無ければ保存しない）
+  - 変えたこと（1 つ）: 自動書き出しを ON にしてカレンダーの権限が得られず OFF へ戻すとき、待っている間に取り込みが始まっていたら戻さない
+    （以前は保存の安全網が取り込み前の中身へ巻き戻していた＝不具合の経路。カードの画像を戻すときと同じ扱い）
+  - 見直したこと: 設計では Gmail の取得の組み立てとキャッシュも 4-6 で `GmailSyncRepository` にする予定だったが、**Phase 6 へ回した**。
+    窓口の形が自動同期の決まり（1 回だけ走る・待ち時間・古い結果を捨てる・複数タブ）で決まるため（設計 §4.1 に記録）
+  - ⚠️ 気づいたこと（直していない。Phase 6 で扱う）: Gmail の作り直しは何も変わらなくても保存し、明細の ID も毎回新しくなる。
+    いまは手動・起動時の更新だけなので害は小さいが、5 分ごとの自動更新にすると、変わらないのに変更時刻が進んでドライブへ上げ直す。
+    自動同期では「作り直しの前後で中身（ID を除く）が同じなら保存しない」を足し、ID を引き継ぐかを決める
+  - テスト: `data/card_repository_test.dart`（+4: 1 回の取引で作り直す・墓石と分割へ移した明細は戻さない・変わらなくても保存する・
+    初回の印は 1 回だけ。取り込み中の断りに 2 つ追加）、`data/shift_repository_test.dart`（+7: CSV の 1 回の取引・重複でも保存・置き換え・
+    読めなければ保存しない・カレンダーの記録 3 つ。取り込み中の断りに 7 つ追加）、`architecture_test.dart`（+1）。
+    作り直しの中身は既存の `amazon_payment_test`・`bank_bill_month_test`・`loan_billing_link_test`・`card_alias_test`・
+    `payment_note_test` などが AppState を通して確かめている（変更なしで成功）
+  - 壊して確かめた（どれも失敗することを確認して戻した）: 墓石の照合を外す・初回の印を毎回保存する・読めない CSV でも保存する・
+    同じ中身の別のシフトに予定の ID を付ける・AppState の公開メソッドから saveData を呼ぶ・google_calendar_sync.dart から saveData を呼ぶ。
+    ⚠️ 作り直しで Amazon 明細を記録のみに戻すとき、カード名を Amazonマスター に戻す行・付け替えの記録を消す行を外しても
+    `amazon_payment_test` が通っていた（記録のみの印と合計しか見ていなかった。以前からの見落とし）。カード名と付け替えの記録も確かめるように足し、
+    どちらを外しても失敗することを確かめた
+  - AppState 2,281 → 1,812 行
+  - 検証: `flutter test` 849 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・差分テスト一致・解析の警告 0（info 84 のまま・lib 50）・
+    Web ビルド成功（`main.dart.js` 6,276,983 バイト）
+
 ## 次の作業
-1. Phase 4-6f（Gmail の作り直しの照合・シフトの CSV 取り込み）
-2. Phase 4-7・4-8 → Phase 5 → GPT の中間レビューで止まる
+1. Phase 4-7（不変のモデルにするかの判断）・4-8（仕上げ）
+2. Phase 5 → GPT の中間レビューで止まる

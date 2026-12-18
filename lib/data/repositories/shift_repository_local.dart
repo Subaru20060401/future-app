@@ -5,12 +5,17 @@
 import '../../domain/models/models.dart';
 import '../../domain/repositories/shift_repository.dart';
 import '../../domain/rules/date_keys.dart';
+import '../../domain/shifts/shift_csv.dart';
 import '../stores/household_store.dart';
 
 class ShiftRepositoryLocal implements ShiftRepository {
-  ShiftRepositoryLocal(this._store);
+  /// [newWorkplaceId]: 勤務先の ID の採番（AppState の newWorkplaceId）。[workplacePalette]: 自動で作る勤務先の色（ARGB。
+  /// lib/workplace_styles.dart の色。data は画面の部品を import しないので数値で受け取る）
+  ShiftRepositoryLocal(this._store, {required this._newWorkplaceId, required this._workplacePalette});
 
   final HouseholdStore _store;
+  final String Function() _newWorkplaceId;
+  final List<int> _workplacePalette;
 
   @override
   void addShift(DateTime date, ShiftData shift) => _store.transact('シフトを追加', (tx) {
@@ -107,5 +112,18 @@ class ShiftRepositoryLocal implements ShiftRepository {
         s.actualSalariesByWp.removeWhere((k, _) => k.endsWith('|$id'));
         s.paidSalaryKeys.removeWhere((k) => k.startsWith('$id|'));
         return removed;
+      });
+
+  // 💡 読み取り・推定・反映は lib/domain/shifts/shift_csv.dart。1 回の取引（保存 1 回）。
+  //   ⚠️ 取り込み中なら、読む前に断る（以前と同じ）。1 行も読めなければ保存しない（以前と同じ）
+  @override
+  CsvImportResult importShiftsCsv(String text, {bool replace = false}) => _store.transact('シフトの CSV を取り込む', (tx) {
+        final parsed = parseShiftCsv(text);
+        if (parsed.rows.isEmpty) {
+          tx.unchanged();
+          return CsvImportResult(failed: parsed.failed);
+        }
+        return applyShiftCsvRows(tx.data.shifts, tx.data.workplaces, parsed,
+            replace: replace, workplacePalette: _workplacePalette, newWorkplaceId: _newWorkplaceId);
       });
 }

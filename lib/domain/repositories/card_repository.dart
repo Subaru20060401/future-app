@@ -3,6 +3,8 @@
 //   カード名の変更とまとめ。
 //   ⚠️ カード名は明細・分割・定期・ローン・予算・墓石のキーに「文字列として」散らばっている。名前を変えるときは
 //     renameOrMergeCard 1 回の取引で全部を張り替える（test/card_alias_test.dart で全部の行き先を固定している）。
+//   Gmail の作り直し（reconcilePayments）もここ。照合の本体は lib/domain/gmail/reconcile.dart（Phase 4-6f）。
+import '../gmail/reconcile.dart';
 import '../models/models.dart';
 
 abstract interface class CardRepository {
@@ -58,4 +60,13 @@ abstract interface class CardRepository {
 
   /// 分割の年率（%）
   void setInterestRate(String card, double rate);
+
+  /// Gmail の取得結果を正本として、確認できた範囲の自動明細を作り直す（中身は lib/domain/gmail/reconcile.dart）。
+  /// 自動明細の (追加, 削除) の件数を返す。
+  /// ⚠️ 1 件でも取得に失敗したら呼ばない（呼び出し側が決める）。変わらなくても保存する（以前と同じ）
+  ({int added, int removed}) reconcilePayments(Iterable<MailPayment> items,
+      {DateTime? since, Map<String, DateTime>? mailReceivedAt});
+
+  /// 初回の全期間取得が済んだ印を付ける（済んでいれば何もしない＝保存しない）
+  void markGmailSynced();
 }

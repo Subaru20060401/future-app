@@ -125,10 +125,13 @@ lib/
   まだ無く、AppState が持つ（4-6・4-7）。§15 A1 の `TabCoordinator` は Phase 6、`UndoJournal` は Phase 7
 - **Phase 4-5a で作った形**（2026-12-18）: メールの解析を `domain/gmail` へ。`MailParser(now)` は Gmail の型を知らず、
   1 通のメールを `MailText`（件名・スニペット・本文（読むときだけ）・受信日時）で受け取る。Gmail の `Message` から `MailText` を作るのは
-  Service 側。明細の照合（reconcile）は今は AppState にあり、4-6 で移す
+  Service 側。明細の照合（reconcile）は 4-6f で `lib/domain/gmail/reconcile.dart` へ移した
 - **Phase 4-5b で作った形**（2026-12-18）: `lib/data/services/google/` に `GoogleAuthService`（認証）と `GmailApiService`（Gmail API の
   呼び出し・ペース配分）。`GmailService.instance` は窓口として残り、取得の組み立て（どのメールを取り、どう解析し、取りこぼしをどう数えるか）と
-  解析キャッシュを持つ。これは 4-6 で `GmailSyncRepository` になる（Service は通信だけ、という §1 の分け方に合わせる）
+  解析キャッシュを持つ。これは `GmailSyncRepository` になる（Service は通信だけ、という §1 の分け方に合わせる）。
+  ⚠️ 4-6f で見直し: 取得の組み立てとキャッシュの移動は **Phase 6（自動同期）へ回した**。窓口の形が自動同期の決まり
+  （1 回だけ走る・待ち時間・古い結果を捨てる・複数タブ）で決まるので、先に形を作ると Phase 6 で作り直しになるため。
+  家計データの反映（作り直し）は 4-6f で `CardRepository.reconcilePayments` にした（家計データを変える入口は Repository だけ、は 4-6 で満たす）
 - **Phase 4-6a で作った形**（2026-12-18）: 家計データの正本 `HouseholdState`（`lib/domain/household`。全 49 項目）を Store が持ち、
   保存キー・読込・書き出しの形は `HouseholdCodec` 1 か所にした。Store は `revision` と `transact(label, (tx) => ...)` を持つ
   （取り込み中は始める前に断る・何も変えなければ `tx.unchanged()`・変えたら保存の列と通知）。**正本はまだ書き換えられる入れ物**で、
@@ -142,6 +145,12 @@ lib/
   外部への副作用（カレンダー）は Repository でしない（消したもの・作り直すものを返し、AppState が行う）。
   予定支出の「払った」（残高から引く）とその取り消しは、確認待ちと同じ ID・同じ取引で処理するため `BalanceRepository`（4-6e）に置く。
   分割の規則（最低金額・手数料無料・金利）は `lib/domain/rules/installment_rules.dart`（画面の見込みと保存が同じ規則を使う）
+- **Phase 4-6f**（2026-12-18）: Gmail の作り直しの照合を `lib/domain/gmail/reconcile.dart`（`reconcileMailPayments`。中身は以前のまま）へ、
+  反映を `CardRepository.reconcilePayments`（1 回の取引）へ。シフトの CSV の読み取り・給料の設定の推定・反映を
+  `lib/domain/shifts/shift_csv.dart` へ、反映を `ShiftRepository.importShiftsCsv` へ。カレンダーへ書き出した予定の ID・
+  給料日と残高不足の予定の記録・自動書き出しの ON/OFF を `CalendarItemRepository` へ（作った予定を消すかは戻り値を見て呼び出し側）。
+  これで家計データを変える入口は Repository の取引だけになった。`saveData` を直接呼ぶのは AppState の読込・取り込み・保存のやり直しだけ
+  （`architecture_test` で固定）
 
 ### 4.2 Domain の計算
 - `ForecastEngine(HouseholdData data, DateTime today)` — 今の `_forecastLinesOf` とその材料（`drawBreakdownOf`・`cardBillAmountOf`・
@@ -182,7 +191,7 @@ lib/
 | 家計データのキーを書く入口は 1 つ | `saveData` | `HouseholdStore.transact` だけ（Repository も直接書かない） |
 | 自己修復は 1 か所・何度走らせても同じ | `repairData` | `domain/household/repair.dart`（4-4 で移した。今はモデルが変更可能なのでその場で直す。4-7 で新しい値を返す形にし、Store が呼ぶ） |
 | 読込の途中で保存しない（読み終える前の中身で端末を上書きしない） | `_loadDataInner` | 読み終えてから 1 回だけ保存（4-4 で直した。4-6 以降は Store の起動処理） |
-| Gmail の作り直し・1 件でも失敗したら反映しない・削除した明細を復活させない | `reconcilePayments` | `domain/gmail/reconcile`＋`GmailSyncRepository` |
+| Gmail の作り直し・1 件でも失敗したら反映しない・削除した明細を復活させない | `reconcilePayments` | `domain/gmail/reconcile`＋`CardRepository.reconcilePayments`（4-6f）。取得の組み立ては Phase 6 で `GmailSyncRepository` |
 | カレンダーの予定を二重に作らない | `_recordSpecialEvent`・`_dataGeneration` | `CalendarSyncRepository` |
 | ドライブは勝手に上書き・マージしない | `decideSyncState` | `DriveSyncRepository`（同じ純粋関数） |
 | 変更時刻は必ず増える | `issueStamp` | `HouseholdStore`（4-4 で移した） |
