@@ -46,7 +46,8 @@ abstract interface class CommitmentRepository {
 
   // ───── ローン ─────
 
-  /// ローンを足し、銀行確定の行との紐づけを照合し直す（回数は 1 以上・返済日は 1〜31・開始は月の 1 日）
+  /// ローンを足し、銀行確定の行との紐づけを照合し直す（回数は 1 以上・返済日は 1〜31・開始は月の 1 日）。
+  /// 頭金も同じ取引で入れる（[downPaymentMethod] は '' = 口座から、カード名 = そのカード）
   void addLoan({
     required String name,
     required int principal,
@@ -57,11 +58,15 @@ abstract interface class CommitmentRepository {
     String method = '',
     int monthlyOverride = 0,
     int firstPaymentAmount = 0,
+    int downPayment = 0,
+    DateTime? downPaymentDate,
+    String downPaymentMethod = '',
   });
 
-  /// 画面が書き換えたローンを保存し、銀行確定の行との紐づけを照合し直す。
-  /// ⚠️ 今は画面が [loan] の中身を直接書き換えてから呼ぶ（不変のモデルにする 4-7 で、変更後の値を受け取る形にする）
-  void updateLoan(Loan loan);
+  /// 同じ ID のローンに [edit] を当てて保存し、銀行確定の行との紐づけを照合し直す。
+  /// 💡 [edit] は取引の中で呼ぶ（取り込み中なら呼ばずに断る）。画面はローンを直接書き換えない（Phase 4-7）。
+  /// そのローンがもう無ければ（取り込みで置き換わった・消された）何もしない（保存しない）
+  void updateLoan(String id, void Function(Loan loan) edit);
 
   void removeLoan(String id);
 

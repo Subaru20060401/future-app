@@ -53,6 +53,9 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
     `saveData` を直接呼ぶのは AppState の読込・取り込み・保存のやり直しだけ（これも `architecture_test` で検査）。
     カレンダーへの書き出しなど外部への副作用は Repository でしない（戻り値を見て AppState が行う）
   - Gmail の作り直しの照合は `lib/domain/gmail/reconcile.dart`、シフトの CSV は `lib/domain/shifts/shift_csv.dart`（反映はそれぞれの Repository）
+  - ⚠️ モデル（`Payment` など）は変更できるクラスのまま（Phase 4-7 で不変にしないと決めた）。だから:
+    画面はモデルの中身を直接書き換えない（書き換えは `updateLoan(id, (l) => ...)` のように Repository に渡し、取引の中で当てる）。
+    計算は家計データを書き換えない（`test/regression/parity_test.dart` で確かめる）。派生の値は `revision` ごとに作り直す
 - 「今日」は `AppState.clockNow()`。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
 - カードのアイコンは `lib/ui/card_icon.dart` の `CardIcon` 1 つ（自分の画像 `cardIcons`＝`saved_card_icons`、無ければ既定のマーク）。
   画像は端末で 96×96 の PNG に縮小して保存（`card_icon_image.dart`）。⚠️ 公式ロゴは同梱しない（配布できる条件の素材が無い）

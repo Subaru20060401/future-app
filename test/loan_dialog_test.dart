@@ -78,4 +78,48 @@ void main() {
     await t.pumpAndSettle();
     expect(app.loans.single.totalRepayment, 1080000);
   });
+
+  // 💡 Phase 4-7: 画面はローンを直接書き換えない。頭金は足す取引に入れ（保存 1 回）、変更は取引の中で当てる
+  testWidgets('頭金つきで足すと、頭金も同じ 1 回の保存に入る', (t) async {
+    final app = await openDialog(t);
+    final r = app.revision;
+    await fill(t, '名前', 'テストローン');
+    await fill(t, '借入総額(円)', '120000');
+    await fill(t, '返済回数（月）', '12');
+    await fill(t, '頭金(円)', '30000');
+    await t.ensureVisible(find.text('支払日'));
+    await t.tap(find.text('支払日'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('OK')); // 日付の選択は初期値（今日）のまま
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(ElevatedButton, '保存'));
+    await t.pumpAndSettle();
+    final saved = app.loans.single;
+    expect((saved.name, saved.downPayment, saved.downPaymentMethod), ('テストローン', 30000, ''));
+    final today = testClock();
+    expect(saved.downPaymentDate, DateTime(today.year, today.month, today.day));
+    expect(app.revision, r + 1, reason: '以前は足したあとに書き換えて 2 回保存していた');
+  });
+
+  testWidgets('変える: 書き換えは取引の中で当たる（保存 1 回・同じローン）', (t) async {
+    final app = await openDialog(t);
+    await fill(t, '名前', 'テストローン');
+    await fill(t, '借入総額(円)', '120000');
+    await fill(t, '返済回数（月）', '12');
+    await t.tap(find.widgetWithText(ElevatedButton, '保存'));
+    await t.pumpAndSettle();
+    final loan = app.loans.single;
+    final r = app.revision;
+
+    await t.tap(find.text('テストローン'));
+    await t.pumpAndSettle();
+    expect(find.text('ローンを編集'), findsOneWidget);
+    await fill(t, '名前', '  名前を変えた ');
+    await fill(t, '返済日（毎月）', '10');
+    await t.tap(find.widgetWithText(ElevatedButton, '保存'));
+    await t.pumpAndSettle();
+    expect(identical(app.loans.single, loan), isTrue);
+    expect((loan.name, loan.payDay), ('名前を変えた', 10));
+    expect(app.revision, r + 1);
+  });
 }

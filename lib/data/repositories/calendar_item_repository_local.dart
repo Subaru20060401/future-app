@@ -37,10 +37,14 @@ class CalendarItemRepositoryLocal implements CalendarItemRepository {
       });
 
   @override
-  void updateTodo(String oldKey, TodoData todo) => _store.transact('やることを変更', (tx) {
+  void updateTodo(String oldKey, String id, void Function(TodoData todo) edit) => _store.transact('やることを変更', (tx) {
         final todos = tx.data.todos;
-        todos[oldKey]?.removeWhere((t) => t.id == todo.id);
-        if (todos[oldKey]?.isEmpty ?? false) todos.remove(oldKey);
+        final list = todos[oldKey];
+        final i = list?.indexWhere((t) => t.id == id) ?? -1;
+        if (i < 0) return tx.unchanged();
+        final todo = list!.removeAt(i);
+        if (list.isEmpty) todos.remove(oldKey);
+        edit(todo);
         _add(tx.data, todo);
       });
 

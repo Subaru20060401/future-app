@@ -231,17 +231,19 @@ class _TodoScreenState extends State<TodoScreen> {
                     hasTime: hasTime,
                   ));
                 } else {
-                  final oldKey = dateKey(existing.deadline);
-                  existing
-                    ..title = titleCtrl.text
-                    ..description = descCtrl.text
-                    ..deadline = deadline
-                    ..priority = priority
-                    ..repeatType = repeat
-                    ..label = labelCtrl.text.trim()
-                    ..reminderDaysBefore = sortedReminders
-                    ..hasTime = hasTime;
-                  appState.updateTodo(oldKey, existing);
+                  // 💡 書き換えは取引の中で当てる（画面はやることを直接書き換えない。取り込み中なら当てずに断る）
+                  appState.updateTodo(
+                      dateKey(existing.deadline),
+                      existing.id,
+                      (t) => t
+                        ..title = titleCtrl.text
+                        ..description = descCtrl.text
+                        ..deadline = deadline
+                        ..priority = priority
+                        ..repeatType = repeat
+                        ..label = labelCtrl.text.trim()
+                        ..reminderDaysBefore = sortedReminders
+                        ..hasTime = hasTime);
                 }
                 if (context.mounted) Navigator.pop(context);
               },

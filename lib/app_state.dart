@@ -119,6 +119,7 @@ class AppState extends ChangeNotifier {
 
   // Appleカレンダー自動連携（ON/OFF）と、その実装フック。
   bool get calendarAutoSync => _h.calendarAutoSync;
+  @visibleForTesting
   set calendarAutoSync(bool v) => _h.calendarAutoSync = v;
   CalendarSyncHook? calendarSync;
   // 給料日・引き落とし日のカレンダーイベントID（key="payday_WPID_YYYYMM" or "payment_CARDNAME_YYYYMM"）
@@ -142,6 +143,7 @@ class AppState extends ChangeNotifier {
   //   (2)別端末で消したカードが同期のたびに復活する、という不具合になる。
   //   代わりに、初回起動時だけ下の種をデータとして書き込む。
   Map<String, int> get cardPaymentDays => _h.cardPaymentDays;
+  @visibleForTesting
   set cardPaymentDays(Map<String, int> v) => _h.cardPaymentDays = v;
 
   // 初回起動時にだけ配る初期カード（以後はただのデータ。削除も同期もできる）
@@ -158,6 +160,7 @@ class AppState extends ChangeNotifier {
   //     端末を他人が触るのを防ぎたいときはパスコードロック（LockService）を使う。
   bool requireGoogleLogin = false;
   DateTime? get dataUpdatedAt => _h.dataUpdatedAt; // この端末のデータが最後に変わった時刻
+  @visibleForTesting
   set dataUpdatedAt(DateTime? v) => _h.dataUpdatedAt = v;
   DateTime? driveSyncedAt; // 最後にドライブとそろえた時刻
   DateTime? driveKnownRemoteAt; // そのときのドライブ側の更新時刻
@@ -210,35 +213,46 @@ class AppState extends ChangeNotifier {
   //   締め日を月末以外にすると、その月の引き落としは
   //   「前々月の締め日の翌日 〜 前月の締め日」の利用ぶんになる。
   Map<String, int> get cardClosingDays => _h.cardClosingDays;
+  @visibleForTesting
   set cardClosingDays(Map<String, int> v) => _h.cardClosingDays = v;
   // 💡 カードごとの自分の画像（アイコン用に縮小した PNG を base64 で）。無いカードは既定のマーク。
   //   キーはカード名（名前を変える・まとめると付け替わる）。書き出し・ドライブ同期にも入る。
   Map<String, String> get cardIcons => _h.cardIcons;
+  @visibleForTesting
   set cardIcons(Map<String, String> v) => _h.cardIcons = v;
 
   Map<String, List<TodoData>> get todos => _h.todos;
   List<Payment> get payments => _h.payments;
+  @visibleForTesting
   set payments(List<Payment> v) => _h.payments = v;
   List<Installment> get installments => _h.installments;
+  @visibleForTesting
   set installments(List<Installment> v) => _h.installments = v;
   List<Subscription> get subscriptions => _h.subscriptions;
+  @visibleForTesting
   set subscriptions(List<Subscription> v) => _h.subscriptions = v;
   List<Loan> get loans => _h.loans;
+  @visibleForTesting
   set loans(List<Loan> v) => _h.loans = v;
   List<PlannedExpense> get plannedExpenses => _h.plannedExpenses;
+  @visibleForTesting
   set plannedExpenses(List<PlannedExpense> v) => _h.plannedExpenses = v;
   Set<String> get paidPlannedExpenseKeys => _h.paidPlannedExpenseKeys;
   List<Withdrawal> get withdrawals => _h.withdrawals;
+  @visibleForTesting
   set withdrawals(List<Withdrawal> v) => _h.withdrawals = v;
 
   int get currentBalance => _h.currentBalance;
+  @visibleForTesting
   set currentBalance(int v) => _h.currentBalance = v;
   // 財布の中の現金（手動編集）。口座残高とは別に保持し、予想残高の起点に加える。
   int get walletCash => _h.walletCash;
+  @visibleForTesting
   set walletCash(int v) => _h.walletCash = v;
   // #6 残高を最後に編集した日時。これより後のイベント（デビット/引き落とし/給料）だけ
   //    予測に反映する（編集時点の残高には過去分が既に含まれているため二重計上を防ぐ）。
   DateTime? get balanceUpdatedAt => _h.balanceUpdatedAt;
+  @visibleForTesting
   set balanceUpdatedAt(DateTime? v) => _h.balanceUpdatedAt = v;
   // 💡 利用者が通帳・アプリの残高を見て「残高そのもの」を入力した時刻。
   //   balanceUpdatedAt（予想のゲート）は入金・引き落としの反映でも進むので、
@@ -246,6 +260,7 @@ class AppState extends ChangeNotifier {
   //   （1件引いただけで、他の引き落としまで含まれているように見えてしまう）。
   //   旧データには無い（null＝判断できない）。
   DateTime? get balanceEnteredAt => _h.balanceEnteredAt;
+  @visibleForTesting
   set balanceEnteredAt(DateTime? v) => _h.balanceEnteredAt = v;
 
   // カードごとの分割金利（年率%）
@@ -255,6 +270,7 @@ class AppState extends ChangeNotifier {
 
   // 初回の全期間取得が済んだか（2回目以降は先月+今月だけ取得）
   bool get gmailFirstSyncDone => _h.gmailFirstSyncDone;
+  @visibleForTesting
   set gmailFirstSyncDone(bool v) => _h.gmailFirstSyncDone = v;
   void markGmailSynced() => _cardRepo.markGmailSynced();
 
@@ -274,6 +290,7 @@ class AppState extends ChangeNotifier {
   // ───── ゴミ箱（削除した支払い）と墓石（更新で復活させない）─────
   // 削除した支払いを退避するフォルダ（PCのゴミ箱と同じ。復元可能）。
   List<Payment> get trashedPayments => _h.trashedPayments;
+  @visibleForTesting
   set trashedPayments(List<Payment> v) => _h.trashedPayments = v;
   // 更新(Gmail取込)で再追加させないための墓石。
   //   sourceId（メール由来の一意キー）と dupKey（カード|金額|日時|種別）の両方で照合。
@@ -743,7 +760,9 @@ class AppState extends ChangeNotifier {
 
   void toggleTodo(TodoData todo) => _calendarItemRepo.toggleTodo(todo);
 
-  void updateTodo(String oldKey, TodoData todo) => _calendarItemRepo.updateTodo(oldKey, todo);
+  // 💡 [edit] は取引の中で当てる（画面はやることを直接書き換えない。Phase 4-7）
+  void updateTodo(String oldKey, String id, void Function(TodoData todo) edit) =>
+      _calendarItemRepo.updateTodo(oldKey, id, edit);
 
   void removeTodo(String dateKey, String id) => _calendarItemRepo.removeTodo(dateKey, id);
 
@@ -946,6 +965,7 @@ class AppState extends ChangeNotifier {
 
   // ════════════ 予定入金 ════════════
   List<PlannedIncome> get plannedIncomes => _h.plannedIncomes;
+  @visibleForTesting
   set plannedIncomes(List<PlannedIncome> v) => _h.plannedIncomes = v;
   // 受け取り済みの予定入金（キー: "id|yyyy-MM"）
   Set<String> get receivedPlannedKeys => _h.receivedPlannedKeys;
@@ -966,6 +986,7 @@ class AppState extends ChangeNotifier {
 
   // ════════════ 残高の増減履歴 ════════════
   List<BalanceEntry> get balanceHistory => _h.balanceHistory;
+  @visibleForTesting
   set balanceHistory(List<BalanceEntry> v) => _h.balanceHistory = v;
 
   // 💡 給料を受け取り済みの「勤務先×支払月」（キー: "wpId|yyyy-MM"）。
@@ -973,6 +994,7 @@ class AppState extends ChangeNotifier {
   Set<String> get paidSalaryKeys => _h.paidSalaryKeys;
   // この月までの給料はすべて受け取り済みとみなす（初期移行用）。
   DateTime? get salaryPaidThroughMonth => _h.salaryPaidThroughMonth;
+  @visibleForTesting
   set salaryPaidThroughMonth(DateTime? v) => _h.salaryPaidThroughMonth = v;
 
   /// 給料を受け取った → 残高に足して、その月の給料を受け取り済みにする（実給料にも記録）。
@@ -1031,6 +1053,7 @@ class AppState extends ChangeNotifier {
   // ════════════ 口座への入金 ════════════
   // 未処理の入金通知（アプリ起動時にポップアップで金額を聞く）
   List<DepositNotice> get pendingDeposits => _h.pendingDeposits;
+  @visibleForTesting
   set pendingDeposits(List<DepositNotice> v) => _h.pendingDeposits = v;
   // 入力済み/スキップ済みのメールID（同じ通知を何度も出さない）
   Set<String> get handledDepositIds => _h.handledDepositIds;
@@ -1281,8 +1304,10 @@ class AppState extends ChangeNotifier {
 
   // ───── 目標貯金（目標額＋目標年月）─────
   int get goalAmount => _h.goalAmount; // 0 = 未設定
+  @visibleForTesting
   set goalAmount(int v) => _h.goalAmount = v;
   DateTime? get goalDate => _h.goalDate; // 目標年月（その月末までに達成したい）
+  @visibleForTesting
   set goalDate(DateTime? v) => _h.goalDate = v;
   void setGoal(int amount, DateTime? date) => _budgetRepo.setGoal(amount, date);
 
@@ -1305,6 +1330,9 @@ class AppState extends ChangeNotifier {
     String method = '',
     int monthlyOverride = 0,
     int firstPaymentAmount = 0,
+    int downPayment = 0,
+    DateTime? downPaymentDate,
+    String downPaymentMethod = '',
   }) =>
       _commitmentRepo.addLoan(
           name: name,
@@ -1315,9 +1343,13 @@ class AppState extends ChangeNotifier {
           payDay: payDay,
           method: method,
           monthlyOverride: monthlyOverride,
-          firstPaymentAmount: firstPaymentAmount);
+          firstPaymentAmount: firstPaymentAmount,
+          downPayment: downPayment,
+          downPaymentDate: downPaymentDate,
+          downPaymentMethod: downPaymentMethod);
 
-  void updateLoan(Loan loan) => _commitmentRepo.updateLoan(loan);
+  // 💡 [edit] は取引の中で当てる（画面はローンを直接書き換えない。Phase 4-7）
+  void updateLoan(String id, void Function(Loan loan) edit) => _commitmentRepo.updateLoan(id, edit);
 
   // ───── 予定支出（一時的な出費）─────
   // 💡 ローンの月々や定期支払いと違い、決まった日に一度だけ出ていく。

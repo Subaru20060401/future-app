@@ -412,6 +412,9 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
                     ? null
                     : () {
                         if (edit == null) {
+                          // 💡 頭金も同じ取引で入れる（以前は足したあとに書き換えて 2 回保存していた）
+                          final down = int.tryParse(downCtrl.text) ?? 0;
+                          final hasDown = down > 0 && downDate != null;
                           appState.addLoan(
                             name: nameCtrl.text,
                             principal: principal,
@@ -422,30 +425,27 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
                             method: method,
                             monthlyOverride: override,
                             firstPaymentAmount: first,
+                            downPayment: hasDown ? down : 0,
+                            downPaymentDate: hasDown ? downDate : null,
+                            downPaymentMethod: hasDown ? downMethod : '',
                           );
-                          final down = int.tryParse(downCtrl.text) ?? 0;
-                          if (down > 0 && downDate != null) {
-                            appState.loans.last
-                              ..downPayment = down
-                              ..downPaymentDate = downDate
-                              ..downPaymentMethod = downMethod;
-                            appState.updateLoan(appState.loans.last);
-                          }
                         } else {
-                          edit
-                            ..name = nameCtrl.text.trim()
-                            ..principal = principal
-                            ..totalCount = count
-                            ..startMonth = start
-                            ..interestRate = rate
-                            ..payDay = (int.tryParse(dayCtrl.text) ?? 27).clamp(1, 31)
-                            ..method = method
-                            ..monthlyOverride = override
-                            ..firstPaymentAmount = first
-                            ..downPayment = int.tryParse(downCtrl.text) ?? 0
-                            ..downPaymentDate = downDate
-                            ..downPaymentMethod = downMethod;
-                          appState.updateLoan(edit);
+                          // 💡 書き換えは取引の中で当てる（画面はローンを直接書き換えない。取り込み中なら当てずに断る）
+                          appState.updateLoan(
+                              edit.id,
+                              (l) => l
+                                ..name = nameCtrl.text.trim()
+                                ..principal = principal
+                                ..totalCount = count
+                                ..startMonth = start
+                                ..interestRate = rate
+                                ..payDay = (int.tryParse(dayCtrl.text) ?? 27).clamp(1, 31)
+                                ..method = method
+                                ..monthlyOverride = override
+                                ..firstPaymentAmount = first
+                                ..downPayment = int.tryParse(downCtrl.text) ?? 0
+                                ..downPaymentDate = downDate
+                                ..downPaymentMethod = downMethod);
                         }
                         Navigator.pop(context);
                       },

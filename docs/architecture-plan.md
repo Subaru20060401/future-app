@@ -27,9 +27,9 @@ App architecture ガイド（guide・recommendations・case study、2026-12-18 �
 | View | `lib/ui/features/*/widgets/` | 表示・入力の受け取り・アニメーション・画面幅による配置 | 計算・保存・通信・`DateTime.now()` |
 | ViewModel | `lib/ui/features/*/view_models/` | 画面の状態（Loading/Empty/Error/Data）、操作（Command）、表示用の変換 | 家計の規則（Domain に置く） |
 | UseCase | `lib/domain/use_cases/` | 複数の Repository をまたぐ手順（取り込み・Gmail の反映・確認待ちの処理・シミュレーション）。**Repository の抽象（`lib/domain/repositories/`）にだけ依存する**（§15 A2） | 状態 |
-| Domain | `lib/domain/` | 不変のモデル、家計の規則と計算（予想・締め日・給料・定期・分割/ローン・自由に使える金額・変化理由） | Flutter・Riverpod・外部 API・`DateTime.now()` |
+| Domain | `lib/domain/` | モデル（4-7 で変更できるクラスのままにした。書き換えは取引の中だけ）、家計の規則と計算（予想・締め日・給料・定期・分割/ローン・自由に使える金額・変化理由） | Flutter・Riverpod・外部 API・`DateTime.now()` |
 | Repository | `lib/data/repositories/` | データの正本、整合性、保存・復元、キャッシュ、変更の通知、再試行 | 他の Repository への依存（公式の原則。下の Store は Repository ではない） |
-| Store | `lib/data/stores/household_store.dart` | **家計データ全体の単一の正本**（不変スナップショット）、保存の直列化・一時保存・復旧点、取り込みの鍵、自己修復、取引の記録（Undo 用） | 業務の判断 |
+| Store | `lib/data/stores/household_store.dart` | **家計データ全体の単一の正本**（書き換えは取引だけ。4-7 で不変のスナップショットにはしないと決めた）、保存の直列化・一時保存・復旧点、取り込みの鍵、自己修復、取引の記録（Undo 用） | 業務の判断 |
 | Service | `lib/data/services/` | 外部との通信だけ（Gmail・Drive・Calendar・Gemini・端末の保存・通知・ライフサイクル・通信状態・タブ間の鍵） | 状態 |
 
 💡 **公式ガイドとの違い（意図的）**: 家計データは「1 回の保存で全キーがそろう」「取り込み中は全体を止める」が必要なので、
@@ -76,8 +76,8 @@ lib/
     providers.dart                Service・Store・Repository の結線（DI）
     startup.dart                  起動の手順（読み込み → 鍵の確認 → 同期の開始）
   domain/                         純粋 Dart
-    models/                       不変のモデルと JSON（今の lib/models を移す）
-    household/household_data.dart 家計データ全体の不変スナップショット
+    models/                       モデルと JSON（今の lib/models を移す。4-7 で変更できるクラスのままにした）
+    household/household_data.dart 家計データ全体の読み取り専用の見え方（計算が読む）
     rules/                        日付・休日・締め日・請求の月・給料・定期・分割/ローン（今の finance/billing_dates・japanese_holidays）
     forecast/                     ForecastEngine（予想の行・月・最低残高・不足日）・自由に使える金額・変化理由・シミュレーション
     pending/                      確認待ちの判定（引き落とし・給料・予定入金）
@@ -108,7 +108,7 @@ lib/
 ## 4. 主な部品
 
 ### 4.1 HouseholdData と HouseholdStore（データの正本）
-- `HouseholdData`: 家計データ全体の**不変**スナップショット。各コレクションは変更されたものだけ作り直す（構造共有）。
+- `HouseholdData`: 家計データ全体の~~不変スナップショット（構造共有）~~ → **読み取り専用の見え方**（4-7 の判断。下の「Phase 4-7 の判断」）。
   保存キーとの対応表を持ち、`_persistedValues` と同じ形に書き出す（キー・JSON の形は変えない）
 - `HouseholdStore`:
   - `HouseholdData current` と `Stream<HouseholdData>`／`revision`（データが変わったときだけ増える）
@@ -135,7 +135,7 @@ lib/
 - **Phase 4-6a で作った形**（2026-12-18）: 家計データの正本 `HouseholdState`（`lib/domain/household`。全 49 項目）を Store が持ち、
   保存キー・読込・書き出しの形は `HouseholdCodec` 1 か所にした。Store は `revision` と `transact(label, (tx) => ...)` を持つ
   （取り込み中は始める前に断る・何も変えなければ `tx.unchanged()`・変えたら保存の列と通知）。**正本はまだ書き換えられる入れ物**で、
-  不変のスナップショット（構造共有）にするかは 4-7 で決める（`docs/migration-progress.md` の 4-6 の記録）
+  不変のスナップショット（構造共有）にするかは 4-7 で決める（`docs/migration-progress.md` の 4-6 の記録）→ 4-7 で不変にしないと決めた（下）
 - 機能ごとの Repository は Store を受け取り、`transact` で自分のデータだけを変える。
   カード名の変更のように複数のコレクションにまたがるものは、Card の Repository が 1 回の取引で行う
 - **Phase 4-6b〜4-6e で作った Repository**（2026-12-18）: `ShiftRepository`（シフト・勤務先）・`CalendarItemRepository`（予定・やること）・
@@ -151,6 +151,11 @@ lib/
   給料日と残高不足の予定の記録・自動書き出しの ON/OFF を `CalendarItemRepository` へ（作った予定を消すかは戻り値を見て呼び出し側）。
   これで家計データを変える入口は Repository の取引だけになった。`saveData` を直接呼ぶのは AppState の読込・取り込み・保存のやり直しだけ
   （`architecture_test` で固定）
+- **Phase 4-7 の判断**（2026-12-18）: **モデルを不変にしない（不採用）**。理由と代わりの守りは `docs/migration-progress.md` の 4-7。
+  要点: 不変を求めた用途（Undo・シミュレーション・変化の検出）は不変なしで満たせる（Undo は逆の操作＝§9.4、シミュレーションは
+  見え方に仮の明細を足したリストを渡す、変化は `revision`）。一方、そのもの（identical）で「まだデータにあるか」を見ている所
+  （カレンダーの予定 ID・取り消し）の意味が変わり、静かな不具合を作る危険が大きい。書き換えは取引の中だけ（画面は関数で渡す）、
+  計算は書き換えない（差分テストで確かめる）、で守る
 
 ### 4.2 Domain の計算
 - `ForecastEngine(HouseholdData data, DateTime today)` — 今の `_forecastLinesOf` とその材料（`drawBreakdownOf`・`cardBillAmountOf`・
@@ -189,7 +194,7 @@ lib/
 | 取り込み中は変更を断る・自動の処理は待つ | `DataLock`・`runWhenEditable` | `HouseholdStore`（4-4 で `ImportGate` に移した） |
 | 保存は全部そろったときだけ有効・false も失敗 | `_writeValues`・`_checked` | `HouseholdStore`＋`KeyValueStore`（4-4 で `PersistenceEngine`・`StartupRecovery`・`KeyValueStore` に移した） |
 | 家計データのキーを書く入口は 1 つ | `saveData` | `HouseholdStore.transact` だけ（Repository も直接書かない） |
-| 自己修復は 1 か所・何度走らせても同じ | `repairData` | `domain/household/repair.dart`（4-4 で移した。今はモデルが変更可能なのでその場で直す。4-7 で新しい値を返す形にし、Store が呼ぶ） |
+| 自己修復は 1 か所・何度走らせても同じ | `repairData` | `domain/household/repair.dart`（4-4 で移した。モデルは変更できるクラスのままなのでその場で直す＝4-7 の判断） |
 | 読込の途中で保存しない（読み終える前の中身で端末を上書きしない） | `_loadDataInner` | 読み終えてから 1 回だけ保存（4-4 で直した。4-6 以降は Store の起動処理） |
 | Gmail の作り直し・1 件でも失敗したら反映しない・削除した明細を復活させない | `reconcilePayments` | `domain/gmail/reconcile`＋`CardRepository.reconcilePayments`（4-6f）。取得の組み立ては Phase 6 で `GmailSyncRepository` |
 | カレンダーの予定を二重に作らない | `_recordSpecialEvent`・`_dataGeneration` | `CalendarSyncRepository` |
@@ -464,7 +469,7 @@ Q12 終了した定期は一覧に残す
 
 ### A1. HouseholdStore の肥大化 — **採用**
 Store は**正本と書き込みの入口（`transact`）を 1 つに保つ窓口**だけにし、中身を部品に分ける:
-`HouseholdState`（不変スナップショットとリビジョン）・`PersistenceEngine`（全量の一時保存・本体・直列化・false の扱い）・
+`HouseholdState`（正本。4-7 で不変にはしないと決めた）とリビジョン・`PersistenceEngine`（全量の一時保存・本体・直列化・false の扱い）・
 `StartupRecovery`（起動時の回復）・`ImportGate`（取り込みの鍵と世代）・`TabCoordinator`（編集の権利・リビジョンの確認・storage イベント）・
 `UndoJournal`（取り消しの記録）・`repairHousehold`（自己修復。純粋関数）。各部品は単体でテストする。Store の行数の目安は 300 行以内
 

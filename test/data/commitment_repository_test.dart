@@ -154,6 +154,52 @@ void main() {
       expect((store.state.loans.last.totalCount, store.state.loans.last.payDay), (1, 31));
     });
 
+    test('頭金つきで足す: 1 回の取引（保存 1 回）で、頭金の銀行確定も紐づける', () {
+      // 頭金 30,000 円を 2026/10/27（火）に口座から。返済は 2027 年から（10 月の返済とは一致しない）
+      store.state.payments.add(Payment(
+          id: 'down',
+          cardName: 'ジヤツクス',
+          amount: 30000,
+          paymentDate: DateTime(2026, 10, 27),
+          source: PaymentSource.bank,
+          sourceId: 'mail#1'));
+      repo.addLoan(
+        name: 'ジャックス',
+        principal: 120000,
+        totalCount: 12,
+        startMonth: DateTime(2027, 1),
+        downPayment: 30000,
+        downPaymentDate: DateTime(2026, 10, 27),
+      );
+      final l = store.state.loans.single;
+      expect((l.downPayment, l.downPaymentDate, l.downPaymentMethod), (30000, DateTime(2026, 10, 27), ''));
+      expect(l.bankBillingNames, ['ジヤツクス']);
+      expect(store.revision, 1);
+    });
+
+    test('変える: 書き換えは取引の中で当てて紐づけを照合し直す。無いローンなら書き換えを当てず保存もしない', () {
+      store.state.payments.add(bank());
+      store.state.loans.add(Loan(
+          id: 'l1', name: 'PC JACCSショッピングローン', principal: 193800, totalCount: 24, startMonth: DateTime(2026, 9),
+          autoLinkBankBills: true));
+      // 返済日を 10 日に変える → 10/27 の銀行確定とは合わない。次に 27 日・初回 9,800 円へ戻すと紐づく
+      repo.updateLoan('l1', (l) => l.payDay = 10);
+      expect(store.state.loans.single.payDay, 10);
+      expect(store.state.loans.single.bankBillingNames, isEmpty);
+      expect(store.revision, 1);
+      repo.updateLoan('l1', (l) => l
+        ..payDay = 27
+        ..monthlyOverride = 8000
+        ..firstPaymentAmount = 9800);
+      expect(store.state.loans.single.bankBillingNames, ['ジヤツクス']);
+      expect(store.revision, 2);
+
+      var called = false;
+      repo.updateLoan('none', (l) => called = true);
+      expect(called, isFalse);
+      expect(store.revision, 2);
+    });
+
     test('請求元の紐づけ: 同じ請求元（別名・表記の揺れも）は他のローンから外す。カード払いだけのローンには紐づけない', () {
       store.state.cardAliases['ｼﾞｬｯｸｽ'] = 'ジャックス';
       final a = Loan(id: 'a', name: 'A', principal: 1, totalCount: 1, startMonth: DateTime(2026, 1), bankBillingNames: ['ジャックス']);
@@ -214,6 +260,7 @@ void main() {
     store.state.plannedExpenses.add(PlannedExpense(id: 'e1', title: '車検', amount: 1, date: DateTime(2027, 3)));
     final before = store.persistedValues(includeUpdatedAt: true);
     store.gate.acquire('取り込み');
+    var edited = false;
     final calls = <String, Object? Function()>{
       'addInstallment': () => repo.addInstallment(name: 'x', totalAmount: 1, count: 1),
       'editInstallment': () => repo.editInstallment('i1', count: 2),
@@ -224,7 +271,7 @@ void main() {
       'setSubscriptionMethod': () => repo.setSubscriptionMethod('s1', 'A'),
       'removeSubscription': () => repo.removeSubscription('s1'),
       'addLoan': () => repo.addLoan(name: 'x', principal: 1, totalCount: 1, startMonth: now),
-      'updateLoan': () => repo.updateLoan(store.state.loans.single),
+      'updateLoan': () => repo.updateLoan(store.state.loans.single.id, (l) => edited = true),
       'removeLoan': () => repo.removeLoan('l1'),
       'linkBankBillingToLoan': () => repo.linkBankBillingToLoan('x', 'l1'),
       'unlinkBankBillingFromLoan': () => repo.unlinkBankBillingFromLoan('l1', 'x'),
@@ -236,6 +283,7 @@ void main() {
     for (final c in calls.entries) {
       expect(c.value, throwsA(isA<DataLockedException>()), reason: c.key);
     }
+    expect(edited, isFalse, reason: '取り込み中は書き換えを当てない（取引の前に断る）');
     expect(store.persistedValues(includeUpdatedAt: true), before);
     expect(store.revision, 0);
   });

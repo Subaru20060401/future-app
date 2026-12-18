@@ -160,6 +160,9 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
     String method = '',
     int monthlyOverride = 0,
     int firstPaymentAmount = 0,
+    int downPayment = 0,
+    DateTime? downPaymentDate,
+    String downPaymentMethod = '',
   }) =>
       _store.transact('ローンを追加', (tx) {
         final s = tx.data;
@@ -174,12 +177,20 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
           method: method,
           monthlyOverride: monthlyOverride,
           firstPaymentAmount: firstPaymentAmount,
+          downPayment: downPayment,
+          downPaymentDate: downPaymentDate,
+          downPaymentMethod: downPaymentMethod,
         ));
         _repairLoanBillingLinks(s);
       });
 
   @override
-  void updateLoan(Loan loan) => _store.transact('ローンを変更', (tx) => _repairLoanBillingLinks(tx.data));
+  void updateLoan(String id, void Function(Loan loan) edit) => _store.transact('ローンを変更', (tx) {
+        final i = tx.data.loans.indexWhere((l) => l.id == id);
+        if (i < 0) return tx.unchanged();
+        edit(tx.data.loans[i]);
+        _repairLoanBillingLinks(tx.data);
+      });
 
   // 💡 銀行確定の行とローンの紐づけを照合し直す（中身は lib/domain/household/repair.dart。起動時・取り込み時と同じ）
   static void _repairLoanBillingLinks(HouseholdState s) =>

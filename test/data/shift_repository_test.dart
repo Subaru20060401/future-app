@@ -165,10 +165,18 @@ void main() {
       final t = TodoData(id: 'td-1', title: '振込', deadline: DateTime(2026, 12, 20));
       repo.addTodo(t);
       final r = store.revision;
-      final moved = TodoData(id: 'td-1', title: '振込', deadline: DateTime(2026, 12, 24));
-      repo.updateTodo('2026-12-20', moved);
+      repo.updateTodo('2026-12-20', 'td-1', (t) => t
+        ..title = '家賃の振込'
+        ..deadline = DateTime(2026, 12, 24));
       expect(store.revision, r + 1);
       expect(store.state.todos.keys, ['2026-12-24']);
+      final moved = store.state.todos['2026-12-24']!.single;
+      expect((moved.id, moved.title, identical(moved, t)), ('td-1', '家賃の振込', true));
+      // 無いやること（取り込みで置き換わった・消された）には書き換えを当てず、保存もしない
+      var called = false;
+      repo.updateTodo('2026-12-20', 'td-1', (_) => called = true);
+      expect(called, isFalse);
+      expect(store.revision, r + 1);
       repo.toggleTodo(moved);
       expect(moved.completed, isTrue);
       repo.removeTodo('2026-12-24', 'td-1');
@@ -314,7 +322,7 @@ void main() {
       'removeEvent': () => items.removeEvent('2026-12-20', 0),
       'addTodo': () => items.addTodo(TodoData(id: 'td-2', title: 'x', deadline: DateTime(2026, 12, 20))),
       'toggleTodo': () => items.toggleTodo(todo),
-      'updateTodo': () => items.updateTodo('2026-12-20', TodoData(id: 'td-1', title: 'y', deadline: DateTime(2026, 12, 21))),
+      'updateTodo': () => items.updateTodo('2026-12-20', 'td-1', (t) => t.title = 'y'),
       'removeTodo': () => items.removeTodo('2026-12-20', 'td-1'),
       'setCalendarAutoSync': () => items.setCalendarAutoSync(true),
       'recordShiftCalendarId': () => items.recordShiftCalendarId(s, 'cal-x'),

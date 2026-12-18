@@ -1,7 +1,9 @@
 // 💡 家計データの読み取り専用の見え方（設計 §4.1）。計算（lib/domain の各計算）はこれだけを読む。
 //   ・コレクションは変更できない包み（Unmodifiable*View）で渡す。計算の中から家計データを書き換えられない
 //   ・数値・日時は作った時点の値。正本（HouseholdState。Phase 4-6a）の view() で、計算を呼ぶたびに今の値で作り直す（Phase 4-3）
-//   ⚠️ 中の 1 件ずつ（Payment など）はまだ変更できるクラス。不変にするかは Phase 4-7 で決める。
+//   ⚠️ 中の 1 件ずつ（Payment など）は変更できるクラスのまま（Phase 4-7 で不変にしないと決めた。docs/migration-progress.md）。
+//     計算の中で書き換えない（test/regression/parity_test.dart が、出力を求める前後で家計データが同じことを確かめる）。
+//     ⚠️ この見え方を取引の外で持ち続けない（中のリストは正本と同じもの。後の変更が見えてしまう）。派生の値は revision ごとに作り直す
 import 'dart:collection';
 
 import '../models/models.dart';

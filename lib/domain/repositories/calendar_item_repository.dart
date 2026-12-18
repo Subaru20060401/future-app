@@ -17,8 +17,10 @@ abstract interface class CalendarItemRepository {
   /// 済み・未済みを切り替える
   void toggleTodo(TodoData todo);
 
-  /// [oldKey] の日にあった同じ ID のやることを、新しい期限の日へ置き換える（保存は 1 回）
-  void updateTodo(String oldKey, TodoData todo);
+  /// [oldKey] の日にある [id] のやることに [edit] を当て、（期限が変わったら）新しい期限の日へ移す（保存は 1 回）。
+  /// 💡 [edit] は取引の中で呼ぶ（取り込み中なら呼ばずに断る）。画面はやることを直接書き換えない（Phase 4-7）。
+  /// そのやることがもう無ければ（取り込みで置き換わった・消された）何もしない（保存しない）
+  void updateTodo(String oldKey, String id, void Function(TodoData todo) edit);
 
   /// その日の同じ ID のやることを消す
   void removeTodo(String dateKey, String id);
