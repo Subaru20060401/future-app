@@ -167,6 +167,34 @@ void main() {
     test('実装の結線（data の import）は lib/app だけ。ui は data を import しない', () {
       expectImports('lib/ui', (to, _) => !to.startsWith('lib/data/'));
     });
+
+    // 💡 Phase 5 の MVVM（docs/migration-progress.md「Phase 5 の進め方」）。View は ViewModel の状態を出し、操作を
+    //   ViewModel に渡すだけ。AppState（provider パッケージ）と結線（lib/app）は見ない。
+    //   ⚠️ 移行の途中の画面（lib/screens）を開くための import は残る（その画面が AppState を使うのは移すまで）。
+    test('View（lib/ui/features/*/widgets）は AppState・provider パッケージ・結線（lib/app）を import しない', () {
+      for (final dir in subDirs('lib/ui/features')) {
+        expectImports(
+            '$dir/widgets',
+            (to, _) => !_startsWithAny(to, ['lib/app_state.dart', 'lib/app/', 'package:provider/']));
+      }
+    });
+
+    // 💡 ViewModel は画面の部品（色・Widget）を持たない。状態は不変の値で、計算は domain（householdCalcProvider 経由）
+    test('ViewModel（lib/ui/features/*/view_models）は画面の部品・AppState・provider パッケージ・画面を import しない', () {
+      final dirs = [for (final d in subDirs('lib/ui/features')) '$d/view_models'];
+      expect(dirs.where((d) => dartFiles(d).isNotEmpty), isNotEmpty);
+      for (final dir in dirs) {
+        expectImports(
+            dir,
+            (to, _) => !_startsWithAny(to, [
+                  'package:flutter/material.dart', 'package:flutter/widgets.dart', 'package:flutter/cupertino.dart',
+                  'package:flutter/painting.dart', 'package:provider/', 'lib/app_state.dart',
+                  'lib/screens/', 'lib/widgets/', 'lib/ui/features/',
+                ]) ||
+                // 同じ機能の ViewModel どうしは使ってよい
+                to.startsWith(dir.replaceFirst(RegExp(r'view_models$'), 'view_models/')));
+      }
+    });
   });
 
   // ───────────────────────────────────────────────

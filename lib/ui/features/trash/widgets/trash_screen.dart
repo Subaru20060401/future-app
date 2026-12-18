@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:provider/provider.dart';
-import '../app_state.dart';
-import '../money_format.dart';
-import '../ui/card_icon.dart';
+import '../../../../money_format.dart';
+import '../../../card_icon.dart';
+import '../view_models/trash_view_model.dart';
 
-// 削除した支払いのゴミ箱。復元・完全削除ができる（PCのゴミ箱と同じ）。
-class TrashScreen extends StatelessWidget {
+// 削除した支払いのゴミ箱。復元・完全削除ができる（PCのゴミ箱と同じ）。ViewModel: trash_view_model.dart
+class TrashScreen extends ConsumerWidget {
   const TrashScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final trash = appState.trashedPayments;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final trash = ref.watch(trashViewModelProvider).rows;
+    final vm = ref.read(trashViewModelProvider.notifier);
 
     return Scaffold(
       appBar: AppBar(
@@ -34,7 +34,7 @@ class TrashScreen extends StatelessWidget {
                     ],
                   ),
                 );
-                if (ok == true) appState.emptyTrash();
+                if (ok == true) vm.emptyTrash();
               },
               child: const Text('空にする', style: TextStyle(color: Colors.red)),
             ),
@@ -58,8 +58,8 @@ class TrashScreen extends StatelessWidget {
                           leading: CardIcon(p.cardName, size: 28),
                           title: Text(p.cardName),
                           subtitle: Text(p.note.isNotEmpty
-                              ? '${DateFormat('yyyy/M/d').format(p.paymentDate)} ・ ${p.note}'
-                              : DateFormat('yyyy/M/d').format(p.paymentDate)),
+                              ? '${DateFormat('yyyy/M/d').format(p.date)} ・ ${p.note}'
+                              : DateFormat('yyyy/M/d').format(p.date)),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -67,12 +67,12 @@ class TrashScreen extends StatelessWidget {
                               IconButton(
                                 tooltip: '復元',
                                 icon: const Icon(Icons.restore, color: Colors.green),
-                                onPressed: () => appState.restorePayment(p.id),
+                                onPressed: () => vm.restore(p.id),
                               ),
                               IconButton(
                                 tooltip: '完全に削除',
                                 icon: const Icon(Icons.delete_forever, color: Colors.red),
-                                onPressed: () => appState.deleteFromTrash(p.id),
+                                onPressed: () => vm.deleteForever(p.id),
                               ),
                             ],
                           ),

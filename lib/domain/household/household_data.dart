@@ -15,7 +15,10 @@ class HouseholdData {
     required List<Workplace> workplaces,
     required Map<String, int> cardPaymentDays,
     required Map<String, int> cardClosingDays,
+    required Map<String, double> cardInterestRates,
+    required Map<String, String> cardIcons,
     required List<Payment> payments,
+    required List<Payment> trashedPayments,
     required List<Installment> installments,
     required List<Subscription> subscriptions,
     required List<Loan> loans,
@@ -47,7 +50,10 @@ class HouseholdData {
         workplaces = UnmodifiableListView(workplaces),
         cardPaymentDays = UnmodifiableMapView(cardPaymentDays),
         cardClosingDays = UnmodifiableMapView(cardClosingDays),
+        cardInterestRates = UnmodifiableMapView(cardInterestRates),
+        cardIcons = UnmodifiableMapView(cardIcons),
         payments = UnmodifiableListView(payments),
+        trashedPayments = UnmodifiableListView(trashedPayments),
         installments = UnmodifiableListView(installments),
         subscriptions = UnmodifiableListView(subscriptions),
         loans = UnmodifiableListView(loans),
@@ -81,9 +87,12 @@ class HouseholdData {
   // ── カード・明細 ──
   final Map<String, int> cardPaymentDays; // カード → 引落日
   final Map<String, int> cardClosingDays; // カード → 締め日（31＝月末）
+  final Map<String, double> cardInterestRates; // カード → 分割の金利（年率%）
+  final Map<String, String> cardIcons; // カード → 自分の画像（縮小した PNG の base64）
   final Map<String, String> cardAliases; // 銀行表記のカード名 → まとめ先
   final Map<String, String> bankBillMonths; // 銀行確定のキー → 利用者が選んだ請求の月 "yyyy-MM"
   final List<Payment> payments;
+  final List<Payment> trashedPayments; // ゴミ箱（削除した明細。復元できる）
   final List<Installment> installments;
   final List<Subscription> subscriptions;
   final List<Loan> loans;
@@ -125,9 +134,12 @@ mixin HouseholdView {
   DateTime? get salaryPaidThroughMonth => data.salaryPaidThroughMonth;
   Map<String, int> get cardPaymentDays => data.cardPaymentDays;
   Map<String, int> get cardClosingDays => data.cardClosingDays;
+  Map<String, double> get cardInterestRates => data.cardInterestRates;
+  Map<String, String> get cardIcons => data.cardIcons;
   Map<String, String> get cardAliases => data.cardAliases;
   Map<String, String> get bankBillMonths => data.bankBillMonths;
   List<Payment> get payments => data.payments;
+  List<Payment> get trashedPayments => data.trashedPayments;
   List<Installment> get installments => data.installments;
   List<Subscription> get subscriptions => data.subscriptions;
   List<Loan> get loans => data.loans;

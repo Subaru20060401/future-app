@@ -20,7 +20,7 @@
 | 2 テストと CI | **済み**（2026-12-18） | 時計の固定・画面の今日・PR の CI・依存の向きと自動検査 |
 | 3 メールから予定の削除 | **済み**（2026-12-18） | データは残し、読み書き・書き出しの対象外（Q5） |
 | 4 データ・Domain・保存・同期の整理 | **済み**（4-1〜4-8。4-7 は不採用と判断） | 下の「Phase 4 の進め方」 |
-| 5 全機能の MVVM 化 | 進行中（5-1） | 下の「Phase 5 の進め方」。完了後に GPT の中間レビューで止まる |
+| 5 全機能の MVVM 化 | 進行中（5-2 まで） | 下の「Phase 5 の進め方」。完了後に GPT の中間レビューで止まる |
 | 6 自動更新・同期 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 7 新機能 | 未着手 | |
 | 8 デザインシステム・全画面 | 未着手 | |
@@ -535,7 +535,7 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 | 段階 | 内容 | 状態 |
 |---|---|---|
 | 5-1 | 土台: flutter_riverpod 3.5.0・根の `ProviderScope`（自動の再試行なし）・`lib/app/providers.dart`（時計・今・今日・AppState の橋渡し・Store・リビジョン・計算・Repository）・Store のリビジョンの通知・画面のテストの入口 `hostApp` | **済み**（下の 5-1 の記録） |
-| 5-2 | 小さな画面から ViewModel へ（予算・ゴミ箱・推移・履歴・カードの設定・勤務先の一覧）。ViewModel の形（不変の状態・操作・Command）を決めて記録する | 未着手 |
+| 5-2 | 小さな画面から ViewModel へ（予算・ゴミ箱・推移・履歴・カードの設定・勤務先の一覧）。ViewModel の形（不変の状態・操作・Command）を決めて記録する | **済み**（下の 5-2 の記録） |
 | 5-3 | 中くらいの画面（勤務先の編集・給料の期間・予定の編集・やること・内訳・入出金の履歴・Gmail） | 未着手 |
 | 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 未着手 |
 | 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 未着手 |
@@ -566,6 +566,40 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 - 検証: `flutter test` 870 件成功・46 件スキップ（UTC と Asia/Tokyo）、`flutter analyze` 85 件（すべて info。`lib/` は 50 のまま）、
   Web のビルド成功（main.dart.js 6,288,299 バイト。Riverpod で +10,254 バイト＝+0.16%）
 
+### 5-2 の記録（小さな画面と ViewModel の形）
+- 移した画面（`git mv` で履歴を残す）: 予算 `ui/features/budget`・ゴミ箱 `ui/features/trash`・推移と収支の履歴 `ui/features/history`・
+  カードの金利 `ui/features/cards`・勤務先の一覧 `ui/features/workplaces`。それぞれ `view_models/` と `widgets/`
+- **ViewModel の形**（これから移す画面もこれに合わせる）:
+  - `NotifierProvider<XxxViewModel, XxxViewState>`。`build()` は `ref.watch(householdCalcProvider)` だけを見て、表示に要る値を
+    **不変の状態**（`@immutable` のクラスか record。一覧は `listEquals` で比べる）に写す。中身が同じなら通知しない＝画面を作り直さない
+  - 行はモデル（`Payment` など変更できるクラス）を持たず、表示に要る値だけをコピーする（画面がモデルを書き換えられない形）
+  - 操作は ViewModel のメソッドで、Repository の Provider（`ref.read(xxxRepositoryProvider)`）に渡す。家計の規則は domain、保存は取引
+  - 色・アイコン・文言の組み立ては View（ViewModel は `package:flutter/material.dart` を import しない）。例: 内訳の色は View で
+    `expenseColorValueOf(kind, label)`
+  - View は `ConsumerWidget`。状態は `ref.watch(xxxViewModelProvider)`、操作は `ref.read(xxxViewModelProvider.notifier)`。
+    ⚠️ ダイアログを待つ操作は、待つ前に notifier を取っておく（待っている間に画面が閉じると `ref` は使えない）
+  - **Command（実行中・失敗・完了）は非同期の操作から使う**: 5-2 の操作はどれも端末の中の取引（同期で終わる。取り込み中は画面ごと覆われる）
+    なので、ふつうのメソッドにした。実行中・失敗を出す必要がある通信・画像の読み取りの操作（5-3 の Gmail から）で小さな Command を作り、
+    取り消し（Phase 7）の逆の操作もその形に載せる
+  - ⚠️ 移行の途中: 外部への副作用（カレンダーへの書き出し）がある操作は、5-4 で段取りを移すまで AppState を通す。
+    勤務先の一覧は、まだ移していない編集画面（`Workplace` を受け取る）を開くときだけ `workplaceForEdit(id)` で渡す（5-3 で消す）
+- 見え方（`HouseholdView`）に足した項目: `cardInterestRates`・`cardIcons`・`trashedPayments`（読み取り専用）。
+  まだ見え方に出していない項目は `test/domain/household_view_test.dart` で固定した（足したら表も直す）
+- 表示の小さな修正: カードの金利の画面の「2・3 回は手数料無料」を、分割の規則（`isInstallmentInterestFree`）と同じ判定にした。
+  以前の画面は名前に `Amazon` を含むかだけを見ていて、「アマゾン」と書いたカードに出なかった（計算は前から規則どおりで、表示だけのずれ）
+- テストの入口: `containerFor(app)`（`test/support/test_app.dart`。画面を作らずに ViewModel を読む）。
+  💡 Riverpod は変わった Provider を **読まれたとき**（画面なら次のフレーム）に作り直す。テストでは `read` か 1 回待ってから確かめる
+- テスト（`test/ui/features/` 6 ファイル・21 件）: 予算（今月の支出と予算の合わせ方・超過・0 で外す・同じ中身なら通知しない）／
+  ゴミ箱（並び・戻すと墓石も外れる・完全に削除と空にするは墓石を残す）／推移（6 か月・前月比の差額と割合の四捨五入）／
+  履歴（24 か月・内訳・凡例・年ごと。残高を書き直しても変わらない）／カードの金利（並び・「その他」を出さない・未設定 15%・
+  読めない入力は 15%）／勤務先（並び・副題）、と 6 画面の画面のテスト（操作が保存まで届く・空にするは確認してから）。期待値は手で計算した額。
+  わざと壊して落ちるのを確かめた: 予算に「予算だけ決めた内訳」を出さない／手数料無料の判定を名前の `Amazon` に戻す
+- `architecture_test`: View は AppState・provider パッケージ・結線（`lib/app`）を import しない／ViewModel は画面の部品
+  （material・widgets・cupertino・painting）・AppState・provider パッケージ・`lib/screens`・`lib/widgets`・ほかの機能を import しない
+- 検証: `flutter test` 894 件成功・46 件スキップ（UTC と Asia/Tokyo。5-1 から +24）、`flutter analyze` 86 件（すべて info。
+  増えた 1 件は新しい画面のテストの `package:flutter/material.dart` の非推奨＝ほかの画面のテストと同じ。`lib/` は 50 のまま）、
+  Web のビルド成功（main.dart.js 6,345,656 バイト。5-1 から +57,357 バイト＝+0.9%。`ConsumerWidget`・`Notifier` などを初めて使ったため）
+
 ## 次の作業
-1. Phase 5-2（小さな画面から ViewModel へ。形を決める）
+1. Phase 5-3（中くらいの画面: 勤務先の編集・給料の期間・予定の編集・やること・内訳・入出金の履歴・Gmail。Command を作る）
 2. Phase 5 の完了で止まり、GPT の中間レビューを受ける（コミット SHA・PR・変更・テスト結果・既知の問題・未検証を報告）

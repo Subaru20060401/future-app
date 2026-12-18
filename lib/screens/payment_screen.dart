@@ -5,7 +5,7 @@ import '../app_state.dart';
 import '../card_styles.dart';
 import '../widgets/gmail_refresh_button.dart';
 import '../widgets/swipe_to_delete.dart';
-import 'trash_screen.dart';
+import '../ui/features/trash/widgets/trash_screen.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/payment_row.dart';
 import '../money_format.dart';

@@ -8,9 +8,9 @@ import '../ui/components.dart';
 import '../ui/tokens.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/add_entry_sheets.dart';
-import 'history_screen.dart';
+import '../ui/features/history/widgets/history_screen.dart';
 import 'breakdown_screen.dart';
-import 'trend_screen.dart';
+import '../ui/features/history/widgets/trend_screen.dart';
 import '../widgets/app_sheet.dart';
 import '../money_format.dart';
 

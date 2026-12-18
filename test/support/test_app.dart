@@ -91,3 +91,10 @@ Widget hostApp(AppState app, Widget child, {List<Override> overrides = const []}
       overrides: [appStateProvider.overrideWithValue(app), ...overrides],
       child: ChangeNotifierProvider<AppState>.value(value: app, child: child),
     );
+
+/// 💡 ViewModel・Provider のテストの入口（画面を作らずに Riverpod だけで読む）。main.dart と同じく自動の再試行なし。
+///   ⚠️ 使い終わったら dispose する（`addTearDown(c.dispose)`）。Store の通知が残る
+ProviderContainer containerFor(AppState app) => ProviderContainer(
+      retry: noAutomaticRetry,
+      overrides: [appStateProvider.overrideWithValue(app)],
+    );

@@ -35,8 +35,10 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   移行中は根の `ProviderScope` で AppState を渡し（`appStateProvider`）、同じ Store・Repository を使う。
   計算は `householdCalcProvider`（リビジョンか今（分）が変わったときだけ作り直して共有。取引の外で持ち続けない）。
   ⚠️ Riverpod の自動の再試行は使わない（`noAutomaticRetry`）。`lib/domain`・`lib/data` は Riverpod を import しない。
-  画面のテストは `hostApp(app, 画面)`（`test/support/test_app.dart`）で包む
-  （合計・規則の判定は AppState に置き、画面は受け取った値を出すだけ）
+  画面のテストは `hostApp(app, 画面)`（`test/support/test_app.dart`）で包む。
+  移した画面は `lib/ui/features/<機能>/view_models`（不変の状態・操作は Repository へ）と `widgets`（`ConsumerWidget`）。
+  形は `docs/migration-progress.md` の「5-2 の記録」。View は AppState を、ViewModel は material を import しない（`architecture_test`）
+  （どちらの画面も、合計・規則の判定は domain の計算に置き、画面は受け取った値を出すだけ）
 - 純粋な部品は AppState の外に置き、AppState から呼ぶ（画面からは直接呼ばない）:
   - `lib/domain/models/`: データ型と JSON（`app_state.dart` から再 export。既存の import のままで使える）
   - `lib/domain/rules/`: 日付の規則（`billing_dates.dart`・`japanese_holidays.dart`・`date_keys.dart`）と請求の規則（`billing_rules.dart`）・分割の規則（`installment_rules.dart`）、

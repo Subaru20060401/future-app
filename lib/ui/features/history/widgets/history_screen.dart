@@ -1,30 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:provider/provider.dart';
-import '../app_state.dart';
-import '../widgets/legend_dot.dart';
-import '../money_format.dart';
-import '../ui/tokens.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../card_styles.dart' show expenseColorValueOf;
+import '../../../../widgets/legend_dot.dart';
+import '../../../../money_format.dart';
+import '../../../tokens.dart';
+import '../view_models/history_view_model.dart';
 
-// 💡 月々の収入(給与)と支出を棒グラフで振り返る。横スクロールで過去に遡れる。
-//   支出は「利用月の支出」（AppState.expenseBreakdownOf。予想と同じ規則・残高のゲートは無し）。
+// 💡 月々の収入(給与)と支出を棒グラフで振り返る。横スクロールで過去に遡れる。ViewModel: history_view_model.dart
+//   支出は「利用月の支出」（expenseBreakdownOf。予想と同じ規則・残高のゲートは無し）。
 //   ⚠️ 以前は別の規則（カード名で決め打ちした引落日・今月時点の分割の合計）で計算していて、
 //     同じ月でも推移の画面や予想と違う金額が出ていた。
-class HistoryScreen extends StatelessWidget {
+class HistoryScreen extends ConsumerWidget {
   const HistoryScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final vm = ref.watch(historyViewModelProvider);
 
     // 表示する月（過去24か月〜今月）
-    final today = appState.clockNow();
-    final now = DateTime(today.year, today.month);
-    final months = List.generate(24, (i) => DateTime(now.year, now.month - 23 + i));
-
-    final incomes = months.map((m) => appState.salaryOf(m)).toList();
-    final breakdowns = months.map((m) => appState.expenseBreakdownOf(m)).toList();
-    final expenses = [for (final b in breakdowns) b.fold<int>(0, (s, e) => s + e.amount)];
+    final months = [for (final m in vm.months) m.month];
+    final incomes = [for (final m in vm.months) m.income];
+    final expenses = [for (final m in vm.months) m.expense];
     final maxV = [
       ...incomes,
       ...expenses,
@@ -33,7 +30,7 @@ class HistoryScreen extends StatelessWidget {
 
     // 各月の支出を、内訳（カード・定期・ローン・分割・ATM）ごとの色で積み上げる
     List<({Color color, int value})> segmentsOf(int i) => [
-          for (final e in breakdowns[i]) (color: Color(e.colorValue), value: e.amount),
+          for (final e in vm.months[i].items) (color: Color(expenseColorValueOf(e.kind, e.label)), value: e.amount),
         ];
 
     List<BarChartRodStackItem> stackOf(int i) {
@@ -47,12 +44,9 @@ class HistoryScreen extends StatelessWidget {
     }
 
     // 凡例用: 期間内に登場する内訳（名前 → 色）
-    final legend = <String, Color>{};
-    for (final b in breakdowns) {
-      for (final e in b) {
-        legend.putIfAbsent(e.label, () => Color(e.colorValue));
-      }
-    }
+    final legend = <String, Color>{
+      for (final e in vm.legend) e.label: Color(expenseColorValueOf(e.kind, e.label)),
+    };
 
     const barW = 56.0; // 1か月あたりの幅
 
@@ -133,12 +127,12 @@ class HistoryScreen extends StatelessWidget {
             ),
           ),
           // 年間合計（年収/支出）
-          if (appState.dataYears.isNotEmpty)
+          if (vm.years.isNotEmpty)
             Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
-                children: appState.dataYears.map((y) {
-                  final ex = appState.expenseSummaryOfYear(y);
+                children: vm.years.map((e) {
+                  final y = e.year;
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
@@ -146,17 +140,17 @@ class HistoryScreen extends StatelessWidget {
                       children: [
                         Text('$y年', style: const TextStyle(fontWeight: FontWeight.bold)),
                         const Spacer(),
-                        Text('年収 ${yen(appState.salaryOfYear(y))}',
+                        Text('年収 ${yen(e.salary)}',
                             style: const TextStyle(color: AppColors.income)),
                         const SizedBox(width: 12),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            Text('年間支出 ${yen(ex.total)}',
+                            Text('年間支出 ${yen(e.expenseTotal)}',
                                 style: const TextStyle(color: AppColors.expense)),
                             // 💡 定期・分割・ローンは今の設定から計算したもの（明細の記録ではない）
-                            if (ex.fromSettings > 0)
-                              Text('うち設定から計算 ${yen(ex.fromSettings)}',
+                            if (e.expenseFromSettings > 0)
+                              Text('うち設定から計算 ${yen(e.expenseFromSettings)}',
                                   style: const TextStyle(fontSize: 12, color: Colors.black54)),
                           ],
                         ),

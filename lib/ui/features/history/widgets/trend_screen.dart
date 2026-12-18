@@ -1,38 +1,38 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:provider/provider.dart';
-import '../app_state.dart';
-import '../money_format.dart';
-import '../ui/tokens.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../money_format.dart';
+import '../../../tokens.dart';
+import '../view_models/trend_view_model.dart';
 
-// 収入・支出の月次推移（折れ線）と前月比。
-class TrendScreen extends StatelessWidget {
+// 収入・支出の月次推移（折れ線）と前月比。ViewModel: trend_view_model.dart
+class TrendScreen extends ConsumerWidget {
   const TrendScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final data = appState.monthlyTrend(6);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final vm = ref.watch(trendViewModelProvider);
+    final data = vm.months;
     final maxY = data
         .expand((e) => [e.income, e.expense])
         .fold<int>(10000, (m, v) => v > m ? v : m)
         .toDouble();
 
-    // 前月比（最新と1つ前）
+    // 前月比（最新と1つ前。差と割合は ViewModel が出す）
     // 💡 増減は記号と言葉で示す（色だけにしない）。⚠️ 以前はマイナスが「¥-5,000」になっていた
-    String diffLabel(int cur, int prev) {
-      final d = cur - prev;
+    String diffLabel(MonthChange c) {
+      final d = c.diff;
       final word = d > 0 ? '前月より多い' : (d < 0 ? '前月より少ない' : '前月と同じ');
-      if (prev == 0) return '$word ${yen(d, signed: true)}';
-      final pct = (d / prev * 100).round();
+      final pct = c.percent;
+      if (pct == null) return '$word ${yen(d, signed: true)}';
       return '$word ${yen(d, signed: true)}（${pct > 0 ? '+' : (pct < 0 ? '−' : '')}${pct.abs()}%）';
     }
 
-    final hasPrev = data.length >= 2;
     final cur = data.isNotEmpty ? data.last : null;
-    final prev = hasPrev ? data[data.length - 2] : null;
+    final incomeChange = vm.income;
+    final expenseChange = vm.expense;
 
-    List<FlSpot> spots(int Function(({DateTime month, int income, int expense})) sel) =>
+    List<FlSpot> spots(int Function(TrendMonth) sel) =>
         [for (var i = 0; i < data.length; i++) FlSpot(i.toDouble(), sel(data[i]).toDouble())];
 
     return Scaffold(
@@ -41,17 +41,17 @@ class TrendScreen extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           // 前月比サマリー
-          if (cur != null && prev != null)
+          if (cur != null && incomeChange != null && expenseChange != null)
             Row(
               children: [
                 Expanded(
-                  child: _diffCard('収入（前月比）', cur.income, diffLabel(cur.income, prev.income),
-                      AppColors.income, cur.income >= prev.income),
+                  child: _diffCard('収入（前月比）', cur.income, diffLabel(incomeChange),
+                      AppColors.income, incomeChange.diff >= 0),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: _diffCard('支出（前月比）', cur.expense, diffLabel(cur.expense, prev.expense),
-                      AppColors.expense, cur.expense <= prev.expense),
+                  child: _diffCard('支出（前月比）', cur.expense, diffLabel(expenseChange),
+                      AppColors.expense, expenseChange.diff <= 0),
                 ),
               ],
             ),

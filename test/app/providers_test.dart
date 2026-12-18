@@ -7,14 +7,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
 
 import '../support/test_app.dart';
-
-ProviderContainer containerFor(AppState app) => ProviderContainer(
-      retry: noAutomaticRetry,
-      overrides: [appStateProvider.overrideWithValue(app)],
-    );
 
 void main() {
   group('リビジョン', () {

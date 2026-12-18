@@ -1,33 +1,32 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../app_state.dart';
-import 'workplace_edit_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../screens/workplace_edit_screen.dart';
+import '../view_models/workplace_list_view_model.dart';
 
-// 勤務先一覧。参考画像1準拠。タップで編集、下部のボタンで追加。
-class WorkplaceListScreen extends StatelessWidget {
+// 勤務先一覧。参考画像1準拠。タップで編集、下部のボタンで追加。ViewModel: workplace_list_view_model.dart
+class WorkplaceListScreen extends ConsumerWidget {
   const WorkplaceListScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final workplaces = appState.workplaces;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rows = ref.watch(workplaceListViewModelProvider).rows;
 
     return Scaffold(
       appBar: AppBar(title: const Text('勤務先一覧')),
       body: Column(
         children: [
           Expanded(
-            child: workplaces.isEmpty
+            child: rows.isEmpty
                 ? const Center(
                     child: Text('勤務先がまだありません。\n下のボタンから追加してください。',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Colors.grey)),
                   )
                 : ListView.separated(
-                    itemCount: workplaces.length,
+                    itemCount: rows.length,
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, i) {
-                      final w = workplaces[i];
+                      final w = rows[i];
                       return ListTile(
                         leading: Container(
                           width: 14,
@@ -36,19 +35,20 @@ class WorkplaceListScreen extends StatelessWidget {
                               color: Color(w.colorValue), shape: BoxShape.circle),
                         ),
                         title: Text(w.name),
-                        subtitle: w.genre.isNotEmpty || w.location.isNotEmpty
-                            ? Text(
-                                [w.genre, w.location]
-                                    .where((e) => e.isNotEmpty)
-                                    .join(' / '),
-                                style: const TextStyle(fontSize: 12))
+                        subtitle: w.subtitle != null
+                            ? Text(w.subtitle!, style: const TextStyle(fontSize: 12))
                             : null,
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => WorkplaceEditScreen(workplace: w)),
-                        ),
+                        onTap: () {
+                          final workplace =
+                              ref.read(workplaceListViewModelProvider.notifier).workplaceForEdit(w.id);
+                          if (workplace == null) return; // 💡 開く前に消えていたら何もしない
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => WorkplaceEditScreen(workplace: workplace)),
+                          );
+                        },
                       );
                     },
                   ),
