@@ -538,7 +538,7 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 | 5-2 | 小さな画面から ViewModel へ（予算・ゴミ箱・推移・履歴・カードの設定・勤務先の一覧）。ViewModel の形（不変の状態・操作・Command）を決めて記録する | **済み**（下の 5-2 の記録） |
 | 5-3 | 中くらいの画面（勤務先の編集・給料の期間・予定の編集・やること・内訳・入出金の履歴・Gmail） | **済み**（下の 5-3a・5-3b の記録） |
 | 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 済み（5-4a・5-4b・5-4c。下の記録） |
-| 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 進行中（5-5a＝カードのタブ 済み。下の記録） |
+| 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 進行中（5-5a＝カードのタブ・5-5b＝残りのタブと画面の枠 済み。下の記録） |
 | 5-6 | ホーム（数字・確認待ち・お知らせ）と設定（Google・ドライブ・バックアップ・表示・ロック・診断） | 未着手 |
 | 5-7 | 起動の手順（`lib/app/startup.dart`）・端末の設定・ドライブ同期の状態・バックアップ・読込と取り込みを AppState から移す（中身は変えない。自動同期の作り直しは Phase 6）。Store・Repository を Provider の側で作る | 未着手 |
 | 5-8 | AppState と provider パッケージを外す・文書 → **GPT の中間レビューで止まる** | 未着手 |
@@ -773,7 +773,36 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
   引落確定を常に出す・`togglePaid` を `firstWhere` に戻す、のどれでもテストが落ちるのを確かめた
 - 検証: `flutter test` は UTC・Asia/Tokyo とも 994 件成功・46 件スキップ（5-4c から +15＝ViewModel 13・画面 2）。`flutter analyze lib/ test/` は 94 件（lib 53。+2 は新しい View 2 つの material の import の info。warning 0）。`flutter build web --release` 成功（main.dart.js 6,388,748 バイト。5-4c から +2,749）
 
+### 5-5b の記録（支払い管理の残りのタブ・画面の枠・請求名の対応づけ）
+- 分割・定期・ローン・ATM のタブを `ui/features/payments/widgets/{installments,subscriptions,loans,withdrawals}_tab.dart`（View）と
+  それぞれの ViewModel（`installmentsViewModelProvider`・`subscriptionsViewModelProvider`・`loansViewModelProvider`・
+  `withdrawalsViewModelProvider`）へ移した。画面の枠（`PaymentScreen`）も `ui/features/payments/widgets/payment_screen.dart` へ移し、
+  上のバーの印（請求名の未確認・ゴミ箱の件数）だけを `paymentScreenBadgesProvider` から見る。＋ボタンはタブに応じて各タブの
+  `showAdd…Dialog` を開く。これで支払い管理の画面は AppState を見ない
+- 「メールの請求名を確認」のシート（設定からも開く）を `lib/widgets` から `ui/features/payments/widgets/billing_link_sheet.dart` へ移し、
+  `billingLinkViewModelProvider` にした（候補の並びは「似ている名前を先に」を安定に。以前は `List.sort` で同じ扱いの順が保証されなかった）
+- ローンのダイアログの見込み（月額・支払総額・総額・完済予定）は `LoansViewModel.preview` が保存後に予想で使う `Loan` の計算そのもので出す
+  （以前と同じ。`loan_dialog_test` がそのまま通る）。入力欄の値は `LoanInput`（文字のまま）で渡し、読み方（空欄は 0、返済日は 27）は
+  ViewModel 1 か所。編集の保存は以前と同じ値を取引の中で当てる（返済日は 1〜31 に収める。頭金の支払方法を頭金なしでも保存する癖も以前どおり）
+- 行はモデルを持たず値を写す（`InstallmentLine`・`SubscriptionLine`・`LoanLine`・`WithdrawalLine`）。定期の支払い方法の判定は
+  `subscriptionMethodKindOf`（口座振替・手動・カード）
+- **直したこと**（入力の確かめ。理由は ダイアログの下に印と文字で出す＝`FormErrorLine`）:
+  - 分割払いの追加: 品名・総額が空、回数が空（以前は 1 回として保存）でも保存できた → 品名・総額（1 円以上）・回数（2 回以上。編集と同じ）を確かめる
+  - 定期支払いの追加: 名前・金額が空、支払日 0 日・40 日でも保存できた → 名前・金額（1 円以上）・支払日（1〜31）を確かめる
+    （💡 計算は日付を月末に丸めるので金額はずれないが、一覧に「毎月40日」と出ていた）
+  - ATM の引き出し: 金額が空でも口座も財布も動かない 0 円の記録が残った → 金額（1 円以上）を確かめる
+  - 分割・ローンの編集: 開いている間に同期・取り込みで消えていると、分割は例外（`firstWhere`）、ローンは黙って何もしなかった →
+    何も変えずに「削除されています」と出す
+  - 分割の編集で、カードが空・「その他」の分割を開くと、選べない値がカードの欄に入っていた（デバッグでは assert）→ 未選択にして選んでもらう
+- **変えていないこと（レビューで判断してほしい）**: 手入力の「分割払いを追加」は金利 0 で月額を出す（総額÷回数）。編集すると
+  カードの金利で計算し直すので、追加と編集で月額が変わる。「総額」に手数料を含めて入れる使い方もありうるので、推測で直さない
+- テスト: `payment_tabs_view_model_test`（20。手計算: 分割の手数料 3,600・テストカード 12% で 6 回＝6,360、ローンの残り 49 回・残債 490,000・
+  完済 2030-12、初回だけ違う契約の 50 円×2、頭金つきの総額 1,200,000 など）・`payment_tabs_test`（+4。分割・定期・ATM の確かめ、
+  開いている間に消えたローン）。変異: 総額の確かめ・支払日の範囲・ローンが消えたときの確かめ・ATM の 0 円・候補の並び・返済日の丸め・
+  編集の最初のカード、のどれを外してもテストが落ちるのを確かめた
+- 検証: `flutter test` は UTC・Asia/Tokyo とも 1,018 件成功・46 件スキップ（5-5a から +24＝ViewModel 20・画面 4）。`flutter analyze lib/ test/` は 99 件（lib 58。+5 は新しい View 5 つの material の import の info。warning 0）。`flutter build web --release` 成功（main.dart.js 6,399,962 バイト。5-5a から +11,214）
+
 ## 次の作業
-1. Phase 5-5b（支払い管理の残りのタブ＝分割・定期・ローン・ATM と画面の枠）・5-5c（入金・予定支出・予定入金のダイアログ）
+1. Phase 5-5c（入金・予定支出・予定入金のダイアログ）
 2. 5-6〜5-8
 3. Phase 5 の完了で止まり、GPT の中間レビューを受ける（コミット SHA・PR・変更・テスト結果・既知の問題・未検証を報告）

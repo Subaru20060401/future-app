@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/gmail_sync.dart';
-import 'package:my_counter_app/screens/payment_screen.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
 import 'package:my_counter_app/widgets/sync_status.dart';
 import 'support/test_app.dart' show hostApp, testClock;
 

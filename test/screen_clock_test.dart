@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/ui/features/breakdown/view_models/breakdown_view_model.dart';
 import 'package:my_counter_app/ui/features/breakdown/widgets/breakdown_screen.dart';
-import 'package:my_counter_app/screens/payment_screen.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
 import 'support/test_app.dart';
 
 void main() {

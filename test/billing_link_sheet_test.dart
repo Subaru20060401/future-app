@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/widgets/billing_link_sheet.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/billing_link_sheet.dart';
 import 'support/test_app.dart' show hostApp, testClock;
 
 void main() {

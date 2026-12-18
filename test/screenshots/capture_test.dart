@@ -25,7 +25,7 @@ import 'package:my_counter_app/ui/features/cards/widgets/card_settings_screen.da
 import 'package:my_counter_app/ui/features/events/widgets/event_edit_screen.dart';
 import 'package:my_counter_app/ui/features/history/widgets/history_screen.dart';
 import 'package:my_counter_app/screens/income_screen.dart';
-import 'package:my_counter_app/screens/payment_screen.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
 import 'package:my_counter_app/screens/settings_screen.dart';
 import 'package:my_counter_app/ui/features/todo/widgets/todo_screen.dart';
 import 'package:my_counter_app/ui/features/trash/widgets/trash_screen.dart';
