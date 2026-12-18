@@ -34,7 +34,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   （合計・規則の判定は AppState に置き、画面は受け取った値を出すだけ）
 - 純粋な部品は AppState の外に置き、AppState から呼ぶ（画面からは直接呼ばない）:
   - `lib/domain/models/`: データ型と JSON（`app_state.dart` から再 export。既存の import のままで使える）
-  - `lib/domain/rules/`: 日付の規則（`billing_dates.dart`・`japanese_holidays.dart`・`date_keys.dart`）と請求の規則（`billing_rules.dart`）、
+  - `lib/domain/rules/`: 日付の規則（`billing_dates.dart`・`japanese_holidays.dart`・`date_keys.dart`）と請求の規則（`billing_rules.dart`）・分割の規則（`installment_rules.dart`）、
     `lib/domain/forecast/`: 予想の行と月（`forecast.dart`）と予想の計算（`forecast_engine.dart`）
   - 計算は `lib/domain` の計算のクラス（`HouseholdCalc` が組み立てる: `BillingRules`・`IncomeCalc`・`ExpenseCalc`・
     `ForecastEngine`・`PendingQueue`）。AppState は家計データの読み取り専用の見え方（`HouseholdData`）を作って呼ぶだけ。

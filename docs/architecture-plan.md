@@ -135,6 +135,11 @@ lib/
   不変のスナップショット（構造共有）にするかは 4-7 で決める（`docs/migration-progress.md` の 4-6 の記録）
 - 機能ごとの Repository は Store を受け取り、`transact` で自分のデータだけを変える。
   カード名の変更のように複数のコレクションにまたがるものは、Card の Repository が 1 回の取引で行う
+- **Phase 4-6b〜4-6d で作った Repository**（2026-12-18）: `ShiftRepository`（シフト・勤務先）・`CalendarItemRepository`（予定・やること）・
+  `CardRepository`（カード・明細）・`CommitmentRepository`（分割・定期・ローン・予定支出）。実装は `XxxRepositoryLocal`。
+  外部への副作用（カレンダー）は Repository でしない（消したもの・作り直すものを返し、AppState が行う）。
+  予定支出の「払った」（残高から引く）とその取り消しは、確認待ちと同じ ID・同じ取引で処理するため `BalanceRepository`（4-6e）に置く。
+  分割の規則（最低金額・手数料無料・金利）は `lib/domain/rules/installment_rules.dart`（画面の見込みと保存が同じ規則を使う）
 
 ### 4.2 Domain の計算
 - `ForecastEngine(HouseholdData data, DateTime today)` — 今の `_forecastLinesOf` とその材料（`drawBreakdownOf`・`cardBillAmountOf`・

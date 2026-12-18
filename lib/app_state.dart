@@ -21,13 +21,16 @@ import 'domain/household/keys.dart';
 import 'domain/pending/draw_ids.dart';
 import 'domain/pending/pending.dart';
 import 'domain/rules/billing_rules.dart';
+import 'domain/rules/installment_rules.dart' as installment;
 import 'domain/household/repair.dart' as repair;
 import 'data/repositories/calendar_item_repository_local.dart';
 import 'data/repositories/card_repository_local.dart';
+import 'data/repositories/commitment_repository_local.dart';
 import 'data/repositories/shift_repository_local.dart';
 import 'data/stores/household_store.dart';
 import 'domain/repositories/calendar_item_repository.dart';
 import 'domain/repositories/card_repository.dart';
+import 'domain/repositories/commitment_repository.dart';
 import 'domain/repositories/shift_repository.dart';
 // 💡 データ型と計算の結果の型は lib/domain/ にある。今までどおり app_state.dart だけを import すれば使えるよう再 export する。
 export 'domain/models/calendar_items.dart';
@@ -342,7 +345,7 @@ class AppState extends ChangeNotifier {
   // カードごとの分割金利（年率%）
   set balanceEnteredAt(DateTime? v) => _h.balanceEnteredAt = v;
   Map<String, double> get cardInterestRates => _h.cardInterestRates;
-  double interestRateOf(String card) => cardInterestRates[card] ?? 15.0;
+  double interestRateOf(String card) => installment.cardInterestRateOf(cardInterestRates, card);
   void setInterestRate(String card, double rate) => _cardRepo.setInterestRate(card, rate);
 
   // 初回の全期間取得が済んだか（2回目以降は先月+今月だけ取得）
@@ -400,6 +403,7 @@ class AppState extends ChangeNotifier {
   late final ShiftRepository _shiftRepo = ShiftRepositoryLocal(_store);
   late final CalendarItemRepository _calendarItemRepo = CalendarItemRepositoryLocal(_store);
   late final CardRepository _cardRepo = CardRepositoryLocal(_store, _id);
+  late final CommitmentRepository _commitmentRepo = CommitmentRepositoryLocal(_store, _id);
   // 💡 家計データの正本（Store が持つ。Phase 4-6a）。上の同じ名前の項目はここを指す
   HouseholdState get _h => _store.state;
 
@@ -877,28 +881,10 @@ class AppState extends ChangeNotifier {
   //   取り込んだ名前 → まとめ先の名前 を覚えて突き合わせる。
   Map<String, String> get cardAliases => _h.cardAliases;
 
-  void linkBankBillingToLoan(String name, String loanId) {
-    _ensureEditable();
-    final loan = loans.firstWhere((l) => l.id == loanId);
-    if (!loan.isFromAccount && !loan.isDownPaymentFromAccount) return;
-    final key = billingNameKey(resolveCardName(name));
-    for (final l in loans) {
-      l.bankBillingNames.removeWhere((n) => billingNameKey(resolveCardName(n)) == key);
-    }
-    loan.bankBillingNames.add(name);
-    saveData();
-    notifyListeners();
-  }
+  void linkBankBillingToLoan(String name, String loanId) => _commitmentRepo.linkBankBillingToLoan(name, loanId);
 
-  void unlinkBankBillingFromLoan(String loanId, String name) {
-    _ensureEditable();
-    final loan = loans.firstWhere((l) => l.id == loanId);
-    loan.bankBillingNames.remove(name);
-    // 💡 外したものを次の起動・取り込みで自動的に戻さない。
-    loan.autoLinkBankBills = false;
-    saveData();
-    notifyListeners();
-  }
+  void unlinkBankBillingFromLoan(String loanId, String name) =>
+      _commitmentRepo.unlinkBankBillingFromLoan(loanId, name);
 
   // ════════════ 引き落としの「請求の月」 ════════════
   // 💡 実際の引落日と「何月の請求か」は別の概念。決め方は BillingRules.billMonthOfLabel（lib/domain/rules/billing_rules.dart）。
@@ -1155,96 +1141,33 @@ class AppState extends ChangeNotifier {
     String cardName = '',
     double interestRate = 0,
     DateTime? startDate,
-  }) {
-    _ensureEditable();
-    final start = startDate ?? clockNow();
-    // 💡 同一取引の二重登録を防止（カード・総額・回数・利用日が同じものは追加しない）。
-    final dup = installments.any((i) =>
-        i.cardName == cardName &&
-        i.totalAmount == totalAmount &&
-        i.installmentCount == count &&
-        i.startDate != null &&
-        _formatDate(i.startDate!) == _formatDate(start));
-    if (dup) return;
-    installments.add(Installment(
-      id: _id(),
-      name: name,
-      cardName: cardName,
-      totalAmount: totalAmount,
-      installmentCount: count,
-      remainingMonths: count,
-      monthlyAmount: computeInstallmentMonthly(totalAmount, count, interestRate),
-      interestRate: interestRate,
-      startDate: start,
-    ));
-    saveData();
-    notifyListeners();
-  }
+  }) =>
+      _commitmentRepo.addInstallment(
+          name: name,
+          totalAmount: totalAmount,
+          count: count,
+          cardName: cardName,
+          interestRate: interestRate,
+          startDate: startDate);
 
   // カード規則を考慮した実効金利（Amazonの2・3回は無料）
   double effectiveRateFor(String cardName, int count) =>
-      isInstallmentInterestFree(cardName, count) ? 0.0 : interestRateOf(cardName);
+      installment.effectiveInstallmentRate(cardInterestRates, cardName, count);
 
-  // 💡 そのカード・回数で分割したときの条件（金利・手数料無料か・月額）。
-  //   画面に出す見込みと、保存（変換・編集）の両方がこれを使う。
-  //   ⚠️ 以前は「分割払いを編集」の見込みが元のカードの金利で計算していて、
-  //     カードを変えると保存後の月額（新しいカードの金利）と食い違っていた。
-  ({double rate, bool free, int monthly}) installmentPlanOf(
-      String cardName, int principal, int count) {
-    final rate = effectiveRateFor(cardName, count);
-    return (
-      rate: rate,
-      free: isInstallmentInterestFree(cardName, count),
-      monthly: computeInstallmentMonthly(principal, count, rate),
-    );
-  }
+  // 💡 そのカード・回数で分割したときの条件（金利・手数料無料か・月額）。画面の見込みと保存（Repository）が同じ規則を使う
+  //   （lib/domain/rules/installment_rules.dart）
+  ({double rate, bool free, int monthly}) installmentPlanOf(String cardName, int principal, int count) =>
+      installment.installmentPlanOf(cardInterestRates, cardName, principal, count);
 
   // 回数を編集して月額を再計算（金利はカード規則で自動判定）
-  void editInstallment(String id, {required int count, String? cardName}) {
-    _ensureEditable();
-    final inst = installments.firstWhere((e) => e.id == id);
-    if (cardName != null) inst.cardName = cardName;
-    inst.installmentCount = count;
-    inst.remainingMonths = count;
-    final plan = installmentPlanOf(inst.cardName, inst.totalAmount, count);
-    inst.interestRate = plan.rate;
-    inst.monthlyAmount = plan.monthly;
-    saveData();
-    notifyListeners();
-  }
+  void editInstallment(String id, {required int count, String? cardName}) =>
+      _commitmentRepo.editInstallment(id, count: count, cardName: cardName);
 
-  void removeInstallment(String id) {
-    _ensureEditable();
-    installments.removeWhere((e) => e.id == id);
-    saveData();
-    notifyListeners();
-  }
+  void removeInstallment(String id) => _commitmentRepo.removeInstallment(id);
 
   // 💡 カード請求を分割払いへ変換（カードからは外す）。金利はそのカードの設定値。
-  void convertPaymentToInstallment(String paymentId, int count) {
-    _ensureEditable();
-    final idx = payments.indexWhere((e) => e.id == paymentId);
-    if (idx < 0) return;
-    final p = payments[idx];
-    if (!canInstallment(p.cardName, p.amount)) return; // 最低金額未満は不可
-    final rate = effectiveRateFor(p.cardName, count);
-    // 再取得で復活しないよう変換済みとして記録。
-    //   dupKey は日時・金額が変わると外れるため、sourceId でも記録する。
-    //   （例: Amazonは発送メールの受信日時が日付になるので、再同期で時刻がズレうる）
-    convertedPaymentKeys.add(_dupKey(p.cardName, p.amount, p.paymentDate, p.source));
-    if (p.sourceId.isNotEmpty) convertedSourceIds.add(p.sourceId);
-    addInstallment(
-      name: '${p.cardName} (${_formatDate(p.paymentDate)})',
-      totalAmount: p.amount,
-      count: count,
-      cardName: p.cardName,
-      interestRate: rate,
-      startDate: p.paymentDate,
-    );
-    payments.removeAt(idx);
-    saveData();
-    notifyListeners();
-  }
+  void convertPaymentToInstallment(String paymentId, int count) =>
+      _commitmentRepo.convertPaymentToInstallment(paymentId, count);
 
   // ───── 定期支払い ─────
   // 💡 startMonth: 最初の利用月。登録画面は今月を初期値にする（null＝未設定は以前の版のデータ用）
@@ -1254,46 +1177,22 @@ class AppState extends ChangeNotifier {
     required int payDay,
     String method = '',
     DateTime? startMonth,
-  }) {
-    _ensureEditable();
-    subscriptions.add(Subscription(
-        id: _id(), title: title, amount: amount, payDay: payDay, method: method, startMonth: startMonth));
-    saveData();
-    notifyListeners();
-  }
+  }) =>
+      _commitmentRepo.addSubscription(
+          title: title, amount: amount, payDay: payDay, method: method, startMonth: startMonth);
 
   // 定期支払いの開始月を変える（null で未設定に戻す＝どの月にも載せる）
   void setSubscriptionStartMonth(String id, DateTime? startMonth) =>
       editSubscription(id, method: subscriptions.firstWhere((e) => e.id == id).method, startMonth: startMonth);
 
   // 定期支払いの編集画面の保存（支払い方法と開始月を 1 回で保存する）
-  void editSubscription(String id, {required String method, required DateTime? startMonth}) {
-    _ensureEditable();
-    final i = subscriptions.indexWhere((e) => e.id == id);
-    if (i < 0) return;
-    subscriptions[i].method = method;
-    subscriptions[i].startMonth =
-        startMonth == null ? null : DateTime(startMonth.year, startMonth.month);
-    saveData();
-    notifyListeners();
-  }
+  void editSubscription(String id, {required String method, required DateTime? startMonth}) =>
+      _commitmentRepo.editSubscription(id, method: method, startMonth: startMonth);
 
   // 定期支払いの支払い方法を変更（口座振替 / カード名）
-  void setSubscriptionMethod(String id, String method) {
-    _ensureEditable();
-    final i = subscriptions.indexWhere((e) => e.id == id);
-    if (i < 0) return;
-    subscriptions[i].method = method;
-    saveData();
-    notifyListeners();
-  }
+  void setSubscriptionMethod(String id, String method) => _commitmentRepo.setSubscriptionMethod(id, method);
 
-  void removeSubscription(String id) {
-    _ensureEditable();
-    subscriptions.removeWhere((e) => e.id == id);
-    saveData();
-    notifyListeners();
-  }
+  void removeSubscription(String id) => _commitmentRepo.removeSubscription(id);
 
   // ───── ATM引き出し ─────
   // 💡 ATM で引き出した＝口座のお金が財布へ移る。口座残高から引き、財布に足す（入出金の履歴にも残す）。
@@ -2046,82 +1945,37 @@ class AppState extends ChangeNotifier {
     String method = '',
     int monthlyOverride = 0,
     int firstPaymentAmount = 0,
-  }) {
-    _ensureEditable();
-    loans.add(Loan(
-      id: _id(),
-      name: name.trim(),
-      principal: principal,
-      totalCount: totalCount < 1 ? 1 : totalCount,
-      startMonth: DateTime(startMonth.year, startMonth.month),
-      interestRate: interestRate,
-      payDay: payDay.clamp(1, 31),
-      method: method,
-      monthlyOverride: monthlyOverride,
-      firstPaymentAmount: firstPaymentAmount,
-    ));
-    repairLoanBillingLinks();
-    saveData();
-    notifyListeners();
-  }
+  }) =>
+      _commitmentRepo.addLoan(
+          name: name,
+          principal: principal,
+          totalCount: totalCount,
+          startMonth: startMonth,
+          interestRate: interestRate,
+          payDay: payDay,
+          method: method,
+          monthlyOverride: monthlyOverride,
+          firstPaymentAmount: firstPaymentAmount);
 
-  void updateLoan(Loan loan) {
-    _ensureEditable();
-    repairLoanBillingLinks();
-    saveData();
-    notifyListeners();
-  }
+  void updateLoan(Loan loan) => _commitmentRepo.updateLoan(loan);
 
   // ───── 予定支出（一時的な出費）─────
   // 💡 ローンの月々や定期支払いと違い、決まった日に一度だけ出ていく。
   //   引き落としの「n月＝n-1月の利用ぶん」の月ズレは当てはまらないので、
   //   その日付の月にそのまま引く。
-  void addPlannedExpense(
-      {required String title,
-      required int amount,
-      required DateTime date,
-      bool monthly = false}) {
-    _ensureEditable();
-    plannedExpenses.add(PlannedExpense(
-        id: _id(), title: title.trim(), amount: amount, date: date, monthly: monthly));
-    saveData();
-    notifyListeners();
-  }
+  void addPlannedExpense({required String title, required int amount, required DateTime date, bool monthly = false}) =>
+      _commitmentRepo.addPlannedExpense(title: title, amount: amount, date: date, monthly: monthly);
 
-  void removePlannedExpense(String id) {
-    _ensureEditable();
-    plannedExpenses.removeWhere((e) => e.id == id);
-    paidPlannedExpenseKeys.removeWhere((k) => k.startsWith('$id|'));
-    saveData();
-    notifyListeners();
-  }
+  void removePlannedExpense(String id) => _commitmentRepo.removePlannedExpense(id);
 
-  void updatePlannedExpense(String id, {
-    required String title,
-    required int amount,
-    required DateTime date,
-    required bool monthly,
-  }) {
-    _ensureEditable();
-    final expense = plannedExpenses.firstWhere((e) => e.id == id);
-    expense
-      ..title = title.trim()
-      ..amount = amount
-      ..date = date
-      ..monthly = monthly;
-    saveData();
-    notifyListeners();
-  }
+  void updatePlannedExpense(String id,
+          {required String title, required int amount, required DateTime date, required bool monthly}) =>
+      _commitmentRepo.updatePlannedExpense(id, title: title, amount: amount, date: date, monthly: monthly);
 
   // 支払い済みにする（残高からは既に引かれているので、予想では二重に引かない）
   // 💡 予定日より前に払ったとき用。予定日を過ぎていれば、残高を書き直した時点で
   //   二重計上ゲート（_forecastInclude）が外すので、ここを使わなくても二重にはならない。
-  void markPlannedExpensePaid(String id, DateTime date) {
-    _ensureEditable();
-    paidPlannedExpenseKeys.add(_plannedExpenseKey(id, date));
-    saveData();
-    notifyListeners();
-  }
+  void markPlannedExpensePaid(String id, DateTime date) => _commitmentRepo.markPlannedExpensePaid(id, date);
 
   /// 予定支出を払った（一覧の「払った」・予定日より前に払ったときも）。
   /// [subtract] が true なら残高から引く（確認待ちの「引く」と同じ。入出金の履歴に残る）。
@@ -2156,12 +2010,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void removeLoan(String id) {
-    _ensureEditable();
-    loans.removeWhere((l) => l.id == id);
-    saveData();
-    notifyListeners();
-  }
+  void removeLoan(String id) => _commitmentRepo.removeLoan(id);
 
   // 財布の現金（機能ONのときだけ表示する）。
   // ⚠️ 口座の予想には入れない（財布のお金は口座の引き落としに使えないため）。表示だけに使う。

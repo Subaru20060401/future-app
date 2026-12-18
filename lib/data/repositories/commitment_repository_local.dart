@@ -1,0 +1,248 @@
+// 💡 決まった支払い（分割・定期・ローン・予定支出）の Repository（Phase 4-6d。AppState の同じ名前のメソッドの本文を移した）。
+//   家計データは Store の取引（transact）の中でだけ変える。保存するかどうかは以前と同じ（shift_repository_local.dart の冒頭）。
+import '../../domain/household/keys.dart';
+import '../../domain/household/repair.dart' as repair;
+import '../../domain/models/models.dart';
+import '../../domain/repositories/commitment_repository.dart';
+import '../../domain/rules/billing_rules.dart';
+import '../../domain/rules/date_keys.dart';
+import '../../domain/rules/installment_rules.dart';
+import '../stores/household_store.dart';
+
+class CommitmentRepositoryLocal implements CommitmentRepository {
+  /// [_newId]: ID の採番（AppState の _id。時計と無関係に一意）
+  CommitmentRepositoryLocal(this._store, this._newId);
+
+  final HouseholdStore _store;
+  final String Function() _newId;
+
+  // ───── 分割払い ─────
+
+  @override
+  void addInstallment({
+    required String name,
+    required int totalAmount,
+    required int count,
+    String cardName = '',
+    double interestRate = 0,
+    DateTime? startDate,
+  }) =>
+      _store.transact('分割払いを追加', (tx) {
+        if (!_addInstallment(tx.data,
+            name: name,
+            totalAmount: totalAmount,
+            count: count,
+            cardName: cardName,
+            interestRate: interestRate,
+            start: startDate ?? _store.clock())) {
+          tx.unchanged();
+        }
+      });
+
+  // 足したら true。💡 同一取引の二重登録を防止（カード・総額・回数・利用日が同じものは追加しない）。
+  bool _addInstallment(
+    HouseholdState s, {
+    required String name,
+    required int totalAmount,
+    required int count,
+    required String cardName,
+    required double interestRate,
+    required DateTime start,
+  }) {
+    final dup = s.installments.any((i) =>
+        i.cardName == cardName &&
+        i.totalAmount == totalAmount &&
+        i.installmentCount == count &&
+        i.startDate != null &&
+        dayKey(i.startDate!) == dayKey(start));
+    if (dup) return false;
+    s.installments.add(Installment(
+      id: _newId(),
+      name: name,
+      cardName: cardName,
+      totalAmount: totalAmount,
+      installmentCount: count,
+      remainingMonths: count,
+      monthlyAmount: computeInstallmentMonthly(totalAmount, count, interestRate),
+      interestRate: interestRate,
+      startDate: start,
+    ));
+    return true;
+  }
+
+  @override
+  void editInstallment(String id, {required int count, String? cardName}) => _store.transact('分割払いを変更', (tx) {
+        final s = tx.data;
+        final inst = s.installments.firstWhere((e) => e.id == id);
+        if (cardName != null) inst.cardName = cardName;
+        inst.installmentCount = count;
+        inst.remainingMonths = count;
+        final plan = installmentPlanOf(s.cardInterestRates, inst.cardName, inst.totalAmount, count);
+        inst.interestRate = plan.rate;
+        inst.monthlyAmount = plan.monthly;
+      });
+
+  @override
+  void removeInstallment(String id) =>
+      _store.transact('分割払いを削除', (tx) => tx.data.installments.removeWhere((e) => e.id == id));
+
+  // 💡 カード請求を分割払いへ変換（カードからは外す）。金利はそのカードの設定値。
+  @override
+  void convertPaymentToInstallment(String paymentId, int count) => _store.transact('明細を分割払いへ', (tx) {
+        final s = tx.data;
+        final idx = s.payments.indexWhere((e) => e.id == paymentId);
+        if (idx < 0) return tx.unchanged();
+        final p = s.payments[idx];
+        if (!canInstallment(p.cardName, p.amount)) return tx.unchanged(); // 最低金額未満は不可
+        final rate = effectiveInstallmentRate(s.cardInterestRates, p.cardName, count);
+        // 再取得で復活しないよう変換済みとして記録。
+        //   dupKey は日時・金額が変わると外れるため、sourceId でも記録する。
+        //   （例: Amazonは発送メールの受信日時が日付になるので、再同期で時刻がズレうる）
+        s.convertedPaymentKeys.add(paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source));
+        if (p.sourceId.isNotEmpty) s.convertedSourceIds.add(p.sourceId);
+        _addInstallment(s,
+            name: '${p.cardName} (${dayKey(p.paymentDate)})',
+            totalAmount: p.amount,
+            count: count,
+            cardName: p.cardName,
+            interestRate: rate,
+            start: p.paymentDate);
+        s.payments.removeAt(idx);
+      });
+
+  // ───── 定期支払い ─────
+
+  @override
+  void addSubscription({
+    required String title,
+    required int amount,
+    required int payDay,
+    String method = '',
+    DateTime? startMonth,
+  }) =>
+      _store.transact('定期支払いを追加', (tx) {
+        tx.data.subscriptions.add(Subscription(
+            id: _newId(), title: title, amount: amount, payDay: payDay, method: method, startMonth: startMonth));
+      });
+
+  @override
+  void editSubscription(String id, {required String method, required DateTime? startMonth}) =>
+      _store.transact('定期支払いを変更', (tx) {
+        final subs = tx.data.subscriptions;
+        final i = subs.indexWhere((e) => e.id == id);
+        if (i < 0) return tx.unchanged();
+        subs[i].method = method;
+        subs[i].startMonth = startMonth == null ? null : DateTime(startMonth.year, startMonth.month);
+      });
+
+  @override
+  void setSubscriptionMethod(String id, String method) => _store.transact('定期支払いの支払い方法', (tx) {
+        final subs = tx.data.subscriptions;
+        final i = subs.indexWhere((e) => e.id == id);
+        if (i < 0) return tx.unchanged();
+        subs[i].method = method;
+      });
+
+  @override
+  void removeSubscription(String id) =>
+      _store.transact('定期支払いを削除', (tx) => tx.data.subscriptions.removeWhere((e) => e.id == id));
+
+  // ───── ローン ─────
+
+  @override
+  void addLoan({
+    required String name,
+    required int principal,
+    required int totalCount,
+    required DateTime startMonth,
+    double interestRate = 0,
+    int payDay = 27,
+    String method = '',
+    int monthlyOverride = 0,
+    int firstPaymentAmount = 0,
+  }) =>
+      _store.transact('ローンを追加', (tx) {
+        final s = tx.data;
+        s.loans.add(Loan(
+          id: _newId(),
+          name: name.trim(),
+          principal: principal,
+          totalCount: totalCount < 1 ? 1 : totalCount,
+          startMonth: DateTime(startMonth.year, startMonth.month),
+          interestRate: interestRate,
+          payDay: payDay.clamp(1, 31),
+          method: method,
+          monthlyOverride: monthlyOverride,
+          firstPaymentAmount: firstPaymentAmount,
+        ));
+        _repairLoanBillingLinks(s);
+      });
+
+  @override
+  void updateLoan(Loan loan) => _store.transact('ローンを変更', (tx) => _repairLoanBillingLinks(tx.data));
+
+  // 💡 銀行確定の行とローンの紐づけを照合し直す（中身は lib/domain/household/repair.dart。起動時・取り込み時と同じ）
+  static void _repairLoanBillingLinks(HouseholdState s) =>
+      repair.repairLoanBillingLinks(s.payments, s.loans, billing: BillingRules(s.view()));
+
+  @override
+  void removeLoan(String id) => _store.transact('ローンを削除', (tx) => tx.data.loans.removeWhere((l) => l.id == id));
+
+  @override
+  void linkBankBillingToLoan(String name, String loanId) => _store.transact('請求元をローンに紐づけ', (tx) {
+        final s = tx.data;
+        final loan = s.loans.firstWhere((l) => l.id == loanId);
+        if (!loan.isFromAccount && !loan.isDownPaymentFromAccount) return tx.unchanged();
+        // 💡 別名をまとめ先に寄せてから、表記の揺れを落としたキーで比べる
+        final rules = BillingRules(s.view());
+        String keyOf(String n) => BillingRules.billingNameKey(rules.resolveCardName(n));
+        final key = keyOf(name);
+        for (final l in s.loans) {
+          l.bankBillingNames.removeWhere((n) => keyOf(n) == key);
+        }
+        loan.bankBillingNames.add(name);
+      });
+
+  @override
+  void unlinkBankBillingFromLoan(String loanId, String name) => _store.transact('請求元の紐づけを外す', (tx) {
+        final loan = tx.data.loans.firstWhere((l) => l.id == loanId);
+        loan.bankBillingNames.remove(name);
+        // 💡 外したものを次の起動・取り込みで自動的に戻さない。
+        loan.autoLinkBankBills = false;
+      });
+
+  // ───── 予定支出 ─────
+  // 💡 ローンの月々や定期支払いと違い、決まった日に一度だけ出ていく。
+  //   引き落としの「n月＝n-1月の利用ぶん」の月ズレは当てはまらないので、その日付の月にそのまま引く。
+
+  @override
+  void addPlannedExpense({required String title, required int amount, required DateTime date, bool monthly = false}) =>
+      _store.transact('予定支出を追加', (tx) {
+        tx.data.plannedExpenses
+            .add(PlannedExpense(id: _newId(), title: title.trim(), amount: amount, date: date, monthly: monthly));
+      });
+
+  @override
+  void removePlannedExpense(String id) => _store.transact('予定支出を削除', (tx) {
+        tx.data.plannedExpenses.removeWhere((e) => e.id == id);
+        tx.data.paidPlannedExpenseKeys.removeWhere((k) => k.startsWith('$id|'));
+      });
+
+  @override
+  void updatePlannedExpense(String id,
+          {required String title, required int amount, required DateTime date, required bool monthly}) =>
+      _store.transact('予定支出を変更', (tx) {
+        tx.data.plannedExpenses.firstWhere((e) => e.id == id)
+          ..title = title.trim()
+          ..amount = amount
+          ..date = date
+          ..monthly = monthly;
+      });
+
+  // 支払い済みにする（残高からは既に引かれているので、予想では二重に引かない）
+  // 💡 予定日より前に払ったとき用。予定日を過ぎていれば、残高を書き直した時点で
+  //   二重計上ゲートが外すので、ここを使わなくても二重にはならない。
+  @override
+  void markPlannedExpensePaid(String id, DateTime date) =>
+      _store.transact('予定支出を払い済みに', (tx) => tx.data.paidPlannedExpenseKeys.add(plannedExpenseKey(id, date)));
+}
