@@ -19,7 +19,7 @@
 | 1 設計・状態管理の選定・移行計画 | **済み**（GPT レビュー第 1 回を反映） | `docs/architecture-plan.md`・`design-system.md`・`testing-strategy.md`・`review-handoff.md` |
 | 2 テストと CI | **済み**（2026-12-18） | 時計の固定・画面の今日・PR の CI・依存の向きと自動検査 |
 | 3 メールから予定の削除 | **済み**（2026-12-18） | データは残し、読み書き・書き出しの対象外（Q5） |
-| 4 データ・Domain・保存・同期の整理 | 進行中（4-1〜4-5・4-6a・4-6b 済み） | 下の「Phase 4 の進め方」 |
+| 4 データ・Domain・保存・同期の整理 | 進行中（4-1〜4-5・4-6a〜4-6c 済み） | 下の「Phase 4 の進め方」 |
 | 5 全機能の MVVM 化 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 6 自動更新・同期 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 7 新機能 | 未着手 | |
@@ -109,7 +109,7 @@
 | 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする。下の 4-6a〜4-6f に分けて進める | 進行中 |
 | 4-6a | 家計データの正本を Store へ: 全項目を `HouseholdState`（domain）に、保存・読込・書き出し・取り込みの形を `HouseholdCodec` に。Store が正本・`revision`・`transact` を持つ。AppState の項目は同じ名前の転送にする | **済み** |
 | 4-6b | Repository の枠（抽象・実装・結線・依存の検査）と、シフト・勤務先・予定・やること | **済み** |
-| 4-6c | カード・明細（ゴミ箱・墓石・メモ・Amazon の付け替え・別名・請求の月・引落日・締め日・アイコン・金利） | 未着手 |
+| 4-6c | カード・明細（ゴミ箱・墓石・メモ・Amazon の付け替え・別名・請求の月・引落日・締め日・アイコン・金利） | **済み** |
 | 4-6d | 分割・定期・ローン・予定支出 | 未着手 |
 | 4-6e | 残高・入出金・確認待ち（`applyDraw`・`skipDraw` の二重に引かない判定）・給料・予定入金・PayPay・予算・目標 | 未着手 |
 | 4-6f | Gmail の作り直し（`reconcilePayments`）の照合を `domain/gmail` へ、反映をカードの Repository へ。シフトの CSV 取り込み | 未着手 |
@@ -328,6 +328,29 @@
   - 検証: `flutter test` 797 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・差分テスト一致・解析の警告 0（info 84 のまま）・
     Web ビルド成功（`main.dart.js` 6,262,778 バイト）
 
+- **4-6c カード・明細**
+  - 抽象 `lib/domain/repositories/card_repository.dart`（`CardRepository`）・実装 `lib/data/repositories/card_repository_local.dart`。
+    明細の追加・支払い済み・ゴミ箱（削除・戻す・完全に消す・空にする）・メモ・Amazon の付け替え・請求の月・カード名の変更/まとめ・
+    引落日・締め日・カードを外す・画像・分割の金利の 15 個。AppState の同じ名前のメソッドは 1 行で呼ぶだけ
+  - domain に移したもの（`lib/domain/household/keys.dart`）: Amazon 明細の頭 `amazonSourcePrefix`・`isAmazonSourceId`、
+    「同じカード・同じ日・同じ額の本物の明細があるか」の `hasRealChargeLike`（付け替えと Gmail の作り直しの両方が使う。
+    AppState の `_hasRealChargeLike` はこれを呼ぶ。作り直しは 4-6f で移す）
+  - Store に `transactAndSave`（保存の完了まで待つ取引）を足した。画像の設定は保存に失敗したら前の画像に戻して false を返す
+    （以前と同じ）ので、保存の結果が要る。取り込み中の断りは呼んだ時点で投げる（`transact` と同じ）
+  - 保存するかどうかは以前と同じ（無い ID の削除・戻す・メモ・付け替え、同じ名前への変更は保存しない。他は保存する）
+  - 変えたこと（2 つ）:
+    - カード名の変更/まとめは 2 回保存していた（`saveData` と、中身が同じ `_saveCardPaymentDays`）。1 回にした。
+      保存する中身は同じで、変更時刻の発行が 1 回減るだけ。`_saveCardPaymentDays` は使う所が無くなったので消した
+    - 画像の保存に失敗して戻すとき、取り込みが始まっていたら戻さない（取り込みが中身を置き換えるので戻す意味が無い。
+      以前は鍵を確かめずにメモリを書き換えていた）
+  - テスト `test/data/card_repository_test.dart`（9）: ID とメモの空白・ゴミ箱と墓石（完全に消しても墓石は残る）・無い ID は
+    保存しない・メール由来のメモを sourceId で覚える/忘れる・Amazon の付け替えと記録のみへの戻し・請求の月・締め日の範囲と
+    カードを外しても明細は残る・画像の保存の成功/失敗（失敗したら前の画像に戻る）・取り込み中は 15 の変更すべてを断って何も変えない。
+    カード名の変更の行き先は既存の `test/card_alias_test.dart` が全部固定している（AppState 経由で通る）
+  - AppState 3,033 → 2,817 行
+  - 検証: `flutter test` 806 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・差分テスト一致・解析の警告 0（info 84 のまま）・
+    Web ビルド成功（`main.dart.js` 6,266,042 バイト）
+
 ## 次の作業
-1. Phase 4-6c（カード・明細）から順に進める（上の表）
+1. Phase 4-6d（分割・定期・ローン・予定支出）から順に進める（上の表）
 2. Phase 5 → GPT の中間レビューで止まる

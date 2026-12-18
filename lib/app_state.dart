@@ -23,9 +23,11 @@ import 'domain/pending/pending.dart';
 import 'domain/rules/billing_rules.dart';
 import 'domain/household/repair.dart' as repair;
 import 'data/repositories/calendar_item_repository_local.dart';
+import 'data/repositories/card_repository_local.dart';
 import 'data/repositories/shift_repository_local.dart';
 import 'data/stores/household_store.dart';
 import 'domain/repositories/calendar_item_repository.dart';
+import 'domain/repositories/card_repository.dart';
 import 'domain/repositories/shift_repository.dart';
 // 💡 データ型と計算の結果の型は lib/domain/ にある。今までどおり app_state.dart だけを import すれば使えるよう再 export する。
 export 'domain/models/calendar_items.dart';
@@ -341,12 +343,7 @@ class AppState extends ChangeNotifier {
   set balanceEnteredAt(DateTime? v) => _h.balanceEnteredAt = v;
   Map<String, double> get cardInterestRates => _h.cardInterestRates;
   double interestRateOf(String card) => cardInterestRates[card] ?? 15.0;
-  void setInterestRate(String card, double rate) {
-    _ensureEditable();
-    cardInterestRates[card] = rate;
-    saveData();
-    notifyListeners();
-  }
+  void setInterestRate(String card, double rate) => _cardRepo.setInterestRate(card, rate);
 
   // 初回の全期間取得が済んだか（2回目以降は先月+今月だけ取得）
   bool get gmailFirstSyncDone => _h.gmailFirstSyncDone;
@@ -402,6 +399,7 @@ class AppState extends ChangeNotifier {
   //   ⚠️ カレンダーへの書き出しなどの外部への副作用は AppState に残した（Repository の戻り値で何をするか決める）
   late final ShiftRepository _shiftRepo = ShiftRepositoryLocal(_store);
   late final CalendarItemRepository _calendarItemRepo = CalendarItemRepositoryLocal(_store);
+  late final CardRepository _cardRepo = CardRepositoryLocal(_store, _id);
   // 💡 家計データの正本（Store が持つ。Phase 4-6a）。上の同じ名前の項目はここを指す
   HouseholdState get _h => _store.state;
 
@@ -859,18 +857,8 @@ class AppState extends ChangeNotifier {
     required DateTime date,
     PaymentSource source = PaymentSource.manual,
     String note = '', // 利用先（例: Amazonで購入）
-  }) {
-    _ensureEditable();
-    payments.add(Payment(
-        id: _id(),
-        cardName: cardName,
-        amount: amount,
-        paymentDate: date,
-        source: source,
-        note: note.trim()));
-    saveData();
-    notifyListeners();
-  }
+  }) =>
+      _cardRepo.addPayment(cardName: cardName, amount: amount, date: date, source: source, note: note);
 
   // 💡 メール由来の明細に書いたメモは、次の取り込みで自動データが作り直されると
   //   消えてしまう。sourceId をキーに別で覚えておき、reconcile 後に貼り直す。
@@ -917,17 +905,7 @@ class AppState extends ChangeNotifier {
   Map<String, String> get bankBillMonths => _h.bankBillMonths; // 明細のキー → 'yyyy-MM'（利用者が選んだ請求の月）
 
   /// 請求の月を利用者が選ぶ（判定できない銀行確定のため）。null で選択を取り消す。
-  void setBankBillMonth(Payment p, DateTime? billMonth) {
-    _ensureEditable();
-    final key = billRecordKey(p);
-    if (billMonth == null) {
-      bankBillMonths.remove(key);
-    } else {
-      bankBillMonths[key] = DateFormat('yyyy-MM').format(billMonth);
-    }
-    saveData();
-    notifyListeners();
-  }
+  void setBankBillMonth(Payment p, DateTime? billMonth) => _cardRepo.setBankBillMonth(p, billMonth);
 
   // 💡 既存の行も起動時・取り込み時に照合する。銀行の行は消さず正本として残す（中身は lib/domain/household/repair.dart）。
   //   自動紐づけは名前が一致する場合か、表記が既知のジャックスに限定する。
@@ -959,141 +937,27 @@ class AppState extends ChangeNotifier {
   //   「文字列として」散らばっている。1か所でも取りこぼすと、
   //   金額が予想から消えたり、削除した明細が次の取り込みで復活したりする。
   //   （test/card_alias_test.dart で全部の行き先を固定している）
-  void renameOrMergeCard(String from, String to) {
-    _ensureEditable();
-    final target = to.trim();
-    if (from == target || from.trim().isEmpty || target.isEmpty) return;
+  void renameOrMergeCard(String from, String to) => _cardRepo.renameOrMergeCard(from, to);
 
-    // 未登録の名前へ＝名前の変更。引き落とし日と締め日を持って行く。
-    if (!cardPaymentDays.containsKey(target) &&
-        cardPaymentDays.containsKey(from)) {
-      cardPaymentDays[target] = cardPaymentDays[from]!;
-      final closing = cardClosingDays[from];
-      if (closing != null) cardClosingDays[target] = closing;
-    }
 
-    // 次の取り込みで同じ名前が来ても、まとめ先に寄せる
-    cardAliases[from] = target;
-    // 前にまとめた名前が from を指していたら、その行き先も付け替える
-    for (final k in cardAliases.keys.toList()) {
-      if (cardAliases[k] == from) cardAliases[k] = target;
-    }
+  static const String kAmazonSourcePrefix = amazonSourcePrefix;
 
-    for (final p in payments) {
-      if (p.cardName == from) p.cardName = target;
-    }
-    for (final i in installments) {
-      if (i.cardName == from) i.cardName = target;
-    }
-    for (final s in subscriptions) {
-      if (s.method == from) s.method = target;
-    }
-    // ローンは「カード払い」のときだけカード名を持つ（'' は口座払い）
-    for (final l in loans) {
-      if (l.method == from) l.method = target;
-      if (l.downPaymentMethod == from) l.downPaymentMethod = target;
-    }
-    // Amazon明細の付け替え先
-    for (final k in amazonCardOverrides.keys.toList()) {
-      if (amazonCardOverrides[k] == from) amazonCardOverrides[k] = target;
-    }
-    // 予算はラベル（＝カード名）がキー。両方にあれば足す
-    final budget = budgets.remove(from);
-    if (budget != null) budgets[target] = (budgets[target] ?? 0) + budget;
-    // 分割の金利（まとめ先に設定があればそちらを優先）
-    final rate = cardInterestRates.remove(from);
-    if (rate != null) cardInterestRates.putIfAbsent(target, () => rate);
-    // ⚠️ 重複防止キーはカード名を含む（_dupKey）。張り替えないと、
-    //   削除した明細が復活し、分割へ移した明細がカードに戻る。
-    _renameInDupKeys(deletedDupKeys, from, target);
-    _renameInDupKeys(convertedPaymentKeys, from, target);
-
-    // 自分の画像: まとめ先に画像が無ければ持って行く（まとめ先の画像があればそれを使う）
-    final icon = cardIcons.remove(from);
-    if (icon != null) cardIcons.putIfAbsent(target, () => icon);
-
-    // 設定側にも残っていたら消す（まとめ先へ寄せる）
-    cardPaymentDays.remove(from);
-    cardClosingDays.remove(from);
-    saveData();
-    _saveCardPaymentDays();
-    notifyListeners();
-  }
-
-  void _renameInDupKeys(Set<String> keys, String from, String to) {
-    final moved = <String>[];
-    keys.removeWhere((k) {
-      if (!k.startsWith('$from|')) return false;
-      moved.add('$to|${k.substring(from.length + 1)}');
-      return true;
-    });
-    keys.addAll(moved);
-  }
-
-  static const String kAmazonSourcePrefix = 'amazon#';
-
-  bool isAmazonPayment(Payment p) => p.sourceId.startsWith(kAmazonSourcePrefix);
+  bool isAmazonPayment(Payment p) => isAmazonSourceId(p.sourceId);
 
   // sourceId → 付け替え先のカード名
   Map<String, String> get amazonCardOverrides => _h.amazonCardOverrides;
 
   // 💡 同じカード・同じ日・同じ金額の「本物の明細」が既にあるか。
   //   あるならカード会社の通知が来たということなので、手の付け替えは不要になる。
-  bool _hasRealChargeLike(String card, DateTime date, int amount,
-      {String? exceptId}) {
-    final day = _formatDate(date);
-    return payments.any((p) =>
-        p.id != exceptId &&
-        !isAmazonPayment(p) &&
-        p.cardName == card &&
-        p.amount == amount &&
-        _formatDate(p.paymentDate) == day);
-  }
+  bool _hasRealChargeLike(String card, DateTime date, int amount, {String? exceptId}) =>
+      hasRealChargeLike(payments, card, date, amount, exceptId: exceptId);
 
   // 💡 Amazonの明細を「実際に使ったカード」へ付け替える。
   //   すでに同じ日・同じ金額の明細がそのカードにあるなら、二重になるので付け替えない。
   //   戻り値: 付け替えたら true、重複していて見送ったら false。
-  bool moveAmazonPaymentTo(String paymentId, String cardName) {
-    _ensureEditable();
-    final i = payments.indexWhere((e) => e.id == paymentId);
-    if (i < 0) return false;
-    final p = payments[i];
-    if (!isAmazonPayment(p)) return false;
+  bool moveAmazonPaymentTo(String paymentId, String cardName) => _cardRepo.moveAmazonPaymentTo(paymentId, cardName);
 
-    if (_hasRealChargeLike(cardName, p.paymentDate, p.amount, exceptId: p.id)) {
-      // カード会社の通知で既に計上済み。付け替えを取り消して情報のみに戻す。
-      amazonCardOverrides.remove(p.sourceId);
-      p.cardName = 'Amazonマスター';
-      p.infoOnly = true;
-      saveData();
-      notifyListeners();
-      return false;
-    }
-
-    amazonCardOverrides[p.sourceId] = cardName;
-    p.cardName = cardName;
-    p.infoOnly = false;
-    saveData();
-    notifyListeners();
-    return true;
-  }
-
-  void setPaymentNote(String paymentId, String note) {
-    _ensureEditable();
-    final i = payments.indexWhere((p) => p.id == paymentId);
-    if (i < 0) return;
-    final p = payments[i];
-    p.note = note.trim();
-    if (p.sourceId.isNotEmpty) {
-      if (p.note.isEmpty) {
-        paymentNotes.remove(p.sourceId);
-      } else {
-        paymentNotes[p.sourceId] = p.note;
-      }
-    }
-    saveData();
-    notifyListeners();
-  }
+  void setPaymentNote(String paymentId, String note) => _cardRepo.setPaymentNote(paymentId, note);
 
   // 同じカード名・金額・日付の支払いが既にあるか
   bool hasPayment(String cardName, int amount, DateTime date) {
@@ -1269,56 +1133,19 @@ class AppState extends ChangeNotifier {
     return (added: added, removed: removed);
   }
 
-  void togglePaid(String id) {
-    _ensureEditable();
-    final p = payments.firstWhere((e) => e.id == id);
-    p.paid = !p.paid;
-    saveData();
-    notifyListeners();
-  }
+  void togglePaid(String id) => _cardRepo.togglePaid(id);
 
   // 削除＝ゴミ箱へ退避＋墓石を記録（更新で復活しない）。
-  void removePayment(String id) {
-    _ensureEditable();
-    final idx = payments.indexWhere((e) => e.id == id);
-    if (idx < 0) return;
-    final p = payments[idx];
-    trashedPayments.insert(0, p); // 新しい削除を先頭に
-    if (p.sourceId.isNotEmpty) deletedSourceIds.add(p.sourceId);
-    deletedDupKeys.add(_dupKey(p.cardName, p.amount, p.paymentDate, p.source));
-    payments.removeAt(idx);
-    saveData();
-    notifyListeners();
-  }
+  void removePayment(String id) => _cardRepo.removePayment(id);
 
   // ゴミ箱から復元（墓石も解除し、再び更新対象に戻す）。
-  void restorePayment(String id) {
-    _ensureEditable();
-    final idx = trashedPayments.indexWhere((e) => e.id == id);
-    if (idx < 0) return;
-    final p = trashedPayments.removeAt(idx);
-    deletedSourceIds.remove(p.sourceId);
-    deletedDupKeys.remove(_dupKey(p.cardName, p.amount, p.paymentDate, p.source));
-    payments.add(p);
-    saveData();
-    notifyListeners();
-  }
+  void restorePayment(String id) => _cardRepo.restorePayment(id);
 
   // ゴミ箱から完全削除（墓石は残す＝更新でも復活させない）。
-  void deleteFromTrash(String id) {
-    _ensureEditable();
-    trashedPayments.removeWhere((e) => e.id == id);
-    saveData();
-    notifyListeners();
-  }
+  void deleteFromTrash(String id) => _cardRepo.deleteFromTrash(id);
 
   // ゴミ箱を空にする（墓石は残す）。
-  void emptyTrash() {
-    _ensureEditable();
-    trashedPayments.clear();
-    saveData();
-    notifyListeners();
-  }
+  void emptyTrash() => _cardRepo.emptyTrash();
 
   // ───── 分割払い ─────
   void addInstallment({
@@ -2358,31 +2185,18 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setCardPaymentDay(String cardName, int day) {
-    _ensureEditable();
-    cardPaymentDays[cardName] = day;
-    _saveCardPaymentDays();
-    notifyListeners();
-  }
+  void setCardPaymentDay(String cardName, int day) => _cardRepo.setCardPaymentDay(cardName, day);
 
-  // 💡 カード設定の保存も、ふつうの保存（saveData）の列を通す。
+  // 💡 カード設定の保存も、ふつうの保存の列（Store の取引）を通す。
   // ⚠️ 以前はここだけ SharedPreferences に直接書いていたため、ふつうの保存の途中で設定を変えると、
   //   後から書かれた古い値で上書きされ、再起動すると変更前の引落日に戻っていた（GPT 実装レビュー P1）。
-  //   保存の入口は saveData 1 つにする（一時保存・直列化・失敗の扱いがそろう）。
-  Future<void> _saveCardPaymentDays() => saveData();
 
   // カード選択の「その他」（cardChoices の最後に必ず付く）
   static const String kOtherCard = BillingRules.kOtherCard;
 
   // 💡 カードを設定から外す。明細は消さない（過去の記録は残す）。
   //   cardChoices は明細に出てくるカード名も拾うので、過去データの表示は壊れない。
-  void removeCard(String cardName) {
-    _ensureEditable();
-    cardPaymentDays.remove(cardName);
-    cardClosingDays.remove(cardName);
-    _saveCardPaymentDays();
-    notifyListeners();
-  }
+  void removeCard(String cardName) => _cardRepo.removeCard(cardName);
 
   /// カードのアイコン（自分の画像）。null なら既定のマーク。
   String? cardIconOf(String cardName) => cardIcons[cardName];
@@ -2390,39 +2204,9 @@ class AppState extends ChangeNotifier {
   /// 自分の画像を設定する（[pngBase64] が null なら既定のマークに戻す）。保存まで成功したら true。
   /// ⚠️ 保存に失敗したら（容量不足など）、メモリを前のアイコンに戻して false を返す。
   ///   保存は「全部そろったときだけ有効」なので、端末の家計データ・元のアイコンは壊れない。
-  Future<bool> setCardIcon(String cardName, String? pngBase64) async {
-    _ensureEditable();
-    final before = cardIcons[cardName];
-    if (pngBase64 == null || pngBase64.isEmpty) {
-      cardIcons.remove(cardName);
-    } else {
-      cardIcons[cardName] = pngBase64;
-    }
-    notifyListeners();
-    try {
-      await saveData();
-      return true;
-    } catch (_) {
-      if (before == null) {
-        cardIcons.remove(cardName);
-      } else {
-        cardIcons[cardName] = before;
-      }
-      notifyListeners();
-      // 💡 戻した状態で保存し直す（これも失敗したら storageIssue のまま。前の整った保存は残っている）
-      try {
-        await saveData();
-      } catch (_) {}
-      return false;
-    }
-  }
+  Future<bool> setCardIcon(String cardName, String? pngBase64) => _cardRepo.setCardIcon(cardName, pngBase64);
 
-  void setCardClosingDay(String cardName, int day) {
-    _ensureEditable();
-    cardClosingDays[cardName] = day.clamp(1, 31);
-    _saveCardPaymentDays();
-    notifyListeners();
-  }
+  void setCardClosingDay(String cardName, int day) => _cardRepo.setCardClosingDay(cardName, day);
 
   // ════════════════ バックアップ（エクスポート/インポート）════════════════
   // 全データを1つのJSON文字列に書き出す（機種変・バックアップ用）。

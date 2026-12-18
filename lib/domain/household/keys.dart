@@ -26,3 +26,19 @@ String paymentDupKey(String card, int amount, DateTime date, PaymentSource sourc
 
 // 💡 「年-月」（0 埋めなし）。要確認の判定（カード×請求の月）にだけ使う。
 String ymNoPad(DateTime d) => '${d.year}-${d.month}';
+
+// 💡 Amazon の注文・発送メールから作った明細の sourceId の頭（支払いカードが書いていないので、付け替えられる）
+const String amazonSourcePrefix = 'amazon#';
+bool isAmazonSourceId(String sourceId) => sourceId.startsWith(amazonSourcePrefix);
+
+// 💡 同じカード・同じ日・同じ金額の「本物の明細」（Amazon 由来でない）が既にあるか。
+//   あるならカード会社の通知が来たということなので、Amazon 明細の付け替えは二重になる（付け替えない・記録のみにする）。
+bool hasRealChargeLike(Iterable<Payment> payments, String card, DateTime date, int amount, {String? exceptId}) {
+  final day = dayKey(date);
+  return payments.any((p) =>
+      p.id != exceptId &&
+      !isAmazonSourceId(p.sourceId) &&
+      p.cardName == card &&
+      p.amount == amount &&
+      dayKey(p.paymentDate) == day);
+}

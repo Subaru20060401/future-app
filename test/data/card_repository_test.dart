@@ -1,0 +1,159 @@
+// 💡 カードと明細の Repository（Phase 4-6c）を AppState を通さずに試す。
+//   カード名の変更の全部の行き先は test/card_alias_test.dart、Amazon の付け替えは amazon_payment_test.dart、
+//   画像の保存の失敗（再起動を含む）は card_icon_test.dart が AppState を通して確かめている。ここは取引の決まりを見る:
+//   ・取り込み中はどの変更も始める前に断り、何も変えない
+//   ・保存するかどうかは以前と同じ（無い ID の削除・戻す・メモ・付け替えは保存しない）
+//   ・ゴミ箱と墓石（作り直しで復活させない）
+import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/data/repositories/card_repository_local.dart';
+import 'package:my_counter_app/data/stores/household_store.dart';
+import 'package:my_counter_app/domain/household/keys.dart';
+import 'package:my_counter_app/domain/models/models.dart';
+
+import '../support/failing_prefs.dart';
+
+final now = DateTime(2026, 12, 18, 10);
+
+void main() {
+  late CountingPrefsStore prefs;
+  late HouseholdStore store;
+  late CardRepositoryLocal repo;
+  var n = 0;
+  setUp(() async {
+    prefs = await useCountingStore({});
+    store = HouseholdStore(clock: () => now, onChanged: () {});
+    repo = CardRepositoryLocal(store, () => 'id${n++}');
+  });
+
+  Payment mail(String id, String card, int amount, {String sourceId = ''}) => Payment(
+      id: id, cardName: card, amount: amount, paymentDate: DateTime(2026, 12, 3, 12), source: PaymentSource.usage, sourceId: sourceId);
+
+  test('明細を足す: ID を振り、メモの前後の空白を落とす', () {
+    repo.addPayment(cardName: 'A', amount: 1200, date: DateTime(2026, 12, 3), note: '  昼ごはん ');
+    final p = store.state.payments.single;
+    expect(p.id, startsWith('id'));
+    expect(p.note, '昼ごはん');
+    expect(store.revision, 1);
+  });
+
+  test('削除はゴミ箱へ移して墓石を残す。戻すと墓石も外す。完全に消しても墓石は残す', () {
+    final p = mail('p1', 'A', 500, sourceId: 'gmail#1');
+    store.state.payments.add(p);
+    final dup = paymentDupKey('A', 500, p.paymentDate, PaymentSource.usage);
+    repo.removePayment('p1');
+    expect(store.state.payments, isEmpty);
+    expect(store.state.trashedPayments, [same(p)]);
+    expect(store.state.deletedSourceIds, {'gmail#1'});
+    expect(store.state.deletedDupKeys, {dup});
+    repo.restorePayment('p1');
+    expect(store.state.payments, [same(p)]);
+    expect(store.state.deletedSourceIds, isEmpty);
+    expect(store.state.deletedDupKeys, isEmpty);
+    repo.removePayment('p1');
+    repo.deleteFromTrash('p1');
+    expect(store.state.trashedPayments, isEmpty);
+    expect(store.state.deletedSourceIds, {'gmail#1'}, reason: '完全に消しても取り込みで復活させない');
+  });
+
+  test('無い ID の削除・戻す・メモ・付け替えは何もしない（保存もしない）', () {
+    repo.removePayment('nope');
+    repo.restorePayment('nope');
+    repo.setPaymentNote('nope', 'x');
+    expect(repo.moveAmazonPaymentTo('nope', 'B'), isFalse);
+    store.state.payments.add(mail('p1', 'A', 500, sourceId: 'gmail#1'));
+    expect(repo.moveAmazonPaymentTo('p1', 'B'), isFalse, reason: 'Amazon の明細ではない');
+    repo.renameOrMergeCard('A', 'A');
+    repo.renameOrMergeCard('A', '  ');
+    expect(store.revision, 0);
+  });
+
+  test('メール由来の明細のメモは sourceId でも覚え、空にすると忘れる', () {
+    store.state.payments.add(mail('p1', 'A', 500, sourceId: 'gmail#1'));
+    repo.setPaymentNote('p1', ' 本 ');
+    expect(store.state.paymentNotes, {'gmail#1': '本'});
+    repo.setPaymentNote('p1', '');
+    expect(store.state.paymentNotes, isEmpty);
+  });
+
+  test('Amazon の付け替え: そのカードに同じ日・同じ額の本物の明細があれば記録のみに戻す', () {
+    final az = mail('az', 'Amazonマスター', 3000, sourceId: '${amazonSourcePrefix}o1');
+    store.state.payments.add(az);
+    expect(repo.moveAmazonPaymentTo('az', 'B'), isTrue);
+    expect(az.cardName, 'B');
+    expect(store.state.amazonCardOverrides, {'${amazonSourcePrefix}o1': 'B'});
+    store.state.payments.add(mail('real', 'C', 3000));
+    expect(repo.moveAmazonPaymentTo('az', 'C'), isFalse);
+    expect(az.cardName, 'Amazonマスター');
+    expect(az.infoOnly, isTrue);
+    expect(store.state.amazonCardOverrides, isEmpty);
+    expect(store.revision, 2, reason: '見送ったときも記録のみに戻したので保存する');
+  });
+
+  test('請求の月を選ぶ・取り消す（キーは sourceId）', () {
+    final p = mail('b1', 'A', 9000, sourceId: 'bank#1');
+    repo.setBankBillMonth(p, DateTime(2026, 11, 15));
+    expect(store.state.bankBillMonths, {'bank#1': '2026-11'});
+    repo.setBankBillMonth(p, null);
+    expect(store.state.bankBillMonths, isEmpty);
+  });
+
+  test('締め日は 1〜31 に収める。カードを外しても明細は残す', () {
+    store.state.payments.add(mail('p1', 'A', 500));
+    repo.setCardPaymentDay('A', 27);
+    repo.setCardClosingDay('A', 40);
+    expect(store.state.cardClosingDays['A'], 31);
+    repo.setCardClosingDay('A', 0);
+    expect(store.state.cardClosingDays['A'], 1);
+    repo.removeCard('A');
+    expect(store.state.cardPaymentDays, isEmpty);
+    expect(store.state.cardClosingDays, isEmpty);
+    expect(store.state.payments, hasLength(1));
+  });
+
+  test('画像: 保存まで成功したら true。保存に失敗したら前の画像に戻して false', () async {
+    expect(await repo.setCardIcon('A', 'first'), isTrue);
+    prefs.falseOnSet = {'flutter.saved_card_icons'};
+    expect(await repo.setCardIcon('A', 'second'), isFalse);
+    expect(store.state.cardIcons, {'A': 'first'});
+    prefs.falseOnSet = {};
+    expect(await repo.setCardIcon('A', null), isTrue);
+    expect(store.state.cardIcons, isEmpty);
+  });
+
+  test('取り込み中はどの変更も始める前に断る（何も変えない）', () async {
+    final p = mail('p1', 'A', 500, sourceId: 'gmail#1');
+    store.state.payments.add(p);
+    store.state.trashedPayments.add(mail('t1', 'A', 100));
+    store.state.cardPaymentDays['A'] = 27;
+    final before = HouseholdStoreSnapshot.of(store);
+    store.gate.acquire('取り込み');
+    final calls = <String, Object? Function()>{
+      'addPayment': () => repo.addPayment(cardName: 'A', amount: 1, date: now),
+      'togglePaid': () => repo.togglePaid('p1'),
+      'removePayment': () => repo.removePayment('p1'),
+      'restorePayment': () => repo.restorePayment('t1'),
+      'deleteFromTrash': () => repo.deleteFromTrash('t1'),
+      'emptyTrash': () => repo.emptyTrash(),
+      'setPaymentNote': () => repo.setPaymentNote('p1', 'x'),
+      'moveAmazonPaymentTo': () => repo.moveAmazonPaymentTo('p1', 'B'),
+      'setBankBillMonth': () => repo.setBankBillMonth(p, DateTime(2026, 11)),
+      'renameOrMergeCard': () => repo.renameOrMergeCard('A', 'B'),
+      'setCardPaymentDay': () => repo.setCardPaymentDay('A', 1),
+      'setCardClosingDay': () => repo.setCardClosingDay('A', 1),
+      'removeCard': () => repo.removeCard('A'),
+      'setInterestRate': () => repo.setInterestRate('A', 1),
+    };
+    for (final c in calls.entries) {
+      expect(c.value, throwsA(isA<DataLockedException>()), reason: c.key);
+    }
+    // 画像は Future を返すが、断りは呼んだ時点（以前の AppState と同じく Future の失敗として届く）
+    await expectLater(repo.setCardIcon('A', 'x'), throwsA(isA<DataLockedException>()));
+    expect(HouseholdStoreSnapshot.of(store), before);
+    expect(store.revision, 0);
+  });
+}
+
+/// 取り込み中に何も変わっていないことを見るための写し（保存する形で比べる）
+class HouseholdStoreSnapshot {
+  static Map<String, Object> of(HouseholdStore s) => s.persistedValues(includeUpdatedAt: true);
+}

@@ -87,14 +87,24 @@ class HouseholdStore {
   /// [body] の中で state を書き換え、終わったら保存の列に並べて通知する。何も変えなかったら tx.unchanged()。
   /// ⚠️ [body] が例外を投げたら保存も通知もしない（以前の各メソッドと同じ。途中まで変えたものは残る）。
   /// 戻り値は [body] の戻り値。[label] は今は使わない（Undo の記録・診断で使う。Phase 7）
-  T transact<T>(String label, T Function(HouseholdTx tx) body) {
+  T transact<T>(String label, T Function(HouseholdTx tx) body) => _run(label, body).result;
+
+  /// 保存の完了まで待つ取引（保存に失敗したら、その例外で終わる。メモリの変更はそのまま＝戻すかは呼び出し側）。
+  /// ⚠️ 取り込み中の断りは呼んだ時点で投げる（Future の失敗ではない。transact と同じ）
+  Future<T> transactAndSave<T>(String label, T Function(HouseholdTx tx) body) {
+    final r = _run(label, body);
+    final saved = r.saved;
+    return saved == null ? Future.value(r.result) : saved.then((_) => r.result);
+  }
+
+  ({T result, Future<void>? saved}) _run<T>(String label, T Function(HouseholdTx tx) body) {
     gate.ensureEditable();
     final tx = HouseholdTx._(state);
     final result = body(tx);
-    if (tx._unchanged) return result;
-    commit();
+    if (tx._unchanged) return (result: result, saved: null);
+    final saved = commit();
     onChanged();
-    return result;
+    return (result: result, saved: saved);
   }
 
   /// 取り込みの鍵と世代
