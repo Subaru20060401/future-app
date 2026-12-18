@@ -76,6 +76,37 @@ void main() {
               !(to.startsWith('lib/data/repositories/') && to != from));
     });
 
+    // 💡 家計データを変える入口は Store の取引だけ（取り込み中は断る・保存の列・リビジョン・通知を 1 か所で行う。Phase 4-6）。
+    //   ⚠️ Repository が保存を直接呼ぶと、取り込み中の変更を断れない・リビジョンが上がらない（自動同期が動かない）。
+    test('Repository は家計データを Store の取引（transact）でだけ変える', () {
+      final files = dartFiles('lib/data/repositories');
+      expect(files, isNotEmpty);
+      for (final f in files) {
+        final code = codeOf(f);
+        for (final banned in ['.commit(', '.write(', 'saveData(', 'bumpRevision(', 'putDeviceValue(', 'SharedPreferences']) {
+          expect(code.contains(banned), isFalse, reason: '${f.path} が $banned を使っている（transact を通す）');
+        }
+        expect(code.contains('_store.transact('), isTrue, reason: f.path);
+        // 実装は domain の抽象を実装する（§15 A2）
+        expect(RegExp(r'class \w+ implements \w+Repository\b').hasMatch(code), isTrue, reason: f.path);
+      }
+    });
+
+    test('Repository の抽象（lib/domain/repositories）は abstract interface class だけ', () {
+      final files = dartFiles('lib/domain/repositories');
+      expect(files, isNotEmpty);
+      for (final f in files) {
+        final classes = RegExp(r'^(?:abstract |final |base |sealed |interface |mixin )*class \w+', multiLine: true)
+            .allMatches(codeOf(f))
+            .map((m) => m.group(0)!)
+            .toList();
+        expect(classes, isNotEmpty, reason: f.path);
+        for (final c in classes) {
+          expect(c.startsWith('abstract interface class '), isTrue, reason: '${f.path}: $c');
+        }
+      }
+    });
+
     test('lib/data/stores は repositories・ui・AppState を import しない（保存の仕組みだけ。業務の判断は持たない）', () {
       expectImports(
           'lib/data/stores',

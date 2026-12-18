@@ -48,6 +48,9 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
     家計データの正本は Store の `HouseholdState`（`lib/domain/household/household_state.dart`。AppState の同じ名前の項目はここを指す）。
     保存キー・読込・書き出しの形は `HouseholdCodec`（`household_codec.dart`）。家計データを変える入口は Store の `transact`
     （取り込み中は断る・保存の列・`revision` を上げる）と AppState の `saveData`
+  - 家計データを変える窓口は Repository（抽象＝`lib/domain/repositories`、実装＝`lib/data/repositories`。Phase 4-6 で移している途中）。
+    Repository は Store の `transact` だけで変える（`commit`・`saveData` を直接呼ばない。`architecture_test` で検査）。
+    カレンダーへの書き出しなど外部への副作用は Repository でしない（戻り値を見て AppState が行う）
 - 「今日」は `AppState.clockNow()`。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
 - カードのアイコンは `lib/ui/card_icon.dart` の `CardIcon` 1 つ（自分の画像 `cardIcons`＝`saved_card_icons`、無ければ既定のマーク）。
   画像は端末で 96×96 の PNG に縮小して保存（`card_icon_image.dart`）。⚠️ 公式ロゴは同梱しない（配布できる条件の素材が無い）

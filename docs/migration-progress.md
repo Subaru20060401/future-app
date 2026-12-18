@@ -19,7 +19,7 @@
 | 1 設計・状態管理の選定・移行計画 | **済み**（GPT レビュー第 1 回を反映） | `docs/architecture-plan.md`・`design-system.md`・`testing-strategy.md`・`review-handoff.md` |
 | 2 テストと CI | **済み**（2026-12-18） | 時計の固定・画面の今日・PR の CI・依存の向きと自動検査 |
 | 3 メールから予定の削除 | **済み**（2026-12-18） | データは残し、読み書き・書き出しの対象外（Q5） |
-| 4 データ・Domain・保存・同期の整理 | 進行中（4-1〜4-5・4-6a 済み） | 下の「Phase 4 の進め方」 |
+| 4 データ・Domain・保存・同期の整理 | 進行中（4-1〜4-5・4-6a・4-6b 済み） | 下の「Phase 4 の進め方」 |
 | 5 全機能の MVVM 化 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 6 自動更新・同期 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 7 新機能 | 未着手 | |
@@ -108,7 +108,7 @@
 | 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | **済み** |
 | 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする。下の 4-6a〜4-6f に分けて進める | 進行中 |
 | 4-6a | 家計データの正本を Store へ: 全項目を `HouseholdState`（domain）に、保存・読込・書き出し・取り込みの形を `HouseholdCodec` に。Store が正本・`revision`・`transact` を持つ。AppState の項目は同じ名前の転送にする | **済み** |
-| 4-6b | Repository の枠（抽象・実装・結線・依存の検査）と、シフト・勤務先・予定・やること | 未着手 |
+| 4-6b | Repository の枠（抽象・実装・結線・依存の検査）と、シフト・勤務先・予定・やること | **済み** |
 | 4-6c | カード・明細（ゴミ箱・墓石・メモ・Amazon の付け替え・別名・請求の月・引落日・締め日・アイコン・金利） | 未着手 |
 | 4-6d | 分割・定期・ローン・予定支出 | 未着手 |
 | 4-6e | 残高・入出金・確認待ち（`applyDraw`・`skipDraw` の二重に引かない判定）・給料・予定入金・PayPay・予算・目標 | 未着手 |
@@ -303,6 +303,31 @@
   - 検証: `flutter test` 784 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・差分テスト一致・解析の警告 0（info 84 のまま）・
     Web ビルド成功（`main.dart.js` 6,259,320 バイト）
 
+- **4-6b Repository の枠と、シフト・勤務先・予定・やること**
+  - 抽象: `lib/domain/repositories/shift_repository.dart`（`ShiftRepository`）・`calendar_item_repository.dart`（`CalendarItemRepository`）。
+    実装: `lib/data/repositories/shift_repository_local.dart`・`calendar_item_repository_local.dart`（公式の例の名前の付け方 `XxxRepositoryLocal`）。
+    今の結線は AppState（`late final` で Store を渡す）。Phase 5 で `lib/app/providers.dart` へ
+  - 本文は AppState の同じ名前のメソッドから移した。家計データは `transact` の中でだけ変える（取り込み中は始める前に断る）
+  - **外部への副作用（カレンダーへの書き出し・給料日の予定の作り直し）は AppState に残した**。Repository は「消したシフト・予定」
+    「消した給料日の予定の記録」を返し、AppState がそれを見てカレンダーの予定を消す（Repository は外部を知らない）。
+    勤務先を消すときの給料日の予定の記録（`specialCalendarIds`・`Sigs`）の片付けは、家計データなので同じ取引の中で行う
+  - 保存するかどうかは以前と同じにした（何も無い日のシフト・予定を消しても保存する／位置の無い変更・同じ ID の無い勤務先の変更・
+    取り消すものが無い取り消しは保存しない）。画面が先に 1 件の中身を書き換えてから保存を頼む使い方を壊さないため
+  - 変えたこと（2 つ。どちらも取り込み中・空の操作でだけ違う）:
+    - ⚠️ 画像から読み取ったシフトのまとめての登録（`addShiftsBatch`）に、取り込み中の断りが無かった。取り込み中に呼ばれると、
+      保存の安全網でシフトは巻き戻るのに、カレンダーには予定を書いていた。今は始める前に断る（画面は取り込み中は覆われているので、
+      ふつうは起きない）
+    - 繰り返し入力（`addShiftsBulk`）で 1 日も当てはまらなかったときは保存しない（以前は何も変わらないのに保存して変更時刻が進み、
+      ドライブへの保存が起きていた）
+  - 検査（`architecture_test`）: Repository は `transact` だけで変える（`commit`・`write`・`saveData`・`bumpRevision`・端末の保存を
+    使わない）・domain の抽象を実装する・抽象は `abstract interface class` だけ。壊して確かめた（`toggleTodo` を `commit` で保存 → 失敗）
+  - テスト `test/data/shift_repository_test.dart`（11）: 日付のキー・保存とリビジョン・まとめての追加（空は何もしない）・取り消しは
+    そのシフト自体で探す・何も無い日を消しても保存する・変更で ID を引き継ぐ・勤務先を消すと紐づくものだけ消す（`wp-1` と `wp-10` を
+    取り違えない）・予定の日の移動・取り込み中は 14 の変更すべてを断って何も変えない
+  - AppState 3,125 → 3,033 行
+  - 検証: `flutter test` 797 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・差分テスト一致・解析の警告 0（info 84 のまま）・
+    Web ビルド成功（`main.dart.js` 6,262,778 バイト）
+
 ## 次の作業
-1. Phase 4-6b（Repository の枠と、シフト・勤務先・予定・やること）から順に進める（上の表）
+1. Phase 4-6c（カード・明細）から順に進める（上の表）
 2. Phase 5 → GPT の中間レビューで止まる

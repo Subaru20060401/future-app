@@ -22,7 +22,11 @@ import 'domain/pending/draw_ids.dart';
 import 'domain/pending/pending.dart';
 import 'domain/rules/billing_rules.dart';
 import 'domain/household/repair.dart' as repair;
+import 'data/repositories/calendar_item_repository_local.dart';
+import 'data/repositories/shift_repository_local.dart';
 import 'data/stores/household_store.dart';
+import 'domain/repositories/calendar_item_repository.dart';
+import 'domain/repositories/shift_repository.dart';
 // 💡 データ型と計算の結果の型は lib/domain/ にある。今までどおり app_state.dart だけを import すれば使えるよう再 export する。
 export 'domain/models/calendar_items.dart';
 export 'domain/models/money.dart';
@@ -394,6 +398,10 @@ class AppState extends ChangeNotifier {
   //   保存する値・読み方・書き出しの形は HouseholdCodec（lib/domain/household/household_codec.dart）。
   late final HouseholdStore _store = HouseholdStore(clock: _clock, onChanged: notifyListeners)
     ..afterCommitSucceeded = _maybeAutoBackup;
+  // 💡 家計データを変える窓口（Phase 4-6。Store の取引を使う）。画面は今は AppState の同じ名前のメソッドを呼ぶ。
+  //   ⚠️ カレンダーへの書き出しなどの外部への副作用は AppState に残した（Repository の戻り値で何をするか決める）
+  late final ShiftRepository _shiftRepo = ShiftRepositoryLocal(_store);
+  late final CalendarItemRepository _calendarItemRepo = CalendarItemRepositoryLocal(_store);
   // 💡 家計データの正本（Store が持つ。Phase 4-6a）。上の同じ名前の項目はここを指す
   HouseholdState get _h => _store.state;
 
@@ -546,19 +554,6 @@ class AppState extends ChangeNotifier {
         return true;
       });
 
-  // 💡 勤務先を消したら、まだ来ていない給料日のイベントも消す（通知が残らないように）
-  void _removePaydayEventsOf(String workplaceId, DateTime today) {
-    final prefix = 'payday_${workplaceId}_';
-    for (final key in specialCalendarIds.keys.where((k) => k.startsWith(prefix)).toList()) {
-      final placed = _sigDate(specialCalendarSigs[key]);
-      if (calendarAutoSync && (placed == null || !placed.isBefore(today))) {
-        calendarSync?.deleteEvent(specialCalendarIds[key]!);
-      }
-      specialCalendarIds.remove(key);
-      specialCalendarSigs.remove(key);
-    }
-  }
-
   // ───── シフト前の通知 ─────
   ShiftReminder shiftReminder = ShiftReminder.calendarDefault;
 
@@ -684,31 +679,22 @@ class AppState extends ChangeNotifier {
 
   // ───── シフト ─────
   void addShift(DateTime date, ShiftData shift) {
-    _ensureEditable();
-    shifts.putIfAbsent(_formatDate(date), () => []).add(shift);
-    saveData();
-    notifyListeners();
+    _shiftRepo.addShift(date, shift);
     if (calendarAutoSync) calendarSync?.upsertShift(date, shift);
   }
 
   // 💡 画像から読み取ったシフトをまとめて登録する（確認画面で選んだものだけ）。
   //   給与は勤務先の設定でスナップショットする（AIには計算させない）。
   //   保存と画面の更新は最後に1回。戻り値は「元に戻す」に使う。
+  //   ⚠️ 取り込み中は断る（以前は断る確認が無く、保存の安全網で巻き戻されたシフトの予定までカレンダーに書いていた）
   List<({String dateKey, ShiftData shift})> addShiftsBatch(
     Workplace w,
     Iterable<({DateTime date, DateTime start, DateTime end, int breakMinutes})> items,
   ) {
-    final added = <({String dateKey, ShiftData shift})>[];
-    for (final it in items) {
-      final shift = buildShiftFromWorkplace(w, it.date, it.start, it.end,
-          breakMinutes: it.breakMinutes);
-      final key = _formatDate(it.date);
-      shifts.putIfAbsent(key, () => []).add(shift);
-      added.add((dateKey: key, shift: shift));
-    }
-    if (added.isEmpty) return added;
-    saveData();
-    notifyListeners();
+    final added = _shiftRepo.addShifts([
+      for (final it in items)
+        (date: it.date, shift: buildShiftFromWorkplace(w, it.date, it.start, it.end, breakMinutes: it.breakMinutes)),
+    ]);
     if (calendarAutoSync) {
       for (final a in added) {
         calendarSync?.upsertShift(DateTime.parse(a.dateKey), a.shift);
@@ -723,52 +709,23 @@ class AppState extends ChangeNotifier {
   // 💡 まとめて登録したものだけを取り消す。
   //   ⚠️ 位置（index）ではなく、そのシフト自体で探す（元からあったシフトを巻き込まない）。
   int undoShiftsBatch(List<({String dateKey, ShiftData shift})> added) {
-    _ensureEditable();
-    var removed = 0;
-    final calIds = <String>[];
-    for (final a in added) {
-      final list = shifts[a.dateKey];
-      if (list == null) continue;
-      final i = list.indexWhere((x) => identical(x, a.shift));
-      if (i < 0) continue;
-      final calId = list[i].calendarEventId;
-      if (calId != null) calIds.add(calId);
-      list.removeAt(i);
-      if (list.isEmpty) shifts.remove(a.dateKey);
-      removed++;
-    }
-    if (removed == 0) return 0;
-    saveData();
-    notifyListeners();
+    final removed = _shiftRepo.removeAddedShifts(added);
     if (calendarAutoSync) {
-      for (final id in calIds) {
-        calendarSync?.deleteEvent(id);
+      for (final s in removed) {
+        final id = s.calendarEventId;
+        if (id != null) calendarSync?.deleteEvent(id);
       }
     }
-    return removed;
+    return removed.length;
   }
 
   void removeShift(String dateKey, int index) {
-    _ensureEditable();
-    final list = shifts[dateKey];
-    final calId = (list != null && index < list.length) ? list[index].calendarEventId : null;
-    list?.removeAt(index);
-    if (shifts[dateKey]?.isEmpty ?? true) shifts.remove(dateKey);
-    saveData();
-    notifyListeners();
+    final calId = _shiftRepo.removeShift(dateKey, index)?.calendarEventId;
     if (calendarAutoSync && calId != null) calendarSync?.deleteEvent(calId);
   }
 
   void updateShift(String dateKey, int index, ShiftData newShift) {
-    _ensureEditable();
-    final list = shifts[dateKey];
-    if (list == null || index < 0 || index >= list.length) return;
-    final old = list[index];
-    newShift.calendarEventId = old.calendarEventId;
-    newShift.id = old.id; // 💡 編集しても同じシフト（メール由来の変更・取消が当てられるように）
-    list[index] = newShift;
-    saveData();
-    notifyListeners();
+    if (!_shiftRepo.updateShift(dateKey, index, newShift)) return;
     if (calendarAutoSync) {
       final date = DateTime.tryParse(dateKey) ?? clockNow();
       calendarSync?.upsertShift(date, newShift);
@@ -806,14 +763,10 @@ class AppState extends ChangeNotifier {
 
   // 💡 複数日のシフトをまとめて追加（繰り返し入力用。保存・通知は1回だけ）
   void addShiftsBulk(Iterable<({DateTime date, ShiftData shift})> entries) {
-    _ensureEditable();
-    for (final e in entries) {
-      shifts.putIfAbsent(_formatDate(e.date), () => []).add(e.shift);
-    }
-    saveData();
-    notifyListeners();
+    final list = entries.toList();
+    _shiftRepo.addShifts(list);
     if (calendarAutoSync) {
-      for (final e in entries) {
+      for (final e in list) {
         calendarSync?.upsertShift(e.date, e.shift);
       }
     }
@@ -823,36 +776,27 @@ class AppState extends ChangeNotifier {
   String newWorkplaceId() => 'wp-${_id()}';
 
   void addWorkplace(Workplace w) {
-    _ensureEditable();
-    w.sortWagePeriods();
-    workplaces.add(w);
-    saveData();
-    notifyListeners();
+    _shiftRepo.addWorkplace(w);
     syncPaydaysToCalendar(); // 給料日をカレンダーへ（自動連携ONのときだけ動く）
   }
 
   // 既存の勤務先を丸ごと差し替え（編集画面の「保存する」用）
   void updateWorkplace(Workplace w) {
-    _ensureEditable();
-    final i = workplaces.indexWhere((e) => e.id == w.id);
-    if (i < 0) return;
-    w.sortWagePeriods();
-    workplaces[i] = w;
-    saveData();
-    notifyListeners();
+    if (!_shiftRepo.updateWorkplace(w)) return;
     // 💡 給料日を変えたら、まだ来ていない給料日のカレンダー通知を新しい日へ移す
     syncPaydaysToCalendar();
   }
 
   void removeWorkplace(String id) {
-    _ensureEditable();
-    _removePaydayEventsOf(id, clockNow());
-    workplaces.removeWhere((e) => e.id == id);
-    // 削除した勤務先に紐づくデータも掃除（入金の選択肢や集計に残らないように）
-    actualSalariesByWp.removeWhere((k, _) => k.endsWith('|$id'));
-    paidSalaryKeys.removeWhere((k) => k.startsWith('$id|'));
-    saveData();
-    notifyListeners();
+    final today = clockNow();
+    final removed = _shiftRepo.removeWorkplace(id);
+    // 💡 給料日の予定は、まだ来ていないものだけカレンダーから消す（もう来た日は通知済み。予定は記録として残す）
+    for (final e in removed) {
+      final placed = _sigDate(e.sig);
+      if (calendarAutoSync && (placed == null || !placed.isBefore(today))) {
+        calendarSync?.deleteEvent(e.calendarId);
+      }
+    }
   }
 
   // 勤務先＋勤務日＋時刻から、給料情報をスナップショットした ShiftData を生成。
@@ -886,58 +830,23 @@ class AppState extends ChangeNotifier {
 
   // 予定の追加/更新（idで照合）。開始日が変わってもバケットを移動する。
   void upsertEvent(EventData event) {
-    _ensureEditable();
-    // 既存idを全バケットから除去
-    events.forEach((k, list) => list.removeWhere((x) => x.id == event.id));
-    events.removeWhere((k, list) => list.isEmpty);
-    final d = event.start ?? clockNow();
-    events.putIfAbsent(_formatDate(d), () => []).add(event);
-    saveData();
-    notifyListeners();
+    _calendarItemRepo.upsertEvent(event);
     if (calendarAutoSync) calendarSync?.upsertEvent(event);
   }
 
   void removeEvent(String dateKey, int index) {
-    _ensureEditable();
-    final list = events[dateKey];
-    final calId = (list != null && index < list.length) ? list[index].calendarEventId : null;
-    list?.removeAt(index);
-    if (events[dateKey]?.isEmpty ?? true) events.remove(dateKey);
-    saveData();
-    notifyListeners();
+    final calId = _calendarItemRepo.removeEvent(dateKey, index)?.calendarEventId;
     if (calendarAutoSync && calId != null) calendarSync?.deleteEvent(calId);
   }
 
   // ───── Todo ─────
-  void addTodo(TodoData todo) {
-    _ensureEditable();
-    final key = _formatDate(todo.deadline);
-    todos.putIfAbsent(key, () => []).add(todo);
-    saveData();
-    notifyListeners();
-  }
+  void addTodo(TodoData todo) => _calendarItemRepo.addTodo(todo);
 
-  void toggleTodo(TodoData todo) {
-    _ensureEditable();
-    todo.completed = !todo.completed;
-    saveData();
-    notifyListeners();
-  }
+  void toggleTodo(TodoData todo) => _calendarItemRepo.toggleTodo(todo);
 
-  void updateTodo(String oldKey, TodoData todo) {
-    _ensureEditable();
-    todos[oldKey]?.removeWhere((t) => t.id == todo.id);
-    if (todos[oldKey]?.isEmpty ?? false) todos.remove(oldKey);
-    addTodo(todo);
-  }
+  void updateTodo(String oldKey, TodoData todo) => _calendarItemRepo.updateTodo(oldKey, todo);
 
-  void removeTodo(String dateKey, String id) {
-    _ensureEditable();
-    todos[dateKey]?.removeWhere((t) => t.id == id);
-    if (todos[dateKey]?.isEmpty ?? true) todos.remove(dateKey);
-    saveData();
-    notifyListeners();
-  }
+  void removeTodo(String dateKey, String id) => _calendarItemRepo.removeTodo(dateKey, id);
 
   List<TodoData> get allTodos =>
       todos.values.expand((list) => list).toList()

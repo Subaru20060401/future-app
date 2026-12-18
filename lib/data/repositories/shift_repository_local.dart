@@ -1,0 +1,111 @@
+// 💡 シフトと勤務先の Repository（Phase 4-6b。AppState の同じ名前のメソッドの本文を移した）。
+//   家計データは Store の取引（transact）の中でだけ変える（取り込み中は始める前に断る・保存の列・通知・リビジョン）。
+//   💡 保存するかどうかは以前と同じにした（以前は保存していた呼び出しで、今も保存する）。画面が先に 1 件ずつの中身を
+//     書き換えてから保存を頼む使い方もありうるため、「何も変わっていないように見える」呼び出しでも勝手に保存をやめない。
+import '../../domain/models/models.dart';
+import '../../domain/repositories/shift_repository.dart';
+import '../../domain/rules/date_keys.dart';
+import '../stores/household_store.dart';
+
+class ShiftRepositoryLocal implements ShiftRepository {
+  ShiftRepositoryLocal(this._store);
+
+  final HouseholdStore _store;
+
+  @override
+  void addShift(DateTime date, ShiftData shift) => _store.transact('シフトを追加', (tx) {
+        tx.data.shifts.putIfAbsent(dayKey(date), () => []).add(shift);
+      });
+
+  @override
+  List<({String dateKey, ShiftData shift})> addShifts(Iterable<({DateTime date, ShiftData shift})> entries) {
+    final list = entries.toList();
+    if (list.isEmpty) return [];
+    return _store.transact('シフトをまとめて追加', (tx) {
+      final added = <({String dateKey, ShiftData shift})>[];
+      for (final e in list) {
+        final key = dayKey(e.date);
+        tx.data.shifts.putIfAbsent(key, () => []).add(e.shift);
+        added.add((dateKey: key, shift: e.shift));
+      }
+      return added;
+    });
+  }
+
+  @override
+  List<ShiftData> removeAddedShifts(List<({String dateKey, ShiftData shift})> added) =>
+      _store.transact('まとめて追加したシフトを取り消す', (tx) {
+        final shifts = tx.data.shifts;
+        final removed = <ShiftData>[];
+        for (final a in added) {
+          final list = shifts[a.dateKey];
+          if (list == null) continue;
+          final i = list.indexWhere((x) => identical(x, a.shift));
+          if (i < 0) continue;
+          removed.add(list.removeAt(i));
+          if (list.isEmpty) shifts.remove(a.dateKey);
+        }
+        if (removed.isEmpty) tx.unchanged();
+        return removed;
+      });
+
+  @override
+  ShiftData? removeShift(String dateKey, int index) => _store.transact('シフトを削除', (tx) {
+        final shifts = tx.data.shifts;
+        final list = shifts[dateKey];
+        final removed = list?.removeAt(index);
+        if (shifts[dateKey]?.isEmpty ?? true) shifts.remove(dateKey);
+        return removed;
+      });
+
+  @override
+  bool updateShift(String dateKey, int index, ShiftData newShift) => _store.transact('シフトを変更', (tx) {
+        final list = tx.data.shifts[dateKey];
+        if (list == null || index < 0 || index >= list.length) {
+          tx.unchanged();
+          return false;
+        }
+        final old = list[index];
+        newShift.calendarEventId = old.calendarEventId;
+        newShift.id = old.id; // 💡 編集しても同じシフト（メール由来の変更・取消が当てられるように）
+        list[index] = newShift;
+        return true;
+      });
+
+  @override
+  void addWorkplace(Workplace w) => _store.transact('勤務先を追加', (tx) {
+        w.sortWagePeriods();
+        tx.data.workplaces.add(w);
+      });
+
+  @override
+  bool updateWorkplace(Workplace w) => _store.transact('勤務先を変更', (tx) {
+        final workplaces = tx.data.workplaces;
+        final i = workplaces.indexWhere((e) => e.id == w.id);
+        if (i < 0) {
+          tx.unchanged();
+          return false;
+        }
+        w.sortWagePeriods();
+        workplaces[i] = w;
+        return true;
+      });
+
+  @override
+  List<({String calendarId, String? sig})> removeWorkplace(String id) => _store.transact('勤務先を削除', (tx) {
+        final s = tx.data;
+        // 給料日の予定の記録（キー＝"payday_勤務先ID_年月"）。カレンダーから消すかは呼び出し側が置いた日付で決める
+        final prefix = 'payday_${id}_';
+        final removed = <({String calendarId, String? sig})>[];
+        for (final key in s.specialCalendarIds.keys.where((k) => k.startsWith(prefix)).toList()) {
+          removed.add((calendarId: s.specialCalendarIds[key]!, sig: s.specialCalendarSigs[key]));
+          s.specialCalendarIds.remove(key);
+          s.specialCalendarSigs.remove(key);
+        }
+        s.workplaces.removeWhere((e) => e.id == id);
+        // 削除した勤務先に紐づくデータも掃除（入金の選択肢や集計に残らないように）
+        s.actualSalariesByWp.removeWhere((k, _) => k.endsWith('|$id'));
+        s.paidSalaryKeys.removeWhere((k) => k.startsWith('$id|'));
+        return removed;
+      });
+}
