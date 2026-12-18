@@ -8,6 +8,7 @@ import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/gmail_sync.dart';
 import 'package:my_counter_app/screens/payment_screen.dart';
 import 'package:my_counter_app/widgets/sync_status.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,9 +22,9 @@ void main() {
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
-    final now = DateTime.now();
+    final now = testClock();
     app.payments.addAll([
       Payment(id: 'a', cardName: longCredit, amount: 1234567,
           paymentDate: DateTime(now.year, now.month, 3), source: PaymentSource.usage),
@@ -111,7 +112,7 @@ void main() {
     });
 
     testWidgets('失敗のときはホームの一行に再試行が出る（消える通知だけにしない）', (t) async {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: GmailSyncResult(missed: 2));
       addTearDown(() => lastGmailSync.value = null);
@@ -125,7 +126,7 @@ void main() {
     });
 
     testWidgets('一度も連携していない人には「期限切れ」も「未連携」も出さない', (t) async {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       addTearDown(() => lastGmailSync.value = null);
       for (final r in [
@@ -142,7 +143,7 @@ void main() {
     });
 
     testWidgets('成功のときは再試行を出さない', (t) async {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: GmailSyncResult(fetched: 3));
       addTearDown(() => lastGmailSync.value = null);

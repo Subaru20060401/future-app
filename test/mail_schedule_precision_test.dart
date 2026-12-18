@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/mail_schedule_rules.dart';
+import 'support/test_app.dart' show testClock;
 
 ScheduleMail m(String subject, String body) => ScheduleMail(
   id: 'test',
@@ -80,7 +81,7 @@ void main() {
 
   test('旧版の未操作候補だけ整理し、登録済み・保留・却下・見本は保つ', () async {
     SharedPreferences.setMockInitialValues({});
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
     ScheduleSuggestion sg(
       String id,
@@ -116,7 +117,7 @@ void main() {
 
   test('新しい取消を先に取得しても古い追加が復活しない', () async {
     SharedPreferences.setMockInitialValues({});
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
     final add = readScheduleMail(
       ScheduleMail(

@@ -8,16 +8,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/gemini_client.dart';
 import 'package:my_counter_app/widgets/planned_expense_sheet.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  final now = DateTime.now();
+  final now = testClock();
   final today = DateTime(now.year, now.month, now.day);
 
   Future<AppState> app() async {
-    final a = AppState();
+    final a = AppState(clock: testClock);
     await a.ready;
     return a;
   }

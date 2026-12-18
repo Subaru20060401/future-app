@@ -19,8 +19,9 @@ class CalendarScreen extends StatefulWidget {
 
 class _CalendarScreenState extends State<CalendarScreen> {
   final CalendarFormat _calendarFormat = CalendarFormat.month;
-  DateTime _focusedDay = DateTime.now();
-  DateTime? _selectedDay = DateTime.now();
+  // 💡 「今日」は AppState の時計から（テストで時刻を固定するため）
+  late DateTime _focusedDay = context.read<AppState>().clockNow();
+  late DateTime? _selectedDay = _focusedDay;
 
   void _showPaydayDetail(BuildContext context, ({DateTime date, Workplace workplace, int amount}) e, AppState appState) {
     showAppSheet(context, (_) => Padding(
@@ -138,7 +139,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   void _editEvent(EventData e) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => EventEditScreen(day: e.start ?? _selectedDay ?? DateTime.now(), event: e)),
+      MaterialPageRoute(builder: (_) => EventEditScreen(day: e.start ?? _selectedDay ?? context.read<AppState>().clockNow(), event: e)),
     );
   }
 
@@ -147,7 +148,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     showShiftFormDialog(
       context,
       appState,
-      DateTime.tryParse(dateKey) ?? DateTime.now(),
+      DateTime.tryParse(dateKey) ?? appState.clockNow(),
       title: 'シフトを編集',
       initial: s,
       onSave: (shift) => appState.updateShift(dateKey, idx, shift),

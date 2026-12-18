@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -11,7 +12,7 @@ void main() {
 
   group('importShiftsCsv', () {
     test('交通費のみの勤務先を逆算して給与を再現する', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       // 時給1000・4時間 → 4000 + 交通費500 = 4500
       final csv = [
         header,
@@ -27,7 +28,7 @@ void main() {
     });
 
     test('深夜割増を含む勤務先も再現する', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       // 17:30-22:30（5h）時給1030、深夜0.5h×1.25、交通費500 → 5779
       final csv = [
         header,
@@ -44,7 +45,7 @@ void main() {
     });
 
     test('勤務先マスタが作られ workplaceId が紐づく', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       final csv = [
         header,
         '2026-06-01,新規バイト,2026-06-01T09:00:00.000,2026-06-01T13:00:00.000,0,1200,5300',
@@ -58,7 +59,7 @@ void main() {
     });
 
     test('同じシフトの再取り込みはスキップされる', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       final csv = [
         header,
         '2026-06-01,テスト,2026-06-01T09:00:00.000,2026-06-01T13:00:00.000,0,1000,4000',
@@ -72,7 +73,7 @@ void main() {
     });
 
     test('replace:true は既存シフトを置き換える', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       app.importShiftsCsv([
         header,
         '2026-05-01,旧,2026-05-01T09:00:00.000,2026-05-01T13:00:00.000,0,1000,4000',
@@ -88,7 +89,7 @@ void main() {
     });
 
     test('壊れた行は failed に数え、他の行は取り込む', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       final csv = [
         header,
         'ぐちゃぐちゃ',
@@ -101,7 +102,7 @@ void main() {
     });
 
     test('書き出したCSVを読み直すと給与が一致する（往復）', () {
-      final src = AppState();
+      final src = AppState(clock: testClock);
       src.importShiftsCsv([
         header,
         '2026-06-01,往復,2026-06-01T15:30:00.000,2026-06-01T20:00:00.000,0,1030,5135',
@@ -109,7 +110,7 @@ void main() {
         '2026-06-05,往復,2026-06-05T20:00:00.000,2026-06-05T22:30:00.000,0,1030,3204',
       ].join('\n'));
 
-      final dst = AppState();
+      final dst = AppState(clock: testClock);
       final r = dst.importShiftsCsv(src.exportShiftsCsv());
       expect(r.mismatched, 0);
       expect(dst.exportShiftsCsv(), src.exportShiftsCsv());

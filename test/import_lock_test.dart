@@ -184,8 +184,7 @@ void main() {
       blockNext(s, f(AppState.kPendingWriteKey));
       final importing = a.importJson(json);
       await s.entered.future;
-      final now = DateTime.now();
-      final g = FakeGmail()..cards = [mail('楽天カード', 3000, DateTime(now.year, now.month, 1), 'm1')];
+      final g = FakeGmail()..cards = [mail('楽天カード', 3000, DateTime(day.year, day.month, 1), 'm1')];
       final syncing = syncGmail(a, source: g);
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(a.payments, isEmpty); // 取り込み中は反映しない

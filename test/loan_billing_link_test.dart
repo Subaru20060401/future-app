@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -28,7 +29,7 @@ void main() {
       );
 
   test('既存の初回請求を表記ゆれで照合し、9800円を1回だけ引く', () {
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.add(loan())
       ..payments.add(bank());
     expect(a.repairLoanBillingLinks(), isTrue);
@@ -44,7 +45,7 @@ void main() {
 
   test('通常額と違っても、手動で対応を確定したら銀行額が正本', () {
     final l = loan()..firstPaymentAmount = 0;
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.add(l)
       ..payments.add(bank());
     expect(a.repairLoanBillingLinks(), isFalse);
@@ -57,7 +58,7 @@ void main() {
     final l = loan()
       ..downPayment = 9800
       ..downPaymentDate = DateTime(2026, 10, 27);
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.add(l)
       ..payments.add(bank());
     a.linkBankBillingToLoan('ジヤツクス', l.id);
@@ -75,7 +76,7 @@ void main() {
     final l = loan()
       ..downPayment = 9800
       ..downPaymentDate = DateTime(2026, 9, 27);
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.add(l)
       ..payments.add(bank());
     a.linkBankBillingToLoan('ジヤツクス', l.id);
@@ -83,7 +84,7 @@ void main() {
   });
 
   test('銀行の実際の日付で残高更新日の二重計上ゲートを通す', () {
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.add(loan())
       ..payments.add(bank());
     a.linkBankBillingToLoan('ジヤツクス', 'pc');
@@ -94,7 +95,7 @@ void main() {
   });
 
   test('同じ会社に複数ローンがあれば、同額でも自動では選ばない', () {
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.addAll([loan(), loan(id: 'other', name: '家電（ジャックス）')])
       ..payments.add(bank());
     expect(a.repairLoanBillingLinks(), isFalse);
@@ -114,12 +115,12 @@ void main() {
       bank(date: DateTime(2026, 10, 26)),
       bank(name: '別会社'),
     ]) {
-      final a = AppState()
+      final a = AppState(clock: testClock)
         ..loans.add(loan())
         ..payments.add(p);
       expect(a.repairLoanBillingLinks(), isFalse);
     }
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.add(loan())
       ..payments.add(bank())
       ..cardPaymentDays['ジヤツクス'] = 27;
@@ -127,7 +128,7 @@ void main() {
   });
 
   test('カード払いのローンと、関係ない銀行請求は従来どおり', () {
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.add(loan()..method = 'テストカード')
       ..payments.add(bank(name: '別カード'));
     expect(a.repairLoanBillingLinks(), isFalse);
@@ -135,7 +136,7 @@ void main() {
   });
 
   test('銀行の記録のみ行は予定額を打ち消さない', () {
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.add(loan())
       ..payments.add(bank()..infoOnly = true);
     a.linkBankBillingToLoan('ジヤツクス', 'pc');
@@ -149,7 +150,7 @@ void main() {
   });
 
   test('紐づけを解除しても取り込みで勝手に戻らない', () {
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.add(loan())
       ..payments.add(bank());
     a.repairLoanBillingLinks();
@@ -159,12 +160,12 @@ void main() {
   });
 
   test('名前変更・保存・置換インポートでも紐づけを維持する', () async {
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.add(loan())
       ..payments.add(bank());
     a.linkBankBillingToLoan('ジヤツクス', 'pc');
     a.loans.single.name = '新しい名前';
-    final restored = AppState();
+    final restored = AppState(clock: testClock);
     // 💡 取り込みは保存が終わるまで鍵を持つ（その間の 2 回目の取り込みは断られる）ので、待ってから次へ
     await restored.importJson(a.exportJson());
     expect(restored.loanForBankBillingName('ジャックス')?.name, '新しい名前');
@@ -177,16 +178,16 @@ void main() {
   });
 
   test('旧バックアップの既存行もインポート時に自己修復する', () {
-    final a = AppState()
+    final a = AppState(clock: testClock)
       ..loans.add(loan())
       ..payments.add(bank());
-    final restored = AppState()..importJson(a.exportJson());
+    final restored = AppState(clock: testClock)..importJson(a.exportJson());
     expect(restored.loans.single.bankBillingNames, ['ジヤツクス']);
     expect(restored.drawnInMonth(DateTime(2026, 10)), 9800);
   });
 
   test('メールの作り直しでも対応を保ち、通常額に戻る', () {
-    final a = AppState()..loans.add(loan());
+    final a = AppState(clock: testClock)..loans.add(loan());
     a.reconcilePayments([
       (
         cardName: 'ジヤツクス',

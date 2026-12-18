@@ -35,7 +35,7 @@ class BudgetScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
-    final month = DateTime.now();
+    final month = appState.clockNow();
     final spentByLabel = {
       for (final e in appState.expenseBreakdownOf(month)) e.label: e.amount
     };

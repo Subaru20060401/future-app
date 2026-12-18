@@ -3,13 +3,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   AppState app() =>
-      AppState()..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
+      AppState(clock: testClock)..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
 
   group('返済額と期間', () {
     test('無利息なら 借入額 ÷ 回数', () {
@@ -209,7 +210,7 @@ void main() {
       final a = app()
         ..addPlannedExpense(
             title: '旅行', amount: 50000, date: DateTime(2026, 12, 20));
-      final restored = AppState()..importJson(a.exportJson());
+      final restored = AppState(clock: testClock)..importJson(a.exportJson());
       expect(restored.plannedExpenses.single.title, '旅行');
       expect(restored.plannedExpenses.single.amount, 50000);
     });
@@ -287,7 +288,7 @@ void main() {
           payDay: 27,
           interestRate: 0,
         );
-      final restored = AppState()..importJson(a.exportJson());
+      final restored = AppState(clock: testClock)..importJson(a.exportJson());
       expect(restored.loans, hasLength(1));
       final l = restored.loans.single;
       expect(l.name, '奨学金');

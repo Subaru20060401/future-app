@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/screens/mail_schedule_screen.dart';
+import 'support/test_app.dart' show testClock;
 
 ScheduleSuggestion sample(
   String id, {
@@ -55,7 +56,7 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
     app.scheduleSuggestions = items ?? [sample('first')];
     await t.pumpWidget(
@@ -147,7 +148,7 @@ void main() {
   });
 
   test('登録済み・整理済みの候補を未登録に戻さない', () async {
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
     app.scheduleSuggestions = [
       sample('approved', status: SuggestionStatus.approved),

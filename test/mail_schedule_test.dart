@@ -13,6 +13,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/widgets/mail_schedule_review_sheet.dart';
+import 'support/test_app.dart' show testClock;
 
 ScheduleSuggestion sg({
   String id = 'a:m1#R1',
@@ -42,7 +43,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   Future<AppState> app() async {
-    final a = AppState();
+    final a = AppState(clock: testClock);
     await a.ready;
     a.workplaces.add(
       Workplace(
@@ -320,7 +321,7 @@ void main() {
       a.addScheduleSuggestions([sg()]);
       a.approveScheduleSuggestion('a:m1#R1');
       await a.saveData();
-      final b = AppState();
+      final b = AppState(clock: testClock);
       await b.ready;
       expect(b.scheduleSuggestions.single.status, SuggestionStatus.approved);
       expect(b.mailEntityLinks, hasLength(1));
@@ -341,14 +342,14 @@ void main() {
           ],
         }),
       });
-      final a = AppState();
+      final a = AppState(clock: testClock);
       await a.ready;
       final id = a.shifts['2026-11-03']!.single.id;
       expect(id, startsWith('sh-'));
       await Future<void>.delayed(
         const Duration(milliseconds: 50),
       ); // 自己修復の保存を待つ
-      final b = AppState();
+      final b = AppState(clock: testClock);
       await b.ready;
       expect(b.shifts['2026-11-03']!.single.id, id);
     });

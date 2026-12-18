@@ -5,16 +5,17 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  final now = DateTime.now();
+  final now = testClock();
   final thisMonth = DateTime(now.year, now.month);
 
   Future<AppState> app() async {
-    final a = AppState();
+    final a = AppState(clock: testClock);
     await a.ready;
     a.currentBalance = 100000;
     // 今月15日に残高を書き直した（5日の定期はもう残高に入っている）

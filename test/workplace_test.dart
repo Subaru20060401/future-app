@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -89,7 +90,7 @@ void main() {
   group('wagePeriodFor の期間選択', () {
     test('effectiveFrom の境界で正しい時給を返す', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
 
       final w = Workplace(id: 'w1', name: 'テスト', wagePeriods: [
@@ -122,7 +123,7 @@ void main() {
   group('交通費の月上限と収入内訳', () {
     test('月上限を超える交通費は上限で頭打ち（賃金は満額）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
 
       // 時給1000・7h・交通費500/日・月上限1000円のシフトを3日分（交通費1500→上限1000）
@@ -146,7 +147,7 @@ void main() {
 
     test('incomeBreakdownOf は勤務先ごとに金額降順', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
 
       app.addShift(
@@ -181,7 +182,7 @@ void main() {
   group('総労働時間・実給料', () {
     test('workHoursOf は月内シフトの実働合計', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addShift(
         DateTime(2026, 6, 1),
@@ -206,7 +207,7 @@ void main() {
 
     test('旧方式（月合計）で保存された実給料も読める', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       expect(app.actualSalaryOf(DateTime(2026, 6)), isNull);
       // 💡 入力する画面はもう無いが、昔のデータには残っている
@@ -218,10 +219,10 @@ void main() {
   group('予算・エクスポート/インポート', () {
     test('budgetStatus は超過を検出', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
-        Payment(id: '1', cardName: '楽天カード', amount: 8000, paymentDate: DateTime.now(), source: PaymentSource.billing),
+        Payment(id: '1', cardName: '楽天カード', amount: 8000, paymentDate: testClock(), source: PaymentSource.billing),
       ];
       app.setBudget('楽天カード', 5000);
       final over = app.overBudgetThisMonth;
@@ -232,7 +233,7 @@ void main() {
 
     test('exportJson→importJson でデータが復元される', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(50000);
       app.setGoal(300000, DateTime(2026, 12));
@@ -242,7 +243,7 @@ void main() {
 
       // 別インスタンスへ取り込み
       SharedPreferences.setMockInitialValues({});
-      final app2 = AppState();
+      final app2 = AppState(clock: testClock);
       await app2.loadData();
       app2.importJson(json);
       expect(app2.currentBalance, 50000);
@@ -255,7 +256,7 @@ void main() {
   group('手動追加と正式メールの統合', () {
     test('同カード・同年月日・同金額の正式取り込みが来たら手動を置き換える', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       // メール受信が遅いカードを手動追加
       app.addPayment(cardName: '楽天カード', amount: 3000, date: DateTime(2026, 6, 10), source: PaymentSource.manual);
@@ -274,7 +275,7 @@ void main() {
 
     test('日付か金額が違えば置き換えない（別決済として残す）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addPayment(cardName: '楽天カード', amount: 3000, date: DateTime(2026, 6, 10), source: PaymentSource.manual);
       app.reconcilePayments([
@@ -288,7 +289,7 @@ void main() {
   group('ゴミ箱・墓石（削除の永続化）', () {
     test('削除でゴミ箱へ退避し、復元で戻る', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
         Payment(id: 'x', cardName: '楽天カード', amount: 1980, paymentDate: DateTime(2026, 5, 1), source: PaymentSource.usage, sourceId: 'mail-1'),
@@ -303,7 +304,7 @@ void main() {
 
     test('更新(reconcile)は削除済み(墓石)を復活させない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
         Payment(id: 'x', cardName: '楽天カード', amount: 1980, paymentDate: DateTime(2026, 5, 1), source: PaymentSource.usage, sourceId: 'mail-1'),
@@ -328,7 +329,7 @@ void main() {
   group('支出: 銀行確定と手動の二重計上防止 / 分割は利用月', () {
     test('銀行確定があるカードの手動追加は上乗せしない（確定額に含まれるため）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
         // 4月利用→5月引き落とし（確定）。この確定額に手動分も既に含まれている
@@ -342,7 +343,7 @@ void main() {
 
     test('未確定カード（メルカード）は他カードが確定しても消えない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
         // 三井OLIVEだけ6月分が7月に銀行確定
@@ -360,7 +361,7 @@ void main() {
 
     test('AmazonマスターはOLIVEの銀行確定に含まれるので別計上しない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
         Payment(id: 'b', cardName: '三井OLIVE', amount: 44238, paymentDate: DateTime(2026, 7, 27), source: PaymentSource.bank),
@@ -373,7 +374,7 @@ void main() {
 
     test('OLIVE未確定ならAmazonマスターは今まで通り計上される', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
         // 楽天だけ確定、OLIVEは未確定
@@ -386,7 +387,7 @@ void main() {
 
     test('銀行確定が無いカードの手動追加は上乗せする', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
         // 三井だけ銀行確定あり
@@ -401,7 +402,7 @@ void main() {
 
     test('楽天カードの引き落としは翌月27日（設定した引落日。1ヶ月後）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.cardPaymentDays['楽天カード'] = 27;
       // 4月利用 → 5月27日引き落とし（銀行確定データと一致）
@@ -426,7 +427,7 @@ void main() {
 
     test('分割は利用開始月(startDate)を1回目として集計', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addInstallment(
         name: 'テスト分割',
@@ -447,7 +448,7 @@ void main() {
   group('支出の明細（詳細）', () {
     test('expenseDetailOf の合計は expenseBreakdownOf のカード額と一致（非確定月）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
         Payment(id: '1', cardName: '三井OLIVE', amount: 1300, paymentDate: DateTime(2026, 6, 1), source: PaymentSource.usage, note: 'APPLE.COM/BILL'),
@@ -463,7 +464,7 @@ void main() {
 
     test('確定月の明細は銀行確定のみ（手動は確定額に含まれるので出さない）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
         Payment(id: 'b', cardName: '三井OLIVE', amount: 42446, paymentDate: DateTime(2026, 5, 27), source: PaymentSource.bank),
@@ -495,7 +496,7 @@ void main() {
 
     test('calendarAutoSync は永続化される（hook無しならtrueを返す）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       // コンストラクタの初回loadData(非同期)が確定するのを待つ（本番は起動時1回）
       await Future.delayed(const Duration(milliseconds: 50));
@@ -556,7 +557,7 @@ void main() {
 
     test('upsertEvent は開始日のバケットへ入れ、日付変更で移動', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       final e = EventData(id: 'e1', title: 'A', start: DateTime(2026, 6, 16, 9, 0));
       app.upsertEvent(e);
@@ -570,7 +571,7 @@ void main() {
 
     test('recentShiftTemplates は新しい順・重複なし', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       ShiftData mk(int d, int sh, int eh) => ShiftData(
             workplace: 'A',
@@ -592,7 +593,7 @@ void main() {
   group('給料日タイミング', () {
     test('incomeArrivingIn は給料日offsetぶん前の労働月の手取り', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       // 給料日: 翌月(offset=1) の勤務先
       app.addWorkplace(Workplace(
@@ -615,7 +616,7 @@ void main() {
 
     test('実給料があれば見込みより優先して入金計上', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addWorkplace(Workplace(id: 'w1', name: 'A', paydayMonthOffset: 1));
       app.actualSalaries['2026-05'] = 88000; // 旧方式で保存された実給料
@@ -624,7 +625,7 @@ void main() {
 
     test('#4 給料日の金額は勤務先ごとの手取り（月総額ではない）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addWorkplace(Workplace(id: 'a', name: 'A', paydayMonthOffset: 1, paydayDay: 25, wagePeriods: [WagePeriod(hourlyWage: 1000)]));
       app.addWorkplace(Workplace(id: 'b', name: 'B', paydayMonthOffset: 1, paydayDay: 15, wagePeriods: [WagePeriod(hourlyWage: 2000)]));
@@ -640,7 +641,7 @@ void main() {
 
     test('#3 実給料は勤務先別に入力でき、#2 実年収はその合計', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addWorkplace(Workplace(id: 'a', name: 'A', wagePeriods: [WagePeriod(hourlyWage: 1000)]));
       app.addShift(DateTime(2026, 5, 10), ShiftData(workplace: 'A', workplaceId: 'a', hourlyWage: 1000, start: DateTime(2026, 5, 10, 9), end: DateTime(2026, 5, 10, 17), breakMinutes: 60));
@@ -655,7 +656,7 @@ void main() {
   group('支出ソース（利用月＝引落月−1）', () {
     test('過去月の支出＝翌月に引き落とされる銀行確定（1ヶ月戻して計上）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
         // 4月利用分は 5/27 に引き落とし（事前お知らせ＝bank）
@@ -674,7 +675,7 @@ void main() {
 
     test('銀行確定が無い先月・今月は その月の支払い管理（利用通知等）で代替', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.payments = [
         Payment(id: '1', cardName: '楽天カード', amount: 4000, paymentDate: DateTime(2026, 6, 10), source: PaymentSource.usage),
@@ -688,7 +689,7 @@ void main() {
 
     test('分割払い: 銀行確定済みの月は足さない・未確定月はカードの請求に含める', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       // 三井OLIVE分割（startDate=5月 → 1回目引落 debitDateFor(三井,5月)=6月、6〜11月がアクティブ）
       app.addInstallment(
@@ -727,7 +728,7 @@ void main() {
   group('残高予測（前回方式）と現在残高のデビット調整', () {
     test('drawnInMonth は前月の支出詳細を合計し、デビット/Vポイント/ATMを除外', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       // 6月利用分（7月引落の銀行確定が無いので6月の支払い管理で代替＝6月支出）
       app.payments = [
@@ -749,7 +750,7 @@ void main() {
 
     test('給料・引き落としは編集日より後だけ予想に反映（二重計上防止）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       // 勤務先A: 給料日=毎月25日（当月offset0）
       app.addWorkplace(Workplace(id: 'a', name: 'A', paydayMonthOffset: 0, paydayDay: 25, wagePeriods: [WagePeriod(hourlyWage: 1000)]));
@@ -767,7 +768,7 @@ void main() {
 
     test('引き落としも編集日より後だけ予想で引く', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       // 三井OLIVE(引落26日)の6月利用＝7月26日引き落とし
       app.payments = [
@@ -783,7 +784,7 @@ void main() {
 
     test('デビットは編集後の利用のみ現在残高から引く（二重計上防止 #5#6）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(100000);
       app.balanceUpdatedAt = DateTime(2026, 6, 12);
@@ -826,7 +827,7 @@ void main() {
 
     test('カレンダーの給料日にも調整が反映される', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addWorkplace(Workplace(
           id: 'g', name: 'グローバル', paydayMonthOffset: 1, paydayDay: 25,
@@ -843,12 +844,12 @@ void main() {
   group('口座からの引き落とし', () {
     test('銀行確定の引き落としを口座残高から引ける', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(120000);
       // 「昨日引き落とし・一昨日に残高を記録」（実行日に依存させない）
-      final yst = DateTime.now().subtract(const Duration(days: 1));
-      app.balanceUpdatedAt = DateTime.now().subtract(const Duration(days: 2));
+      final yst = testClock().subtract(const Duration(days: 1));
+      app.balanceUpdatedAt = testClock().subtract(const Duration(days: 2));
       app.payments = [
         Payment(id: 'b', cardName: '三井OLIVE', amount: 44238,
             paymentDate: DateTime(yst.year, yst.month, yst.day),
@@ -865,9 +866,9 @@ void main() {
 
     test('入金を反映して残高編集日が今日になっても、過去の引き落としは消えない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
-      final yst = DateTime.now().subtract(const Duration(days: 1));
+      final yst = testClock().subtract(const Duration(days: 1));
       app.payments = [
         Payment(id: 'b', cardName: '三井OLIVE', amount: 44238,
             paymentDate: DateTime(yst.year, yst.month, yst.day),
@@ -882,9 +883,9 @@ void main() {
 
     test('すべてスキップで未反映をまとめて消せる', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
-      final yst = DateTime.now().subtract(const Duration(days: 1));
+      final yst = testClock().subtract(const Duration(days: 1));
       app.payments = [
         Payment(id: 'b1', cardName: '三井OLIVE', amount: 1000,
             paymentDate: DateTime(yst.year, yst.month, yst.day),
@@ -900,7 +901,7 @@ void main() {
 
     test('引き落とし日が土日祝なら翌営業日にずれる（全カード共通）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.setCardPaymentDay('楽天カード', 27);
       // 2026/6/27 は土曜 → 翌営業日の6/29(月)
@@ -918,7 +919,7 @@ void main() {
 
     test('月末より大きい引き落とし日は月末に丸めてから営業日調整', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.setCardPaymentDay('テストカード', 31);
       // 2026年2月は28日まで → 2/28(土) → 翌営業日 3/2(月)
@@ -928,11 +929,11 @@ void main() {
 
     test('事前お知らせが無くても、設定した引き落とし日を過ぎたら知らせる（見込み額）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.setCardPaymentDay('楽天カード', 27);
       // 先月の楽天利用ぶんが、今月27日に引き落とされる
-      final now = DateTime.now();
+      final now = testClock();
       final prev = DateTime(now.year, now.month - 1);
       app.payments = [
         Payment(id: 'u', cardName: '楽天カード', amount: 5000,
@@ -952,10 +953,10 @@ void main() {
 
     test('事前お知らせメールがあるカードは見込みを二重に出さない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.setCardPaymentDay('楽天カード', 27);
-      final now = DateTime.now();
+      final now = testClock();
       final prev = DateTime(now.year, now.month - 1);
       final drawDate = DateTime(now.year, now.month, 27);
       app.payments = [
@@ -975,10 +976,10 @@ void main() {
 
     test('まだ引き落とし日が来ていないものは出ない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(100000);
-      final future = DateTime.now().add(const Duration(days: 10));
+      final future = testClock().add(const Duration(days: 10));
       app.payments = [
         Payment(id: 'b', cardName: '三井OLIVE', amount: 1000,
             paymentDate: future, source: PaymentSource.bank, sourceId: 'mail-f'),
@@ -988,12 +989,12 @@ void main() {
 
     test('スキップした引き落としは二度と出ない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(100000);
       // 実行日に依存しないよう「昨日引き落とし・一昨日に残高記録」で作る
-      final yesterday = DateTime.now().subtract(const Duration(days: 1));
-      app.balanceUpdatedAt = DateTime.now().subtract(const Duration(days: 2));
+      final yesterday = testClock().subtract(const Duration(days: 1));
+      app.balanceUpdatedAt = testClock().subtract(const Duration(days: 2));
       app.payments = [
         Payment(id: 'b', cardName: '楽天カード', amount: 5000,
             paymentDate: DateTime(yesterday.year, yesterday.month, yesterday.day),
@@ -1007,10 +1008,10 @@ void main() {
 
     test('口座振替の定期支払いは引き落とし一覧に出る／カード払いは出ない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(100000);
-      app.balanceUpdatedAt = DateTime(DateTime.now().year, DateTime.now().month, 1)
+      app.balanceUpdatedAt = DateTime(testClock().year, testClock().month, 1)
           .subtract(const Duration(days: 1));
       app.subscriptions = [
         Subscription(id: 's1', title: '車代', amount: 10000, payDay: 1), // 口座振替
@@ -1023,7 +1024,7 @@ void main() {
 
     test('手動払いの定期は一覧に出る／記録した月はもう出ない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(50000);
       app.subscriptions = [
@@ -1044,7 +1045,7 @@ void main() {
 
     test('手動払いはカード請求に含まれないので銀行確定月でも支出に計上する', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.subscriptions = [
         Subscription(id: 's1', title: '車代', amount: 10000, payDay: 1,
@@ -1062,7 +1063,7 @@ void main() {
 
     test('カード払いの定期は銀行確定月では支出に二重計上しない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.subscriptions = [
         Subscription(id: 's1', title: '車代', amount: 10000, payDay: 1), // 口座振替
@@ -1082,7 +1083,7 @@ void main() {
   group('口座への入金', () {
     test('入金は現在の残高に加算され、編集日時も更新される（二重計上防止）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(10000);
       app.addDeposit(50000);
@@ -1092,7 +1093,7 @@ void main() {
 
     test('バイトを選ぶとその労働月の実給料としても記録される', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       // 給料日=翌月25日の勤務先
       app.addWorkplace(Workplace(id: 'a', name: 'A', paydayMonthOffset: 1, paydayDay: 25));
@@ -1104,7 +1105,7 @@ void main() {
 
     test('入金日が給料日に近い勤務先を候補として返す（土日ズレを許容）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addWorkplace(Workplace(id: 'a', name: 'A', paydayDay: 25));
       app.addWorkplace(Workplace(id: 'b', name: 'B', paydayDay: 10));
@@ -1117,7 +1118,7 @@ void main() {
 
     test('入金通知は重複せず、スキップ/処理済みは再表示しない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       final n = (sourceId: 'mail-1', date: DateTime(2026, 7, 25));
       expect(app.addDepositNotices([n]), 1);
@@ -1131,7 +1132,7 @@ void main() {
 
     test('通知に金額を入力すると残高へ反映され、キューから消える', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(5000);
       app.addDepositNotices([(sourceId: 'mail-2', date: DateTime(2026, 7, 25))]);
@@ -1146,7 +1147,7 @@ void main() {
   group('入出金の履歴・入金済みバイトの除外', () {
     test('入金と引き落としが履歴に残る', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(10000);
       app.addDeposit(50000);
@@ -1160,7 +1161,7 @@ void main() {
 
     test('履歴を取り消すと残高が戻り、通知も未処理に戻る', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(10000);
       app.addDepositNotices([(sourceId: 'mail-1', date: DateTime(2026, 9, 25))]);
@@ -1175,7 +1176,7 @@ void main() {
 
     test('入金済みのバイトは次の入金の選択肢に出ない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addWorkplace(Workplace(id: 'a', name: 'A', paydayDay: 25));
       app.addWorkplace(Workplace(id: 'b', name: 'B', paydayDay: 10));
@@ -1192,7 +1193,7 @@ void main() {
 
     test('2026年8月までの給料は受け取り済み（9月から選択肢に出る）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData(); // 移行で salaryPaidThroughMonth = 2026-08
       app.addWorkplace(Workplace(id: 'g', name: 'グローバル', paydayDay: 25));
       expect(app.workplacesAwaitingSalary(DateTime(2026, 8, 25)), isEmpty); // 8月は済み
@@ -1201,7 +1202,7 @@ void main() {
 
     test('勤務先を削除すると選択肢からも関連データからも消える', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addWorkplace(Workplace(id: 'a', name: 'A', paydayDay: 25));
       final pay = DateTime(2026, 9, 25);
@@ -1218,7 +1219,7 @@ void main() {
   group('予定入金', () {
     test('登録して受け取ると残高に加算され、履歴にも残る', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(10000);
       app.addPlannedIncome(
@@ -1235,7 +1236,7 @@ void main() {
 
     test('毎月繰り返しは登録月以降の各月に出る', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addPlannedIncome(
           title: '仕送り', amount: 30000, date: DateTime(2026, 9, 5), monthly: true);
@@ -1248,11 +1249,11 @@ void main() {
 
     test('予定入金は予想残高に足される', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(10000);
-      app.balanceUpdatedAt = DateTime.now().subtract(const Duration(days: 40));
-      final next = DateTime(DateTime.now().year, DateTime.now().month + 1);
+      app.balanceUpdatedAt = testClock().subtract(const Duration(days: 40));
+      final next = DateTime(testClock().year, testClock().month + 1);
       app.addPlannedIncome(
           title: '仕送り', amount: 30000, date: DateTime(next.year, next.month, 5));
       expect(app.plannedIncomeForecastIn(next), 30000);
@@ -1260,7 +1261,7 @@ void main() {
 
     test('削除すると受け取り記録も消える', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.addPlannedIncome(
           title: '返金', amount: 5000, date: DateTime(2026, 9, 10));
@@ -1275,7 +1276,7 @@ void main() {
   group('履歴に過去の記録を追加', () {
     test('残高は変えずに記録だけ残せる', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
       app.updateBalance(50000);
       app.addPastBalanceEntry(
@@ -1306,7 +1307,7 @@ void main() {
       SharedPreferences.setMockInitialValues({
         'saved_shifts': jsonEncode(shiftJson),
       });
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.loadData();
 
       // 勤務先が自動生成される

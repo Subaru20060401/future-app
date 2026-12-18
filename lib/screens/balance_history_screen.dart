@@ -187,7 +187,7 @@ class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
     var kind = BalanceEntryKind.draw;
     final labelCtrl = TextEditingController();
     final amountCtrl = TextEditingController();
-    var date = DateTime.now();
+    var date = appState.clockNow();
 
     await showDialog<void>(
       context: context,

@@ -50,7 +50,7 @@ class _BreakdownScreenState extends State<BreakdownScreen> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
+    final now = context.read<AppState>().clockNow();
     _month = DateTime(now.year, now.month);
   }
 

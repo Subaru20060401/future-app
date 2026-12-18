@@ -5,6 +5,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 class FakeCalendar implements CalendarSyncHook {
   final upserts = <({String existingCalId, String title, DateTime date, String description, List<int>? reminders})>[];
@@ -72,12 +73,12 @@ void main() {
 
   group('シフトの通知を変えたとき', () {
     test('まだ始まっていないシフトだけ書き直す', () async {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       final cal = FakeCalendar();
       app.calendarSync = cal;
       app.calendarAutoSync = true;
-      final now = DateTime.now();
+      final now = testClock();
       ShiftData shift(DateTime start) => ShiftData(
             workplace: 'カフェ',
             hourlyWage: 1100,
@@ -96,11 +97,11 @@ void main() {
     });
 
     test('カレンダー連携がOFFなら何も書かない', () async {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       final cal = FakeCalendar();
       app.calendarSync = cal;
-      final start = DateTime.now().add(const Duration(days: 1));
+      final start = testClock().add(const Duration(days: 1));
       app.shifts[start.toIso8601String().substring(0, 10)] = [
         ShiftData(workplace: 'カフェ', hourlyWage: 1100, start: start, end: start)
       ];
@@ -110,12 +111,12 @@ void main() {
   });
 
   group('残高不足の通知', () {
-    final now = DateTime.now();
+    final now = testClock();
     late AppState app;
     late FakeCalendar cal;
 
     setUp(() async {
-      app = AppState();
+      app = AppState(clock: testClock);
       await app.ready;
       cal = FakeCalendar();
       app.calendarSync = cal;

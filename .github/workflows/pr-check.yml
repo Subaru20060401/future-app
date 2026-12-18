@@ -1,0 +1,55 @@
+# 💡 プルリクエストを作ったとき・更新したときに、テスト・解析・Web のビルドを確かめる。
+#   ⚠️ ここでは公開（デプロイ）しない。公開は main への push で動く deploy-web.yml だけ。
+#   Pages の権限も持たせない（読み取りだけ）。
+name: PR Check
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # 手動でも流せるように
+
+permissions:
+  contents: read
+
+# 同じプルリクエストで新しい push が来たら、古い実行は止める
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # 💡 公開のビルド（deploy-web.yml）と同じ取り方にして、結果がずれないようにする
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter --version
+
+      - run: flutter pub get
+
+      # 💡 結果を JSON でも残し、失敗したときに成果物として取り出せるようにする
+      - name: flutter test
+        run: |
+          mkdir -p build/reports
+          flutter test --reporter expanded --file-reporter json:build/reports/tests.json
+
+      # ⚠️ info（非推奨の予告）があると終了コードが 1 になる。warning 以上を失敗にする
+      - name: flutter analyze
+        run: flutter analyze --no-fatal-infos lib/
+
+      - name: flutter build web
+        run: flutter build web --release --base-href /future-app/
+
+      - name: テスト結果を残す（失敗したときだけ）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: build/reports/
+          retention-days: 7

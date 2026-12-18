@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/widgets/add_entry_sheets.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -13,7 +14,7 @@ void main() {
   final day = DateTime(2026, 11, 5);
 
   Future<AppState> open(WidgetTester t, {ShiftData? initial, required void Function(ShiftData) onSave}) async {
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
     app.workplaces.addAll([
       Workplace(id: 'w1', name: 'カフェ', wagePeriods: [WagePeriod(hourlyWage: 1100)]),

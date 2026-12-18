@@ -31,7 +31,9 @@ const List<String> _paymentTabs = ['カード', '分割', '定期', 'ローン',
 class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProviderStateMixin {
   late final TabController _tab = TabController(length: _paymentTabs.length, vsync: this);
   String? _filterCard; // カード絞り込み（nullは全件）
-  late DateTime _filterMonth = DateTime(DateTime.now().year, DateTime.now().month); // 初期=今月
+  // 💡 初期は今月。「今日」は AppState の時計から（テストで時刻を固定するため）
+  late DateTime _filterMonth = _monthOf(context.read<AppState>().clockNow());
+  static DateTime _monthOf(DateTime d) => DateTime(d.year, d.month);
   // 💡 カード明細は最初から日付が新しい順（最近の利用を上に）。古い順・金額順へは手で切り替えられる
   _SortMode _sortMode = _SortMode.dateDesc; // 並べ替え
   bool _showBank = false; // 銀行確定(過去)を表示するか（既定は非表示）
@@ -134,7 +136,7 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
   // 💡 分割払いとの違いは「口座から直接引かれる」こと。返済日も個別。
   //   奨学金のように返済開始が先のものもあるので、開始年月を持つ。
   Widget _loanList(AppState appState) {
-    final now = DateTime.now();
+    final now = appState.clockNow();
     final loans = appState.loans;
     if (loans.isEmpty) {
       return _empty('ローンはありません\n奨学金や車のローンを登録できます');
@@ -199,7 +201,7 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
     // 💡 ショッピングクレジットは初回だけ金額が違うことが多い
     final firstCtrl = TextEditingController(
         text: (edit?.firstPaymentAmount ?? 0) > 0 ? '${edit!.firstPaymentAmount}' : '');
-    var start = edit?.startMonth ?? DateTime(DateTime.now().year, DateTime.now().month);
+    var start = edit?.startMonth ?? _monthOf(appState.clockNow());
     var method = edit?.method ?? '';
     final downCtrl = TextEditingController(
         text: (edit?.downPayment ?? 0) > 0 ? '${edit!.downPayment}' : '');
@@ -350,7 +352,7 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
                     onTap: () async {
                       final picked = await showDatePicker(
                         context: context,
-                        initialDate: downDate ?? DateTime.now(),
+                        initialDate: downDate ?? appState.clockNow(),
                         firstDate: DateTime(2020),
                         lastDate: DateTime(2060),
                         helpText: '頭金を払う日',
@@ -962,7 +964,7 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
     String card = cards.first;
     final amountCtrl = TextEditingController();
     final noteCtrl = TextEditingController(); // 何に使ったか（例: Amazonで購入）
-    DateTime date = DateTime.now();
+    DateTime date = appState.clockNow();
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -1477,7 +1479,7 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
   void _addWithdrawal(AppState appState) {
     final amountCtrl = TextEditingController();
     final memoCtrl = TextEditingController();
-    DateTime date = DateTime.now();
+    DateTime date = appState.clockNow();
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(

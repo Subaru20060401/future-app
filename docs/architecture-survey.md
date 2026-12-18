@@ -9,7 +9,7 @@
 | 項目 | 値 |
 |---|---|
 | Flutter / Dart | 3.50.0 stable / 3.14.0 |
-| `flutter test` | 787 成功・2 スキップ・**1 失敗**（下記 B-1。日付に依存するテストが 12/18 に落ち始めた） |
+| `flutter test` | 786 成功・2 スキップ・**1 失敗**（下記 B-1。日付に依存するテストが 12/18 に落ち始めた）（2026-12-18 訂正: 記録した実行ログ `+786 ~2 -1` のとおり成功は 786） |
 | `flutter analyze lib/` | 52 件（すべて `material_ui` 移行の予告 info） |
 | `flutter analyze`（test 込み） | 86 件（上記＋test の warning 2・info 9） |
 | `flutter build web --release` | 成功・48 秒。`main.dart.js` 6.33MB（gzip 1.61MB）、`build/web` 55MB |

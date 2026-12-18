@@ -1,7 +1,7 @@
 # テスト方針 — 2026-12-18（設計レビュー第 1 回を反映）
 
 ## 1. 今の状態（2026-12-18、`58d564a`）
-- 787 成功・2 スキップ・1 失敗（`test/payday_calendar_test.dart:142`。日付に依存。調査 B-1）
+- 786 成功・2 スキップ・1 失敗（`test/payday_calendar_test.dart:142`。日付に依存。調査 B-1）（2026-12-18 訂正: 記録した実行ログ `+786 ~2 -1` のとおり成功は 786）
 - 強いところ: 手計算テスト（`forecast_hand_calc`・`wallet_forecast`・`subscription_start_month`・`due_items` など）、
   回帰の記録（`test/regression/`）、保存の途中停止・false・競合（`storage_recovery`・`save_paths`・`import_lock`・`reviewer_concurrency`）、
   依存の向き（`architecture_test`）
@@ -35,12 +35,21 @@
 | 依存の向き | `docs/architecture-plan.md` §1 の規則 | `test/architecture_test.dart` |
 | 撮影（手動） | 全画面の前後比較 | `test/screenshots/capture_test.dart`（`--dart-define=CAPTURE=...` のときだけ動く） |
 
-## 4. CI（Phase 2 で追加）
+## 4. CI（Phase 2 で追加済み）
 - 新しい workflow `.github/workflows/pr-check.yml`: `pull_request`（作成・更新）で
   `flutter pub get` → `flutter test` → `flutter analyze --no-fatal-infos lib/` → `flutter build web --release --base-href /future-app/`
 - **デプロイしない**（Pages の権限を持たない。`deploy-web.yml` は触らない）
 - ⚠️ `flutter analyze` は info があると終了コード 1 になる（今 52 件の非推奨予告）。`--no-fatal-infos` で warning 以上を失敗にする
-- 失敗時はテストのログを成果物として残す
+- 失敗時はテストの結果（JSON）を成果物として残す（7 日）
+
+### 4.1 日付・時刻に依存しないことの確かめ方（Phase 2）
+- 静的な検査（`test/architecture_test.dart`）: テストで `AppState()` を時計なしで作らない／テストのデータを `DateTime.now()` で作らない
+  （例外はトークンの期限を見る 3 ファイルだけ）／`lib` で `DateTime.now()` を読む箇所を表で固定（増えたら落ちる）
+- 画面の「今日」は `AppState.clockNow()`。`test/screen_clock_test.dart` で、時計を 2031 年にしても画面がその月を出すことを確かめる
+  （`DateTime.now()` に戻すと落ちることも確かめた）
+- タイムゾーン: UTC（CI）と `TZ=Asia/Tokyo` の両方で全テストが通ることを確かめた（2026-12-18）
+- ⚠️ 試してだめだったこと: `faketime`（libfaketime 0.9.10）で日付をずらして全テストを流そうとしたが、`flutter_tester` が止まる・
+  Dart VM が異常終了する（`os_linux.cc: unreachable code`）ため使えなかった。日付をずらした実行は、時計の注入（上）で代える
 
 ## 5. 各段階で流すもの
 各 Phase の終わりに: 全テスト・解析・Web ビルド・撮影（画面に触れた段階）。結果は `docs/migration-progress.md` に記録。

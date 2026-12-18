@@ -220,7 +220,7 @@ class _WorkplaceEditScreenState extends State<WorkplaceEditScreen> {
 
   // 給料情報を追加（変更の有効日を選び、締日基準でスナップ）
   Future<void> _addPeriod() async {
-    final now = DateTime.now();
+    final now = context.read<AppState>().clockNow();
     final picked = await showDatePicker(
       context: context,
       initialDate: now,

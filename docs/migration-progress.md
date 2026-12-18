@@ -17,7 +17,7 @@
 |---|---|---|
 | 0 現状調査・変更前の記録 | **済み**（2026-12-18） | `docs/architecture-survey.md`・`docs/screenshots/before/` |
 | 1 設計・状態管理の選定・移行計画 | **済み**（GPT レビュー第 1 回を反映） | `docs/architecture-plan.md`・`design-system.md`・`testing-strategy.md`・`review-handoff.md` |
-| 2 テストと CI | 未着手 | |
+| 2 テストと CI | **済み**（2026-12-18） | 時計の固定・画面の今日・PR の CI・依存の向きと自動検査 |
 | 3 メールから予定の削除 | 未着手 | |
 | 4 データ・Domain・保存・同期の整理 | 未着手 | |
 | 5 全機能の MVVM 化 | 未着手 | 完了後に GPT の中間レビューで止まる |
@@ -28,7 +28,7 @@
 | 10 最終レビュー・文書 | 未着手 | 完了後に GPT のレビューで止まる |
 
 ## 変更前の検証（Phase 0）
-- `flutter test`: 787 成功・2 スキップ・1 失敗（`payday_calendar_test.dart:142`、日付依存。Phase 2 で直す）
+- `flutter test`: 786 成功・2 スキップ・1 失敗（`payday_calendar_test.dart:142`、日付依存。Phase 2 で直した）（2026-12-18 訂正: 記録した実行ログ `+786 ~2 -1` のとおり成功は 786）
 - `flutter analyze lib/`: 52 件（info のみ）／`flutter analyze`: 86 件（test の warning 2・info 9 を含む）
 - Web ビルド: 成功・48 秒・`main.dart.js` 6.33MB（gzip 1.61MB）
 - 性能の数値: `docs/architecture-survey.md` §1（計測のテストは `docs/perf/perf_probe_test.dart.txt` に保存。Phase 9 で同じ方法で比べる）
@@ -61,7 +61,25 @@
   - 追加: 端末内の診断ログ（個人情報なし・300 件・30 日）、自動検査の強化、ドライブ未連携の人へのバックアップ案内。見送り: go_router・Gmail History API
 - テスト: `docs/testing-strategy.md` §6
 
+## Phase 2 の記録（2026-12-18）
+- 時計: 時計を渡さずに `AppState` を作っていたテスト 37 ファイルを固定の時計にした（既定は `test/support/test_app.dart` の
+  `kTestNow`＝2026-12-18 10:00。`payday_calendar_test` はテストが決めていた 2026-10-15）。テスト側の `DateTime.now()` も同じ時刻にそろえた
+- 画面の「今日」: 画面・部品 14 ファイルの `DateTime.now()` を `AppState.clockNow()` に替えた（支払いの絞り込みの初期月・カレンダーの初期日・
+  内訳・予算・収入・追加のダイアログの初期日など）。Gmail の取得期間（先月 1 日から）も AppState の時計にした（`gmail_sync.dart`）
+  - 💡 動作は変わらない（本番の時計は実際の時刻）。変わるのはテストで時刻を固定できること
+  - 残り（ID の採番・認証/トークンの期限・ロック・ファイル名・廃止予定のメールから予定）は `architecture_test` の表で固定
+- CI: `.github/workflows/pr-check.yml`（PR で test・`analyze --no-fatal-infos lib/`・Web ビルド。デプロイしない）
+- 自動検査（`test/architecture_test.dart` に 12 件）: 新しい層の依存の向き（domain・data/services・data/repositories・data・ui・View）、
+  domain の `DateTime.now()` 禁止、`lib` の `DateTime.now()` の表、テストの時計、家計のキーの書き込み口
+  - ⚠️ 検査で見つかった既知の例外: 読込の途中で家計のキーを保存の列を通さずに直接書く箇所が 2 つ（`saved_salary_paid_through` の
+    一度きりの移行、`saved_card_payment_days` の初回の既定カード）。保存の列に寄せると起動のたびに全量の保存が走り、回復待ちなど起動時の
+    テスト 6 件の前提が変わったため、Phase 4（Store の起動時の移行）で直す。表に名前と理由を書いて固定した
+- テストの警告: `storage_recovery_test.dart` の使っていない import を消した（`gmail_schedule_fetch_test.dart` の警告は Phase 3 でファイルごと消える）
+- 検証: `flutter test` 801 成功・49 スキップ（撮影 47・メールから予定 2）・失敗 0。UTC と `TZ=Asia/Tokyo` の両方。
+  `flutter analyze --no-fatal-infos lib/` は警告 0（info 52 は変更前と同じ）。Web ビルド成功（44 秒）
+- 試してだめだったこと: `faketime` で日付をずらして全テストを流す（`flutter_tester` が止まる・Dart VM が異常終了）。`docs/testing-strategy.md` §4.1
+
 ## 次の作業
-1. Phase 2: 時計を固定しないテスト（`payday_calendar_test` ほか 36 ファイル）を直す・時計を渡さない作り方の検出、
-   `.github/workflows/pr-check.yml`（デプロイしない）、依存の向きと自動検査の枠。push して CI を確かめる
-2. Phase 3〜5 → GPT の中間レビューで止まる
+1. push して PR の CI（pr-check.yml）が通るのを確かめる
+2. Phase 3: メールから予定の機能を外す（データは消さず、読み書き・書き出しの対象外。登録済みの予定は残す — Q5）
+3. Phase 4〜5 → GPT の中間レビューで止まる

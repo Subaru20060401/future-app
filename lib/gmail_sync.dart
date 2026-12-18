@@ -157,7 +157,8 @@ Future<GmailSyncResult> _syncGmail(
   if (access == GoogleAccessState.needsInteraction) {
     return GmailSyncResult(needsPermission: true);
   }
-  final now = DateTime.now();
+  // 💡 取得する期間は「今日」から決めるので AppState の時計を使う（テストで時刻を固定するため）
+  final now = appState.clockNow();
   // 通常更新は先月1日から（＝直近1〜2ヶ月）。full のときだけ全期間。
   final since = full ? null : DateTime(now.year, now.month - 1, 1);
   // 💡 削除の境界は明細の日付ではなく、取得対象メールの受信日時で比較する。

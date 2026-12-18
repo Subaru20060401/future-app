@@ -212,7 +212,7 @@ class UpcomingScheduleCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = appState.upcomingSchedule();
-    final now = DateTime.now();
+    final now = appState.clockNow();
     final today = DateTime(now.year, now.month, now.day);
     String dayLabel(DateTime d) {
       final diff = DateTime(d.year, d.month, d.day).difference(today).inDays;

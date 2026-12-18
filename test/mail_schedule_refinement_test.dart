@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/mail_schedule_rules.dart';
+import 'support/test_app.dart' show testClock;
 
 ScheduleReadResult read(String subject, String body, {String id = 'mail'}) =>
     readScheduleMail(
@@ -64,7 +65,7 @@ void main() {
   });
 
   test('HTMLの旅程、予約確認、取消を同じ予約として照合する', () async {
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
     final a = read('サンプル航空 旅程表', itinerary, id: 'itinerary');
     final b = read(
@@ -151,7 +152,7 @@ void main() {
   });
 
   test('不要にした同じ予約の別メールを再提案しない', () async {
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
     final first = read('予約確定', '日時: 2026年11月30日 10:00〜11:00\n予約番号: TEST02');
     app.addScheduleSuggestions(first.suggestions);
@@ -167,7 +168,7 @@ void main() {
     app.dispose();
   });
   test('同じ取り込み内の取消で消えた候補は発見件数に含めない', () async {
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.ready;
     final add = read('予約確定', '日時: 2026年11月30日 10:00〜11:00\n予約番号: TEST02');
     final cancel = read('予約キャンセル完了', '予約番号: TEST02', id: 'cancel');

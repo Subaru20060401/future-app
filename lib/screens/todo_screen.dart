@@ -75,7 +75,7 @@ class _TodoScreenState extends State<TodoScreen> {
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     final descCtrl = TextEditingController(text: existing?.description ?? '');
     final labelCtrl = TextEditingController(text: existing?.label ?? '');
-    DateTime deadline = existing?.deadline ?? DateTime.now();
+    DateTime deadline = existing?.deadline ?? appState.clockNow();
     bool hasTime = existing?.hasTime ?? false;
     Priority priority = existing?.priority ?? Priority.middle;
     RepeatType repeat = existing?.repeatType ?? RepeatType.none;

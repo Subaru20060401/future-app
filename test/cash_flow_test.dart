@@ -6,12 +6,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  final now = DateTime.now();
+  final now = testClock();
   final thisMonth = DateTime(now.year, now.month);
   final nextMonth = DateTime(now.year, now.month + 1);
   final monthAfterNext = DateTime(now.year, now.month + 2);
@@ -26,7 +27,7 @@ void main() {
 
   // 月末締め・10日引き落としのカード（三菱関連）と、月末寄りのカード。
   AppState build() {
-    final app = AppState();
+    final app = AppState(clock: testClock);
     app.currentBalance = 50000; // 編集日は付けない＝ゲート無しで全部予想に入る
     app.cardPaymentDays['三菱カード'] = 10;
     app.cardPaymentDays['三井OLIVE'] = 26;

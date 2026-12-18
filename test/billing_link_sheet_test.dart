@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/widgets/billing_link_sheet.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   testWidgets('狭い画面で表記の違う銀行請求を選び、ローンへの対応を記憶できる', (t) async {
@@ -12,7 +13,7 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState();
+    final app = AppState(clock: testClock);
     await app.loadData();
     app.loans.add(
       Loan(

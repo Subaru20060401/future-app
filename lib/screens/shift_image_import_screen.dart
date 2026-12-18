@@ -72,7 +72,7 @@ class _ShiftImageImportScreenState extends State<ShiftImageImportScreen> {
   @override
   void initState() {
     super.initState();
-    final m = widget.initialMonth ?? DateTime.now();
+    final m = widget.initialMonth ?? context.read<AppState>().clockNow();
     _month = DateTime(m.year, m.month);
     final wps = context.read<AppState>().workplaces;
     if (wps.isNotEmpty) _workplaceId = wps.first.id;
@@ -258,7 +258,8 @@ class _ShiftImageImportScreenState extends State<ShiftImageImportScreen> {
 
   // ───── 読み取り前 ─────
   Widget _inputView(AppState app) {
-    final months = [for (var d = -1; d <= 2; d++) DateTime(DateTime.now().year, DateTime.now().month + d)];
+    final now = app.clockNow();
+    final months = [for (var d = -1; d <= 2; d++) DateTime(now.year, now.month + d)];
     if (!months.contains(_month)) months.add(_month);
     return ListView(
       padding: const EdgeInsets.all(16),

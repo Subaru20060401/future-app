@@ -47,7 +47,8 @@ class IncomeScreen extends StatelessWidget {
   Future<void> _editGoal(BuildContext context, AppState appState) async {
     final amountCtrl =
         TextEditingController(text: appState.goalAmount > 0 ? appState.goalAmount.toString() : '');
-    DateTime date = appState.goalDate ?? DateTime(DateTime.now().year, DateTime.now().month + 6);
+    final now = appState.clockNow();
+    DateTime date = appState.goalDate ?? DateTime(now.year, now.month + 6);
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -71,7 +72,7 @@ class IncomeScreen extends StatelessWidget {
                   final picked = await showDatePicker(
                     context: context,
                     initialDate: date,
-                    firstDate: DateTime(DateTime.now().year - 1),
+                    firstDate: DateTime(appState.clockNow().year - 1),
                     lastDate: DateTime(2040, 12, 31),
                     helpText: '目標の年月を選択',
                   );
@@ -216,7 +217,7 @@ class IncomeScreen extends StatelessWidget {
 
   // 扶養・社保の「壁」までの進捗カード
   Widget _fuyouWallCard(AppState appState) {
-    final year = DateTime.now().year;
+    final year = appState.clockNow().year;
     final st = appState.incomeWallStatus(year);
     final wall = st.nextWall;
     // 壁の手前5万円以内で警告色（オレンジ）、超過直前/超過はさらに強調
@@ -391,7 +392,7 @@ class IncomeScreen extends StatelessWidget {
                 ),
                 OutlinedButton(
                   onPressed: () {
-                    final now = DateTime.now();
+                    final now = appState.clockNow();
                     showAddShiftSheet(context, appState, DateTime(now.year, now.month, now.day));
                   },
                   child: const Text('シフトを追加'),

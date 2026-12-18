@@ -5,12 +5,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  final now = DateTime.now();
+  final now = testClock();
   final today = DateTime(now.year, now.month, now.day);
   final yesterday = today.subtract(const Duration(days: 1));
   final lastWeek = today.subtract(const Duration(days: 7));
@@ -27,11 +28,11 @@ void main() {
 
   group('確認待ちの並び', () {
     test('何も無ければ空', () {
-      expect(AppState().homeNotices, isEmpty);
+      expect(AppState(clock: testClock).homeNotices, isEmpty);
     });
 
     test('引き落としを入金より先に出す（先に反映しないと予想から抜けるため）', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       app.pendingDeposits.add(DepositNotice(sourceId: 'dep1', date: lastWeek));
       app.payments.add(bankDraw('三井OLIVE', 30000, yesterday));
       final kinds = app.homeNotices.map((e) => e.kind).toList();
@@ -39,7 +40,7 @@ void main() {
     });
 
     test('引き落としの金額と日付が出る', () {
-      final app = AppState()..payments.add(bankDraw('三井OLIVE', 30000, yesterday));
+      final app = AppState(clock: testClock)..payments.add(bankDraw('三井OLIVE', 30000, yesterday));
       final n = app.homeNotices.single;
       expect(n.amount, 30000);
       expect(n.date, yesterday);
@@ -47,14 +48,14 @@ void main() {
     });
 
     test('反映・スキップしたものは出ない', () {
-      final app = AppState()..payments.add(bankDraw('三井OLIVE', 30000, yesterday));
+      final app = AppState(clock: testClock)..payments.add(bankDraw('三井OLIVE', 30000, yesterday));
       final id = app.homeNotices.single.draw!.id;
       app.skipDraw(id);
       expect(app.homeNotices, isEmpty);
     });
 
     test('カード未設定の分割払いがあれば、設定を促す', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       app.installments.add(Installment(
         id: 'i1',
         name: 'PC',
@@ -79,7 +80,7 @@ void main() {
         ShiftData(workplace: 'カフェ', hourlyWage: 1100, start: s, end: e);
 
     test('シフトと予定を時刻順にまとめ、終わったものは出さない', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       final d10 = DateTime(2026, 10, 10);
       app.shifts[key(d10)] = [
         shift(DateTime(2026, 10, 10, 8), DateTime(2026, 10, 10, 11)), // 終わった
@@ -94,7 +95,7 @@ void main() {
     });
 
     test('終日の予定はその日の先頭に来る', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       final d11 = DateTime(2026, 10, 11);
       app.shifts[key(d11)] = [shift(DateTime(2026, 10, 11, 9), DateTime(2026, 10, 11, 12))];
       app.events[key(d11)] = [EventData(id: 'e2', title: '誕生日', allDay: true)];
@@ -104,7 +105,7 @@ void main() {
     });
 
     test('指定した日数より先は出さない', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       final far = DateTime(2026, 10, 20);
       app.shifts[key(far)] = [shift(DateTime(2026, 10, 20, 9), DateTime(2026, 10, 20, 12))];
       expect(app.upcomingSchedule(from: base, days: 3), isEmpty);
@@ -113,14 +114,14 @@ void main() {
 
   group('入金の前に確認すべき引き落とし', () {
     test('基準日より後の未処理の引き落としは、入金で予想から抜けるので警告対象', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       app.balanceUpdatedAt = lastWeek; // 先週に残高を書いた
       app.payments.add(bankDraw('三井OLIVE', 30000, yesterday));
       expect(app.drawsAtRiskOnSnapshotAdvance, hasLength(1));
     });
 
     test('実際に、そのまま入金を反映すると予想から抜ける（だから先に聞く）', () {
-      final app = AppState()..setCardPaymentDay('三井OLIVE', 26);
+      final app = AppState(clock: testClock)..setCardPaymentDay('三井OLIVE', 26);
       app.balanceUpdatedAt = lastWeek;
       app.payments.add(bankDraw('三井OLIVE', 30000, yesterday));
       final before = app.drawsAtRiskOnSnapshotAdvance.length;
@@ -132,7 +133,7 @@ void main() {
     });
 
     test('先に引き落としを反映すれば、警告対象は無くなる', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       app.balanceUpdatedAt = lastWeek;
       app.payments.add(bankDraw('三井OLIVE', 30000, yesterday));
       final d = app.drawsAtRiskOnSnapshotAdvance.single;
@@ -142,7 +143,7 @@ void main() {
     });
 
     test('基準日より前の引き落としは、もう予想に入っていないので対象外', () {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       app.balanceUpdatedAt = today; // 今日、通帳を見て残高を書いた
       app.payments.add(bankDraw('三井OLIVE', 30000, yesterday));
       expect(app.drawsAtRiskOnSnapshotAdvance, isEmpty);

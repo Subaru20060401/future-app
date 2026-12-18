@@ -11,6 +11,7 @@ import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/gmail_service.dart';
 import 'package:my_counter_app/mail_schedule_rules.dart';
 import 'package:my_counter_app/mail_schedule_service.dart';
+import 'support/test_app.dart' show testClock;
 
 class FakeSource implements ScheduleMailSource {
   List<ScheduleMail> mails = [];
@@ -46,7 +47,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   Future<AppState> app() async {
-    final a = AppState();
+    final a = AppState(clock: testClock);
     await a.ready;
     return a;
   }

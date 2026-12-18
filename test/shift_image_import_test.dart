@@ -17,6 +17,7 @@ import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/gemini_client.dart';
 import 'package:my_counter_app/shift_image_import.dart';
 import 'package:my_counter_app/screens/shift_image_import_screen.dart';
+import 'support/test_app.dart' show testClock;
 
 String reply(List<Map<String, Object?>> shifts,
         {List<String> warnings = const [], bool personFound = true}) =>
@@ -260,7 +261,7 @@ void main() {
       await g.setKey('dummy-key-2', remember: true);
       expect(prefs.getString('local_gemini_api_key'), 'dummy-key-2');
 
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       expect(app.exportJson(), isNot(contains('dummy-key-2')));
       await g.clearKey();
@@ -291,7 +292,7 @@ void main() {
         ]);
 
     test('時給・交通費は勤務先の設定から入る（AIに計算させない）', () async {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       final w = cafe();
       app.workplaces.add(w);
@@ -312,7 +313,7 @@ void main() {
     });
 
     test('取り消しは登録したものだけ消す（元からあった同じ時間のシフトは残す）', () async {
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       final w = cafe();
       app.workplaces.add(w);
@@ -351,7 +352,7 @@ void main() {
       t.view.devicePixelRatio = 1.0;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       app.workplaces.add(Workplace(id: 'w1', name: 'カフェ・ロングネームの勤務先', wagePeriods: [
         WagePeriod(hourlyWage: wage),

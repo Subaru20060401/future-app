@@ -5,6 +5,12 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 
+/// 💡 「今」を特に決めていないテストの既定の時刻（2026-12-18 10:00）。
+///   ⚠️ 時計を渡さずに AppState を作ると実行した日で結果が変わる（2026-12-18 に payday_calendar_test が落ちた）。
+///   テストでは必ず時計を渡す（`test/architecture_test.dart` で検出する）。テストのデータもこの時刻から作る。
+final DateTime kTestNow = DateTime(2026, 12, 18, 10);
+DateTime testClock() => kTestNow;
+
 /// 時刻を固定した空の AppState。[prefs] を渡すとその保存データから読み込む。
 Future<AppState> fixedApp(DateTime now, {Map<String, Object>? prefs}) async {
   SharedPreferences.setMockInitialValues(prefs ?? {});

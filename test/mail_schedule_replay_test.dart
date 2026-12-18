@@ -8,6 +8,7 @@ import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/gmail_service.dart';
 import 'package:my_counter_app/mail_schedule_rules.dart';
 import 'package:my_counter_app/mail_schedule_service.dart';
+import 'support/test_app.dart' show testClock;
 
 class ReplaySource implements ScheduleMailSource {
   ReplaySource(this.mails);
@@ -36,7 +37,7 @@ void main() {
     () async {
       final report =
           jsonDecode(File('$root/after.json').readAsStringSync()) as Map;
-      final app = AppState();
+      final app = AppState(clock: testClock);
       await app.ready;
       final source = ReplaySource([
         for (final row in report['mails'] as List)

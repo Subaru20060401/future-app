@@ -1,7 +1,6 @@
 // 💡 保存の途中で失敗・終了したときの回復（公開前の確認 3）。
 //   ⚠️ すべて「永続化された状態から再起動」して確かめる（SharedPreferences のメモリ上のキャッシュを捨てる）。
 //   以前のテストはキャッシュを読んでいて、端末の保存が混ざることを見落としていた。
-import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
