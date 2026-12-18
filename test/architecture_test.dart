@@ -1,39 +1,12 @@
-// 💡 依存の向きを固定する: finance（計算部品）と models（データ型）は
-//   AppState・画面・外部サービス・Flutter に依存しない（AppState → finance/models の一方向）。
+// 💡 依存の向きを固定する。純粋な部品（lib/domain: データ型・日付の規則・予想の行と月）は
+//   AppState・画面・外部サービス・Flutter に依存しない（AppState → domain の一方向）。
 //   破ると「部品を直したら状態や画面まで巻き込まれる」形に戻ってしまう。
+//   2026-12: lib/models・lib/finance を lib/domain へ移した（Phase 4-2）。規則は下の「新しい層の依存の向き」。
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final forbidden = RegExp(
-      r"""^import\s+['"](?:package:flutter/|package:shared_preferences|package:googleapis|package:provider|.*app_state\.dart|.*screens/|.*widgets/|.*gmail_|.*drive_sync|.*google_)""");
-
-  for (final dir in ['lib/finance', 'lib/models']) {
-    test('$dir は状態・画面・外部サービス・Flutter を import しない', () {
-      final files = Directory(dir)
-          .listSync(recursive: true)
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.dart'));
-      expect(files, isNotEmpty);
-      for (final f in files) {
-        for (final line in f.readAsLinesSync()) {
-          expect(forbidden.hasMatch(line.trim()), isFalse, reason: '${f.path}: $line');
-        }
-      }
-    });
-  }
-
-  test('finance は DateTime.now() を読まない（基準時刻は引数で受け取る）', () {
-    for (final f in Directory('lib/finance').listSync(recursive: true).whereType<File>()) {
-      final code = f
-          .readAsLinesSync()
-          .where((l) => !l.trimLeft().startsWith('//'))
-          .join('\n');
-      expect(code.contains('DateTime.now()'), isFalse, reason: f.path);
-    }
-  });
-
   // 💡 取り込み中は家計データの変更を断る（GPT 再レビューの残件）。
   //   AppState の公開メソッドで保存するもの（saveData を呼ぶもの）は、始める前に _ensureEditable で断る。
   //   ⚠️ 足し忘れると、取り込み中に受け付けた変更が、取り込みの失敗の巻き戻しで黙って消える
@@ -76,6 +49,7 @@ void main() {
   // ───────────────────────────────────────────────
   group('新しい層の依存の向き', () {
     test('lib/domain は dart:* と lib/domain だけを import する（Flutter・Riverpod・data・ui は不可）', () {
+      expect(dartFiles('lib/domain'), isNotEmpty);
       expectImports('lib/domain', (to, _) => to.startsWith('dart:') || to.startsWith('lib/domain/'));
     });
 
@@ -142,8 +116,6 @@ void main() {
       'lib/google_calendar_sync.dart': 1, // 日付キーが読めないときの代わり
       'lib/google_redirect_auth_web.dart': 4, // 認証の期限・state
       'lib/lock_service.dart': 3, // 画面ロックの猶予
-      'lib/models/calendar_items.dart': 1, // 古いデータの ID の採番
-      'lib/models/shift.dart': 1, // ID の採番
       'lib/notification_service.dart': 1, // 過去の通知を予約しない（端末の実時刻）
       'lib/screens/settings_screen.dart': 1, // 書き出すファイル名の時刻
       'lib/screens/todo_screen.dart': 1, // ID の採番

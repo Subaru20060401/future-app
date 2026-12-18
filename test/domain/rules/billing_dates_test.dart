@@ -1,7 +1,7 @@
 // 💡 引き落とし・締め期間の日付規則（純粋関数）。期待値は暦から手で決めた。
 //   2026-10-31 土 / 11-02 月 / 11-26 木 / 12-26 土 / 12-28 月 / 2027-02-28 日 / 03-01 月
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/finance/billing_dates.dart';
+import 'package:my_counter_app/domain/rules/billing_dates.dart';
 
 void main() {
   group('clampedDay', () {

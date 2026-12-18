@@ -33,10 +33,10 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - 画面から使うデータ・計算の窓口は `lib/app_state.dart` の `AppState`。**画面は計算しない**
   （合計・規則の判定は AppState に置き、画面は受け取った値を出すだけ）
 - 純粋な部品は AppState の外に置き、AppState から呼ぶ（画面からは直接呼ばない）:
-  - `lib/models/`: データ型と JSON（`app_state.dart` から再 export。既存の import のままで使える）
-  - `lib/finance/`: 日付の規則（`billing_dates.dart`）、予想の行と月（`forecast.dart`）
-  - ⚠️ この 2 つは AppState・画面・外部サービス・Flutter を import しない。`DateTime.now()` も読まない
-    （`test/architecture_test.dart` で固定）
+  - `lib/domain/models/`: データ型と JSON（`app_state.dart` から再 export。既存の import のままで使える）
+  - `lib/domain/rules/`: 日付の規則（`billing_dates.dart`・`japanese_holidays.dart`）、`lib/domain/forecast/`: 予想の行と月（`forecast.dart`）
+  - ⚠️ `lib/domain` は `dart:*` と `lib/domain` だけを import する（AppState・画面・外部サービス・Flutter は不可）。
+    `DateTime.now()` も読まない。ID は `lib/domain/ids.dart`（`test/architecture_test.dart` で固定）
 - 「今日」は `AppState.clockNow()`。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
 - カードのアイコンは `lib/ui/card_icon.dart` の `CardIcon` 1 つ（自分の画像 `cardIcons`＝`saved_card_icons`、無ければ既定のマーク）。
   画像は端末で 96×96 の PNG に縮小して保存（`card_icon_image.dart`）。⚠️ 公式ロゴは同梱しない（配布できる条件の素材が無い）

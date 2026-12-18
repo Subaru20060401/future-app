@@ -1,4 +1,5 @@
 // 💡 予定・やることのデータ型。保存の JSON の形を変えないこと（既存データとドライブ同期の互換）。
+import '../ids.dart';
 
 // ───────────────────────── 列挙型 ─────────────────────────
 enum Priority { high, middle, low }
@@ -49,7 +50,7 @@ class EventData {
 
   factory EventData.fromJson(Map<String, dynamic> json) => EventData(
         // 旧データ（title のみ）も吸収。id 無ければ採番。
-        id: json['id'] ?? 'ev-${DateTime.now().microsecondsSinceEpoch}-${json['title']}',
+        id: json['id'] ?? 'ev-${Ids.unique()}-${json['title']}',
         title: json['title'] ?? '',
         location: json['location'] ?? '',
         url: json['url'] ?? '',

@@ -4,7 +4,7 @@
 //     subscriptionDrawsIn / pendingDraws は、ここを呼ぶ（同じ規則を2か所に書かない）
 //   ⚠️ 銀行の引落確定に載っている日付は「実際の日付」なので、ここで再調整しない
 //     （呼び出し側で確定日付があればそれを優先する）。
-import '../japanese_holidays.dart';
+import 'japanese_holidays.dart';
 
 /// [year]年[month]月の[day]日。月の日数を超えたら月末、1 未満なら 1 日にそろえる。
 /// 💡 月は 13 や 0 でもよい（DateTime と同じく前後の年に繰り上がる）。

@@ -1,4 +1,5 @@
 // 💡 シフトのデータ型と、1勤務の給与の計算。保存の JSON の形を変えないこと。
+import '../ids.dart';
 
 // ───────────────────────── シフト ─────────────────────────
 // 💡 新仕様: 開始/終了時刻 + 休憩(分)から勤務時間を自動算出
@@ -40,9 +41,7 @@ class ShiftData {
     this.calendarEventId,
   }) : id = id ?? newShiftId();
 
-  static int _seq = 0;
-  static String newShiftId() =>
-      'sh-${DateTime.now().microsecondsSinceEpoch}-${_seq++}';
+  static String newShiftId() => Ids.next('sh');
 
   // 実働時間（時間）
   double get workHours {

@@ -102,7 +102,7 @@
 | 段階 | 内容 | 状態 |
 |---|---|---|
 | 4-1 | 差分テストの記録: 乱数（種を固定）で作る架空の家計データを多数作り、**今の AppState の出力**（予想の行・最低残高・不足日・確認待ち・支出の内訳・カレンダーの引き落とし・年間集計など）を記録する。以後の段階は毎回これと一致させる | **済み**（`test/regression/parity_test.dart`。120 件・記録は 3ddf624 の出力） |
-| 4-2 | Domain の置き場所（移動だけ）: `lib/models`→`lib/domain/models`、`finance/billing_dates`・`japanese_holidays`→`lib/domain/rules`、`finance/forecast`→`lib/domain/forecast`。ID の採番を時刻に依らない `lib/domain/ids.dart` へ。依存の検査を domain に向ける | 未着手 |
+| 4-2 | Domain の置き場所（移動だけ）: `lib/models`→`lib/domain/models`、`finance/billing_dates`・`japanese_holidays`→`lib/domain/rules`、`finance/forecast`→`lib/domain/forecast`。ID の採番を時刻に依らない `lib/domain/ids.dart` へ。依存の検査を domain に向ける | **済み** |
 | 4-3 | `HouseholdData`（家計データの読み取り専用の見え方）と計算の移動: 予想・確認待ち・支出・給料・請求の計算を `lib/domain` の純粋な関数へ移し、AppState はそれを呼ぶだけにする | 未着手 |
 | 4-4 | `HouseholdStore`（`lib/data/stores`）: 保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・自己修復を移す（全量保存のまま。§15 S1）。読込の途中の直接書き込み 2 つ（Phase 2 の既知の例外）もここで保存の列に寄せる | 未着手 |
 | 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | 未着手 |
@@ -119,6 +119,14 @@
   - 偏りの確認: 確認待ちあり 118・不足日あり 101・給料の確認待ち 81・要確認の行 77・予定入金 44・振替 20（120 件中）
   - 2 回目・`TZ=Asia/Tokyo` でも一致。年末年始の休業日から 1/3 を外すと種 35・44 などで食い違いを検出することを確かめた
 
+### 4-2 の記録（2026-12-18）
+- `lib/models/*`→`lib/domain/models/`、`lib/japanese_holidays.dart`・`lib/finance/billing_dates.dart`→`lib/domain/rules/`、
+  `lib/finance/forecast.dart`→`lib/domain/forecast/`（中身は変えずに移しただけ。`app_state.dart` からの再 export は残す）
+- ID の採番: モデルの `DateTime.now()`（シフトの既定 ID・古い予定の ID）を `lib/domain/ids.dart`（起動ごとの 48 ビットの乱数＋連番）に替えた。
+  形は「接頭辞-数字-連番」のまま。ID の中身を読むコードが無いことを確かめた
+- 依存の検査: `lib/finance`・`lib/models` の検査を外し、`lib/domain`（dart:* と domain だけ・`DateTime.now()` 禁止）で見る
+- 検証: 688 成功（差分テスト一致）・解析の警告 0・Web ビルド成功
+
 ## 次の作業
-1. Phase 4-2 から順に進める（上の表）
+1. Phase 4-3 から順に進める（上の表）
 2. Phase 5 → GPT の中間レビューで止まる

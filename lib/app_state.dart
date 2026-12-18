@@ -8,20 +8,20 @@ import 'package:crypto/crypto.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'card_styles.dart';
-import 'finance/billing_dates.dart';
-import 'finance/forecast.dart';
-import 'japanese_holidays.dart';
+import 'domain/rules/billing_dates.dart';
+import 'domain/forecast/forecast.dart';
+import 'domain/rules/japanese_holidays.dart';
 import 'workplace_styles.dart';
-import 'models/calendar_items.dart';
-import 'models/money.dart';
-import 'models/shift.dart';
-import 'models/workplace.dart';
+import 'domain/models/calendar_items.dart';
+import 'domain/models/money.dart';
+import 'domain/models/shift.dart';
+import 'domain/models/workplace.dart';
 // 💡 データ型は lib/models/ に分けた。今までどおり app_state.dart だけを import すれば使えるよう再 export する。
-export 'models/calendar_items.dart';
-export 'models/money.dart';
-export 'models/shift.dart';
-export 'models/workplace.dart';
-export 'finance/forecast.dart' show ForecastLine, MonthForecast, Certainty, CertaintyLabel, ForecastKind;
+export 'domain/models/calendar_items.dart';
+export 'domain/models/money.dart';
+export 'domain/models/shift.dart';
+export 'domain/models/workplace.dart';
+export 'domain/forecast/forecast.dart' show ForecastLine, MonthForecast, Certainty, CertaintyLabel, ForecastKind;
 import 'money_format.dart';
 
 // ───────────────────────── CSV取り込み用の補助 ─────────────────────────
