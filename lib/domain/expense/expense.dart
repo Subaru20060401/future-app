@@ -353,6 +353,53 @@ class ExpenseCalc with HouseholdView {
     }
   }
 
+  // 💡 明細 1 件の詳細の行（支出の内訳・カレンダーの引き落としの詳細で同じ形）
+  ({String title, String subtitle, int amount}) paymentDetailOf(Payment p) => (
+        title: p.note.isNotEmpty ? p.note : sourceLabelOf(p.source),
+        subtitle: '${sourceLabelOf(p.source)} ・ ${monthDay(p.paymentDate)}',
+        amount: p.amount,
+      );
+
+  // 💡 このカードの請求に合算されるもの（分割払い・カード払いのローン・頭金）の、[month]（利用月）の明細。
+  //   合計は cardFoldedExtrasOf と一致（同じ判定で並べる）。銀行確定済みなら確定額に含まれるので出さない。
+  // ⚠️ 以前は分割払いだけを出していて、ローン・頭金は合計にだけ入っていた（内訳を足しても届かない＝B5）。
+  List<({String title, String subtitle, int amount})> cardFoldedExtrasDetailOf(String label, DateTime month) {
+    final out = <({String title, String subtitle, int amount})>[];
+    if (isConfirmedIn(label, bankConfirmedTotalsOf(month))) return out;
+    // ⚠️ 合計（installmentTotalByCardOf）と同じ判定で並べる（開始日の無い旧データも出す）
+    for (final inst in installments.where((e) => e.cardName.trim() == label)) {
+      final amount = inst.amountIn(month, now: now);
+      if (amount > 0) {
+        out.add((
+          title: '分割: ${inst.name}',
+          subtitle: '分割 ${inst.countLabelIn(month)}',
+          amount: amount,
+        ));
+      }
+    }
+    for (final l in loans) {
+      if (!l.isCardPayment || l.method != label || !l.isActiveIn(month)) continue;
+      out.add((
+        title: 'ローン: ${l.name}',
+        subtitle: '${l.countIn(month)}/${l.totalCount}回目',
+        amount: l.amountIn(month),
+      ));
+    }
+    for (final l in loans) {
+      final d = l.downPaymentDate;
+      if (!l.hasDownPayment || l.isDownPaymentFromAccount || l.downPaymentMethod != label) {
+        continue;
+      }
+      if (d!.year != month.year || d.month != month.month) continue;
+      out.add((
+        title: '頭金: ${l.name}',
+        subtitle: '${d.month}/${d.day}',
+        amount: l.downPayment,
+      ));
+    }
+    return out;
+  }
+
   // 💡 指定月・指定カテゴリ（支出内訳のラベル）の個々の明細。合計は expenseBreakdownOf と一致。
   List<({String title, String subtitle, int amount})> expenseDetailOf(DateTime month, String label) {
     final out = <({String title, String subtitle, int amount})>[];
@@ -409,61 +456,23 @@ class ExpenseCalc with HouseholdView {
       // 💡 集計 paymentTotalsByCardOf と同じルール（合計と明細を一致させる）:
       //   ・このカードに銀行確定がある → 確定明細だけ（手動/利用通知は確定額に含まれる）
       //   ・まだ確定していない       → その月の非bank明細（利用通知/請求予定/手動）
+      //   ・Amazon で三井(OLIVE)の確定がある → OLIVE の確定額に含まれる（合計も 0）ので並べない
+      //     ⚠️ 以前はこの判定が無く、合計 0 のカードに明細が並んだ（カレンダーの引き落としの詳細で見えた）
       final cardHasBank = payments.any((p) =>
           p.cardName == label &&
           p.source == PaymentSource.bank &&
           billing.isBillOf(p, nextMonth));
+      final coveredByOlive = !cardHasBank && _coveredByOliveBank(label, bankConfirmedTotalsOf(month));
       for (final p in payments) {
-        if (p.cardName != label) continue;
+        if (p.cardName != label || coveredByOlive) continue;
         final belongs = cardHasBank
             ? (p.source == PaymentSource.bank && billing.isBillOf(p, nextMonth))
             : (p.source != PaymentSource.bank && sameYm(p.paymentDate, month));
         if (!belongs) continue;
         if (p.infoOnly) continue; // 記録のみ（他カードで計上済み）は合計に入っていない
-        out.add((
-          title: p.note.isNotEmpty ? p.note : sourceLabelOf(p.source),
-          subtitle: '${sourceLabelOf(p.source)} ・ ${monthDay(p.paymentDate)}',
-          amount: p.amount,
-        ));
+        out.add(paymentDetailOf(p));
       }
-      // 💡 このカードで組んだ分割払いの当月ぶん。カードの請求に含めて落ちるので、
-      //   合計にも足してあり、明細にも出す（銀行確定済みなら確定額に含まれるので出さない）。
-      // 💡 このカードの請求に合算されるもの（分割払い・カード払いのローン・頭金）。
-      //   合計（expenseBreakdownOf の fold）と同じ判定で並べる。銀行確定済みなら確定額に含まれるので出さない。
-      // ⚠️ 以前は分割払いだけを出していて、ローン・頭金は合計にだけ入っていた（内訳を足しても届かない＝B5）。
-      if (!isConfirmedIn(label, bankConfirmedTotalsOf(month))) {
-        // ⚠️ 合計（installmentTotalByCardOf）と同じ判定で並べる（開始日の無い旧データも出す）
-        for (final inst in installments.where((e) => e.cardName.trim() == label)) {
-          final amount = inst.amountIn(month, now: now);
-          if (amount > 0) {
-            out.add((
-              title: '分割: ${inst.name}',
-              subtitle: '分割 ${inst.countLabelIn(month)}',
-              amount: amount,
-            ));
-          }
-        }
-        for (final l in loans) {
-          if (!l.isCardPayment || l.method != label || !l.isActiveIn(month)) continue;
-          out.add((
-            title: 'ローン: ${l.name}',
-            subtitle: '${l.countIn(month)}/${l.totalCount}回目',
-            amount: l.amountIn(month),
-          ));
-        }
-        for (final l in loans) {
-          final d = l.downPaymentDate;
-          if (!l.hasDownPayment || l.isDownPaymentFromAccount || l.downPaymentMethod != label) {
-            continue;
-          }
-          if (d!.year != month.year || d.month != month.month) continue;
-          out.add((
-            title: '頭金: ${l.name}',
-            subtitle: '${d.month}/${d.day}',
-            amount: l.downPayment,
-          ));
-        }
-      }
+      out.addAll(cardFoldedExtrasDetailOf(label, month));
     }
     out.sort((a, b) => b.amount.compareTo(a.amount));
     return out;

@@ -535,10 +535,39 @@ class ForecastEngine with HouseholdView {
   //   ・銀行確定があれば確定（日付も確定の日付）
   //   ⚠️ 予想のゲート（残高を書いた日）は使わない。残高を書く前の引落もカレンダーには残す。
   //   ⚠️ 以前は前月の暦月の利用合計だけで、締め期間・分割・ずれた引落を見ていなかった。
-  List<({String cardName, int amount, bool isConfirmed})> cardPaymentSummaryOnDay(DateTime date) {
+  List<({String cardName, int amount, bool isConfirmed})> cardPaymentSummaryOnDay(DateTime date) => [
+        for (final b in _billsOnDay(date))
+          (
+            cardName: b.cardName,
+            amount: b.payMonth == null
+                ? b.bankOnly.fold(0, (s, p) => s + p.amount)
+                : cardBillAmountOf(b.cardName, b.payMonth!),
+            isConfirmed: b.payMonth == null ||
+                payments.any((p) =>
+                    p.source == PaymentSource.bank &&
+                    !p.infoOnly &&
+                    p.cardName == b.cardName &&
+                    billing.isBillOf(p, b.payMonth!)),
+          ),
+      ];
+
+  // 💡 カレンダーの引き落としの詳細: その日に落ちるカードの請求ごとの中身。
+  //   並びと額は cardPaymentSummaryOnDay と同じ（同じ _billsOnDay から作る）。中身の合計は額と一致する。
+  //   ⚠️ 以前の画面は「前の暦月の請求予定（billing）だけ」を並べていた。手入力・利用通知・締め期間・分割・
+  //     休みでずれた引落（10/31 土 → 11/2 の分は 9 月の利用）を見ておらず、並べた明細を足しても見出しの額にならなかった
+  List<({String title, String subtitle, int amount})> cardBillDetailOnDay(String cardName, DateTime date) => [
+        for (final b in _billsOnDay(date))
+          if (b.cardName == cardName)
+            ...(b.payMonth == null
+                ? [for (final p in b.bankOnly) expense.paymentDetailOf(p)]
+                : cardBillDetailOf(cardName, b.payMonth!)),
+      ];
+
+  // その日に落ちる請求（カードと請求の月）。月が null は、設定していない名前の銀行確定（その日の確定の明細）
+  List<({String cardName, DateTime? payMonth, List<Payment> bankOnly})> _billsOnDay(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);
     final months = [DateTime(day.year, day.month - 1), DateTime(day.year, day.month)];
-    final result = <({String cardName, int amount, bool isConfirmed})>[];
+    final result = <({String cardName, DateTime? payMonth, List<Payment> bankOnly})>[];
     final shown = <String>{};
 
     // 設定したカード（請求の月ごとに、予想と同じ額）。まだ利用が無ければ 0 円で引落日だけ出す
@@ -546,23 +575,49 @@ class ForecastEngine with HouseholdView {
       if (billing.excludedFromDraw(card)) continue;
       for (final m in months) {
         if (billing.drawDateOf(card, m) != day) continue;
-        final confirmed = payments.any((p) =>
-            p.source == PaymentSource.bank && !p.infoOnly && p.cardName == card && billing.isBillOf(p, m));
-        result.add((cardName: card, amount: cardBillAmountOf(card, m), isConfirmed: confirmed));
+        result.add((cardName: card, payMonth: m, bankOnly: const []));
         shown.add(card);
       }
     }
     // 設定していない名前の銀行確定（ローンの請求元など）は、確定の日にその額を出す
-    final bankOnly = <String, int>{};
+    final bankOnly = <String, List<Payment>>{};
     for (final p in payments) {
       if (p.source != PaymentSource.bank || p.infoOnly || shown.contains(p.cardName)) continue;
       if (DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day) != day) continue;
-      bankOnly[p.cardName] = (bankOnly[p.cardName] ?? 0) + p.amount;
+      bankOnly.putIfAbsent(p.cardName, () => []).add(p);
     }
-    bankOnly.forEach((card, amount) {
-      result.add((cardName: card, amount: amount, isConfirmed: true));
+    bankOnly.forEach((card, list) {
+      result.add((cardName: card, payMonth: null, bankOnly: list));
     });
     return result;
+  }
+
+  // 💡 payMonth に落ちるカードの請求の中身（合計は cardBillAmountOf と一致）。
+  //   ・月末締め … 利用月の支出の内訳と同じ明細（expenseDetailOf。分割・ローン・頭金も入る）
+  //   ・月末以外の締め日 … cardUsageInClosingPeriod と同じ選び方の明細（確定があれば確定の明細、無ければ締め期間の利用）と、
+  //     合算する分割・ローン・頭金（cardFoldedExtrasOf と同じ）
+  List<({String title, String subtitle, int amount})> cardBillDetailOf(String card, DateTime payMonth) {
+    final useMonth = DateTime(payMonth.year, payMonth.month - 1);
+    if (billing.isMonthEndClosing(card)) return expense.expenseDetailOf(useMonth, card);
+    final bank = [
+      for (final p in payments)
+        if (p.source == PaymentSource.bank && p.cardName == card && billing.isBillOf(p, payMonth)) p,
+    ];
+    final out = <({String title, String subtitle, int amount})>[];
+    if (bank.fold(0, (s, p) => s + p.amount) > 0) {
+      out.addAll(bank.map(expense.paymentDetailOf));
+    } else {
+      final r = billing.cardClosingPeriodOf(card, payMonth);
+      for (final p in payments) {
+        if (p.source == PaymentSource.bank || p.infoOnly || p.cardName != card) continue;
+        final d = DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day);
+        if (d.isBefore(r.start) || d.isAfter(r.end)) continue;
+        out.add(expense.paymentDetailOf(p));
+      }
+    }
+    out.addAll(expense.cardFoldedExtrasDetailOf(card, useMonth));
+    out.sort((a, b) => b.amount.compareTo(a.amount));
+    return out;
   }
 
   // 💡 締め期間で集計したカード利用額。

@@ -10,35 +10,8 @@ import 'package:my_counter_app/ui/features/events/view_models/event_edit_view_mo
 import 'package:my_counter_app/ui/features/todo/view_models/todo_view_model.dart';
 import 'package:my_counter_app/ui/features/workplaces/view_models/workplace_edit_view_model.dart';
 
+import '../../support/recording_calendar_actions.dart';
 import '../../support/test_app.dart';
-
-/// 呼ばれた操作を記録する（カレンダーへは何もしない）
-class _RecordingActions implements CalendarLinkedActions {
-  final calls = <String>[];
-  final workplaces = <Workplace>[];
-  final events = <EventData>[];
-
-  @override
-  void addWorkplace(Workplace w) {
-    calls.add('addWorkplace');
-    workplaces.add(w);
-  }
-
-  @override
-  void updateWorkplace(Workplace w) {
-    calls.add('updateWorkplace');
-    workplaces.add(w);
-  }
-
-  @override
-  void removeWorkplace(String id) => calls.add('removeWorkplace:$id');
-
-  @override
-  void upsertEvent(EventData event) {
-    calls.add('upsertEvent');
-    events.add(event);
-  }
-}
 
 /// カレンダーへの書き出しを記録する（予定だけ）
 class _FakeCalendar implements CalendarSyncHook {
@@ -74,7 +47,7 @@ void main() {
   group('勤務先の編集', () {
     test('新規: 最初の値は以前の画面と同じ。名前が空なら保存しない', () async {
       final app = await fixedApp(kTestNow);
-      final actions = _RecordingActions();
+      final actions = RecordingCalendarActions();
       final c = _withActions(app, actions);
       addTearDown(c.dispose);
       final s = c.read(workplaceEditViewModelProvider(null));
@@ -102,7 +75,7 @@ void main() {
 
     test('新規の保存は、カレンダーへの書き出しを伴う操作で足す（ID は勤務先の採番・前後の空白は除く）', () async {
       final app = await fixedApp(kTestNow);
-      final actions = _RecordingActions();
+      final actions = RecordingCalendarActions();
       final c = _withActions(app, actions);
       addTearDown(c.dispose);
       final vm = c.read(workplaceEditViewModelProvider(null).notifier);
@@ -133,7 +106,7 @@ void main() {
         WagePeriod(hourlyWage: 1000),
       ]);
       app.workplaces.add(w);
-      final actions = _RecordingActions();
+      final actions = RecordingCalendarActions();
       final c = _withActions(app, actions);
       addTearDown(c.dispose);
       final s = c.read(workplaceEditViewModelProvider('w1'));
@@ -176,7 +149,7 @@ void main() {
   group('予定の編集', () {
     test('新規: その日の 9:00〜10:00。タイトルが空なら保存しない。保存はカレンダーへの書き出しを伴う操作', () async {
       final app = await fixedApp(kTestNow);
-      final actions = _RecordingActions();
+      final actions = RecordingCalendarActions();
       final c = _withActions(app, actions);
       addTearDown(c.dispose);
       final args = (eventId: null, day: DateTime(2026, 12, 24, 15));

@@ -7,7 +7,7 @@ import '../widgets/home_sections.dart';
 import '../ui/components.dart';
 import '../ui/tokens.dart';
 import '../widgets/sync_status.dart';
-import '../widgets/add_entry_sheets.dart';
+import '../ui/features/shifts/widgets/shift_sheets.dart';
 import '../ui/features/history/widgets/history_screen.dart';
 import '../ui/features/breakdown/view_models/breakdown_view_model.dart' show BreakdownKind;
 import '../ui/features/breakdown/widgets/breakdown_screen.dart';
@@ -312,7 +312,7 @@ class IncomeScreen extends StatelessWidget {
                 OutlinedButton(
                   onPressed: () {
                     final now = appState.clockNow();
-                    showAddShiftSheet(context, appState, DateTime(now.year, now.month, now.day));
+                    showAddShiftSheet(context, DateTime(now.year, now.month, now.day));
                   },
                   child: const Text('シフトを追加'),
                 ),

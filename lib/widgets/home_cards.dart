@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../app_state.dart';
-import 'add_entry_sheets.dart';
+import '../ui/features/shifts/widgets/shift_sheets.dart';
 import 'app_sheet.dart';
 import 'deposit_dialog.dart';
 import 'planned_income_sheet.dart';
@@ -285,7 +285,7 @@ class UpcomingScheduleCard extends StatelessWidget {
                         helpText: 'シフトの日付',
                       );
                       if (day == null || !context.mounted) return;
-                      showAddShiftSheet(context, appState, day);
+                      showAddShiftSheet(context, day);
                     },
                     icon: const Icon(Icons.work_outline, size: 18),
                     label: const FittedBox(child: Text('シフト追加')), // 狭い幅で2行に折れないように
@@ -294,7 +294,7 @@ class UpcomingScheduleCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => openAddEvent(context, appState, today),
+                    onPressed: () => openAddEvent(context, today),
                     icon: const Icon(Icons.event, size: 18),
                     label: const FittedBox(child: Text('予定追加')),
                   ),

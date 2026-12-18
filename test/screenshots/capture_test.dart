@@ -20,7 +20,7 @@ import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/background_themes.dart';
 import 'package:my_counter_app/ui/features/balance_history/widgets/balance_history_screen.dart';
 import 'package:my_counter_app/ui/features/budget/widgets/budget_screen.dart';
-import 'package:my_counter_app/screens/calendar_screen.dart';
+import 'package:my_counter_app/ui/features/calendar/widgets/calendar_screen.dart';
 import 'package:my_counter_app/ui/features/cards/widgets/card_settings_screen.dart';
 import 'package:my_counter_app/ui/features/events/widgets/event_edit_screen.dart';
 import 'package:my_counter_app/ui/features/history/widgets/history_screen.dart';

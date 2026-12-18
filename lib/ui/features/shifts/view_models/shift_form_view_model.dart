@@ -1,0 +1,207 @@
+// 💡 シフトの入力（追加・編集）の ViewModel（Phase 5-4b）。形は予定の編集と同じ
+//   （入力中の値は View の State。ここは最初の値・時給の自動入力・保存）。
+//   保存はカレンダーにも書くので calendarLinkedActionsProvider を通す。
+import 'package:flutter/foundation.dart' show immutable, listEquals;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../app/providers.dart';
+import '../../../../domain/household/household_calc.dart';
+import '../../../../domain/models/shift.dart';
+import '../../../../domain/rules/date_keys.dart';
+
+/// 時刻（時・分）。画面の TimeOfDay と行き来する（ViewModel は material を import しない）
+typedef ClockTime = ({int hour, int minute});
+
+/// 勤務先の選択肢（表示に要る値だけ。モデルを画面に渡さない）
+@immutable
+class WorkplaceChoice {
+  const WorkplaceChoice({required this.id, required this.name, required this.colorValue});
+
+  final String id;
+  final String name;
+  final int colorValue;
+
+  @override
+  bool operator ==(Object other) =>
+      other is WorkplaceChoice && other.id == id && other.name == name && other.colorValue == colorValue;
+
+  @override
+  int get hashCode => Object.hash(id, name, colorValue);
+}
+
+List<WorkplaceChoice> workplaceChoicesOf(HouseholdCalc calc) => [
+      for (final w in calc.workplaces) WorkplaceChoice(id: w.id, name: w.name, colorValue: w.colorValue),
+    ];
+
+/// 入力の値から保存するシフトを作る（追加・編集・繰り返し・履歴から、で同じ決まり）。
+///   ・終わりが始まりより前なら翌日（日をまたぐ勤務）
+///   ・勤務先を選んだら、その日の給料の期間をスナップショット（時給は入力を優先）。選ばなければ手動の名前と時給だけ
+ShiftData shiftFromInput(
+  HouseholdCalc calc, {
+  required DateTime day,
+  required String? workplaceId,
+  required String manualName,
+  required int hourlyWage,
+  required int breakMinutes,
+  required ClockTime start,
+  required ClockTime end,
+}) {
+  final s = DateTime(day.year, day.month, day.day, start.hour, start.minute);
+  var e = DateTime(day.year, day.month, day.day, end.hour, end.minute);
+  if (e.isBefore(s)) e = e.add(const Duration(days: 1)); // 翌日跨ぎ
+  final w = calc.income.workplaceById(workplaceId);
+  return w != null
+      ? calc.income.buildShiftFromWorkplace(w, day, s, e, breakMinutes: breakMinutes, overrideWage: hourlyWage)
+      : ShiftData(workplace: manualName, hourlyWage: hourlyWage, start: s, end: e, breakMinutes: breakMinutes);
+}
+
+/// シフトの入力の値
+@immutable
+class ShiftDraft {
+  const ShiftDraft({
+    required this.workplaceId,
+    required this.manualName,
+    required this.hourlyWage,
+    required this.breakMinutes,
+    required this.start,
+    required this.end,
+  });
+
+  /// null＝手動（その他）
+  final String? workplaceId;
+  final String manualName;
+  final int hourlyWage;
+  final int breakMinutes;
+  final ClockTime start;
+  final ClockTime end;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ShiftDraft &&
+      other.workplaceId == workplaceId &&
+      other.manualName == manualName &&
+      other.hourlyWage == hourlyWage &&
+      other.breakMinutes == breakMinutes &&
+      other.start == start &&
+      other.end == end;
+
+  @override
+  int get hashCode => Object.hash(workplaceId, manualName, hourlyWage, breakMinutes, start, end);
+}
+
+@immutable
+class ShiftFormState {
+  const ShiftFormState({required this.isNew, required this.found, required this.initial, required this.workplaces});
+
+  final bool isNew;
+
+  /// 編集するシフトが見つかったか（開いている間に消えたら false。保存しない）
+  final bool found;
+  final ShiftDraft initial;
+  final List<WorkplaceChoice> workplaces;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ShiftFormState &&
+      other.isNew == isNew &&
+      other.found == found &&
+      other.initial == initial &&
+      listEquals(other.workplaces, workplaces);
+
+  @override
+  int get hashCode => Object.hash(isNew, found, initial, Object.hashAll(workplaces));
+}
+
+/// 引数: 勤務日（編集はそのシフトの日）と、編集するときはその日の何番目か（null＝新規）
+typedef ShiftFormArgs = ({DateTime day, int? index});
+
+/// 画面を閉じたら捨てる（autoDispose。画面は build で watch して保つ）
+final shiftFormViewModelProvider =
+    NotifierProvider.autoDispose.family<ShiftFormViewModel, ShiftFormState, ShiftFormArgs>(ShiftFormViewModel.new);
+
+class ShiftFormViewModel extends Notifier<ShiftFormState> {
+  ShiftFormViewModel(this.args);
+
+  final ShiftFormArgs args;
+
+  DateTime get _day => DateTime(args.day.year, args.day.month, args.day.day);
+
+  @override
+  ShiftFormState build() {
+    final calc = ref.watch(householdCalcProvider);
+    final workplaces = workplaceChoicesOf(calc);
+    final existing = _find(calc);
+    final ShiftDraft initial;
+    if (existing != null) {
+      // ⚠️ 勤務先は、そのシフトの勤務先が今もあるときだけ選ぶ。以前は手動で入れたシフト（勤務先なし）を編集すると
+      //   先頭の勤務先が選ばれていて、そのまま保存するとその勤務先のシフトに変わっていた（名前・手当が入れ替わる）。
+      //   消した勤務先のシフトも手動として開く（以前は一覧に無い勤務先を選んだ状態で開いていた）
+      final wpId = workplaces.any((w) => w.id == existing.workplaceId) ? existing.workplaceId : null;
+      initial = ShiftDraft(
+        workplaceId: wpId,
+        manualName: existing.workplace,
+        hourlyWage: existing.hourlyWage,
+        breakMinutes: existing.breakMinutes,
+        start: (hour: existing.start.hour, minute: existing.start.minute),
+        end: (hour: existing.end.hour, minute: existing.end.minute),
+      );
+    } else {
+      // 新規: 先頭の勤務先と、その日の時給から（勤務先が無ければ手動・1,000 円）
+      final wpId = workplaces.isEmpty ? null : workplaces.first.id;
+      initial = ShiftDraft(
+        workplaceId: wpId,
+        manualName: 'バイト',
+        hourlyWage: _wageOf(calc, wpId) ?? 1000,
+        breakMinutes: 60,
+        start: (hour: 9, minute: 0),
+        end: (hour: 17, minute: 0),
+      );
+    }
+    return ShiftFormState(
+      isNew: args.index == null,
+      found: args.index == null || existing != null,
+      initial: initial,
+      workplaces: workplaces,
+    );
+  }
+
+  ShiftData? _find(HouseholdCalc calc) {
+    final i = args.index;
+    if (i == null) return null;
+    final list = calc.shifts[dayKey(_day)];
+    if (list == null || i < 0 || i >= list.length) return null;
+    return list[i];
+  }
+
+  int? _wageOf(HouseholdCalc calc, String? workplaceId) {
+    final w = calc.income.workplaceById(workplaceId);
+    if (w == null) return null;
+    return calc.income.wagePeriodFor(w, _day)?.hourlyWage;
+  }
+
+  /// 勤務先を選び直したときの時給（その日の給料の期間）。勤務先・期間が無ければ null（欄はそのまま）
+  int? wageFor(String? workplaceId) => _wageOf(ref.read(householdCalcProvider), workplaceId);
+
+  /// 保存する（新規は足す・編集は置き換える。カレンダーにも書く）。編集するシフトがもう無ければ何もしない
+  void save(ShiftDraft d) {
+    final calc = ref.read(householdCalcProvider);
+    final shift = shiftFromInput(
+      calc,
+      day: _day,
+      workplaceId: d.workplaceId,
+      manualName: d.manualName,
+      hourlyWage: d.hourlyWage,
+      breakMinutes: d.breakMinutes,
+      start: d.start,
+      end: d.end,
+    );
+    final actions = ref.read(calendarLinkedActionsProvider);
+    final i = args.index;
+    if (i == null) {
+      actions.addShift(_day, shift);
+    } else {
+      if (_find(calc) == null) return;
+      actions.updateShift(dayKey(_day), i, shift);
+    }
+  }
+}

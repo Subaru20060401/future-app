@@ -317,6 +317,7 @@ class CalendarExport implements CalendarLinkedActions {
   }
 
   // ───── シフト ─────
+  @override
   void addShift(DateTime date, ShiftData shift) {
     _shiftRepo.addShift(date, shift);
     if (autoSync) hook?.upsertShift(date, shift);
@@ -326,6 +327,7 @@ class CalendarExport implements CalendarLinkedActions {
   //   給与は勤務先の設定でスナップショットする（AIには計算させない）。
   //   保存と画面の更新は最後に1回。戻り値は「元に戻す」に使う。
   //   ⚠️ 取り込み中は断る（以前は断る確認が無く、保存の安全網で巻き戻されたシフトの予定までカレンダーに書いていた）
+  @override
   List<({String dateKey, ShiftData shift})> addShiftsBatch(
     Workplace w,
     Iterable<({DateTime date, DateTime start, DateTime end, int breakMinutes})> items,
@@ -348,6 +350,7 @@ class CalendarExport implements CalendarLinkedActions {
 
   // 💡 まとめて登録したものだけを取り消す。
   //   ⚠️ 位置（index）ではなく、そのシフト自体で探す（元からあったシフトを巻き込まない）。
+  @override
   int undoShiftsBatch(List<({String dateKey, ShiftData shift})> added) {
     final removed = _shiftRepo.removeAddedShifts(added);
     if (autoSync) {
@@ -359,11 +362,13 @@ class CalendarExport implements CalendarLinkedActions {
     return removed.length;
   }
 
+  @override
   void removeShift(String dateKey, int index) {
     final calId = _shiftRepo.removeShift(dateKey, index)?.calendarEventId;
     if (autoSync && calId != null) hook?.deleteEvent(calId);
   }
 
+  @override
   void updateShift(String dateKey, int index, ShiftData newShift) {
     if (!_shiftRepo.updateShift(dateKey, index, newShift)) return;
     if (autoSync) {
@@ -373,6 +378,7 @@ class CalendarExport implements CalendarLinkedActions {
   }
 
   // 💡 複数日のシフトをまとめて追加（繰り返し入力用。保存・通知は1回だけ）
+  @override
   void addShiftsBulk(Iterable<({DateTime date, ShiftData shift})> entries) {
     final list = entries.toList();
     _shiftRepo.addShifts(list);
@@ -419,6 +425,7 @@ class CalendarExport implements CalendarLinkedActions {
     if (autoSync) hook?.upsertEvent(event);
   }
 
+  @override
   void removeEvent(String dateKey, int index) {
     final calId = _items.removeEvent(dateKey, index)?.calendarEventId;
     if (autoSync && calId != null) hook?.deleteEvent(calId);

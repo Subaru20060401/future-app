@@ -16,7 +16,7 @@ import 'notification_service.dart';
 import 'google_calendar_sync.dart';
 import 'drive_sync.dart';
 import 'gmail_sync.dart';
-import 'screens/calendar_screen.dart';
+import 'ui/features/calendar/widgets/calendar_screen.dart';
 import 'screens/income_screen.dart';
 import 'ui/features/todo/widgets/todo_screen.dart';
 import 'screens/payment_screen.dart';

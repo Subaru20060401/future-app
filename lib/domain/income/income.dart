@@ -441,4 +441,22 @@ class IncomeCalc with HouseholdView {
       e.date.year == date.year && e.date.month == date.month && e.date.day == date.day
     ).toList();
   }
+
+  // 💡 複数の日の給料日（カレンダーの印。表示している月の前後の日をまとめて）。
+  //   1 日ずつ paydaysOnDay を呼ぶのと同じ結果（同じ前後の月から探す）で、月ごとの給料の計算を使い回す
+  //   （paydaysOnDay は 1 日ごとに 6 か月分の給料を計算する）。キーはその日の 0 時
+  Map<DateTime, List<({DateTime date, Workplace workplace, int amount})>> paydaysOnDays(Iterable<DateTime> days) {
+    final byMonth = <DateTime, List<({DateTime date, Workplace workplace, int amount})>>{};
+    final out = <DateTime, List<({DateTime date, Workplace workplace, int amount})>>{};
+    for (final d in days) {
+      final day = DateTime(d.year, d.month, d.day);
+      out[day] = [
+        for (var dm = -2; dm <= 3; dm++)
+          for (final e in byMonth.putIfAbsent(
+              DateTime(day.year, day.month + dm), () => paydaysInMonth(DateTime(day.year, day.month + dm))))
+            if (e.date.year == day.year && e.date.month == day.month && e.date.day == day.day) e,
+      ];
+    }
+    return out;
+  }
 }
