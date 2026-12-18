@@ -1,39 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import '../app_state.dart';
-import '../money_format.dart';
-import '../ui/tokens.dart';
+import '../../../../domain/models/money.dart' show BalanceEntryKind;
+import '../../../../money_format.dart';
+import '../../../tokens.dart';
+import '../view_models/balance_history_view_model.dart';
 
-// 💡 口座残高に反映した「入金・引き落とし」の履歴。
+// 💡 口座残高に反映した「入金・引き落とし」の履歴。ViewModel: balance_history_view_model.dart
 //   いつ・何を・いくら反映したかを確認でき、間違えたら取り消せる。
-class BalanceHistoryScreen extends StatefulWidget {
+//   💡 デビットは残高を書き換えないので履歴に残らない。口座からは出ていくお金なので、明細から作って一緒に並べる（ViewModel）。
+class BalanceHistoryScreen extends ConsumerWidget {
   const BalanceHistoryScreen({super.key});
 
   @override
-  State<BalanceHistoryScreen> createState() => _BalanceHistoryScreenState();
-}
-
-class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
-  // 0=すべて / 1=入金 / 2=引き落とし
-  int _filter = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    // 💡 デビットは残高を書き換えないので履歴に残らない。口座からは出ていくお金なので、
-    //   明細から作って一緒に並べる（balanceLedger）。
-    final all = appState.balanceLedger();
-    final list = switch (_filter) {
-      1 => all.where((e) => e.isDeposit).toList(),
-      2 => all.where((e) => !e.isDeposit).toList(),
-      _ => all,
-    };
-
-    final depositTotal =
-        all.where((e) => e.isDeposit).fold<int>(0, (s, e) => s + e.amount);
-    final drawTotal =
-        all.where((e) => !e.isDeposit).fold<int>(0, (s, e) => s + e.amount);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(balanceHistoryViewModelProvider);
+    final vm = ref.read(balanceHistoryViewModelProvider.notifier);
+    final list = state.rows;
 
     return Scaffold(
       appBar: AppBar(title: const Text('入出金の履歴')),
@@ -43,7 +26,7 @@ class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
         foregroundColor: Colors.white,
         icon: const Icon(Icons.playlist_add),
         label: const Text('記録を追加'),
-        onPressed: () => _addPastEntry(context, appState),
+        onPressed: () => _addPastEntry(context, vm),
       ),
       body: Column(
         children: [
@@ -53,11 +36,11 @@ class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
             child: Row(
               children: [
                 Expanded(
-                  child: _summaryTile('入金の合計', depositTotal, Colors.green, '+'),
+                  child: _summaryTile('入金の合計', state.depositTotal, Colors.green, '+'),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: _summaryTile('引き落としの合計', drawTotal, Colors.red, '-'),
+                  child: _summaryTile('引き落としの合計', state.drawTotal, Colors.red, '-'),
                 ),
               ],
             ),
@@ -68,16 +51,16 @@ class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
             child: Row(
               children: [
                 for (final opt in const [
-                  (0, 'すべて'),
-                  (1, '入金'),
-                  (2, '引き落とし'),
+                  (LedgerFilter.all, 'すべて'),
+                  (LedgerFilter.deposits, '入金'),
+                  (LedgerFilter.draws, '引き落とし'),
                 ])
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
                       label: Text(opt.$2),
-                      selected: _filter == opt.$1,
-                      onSelected: (_) => setState(() => _filter = opt.$1),
+                      selected: state.filter == opt.$1,
+                      onSelected: (_) => vm.setFilter(opt.$1),
                     ),
                   ),
               ],
@@ -130,7 +113,10 @@ class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
                           subtitle: Text(
                             e.balanceAfter == null
                                 ? '${DateFormat('M/d HH:mm').format(e.at)}  ・  使った時点で口座から引かれています'
-                                : '${DateFormat('M/d HH:mm').format(e.at)}  →  残高 ¥${yenNum(e.balanceAfter!)}',
+                                // 💡 記録だけの行は残高を動かしていない（「→ 残高」と出すと反映したように見える）
+                                : e.recordOnly
+                                    ? '${DateFormat('M/d HH:mm').format(e.at)}  ・  記録のみ（残高は動かしていません）'
+                                    : '${DateFormat('M/d HH:mm').format(e.at)}  →  残高 ¥${yenNum(e.balanceAfter!)}',
                             style: const TextStyle(fontSize: 12),
                           ),
                           trailing: Row(
@@ -147,8 +133,7 @@ class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
                                   tooltip: '取り消す',
                                   visualDensity: VisualDensity.compact,
                                   icon: const Icon(Icons.undo, size: 18),
-                                  onPressed: () =>
-                                      _confirmUndo(context, appState, e.entry!),
+                                  onPressed: () => _confirmUndo(context, vm, e),
                                 ),
                             ],
                           ),
@@ -183,11 +168,11 @@ class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
   }
 
   // 💡 過去の入出金を履歴だけに書き足す（残高は変えない）
-  Future<void> _addPastEntry(BuildContext context, AppState appState) async {
+  Future<void> _addPastEntry(BuildContext context, BalanceHistoryViewModel vm) async {
     var kind = BalanceEntryKind.draw;
     final labelCtrl = TextEditingController();
     final amountCtrl = TextEditingController();
-    var date = appState.clockNow();
+    var date = vm.now();
 
     await showDialog<void>(
       context: context,
@@ -254,20 +239,16 @@ class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
                 child: const Text('キャンセル')),
             ElevatedButton(
               onPressed: () {
-                final amount =
-                    int.tryParse(amountCtrl.text.replaceAll(',', '')) ?? 0;
-                if (amount <= 0 || labelCtrl.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('内容と金額を入力してください')),
-                  );
-                  return;
-                }
-                appState.addPastBalanceEntry(
+                final error = vm.addPastEntry(
                   kind: kind,
-                  label: labelCtrl.text.trim(),
-                  amount: amount,
+                  label: labelCtrl.text,
+                  amountText: amountCtrl.text,
                   at: date,
                 );
+                if (error != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+                  return;
+                }
                 Navigator.pop(context);
               },
               child: const Text('記録する'),
@@ -278,10 +259,9 @@ class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
     );
   }
 
-  Future<void> _confirmUndo(
-      BuildContext context, AppState appState, BalanceEntry e) async {
-    final isDeposit = e.kind == BalanceEntryKind.deposit;
-    final after = appState.currentBalance - e.signedAmount;
+  Future<void> _confirmUndo(BuildContext context, BalanceHistoryViewModel vm, LedgerItem e) async {
+    final isDeposit = e.isDeposit;
+    final after = vm.balanceAfterUndo(e);
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -292,11 +272,17 @@ class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
           children: [
             Text('${e.label}  ${isDeposit ? '+' : '-'}¥${yenNum(e.amount)}'),
             const SizedBox(height: 8),
-            Text('残高が ¥${yenNum(after)} に戻ります。',
-                style: const TextStyle(fontSize: 12, color: Colors.black54)),
-            const SizedBox(height: 4),
-            const Text('元の通知は未処理に戻るので、入力し直せます。',
-                style: TextStyle(fontSize: 12, color: AppColors.subtle)),
+            // 💡 記録だけの行は残高を動かしていないので、取り消しても残高は変わらない
+            if (e.recordOnly)
+              const Text('記録だけを消します。残高は変わりません。',
+                  style: TextStyle(fontSize: 12, color: Colors.black54))
+            else ...[
+              Text('残高が ¥${yenNum(after)} に戻ります。',
+                  style: const TextStyle(fontSize: 12, color: Colors.black54)),
+              const SizedBox(height: 4),
+              const Text('元の通知は未処理に戻るので、入力し直せます。',
+                  style: TextStyle(fontSize: 12, color: AppColors.subtle)),
+            ],
           ],
         ),
         actions: [
@@ -313,7 +299,7 @@ class _BalanceHistoryScreenState extends State<BalanceHistoryScreen> {
       ),
     );
     if (ok == true) {
-      appState.undoBalanceEntry(e.id);
+      vm.undo(e);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('取り消しました')),

@@ -185,6 +185,32 @@ void main() {
       expect(s().currentBalance, 99000);
       expect(store.revision, 2);
     });
+
+    test('過去の記録を取り消しても残高は動かない（記録だけ消す）', () {
+      // 💡 2026-12-18 に見つけた不具合: 記録だけの行を取り消すと、反映していない額を打ち消して残高が動いていた
+      //   （引き落とし 8,000 の記録を消すと 100,000 → 108,000）
+      repo.addPastBalanceEntry(kind: BalanceEntryKind.draw, label: '家賃', amount: 8000, at: DateTime(2026, 11, 27));
+      final e = s().balanceHistory.single;
+      expect(e.recordOnly, isTrue);
+      repo.undoBalanceEntry(e.id);
+      expect(s().balanceHistory, isEmpty);
+      expect(s().currentBalance, 100000);
+      // 基準日も動かさない（残高を書き直していないので、二重計上のゲートを進めない）
+      expect(s().balanceUpdatedAt, DateTime(2026, 12, 10, 9));
+    });
+
+    test('記録だけの印は書き出し・読み込みで保たれ、以前の行（印なし）は残高を動かす行のまま', () {
+      repo.addPastBalanceEntry(kind: BalanceEntryKind.deposit, label: '給料', amount: 90000, at: DateTime(2026, 11, 25));
+      final json = s().balanceHistory.single.toJson();
+      expect(json['recordOnly'], isTrue);
+      expect(BalanceEntry.fromJson(json).recordOnly, isTrue);
+      // 以前の版の行には印が無い。推測で記録だけとは扱わない（どの操作で作ったか分からない）
+      json.remove('recordOnly');
+      expect(BalanceEntry.fromJson(json).recordOnly, isFalse);
+      // 残高を動かした行は印を書かない（書き出しの形を変えない）
+      repo.subtractFromBalance(1000);
+      expect(s().balanceHistory.first.toJson().containsKey('recordOnly'), isFalse);
+    });
   });
 
   group('入金・給料', () {

@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../card_styles.dart';
 import '../drive_sync.dart';
-import '../screens/balance_history_screen.dart';
+import '../ui/features/balance_history/widgets/balance_history_screen.dart';
 import '../ui/components.dart';
 import '../ui/tokens.dart';
 import '../money_format.dart';

@@ -9,7 +9,8 @@ import '../ui/tokens.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/add_entry_sheets.dart';
 import '../ui/features/history/widgets/history_screen.dart';
-import 'breakdown_screen.dart';
+import '../ui/features/breakdown/view_models/breakdown_view_model.dart' show BreakdownKind;
+import '../ui/features/breakdown/widgets/breakdown_screen.dart';
 import '../ui/features/history/widgets/trend_screen.dart';
 import '../widgets/app_sheet.dart';
 import '../money_format.dart';
@@ -276,88 +277,6 @@ class IncomeScreen extends StatelessWidget {
                       '${near ? ' ⚠ もうすぐ到達！' : ''}',
               style: TextStyle(fontSize: 13, color: color),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // 月ごとの収入画面に表示する追加情報（勤務先別: 労働時間・見込み・実給料）
-  Widget _incomeSubInfo(BuildContext context, AppState s, DateTime month) {
-    final byWp = s.incomeByWorkplaceOf(month);
-    final totalHours = s.workHoursOf(month);
-    final totalEstimated = s.salaryOf(month);
-    // 実給料の合計（入力済みは実、未入力は見込みで補完）
-    final totalActual = byWp.fold<int>(0, (sum, w) => sum + (w.actual ?? w.estimated));
-    final anyActual = byWp.any((w) => w.actual != null);
-
-    Widget headerRow(String label, String value, Color color) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-          child: Row(
-            children: [
-              Expanded(child: Text(label, style: const TextStyle(color: Colors.black54))),
-              Text(value, style: TextStyle(fontWeight: FontWeight.bold, color: color)),
-            ],
-          ),
-        );
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            headerRow('総労働時間', '${totalHours.toStringAsFixed(1)} h', Colors.black87),
-            const Divider(height: 8),
-            headerRow('給料見込み（合計）', '¥${yenNum(totalEstimated)}', Colors.green),
-            const Divider(height: 8),
-            headerRow('実給料（合計）', anyActual ? '¥${yenNum(totalActual)}' : '未入力',
-                anyActual ? Colors.blue : Colors.grey),
-            const Divider(height: 12),
-            const Padding(
-              padding: EdgeInsets.only(left: 4, bottom: 4),
-              child: Text('バイト別（タップで実給料を入力）',
-                  style: TextStyle(fontSize: 12, color: Colors.grey)),
-            ),
-            // #3 勤務先ごとに見込み・実給料を入力
-            ...byWp.map((w) => InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => _showEditDialog(
-                    context,
-                    '${w.name} の実給料（${month.month}月）',
-                    w.actual ?? w.estimated,
-                    (v) => s.setActualSalaryOfWorkplace(month, w.key, v),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                    child: Row(
-                      children: [
-                        Container(
-                            width: 12, height: 12,
-                            decoration: BoxDecoration(color: Color(w.colorValue), shape: BoxShape.circle)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(w.name, style: const TextStyle(fontSize: 13)),
-                              Text('勤務 ${w.hours.toStringAsFixed(1)}h ・ 見込み ¥${yenNum(w.estimated)}',
-                                  style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                            ],
-                          ),
-                        ),
-                        Text(
-                          w.actual != null ? '実 ¥${yenNum(w.actual!)}' : '実給料 未入力',
-                          style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: w.actual != null ? Colors.blue : Colors.grey),
-                        ),
-                        const Icon(Icons.edit, size: 16, color: Colors.grey),
-                      ],
-                    ),
-                  ),
-                )),
           ],
         ),
       ),
@@ -690,20 +609,7 @@ class IncomeScreen extends StatelessWidget {
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => BreakdownScreen(
-                    title: '月ごとの収入',
-                    totalLabel: '給料見込み合計',
-                    accent: Colors.green,
-                    builder: (s, m) => s.incomeBreakdownOf(m),
-                    centerLabel: '年収',
-                    yearValueBuilder: (s, y) => s.salaryOfYear(y),
-                    subInfoBuilder: _incomeSubInfo,
-                    detailBuilder: (s, m, label) => s.incomeDetailOf(m, label),
-                    legendSubBuilder: (s, m, label) {
-                      final h = s.workHoursOfWorkplace(m, label);
-                      return h > 0 ? '勤務 ${h.toStringAsFixed(1)}h' : null;
-                    },
-                  ),
+                  builder: (_) => const BreakdownScreen(kind: BreakdownKind.income),
                 ),
               ),
             ),
@@ -720,15 +626,7 @@ class IncomeScreen extends StatelessWidget {
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => BreakdownScreen(
-                    title: '月ごとの支出',
-                    totalLabel: '支出合計',
-                    accent: Colors.red,
-                    builder: (s, m) => s.expenseBreakdownOf(m),
-                    centerLabel: '年間支出',
-                    yearValueBuilder: (s, y) => s.expenseOfYear(y),
-                    detailBuilder: (s, m, label) => s.expenseDetailOf(m, label),
-                  ),
+                  builder: (_) => const BreakdownScreen(kind: BreakdownKind.expense),
                 ),
               ),
             ),

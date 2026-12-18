@@ -142,6 +142,12 @@ class BalanceRepositoryLocal implements BalanceRepository {
   // 💡 履歴を取り消して残高を元に戻す（入力ミスの修正用）。元の通知も未処理に戻すので、もう一度入力し直せる。
   void _undoEntryAt(HouseholdState s, int i) {
     final e = s.balanceHistory[i];
+    // 💡 記録だけの行は、反映していないので打ち消す額も無い。行を消すだけ（基準日も進めない）
+    //   ⚠️ 以前は他の行と同じく残高を打ち消していた（引き落とし 8,000 の記録を消すと残高が 8,000 増えた。2026-12-18）
+    if (e.recordOnly) {
+      s.balanceHistory.removeAt(i);
+      return;
+    }
     _foldDebits(s);
     s.currentBalance -= e.signedAmount; // 反映を打ち消す
     s.balanceUpdatedAt = _now();
@@ -257,6 +263,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
           at: at,
           balanceAfter: s.currentBalance, // 残高は動かさない（記録のみ）
           workplaceId: workplaceId,
+          recordOnly: true, // 取り消しても残高を動かさない
         ));
         s.balanceHistory.sort((a, b) => b.at.compareTo(a.at)); // 新しい順
       });

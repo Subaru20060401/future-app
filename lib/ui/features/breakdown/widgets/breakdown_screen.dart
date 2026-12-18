@@ -1,74 +1,50 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:provider/provider.dart';
-import '../app_state.dart';
-import '../widgets/app_sheet.dart';
-import '../money_format.dart';
-import '../ui/tokens.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../card_styles.dart' show expenseColorValueOf;
+import '../../../../widgets/app_sheet.dart';
+import '../../../../money_format.dart';
+import '../../../tokens.dart';
+import '../view_models/breakdown_view_model.dart';
 
-typedef BreakdownItem = ({String label, int amount, int colorValue});
-typedef DetailRow = ({String title, String subtitle, int amount});
+// 月ごとの内訳を円グラフ＋凡例で表示する画面。収入・支出で共用。ViewModel: breakdown_view_model.dart
+// 💡 以前は AppState を受け取る関数を引数に持っていた（画面の外で計算を組み立てていた）。収入か支出かだけを受け取る形にした
+class BreakdownScreen extends ConsumerStatefulWidget {
+  final BreakdownKind kind;
 
-// 月ごとの内訳を円グラフ＋凡例で表示する汎用画面。収入・支出で共用。
-class BreakdownScreen extends StatefulWidget {
-  final String title;
-  final String totalLabel; // 例: 「収入合計」「支出合計」
-  final Color accent;
-  // 指定月の内訳（金額降順）を返す関数
-  final List<BreakdownItem> Function(AppState, DateTime) builder;
-  // 円グラフ中央のラベル（例: 「年収」「年支出」）と、その年の金額を返す関数
-  final String centerLabel;
-  final int Function(AppState, int year) yearValueBuilder;
-  // 合計の下に表示する追加情報（収入画面の総労働時間・給料見込み・実給料など）
-  final Widget Function(BuildContext, AppState, DateTime)? subInfoBuilder;
-  // カテゴリ（ラベル）をタップしたときの個々の明細。null なら詳細を出さない。
-  final List<DetailRow> Function(AppState, DateTime, String label)? detailBuilder;
-  // 凡例の各行に、ラベル下のサブ情報（例: 勤務先の総労働時間）を表示する。null なら出さない。
-  final String? Function(AppState, DateTime, String label)? legendSubBuilder;
-
-  const BreakdownScreen({
-    super.key,
-    required this.title,
-    required this.totalLabel,
-    required this.accent,
-    required this.builder,
-    required this.centerLabel,
-    required this.yearValueBuilder,
-    this.subInfoBuilder,
-    this.detailBuilder,
-    this.legendSubBuilder,
-  });
+  const BreakdownScreen({super.key, required this.kind});
 
   @override
-  State<BreakdownScreen> createState() => _BreakdownScreenState();
+  ConsumerState<BreakdownScreen> createState() => _BreakdownScreenState();
 }
 
-class _BreakdownScreenState extends State<BreakdownScreen> {
-  late DateTime _month;
+class _BreakdownScreenState extends ConsumerState<BreakdownScreen> {
   int? _touchedIndex;
 
-  @override
-  void initState() {
-    super.initState();
-    final now = context.read<AppState>().clockNow();
-    _month = DateTime(now.year, now.month);
-  }
+  bool get _isIncome => widget.kind == BreakdownKind.income;
+  String get _title => _isIncome ? '月ごとの収入' : '月ごとの支出';
+  String get _totalLabel => _isIncome ? '給料見込み合計' : '支出合計'; // 例: 「収入合計」「支出合計」
+  Color get _accent => _isIncome ? Colors.green : Colors.red;
+  String get _centerLabel => _isIncome ? '年収' : '年間支出'; // 円グラフ中央のラベル
+
+  BreakdownViewModel get _vm => ref.read(breakdownViewModelProvider(widget.kind).notifier);
 
   void _shiftMonth(int delta) {
-    setState(() {
-      _month = DateTime(_month.year, _month.month + delta);
-      _touchedIndex = null;
-    });
+    _vm.shiftMonth(delta);
+    setState(() => _touchedIndex = null);
   }
+
+  Color _colorOf(BreakdownRow e) => Color(e.colorValue ?? expenseColorValueOf(e.expenseKind!, e.label));
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final items = widget.builder(appState, _month);
-    final total = items.fold<int>(0, (s, e) => s + e.amount);
+    final state = ref.watch(breakdownViewModelProvider(widget.kind));
+    final items = state.rows;
+    final total = state.total;
+    final month = state.month;
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(title: Text(_title)),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -78,7 +54,7 @@ class _BreakdownScreenState extends State<BreakdownScreen> {
             children: [
               IconButton(
                   onPressed: () => _shiftMonth(-1), icon: const Icon(Icons.chevron_left)),
-              Text('${_month.year}年${_month.month}月',
+              Text('${month.year}年${month.month}月',
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               IconButton(
                   onPressed: () => _shiftMonth(1), icon: const Icon(Icons.chevron_right)),
@@ -89,20 +65,20 @@ class _BreakdownScreenState extends State<BreakdownScreen> {
           Center(
             child: Column(
               children: [
-                Text(widget.totalLabel,
+                Text(_totalLabel,
                     style: const TextStyle(fontSize: 13, color: AppColors.subtle)),
                 Text(yen(total),
                     style: TextStyle(
                         fontSize: 30,
                         fontWeight: FontWeight.bold,
-                        color: widget.accent)),
+                        color: _accent)),
               ],
             ),
           ),
           // 追加情報（収入: 総労働時間・給料見込み・実給料）
-          if (widget.subInfoBuilder != null) ...[
+          if (state.income != null) ...[
             const SizedBox(height: 12),
-            widget.subInfoBuilder!(context, appState, _month),
+            _IncomeSummaryCard(summary: state.income!, month: month, onEdit: _vm.setActualSalary),
           ],
           const SizedBox(height: 16),
           if (items.isEmpty)
@@ -141,15 +117,15 @@ class _BreakdownScreenState extends State<BreakdownScreen> {
                   Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(widget.centerLabel,
+                      Text(_centerLabel,
                           style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
                       const SizedBox(height: 2),
-                      Text(yen(widget.yearValueBuilder(appState, _month.year)),
+                      Text(yen(state.yearValue),
                           style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: widget.accent)),
-                      Text('${_month.year}年', style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
+                              color: _accent)),
+                      Text('${month.year}年', style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
                     ],
                   ),
                 ],
@@ -157,18 +133,17 @@ class _BreakdownScreenState extends State<BreakdownScreen> {
             ),
             const SizedBox(height: 16),
             // 凡例（金額・割合）。タップで個々の明細を表示。
-            if (widget.detailBuilder != null)
-              const Padding(
+            // 💡 収入・支出のどちらも明細を出す
+            const Padding(
                 padding: EdgeInsets.only(left: 4, bottom: 4),
                 child: Text('項目をタップで明細',
                     style: TextStyle(fontSize: 12, color: AppColors.subtle)),
               ),
             ...items.map((e) {
               final pct = total > 0 ? (e.amount / total * 100) : 0;
-              final tappable = widget.detailBuilder != null;
               return InkWell(
                 borderRadius: BorderRadius.circular(8),
-                onTap: tappable ? () => _showDetail(appState, e) : null,
+                onTap: () => _showDetail(month, e),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
                   child: Row(
@@ -177,12 +152,14 @@ class _BreakdownScreenState extends State<BreakdownScreen> {
                           width: 14,
                           height: 14,
                           decoration: BoxDecoration(
-                              color: Color(e.colorValue), shape: BoxShape.circle)),
+                              color: _colorOf(e), shape: BoxShape.circle)),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Builder(builder: (_) {
-                          final sub = widget.legendSubBuilder?.call(appState, _month, e.label);
-                          if (sub == null || sub.isEmpty) return Text(e.label);
+                          // 凡例の下の補足（収入: 勤務先のその月の勤務時間）
+                          final h = e.workHours ?? 0;
+                          final sub = h > 0 ? '勤務 ${h.toStringAsFixed(1)}h' : null;
+                          if (sub == null) return Text(e.label);
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
@@ -202,8 +179,7 @@ class _BreakdownScreenState extends State<BreakdownScreen> {
                             textAlign: TextAlign.right,
                             style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
                       ),
-                      if (tappable)
-                        const Icon(Icons.chevron_right, size: 18, color: Colors.grey),
+                      const Icon(Icons.chevron_right, size: 18, color: Colors.grey),
                     ],
                   ),
                 ),
@@ -216,8 +192,8 @@ class _BreakdownScreenState extends State<BreakdownScreen> {
   }
 
   // カテゴリをタップ → 個々の明細をボトムシートで表示
-  void _showDetail(AppState appState, BreakdownItem e) {
-    final rows = widget.detailBuilder!(appState, _month, e.label);
+  void _showDetail(DateTime month, BreakdownRow e) {
+    final rows = _vm.detailsOf(e.label);
     showAppSheet(context, dragHandle: true, (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -230,24 +206,23 @@ class _BreakdownScreenState extends State<BreakdownScreen> {
                       width: 14,
                       height: 14,
                       decoration:
-                          BoxDecoration(color: Color(e.colorValue), shape: BoxShape.circle)),
+                          BoxDecoration(color: _colorOf(e), shape: BoxShape.circle)),
                   const SizedBox(width: 10),
-                  Text('${e.label}（${_month.month}月）',
+                  Text('${e.label}（${month.month}月）',
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   const Spacer(),
                   Text(yen(e.amount),
                       style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold, color: widget.accent)),
+                          fontSize: 16, fontWeight: FontWeight.bold, color: _accent)),
                 ],
               ),
             ),
             // 💡 カードの中で分割払いがどれくらいを占めるか（1段下の内訳）。
             //   分割は独立した引き落としではなくカードの請求に含まれるため、
             //   カテゴリを分けずにここで割合を見せる。
-            if (appState.installmentTotalByCardOf(_month)[e.label] != null &&
-                e.amount > 0)
+            if (e.installmentPart != null && e.amount > 0)
               Builder(builder: (_) {
-                final part = appState.installmentTotalByCardOf(_month)[e.label]!;
+                final part = e.installmentPart!;
                 final pct = (part * 100 / e.amount).round();
                 return Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -296,15 +271,117 @@ class _BreakdownScreenState extends State<BreakdownScreen> {
     );
   }
 
-  PieChartSectionData _section(BreakdownItem item, int total, bool touched) {
+  PieChartSectionData _section(BreakdownRow item, int total, bool touched) {
     final pct = total > 0 ? item.amount / total * 100 : 0;
     return PieChartSectionData(
       value: item.amount.toDouble(),
-      color: Color(item.colorValue),
+      color: _colorOf(item),
       title: pct >= 6 ? '${pct.toStringAsFixed(0)}%' : '',
       radius: touched ? 70 : 60,
       titleStyle: const TextStyle(
           fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+    );
+  }
+}
+
+// 💡 収入の月の補足: 総労働時間・給料見込み・実給料（勤務先ごとにタップで実給料を入力）。以前は収入の画面にあった
+class _IncomeSummaryCard extends StatelessWidget {
+  const _IncomeSummaryCard({required this.summary, required this.month, required this.onEdit});
+
+  final IncomeSummary summary;
+  final DateTime month;
+  final void Function(String workplaceKey, int amount) onEdit;
+
+  Future<void> _edit(BuildContext context, WorkplaceIncome w) async {
+    final controller = TextEditingController(text: (w.actual ?? w.estimated).toString());
+    final v = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('${w.name} の実給料（${month.month}月） を編集'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: '金額(円)'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, int.tryParse(controller.text) ?? 0),
+            child: const Text('保存'),
+          )
+        ],
+      ),
+    );
+    if (v != null) onEdit(w.key, v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget headerRow(String label, String value, Color color) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+          child: Row(
+            children: [
+              Expanded(child: Text(label, style: const TextStyle(color: Colors.black54))),
+              Text(value, style: TextStyle(fontWeight: FontWeight.bold, color: color)),
+            ],
+          ),
+        );
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            headerRow('総労働時間', '${summary.totalHours.toStringAsFixed(1)} h', Colors.black87),
+            const Divider(height: 8),
+            headerRow('給料見込み（合計）', '¥${yenNum(summary.totalEstimated)}', Colors.green),
+            const Divider(height: 8),
+            headerRow('実給料（合計）', summary.anyActual ? '¥${yenNum(summary.totalActual)}' : '未入力',
+                summary.anyActual ? Colors.blue : Colors.grey),
+            const Divider(height: 12),
+            const Padding(
+              padding: EdgeInsets.only(left: 4, bottom: 4),
+              child: Text('バイト別（タップで実給料を入力）', style: TextStyle(fontSize: 12, color: Colors.grey)),
+            ),
+            // 勤務先ごとに見込み・実給料を入力
+            ...summary.workplaces.map((w) => InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => _edit(context, w),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                    child: Row(
+                      children: [
+                        Container(
+                            width: 12,
+                            height: 12,
+                            decoration: BoxDecoration(color: Color(w.colorValue), shape: BoxShape.circle)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(w.name, style: const TextStyle(fontSize: 13)),
+                              Text('勤務 ${w.hours.toStringAsFixed(1)}h ・ 見込み ¥${yenNum(w.estimated)}',
+                                  style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          w.actual != null ? '実 ¥${yenNum(w.actual!)}' : '実給料 未入力',
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: w.actual != null ? Colors.blue : Colors.grey),
+                        ),
+                        const Icon(Icons.edit, size: 16, color: Colors.grey),
+                      ],
+                    ),
+                  ),
+                )),
+          ],
+        ),
+      ),
     );
   }
 }

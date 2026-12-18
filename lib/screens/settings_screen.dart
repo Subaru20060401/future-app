@@ -19,7 +19,7 @@ import '../background_themes.dart';
 import '../notification_service.dart';
 import '../gmail_service.dart';
 import '../gmail_sync.dart';
-import 'gmail_screen.dart';
+import '../ui/features/gmail/widgets/gmail_screen.dart';
 import '../ui/features/cards/widgets/card_settings_screen.dart';
 import '../ui/features/workplaces/widgets/workplace_list_screen.dart';
 import '../ui/features/budget/widgets/budget_screen.dart';

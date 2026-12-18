@@ -611,6 +611,10 @@ class BalanceEntry {
   final String? workplaceId; // 給料入金のとき、どのバイトか
   final String? sourceKey; // 元の通知ID（取り消し時に再表示するため）
 
+  /// 履歴に書き足しただけの行（「記録を追加」。残高は動かしていない）。取り消しても残高を動かさない。
+  /// ⚠️ 以前の版で書き足した行には印が無く false のまま（どの操作で作った行か分からないので、推測で付けない）
+  final bool recordOnly;
+
   BalanceEntry({
     required this.id,
     required this.kind,
@@ -620,6 +624,7 @@ class BalanceEntry {
     required this.balanceAfter,
     this.workplaceId,
     this.sourceKey,
+    this.recordOnly = false,
   });
 
   // 残高への影響（入金＝＋、引き落とし＝−）
@@ -634,6 +639,8 @@ class BalanceEntry {
         'balanceAfter': balanceAfter,
         'workplaceId': workplaceId,
         'sourceKey': sourceKey,
+        // 💡 印が付いた行だけ書く（残高を動かした行の書き出しの形は以前と同じ）
+        if (recordOnly) 'recordOnly': true,
       };
 
   factory BalanceEntry.fromJson(Map<String, dynamic> json) => BalanceEntry(
@@ -645,5 +652,6 @@ class BalanceEntry {
         balanceAfter: json['balanceAfter'] ?? 0,
         workplaceId: json['workplaceId'],
         sourceKey: json['sourceKey'],
+        recordOnly: json['recordOnly'] == true,
       );
 }

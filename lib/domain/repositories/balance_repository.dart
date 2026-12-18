@@ -36,7 +36,8 @@ abstract interface class BalanceRepository {
     String? workplaceId,
   });
 
-  /// 履歴を取り消して残高を戻し、元の通知・確認待ちも未処理に戻す。無い ID なら何もしない
+  /// 履歴を取り消して残高を戻し、元の通知・確認待ちも未処理に戻す。無い ID なら何もしない。
+  /// 記録だけの行（`recordOnly`。「記録を追加」で書き足した行）は、行を消すだけで残高を動かさない
   void undoBalanceEntry(String entryId);
 
   // ───── 入金 ─────

@@ -37,7 +37,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   ⚠️ Riverpod の自動の再試行は使わない（`noAutomaticRetry`）。`lib/domain`・`lib/data` は Riverpod を import しない。
   画面のテストは `hostApp(app, 画面)`（`test/support/test_app.dart`）で包む。
   移した画面は `lib/ui/features/<機能>/view_models`（不変の状態・操作は Repository へ）と `widgets`（`ConsumerWidget`）。
-  形は `docs/migration-progress.md` の「5-2 の記録」「5-3a の記録」（フォーム）。View は AppState を、ViewModel は material を import しない（`architecture_test`）。
+  形は `docs/migration-progress.md` の「5-2 の記録」「5-3a の記録」（フォーム）「5-3b の記録」（通信の操作）。View は AppState を、ViewModel は material を import しない（`architecture_test`）。
+  通信の操作の状態（実行中・失敗・完了）は `CommandState`（`lib/ui/core/command.dart`）。Gmail 連携の画面の操作は `gmailLinkProvider`（`lib/app/gmail_link.dart`）
   カレンダーへの書き出しを伴う操作（勤務先・予定の保存など）は `calendarLinkedActionsProvider` を通す（Repository は外部への副作用をしない）
   （どちらの画面も、合計・規則の判定は domain の計算に置き、画面は受け取った値を出すだけ）
 - 純粋な部品は AppState の外に置き、AppState から呼ぶ（画面からは直接呼ばない）:
@@ -95,6 +96,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   口座振替/手動の定期・予定支出・口座払いのローン（月々・頭金）・給料・予定入金。⚠️ 出さないと、残高を書き直す
   （基準日が進む）だけで予想から黙って消える。処理済み（引いた／入っていると確かめた）は予想からも外す
   （`handledDrawIds`・`paidPlannedExpenseKeys`・`paidSalaryKeys`）。新しい支払いの種類を足すときは確認待ちにも足す
+- 入出金の履歴の「記録を追加」の行（`BalanceEntry.recordOnly`）は残高を動かしていない。取り消しても残高を動かさない
+  （以前の版の行は印が無く、取り消すと残高が動く。推測で印を付けない）
 - **確認待ちは二重に引かない**: `applyDraw`・`skipDraw` は処理済みなら何もしない（判定は `BalanceRepository` の取引の中。画面ではしない）。
   「入力した残高に含まれているか」は `drawReflectionOf` の推定で、断定しない（同じ日は判断できない）。
   判断には `balanceEnteredAt`（残高そのものを入力した時刻）を使い、入金・引落の反映で進む `balanceUpdatedAt` は使わない

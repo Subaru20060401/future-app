@@ -18,7 +18,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/background_themes.dart';
-import 'package:my_counter_app/screens/balance_history_screen.dart';
+import 'package:my_counter_app/ui/features/balance_history/widgets/balance_history_screen.dart';
 import 'package:my_counter_app/ui/features/budget/widgets/budget_screen.dart';
 import 'package:my_counter_app/screens/calendar_screen.dart';
 import 'package:my_counter_app/ui/features/cards/widgets/card_settings_screen.dart';
