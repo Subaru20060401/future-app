@@ -123,6 +123,9 @@ lib/
   `PersistenceEngine`（一時保存・保存の列・復旧点）・`StartupRecovery`（起動時の回復と読み取り口）・`ImportGate`（取り込みの鍵と世代）をつなぐ。
   端末の保存は `KeyValueStore`（`lib/data/services`）だけを通る。家計データ・保存する値の作成（`_persistedValues`）・`transact` は
   まだ無く、AppState が持つ（4-6・4-7）。§15 A1 の `TabCoordinator` は Phase 6、`UndoJournal` は Phase 7
+- **Phase 4-5a で作った形**（2026-12-18）: メールの解析を `domain/gmail` へ。`MailParser(now)` は Gmail の型を知らず、
+  1 通のメールを `MailText`（件名・スニペット・本文（読むときだけ）・受信日時）で受け取る。Gmail の `Message` から `MailText` を作るのは
+  Service 側。明細の照合（reconcile）は今は AppState にあり、4-6 で移す
 - 機能ごとの Repository は Store を受け取り、`transact` で自分のデータだけを変える。
   カード名の変更のように複数のコレクションにまたがるものは、Card の Repository が 1 回の取引で行う
 

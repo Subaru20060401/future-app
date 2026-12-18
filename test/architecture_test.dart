@@ -119,7 +119,7 @@ void main() {
   test('DateTime.now() を読む箇所を増やさない（今日の判定は AppState.clockNow()）', () {
     const allowed = {
       'lib/app_state.dart': 1, // ID の採番（_id）
-      'lib/gmail_service.dart': 20, // トークン・スコープの確認の期限、受信日時の代わり
+      'lib/gmail_service.dart': 16, // トークン・スコープの確認の期限、解析の「今」（MailParser に渡す。受信日時の代わり・年の無い日付）
       'lib/gmail_sync.dart': 1, // 最後に成功した時刻（表示用）
       'lib/google_calendar_sync.dart': 1, // 日付キーが読めないときの代わり
       'lib/google_redirect_auth_web.dart': 4, // 認証の期限・state

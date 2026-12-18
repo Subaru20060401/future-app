@@ -140,8 +140,10 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 
 - 1 分あたり 15,000 ユニット／ユーザー。list も get も 1 回 5 ユニット。
   並列で投げっぱなしにすると 403（Quota exceeded）で同期ごと落ちるので、30 回/秒に直列化している
+- メールの解析は `lib/domain/gmail/mail_parser.dart` の `MailParser`（Gmail の型を知らない純粋な関数。「今」は外から渡す）。
+  取得・キャッシュ・API は `lib/gmail_service.dart`
 - 解析結果をメール ID ごとにキャッシュ（`GmailCacheEntry`）。
-  **パーサーを変えたら `_cacheKey` のバージョンを上げる**（古い解析結果が残るため）
+  **パーサーを変えたら `_cacheKey`（`gmail_service.dart`）のバージョンを上げる**（古い解析結果が残るため）
 - 通常の更新は先月 1 日から。過去 2 年分は設定から明示的に実行したときだけ
 - 403 は原因が複数（スコープ不足／API 無効／クォータ）。エラー本文で切り分ける
 

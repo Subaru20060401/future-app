@@ -105,7 +105,7 @@
 | 4-2 | Domain の置き場所（移動だけ）: `lib/models`→`lib/domain/models`、`finance/billing_dates`・`japanese_holidays`→`lib/domain/rules`、`finance/forecast`→`lib/domain/forecast`。ID の採番を時刻に依らない `lib/domain/ids.dart` へ。依存の検査を domain に向ける | **済み** |
 | 4-3 | `HouseholdData`（家計データの読み取り専用の見え方）と計算の移動: 予想・確認待ち・支出・給料・請求の計算を `lib/domain` の純粋な関数へ移し、AppState はそれを呼ぶだけにする | **済み** |
 | 4-4 | `HouseholdStore`（`lib/data/stores`）: 保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・自己修復を移す（全量保存のまま。§15 S1）。読込の途中の直接書き込み 2 つ（Phase 2 の既知の例外）もここで保存の列に寄せる | **済み** |
-| 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | 未着手 |
+| 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | 進行中（4-5a 解析の移動 済み） |
 | 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする | 未着手 |
 | 4-7 | 不変のモデル: フィールドを final にして `copyWith`。Store の取引でスナップショットを置き換え、変わったときだけリビジョンを上げる | 未着手 |
 | 4-8 | 仕上げ: AppState が委譲だけになっていることを確かめる（行数・責務）。文書の更新 | 未着手 |
@@ -191,6 +191,29 @@
 - 気づいたが今回は変えないこと（記録だけ）: 回復不能（記録が壊れていた）の間に普通の保存が成功すると、その起動の間は「回復不能」のままだが、
   一時保存が消えるので次の起動では正常に見える（以前から同じ動作）。取り込み直しを促す表示を起動をまたいで残すかは Phase 6 の同期の状態の表示と一緒に決める
 
+### 4-5 の記録（2026-12-18〜）
+- **4-5a メールの解析を `lib/domain/gmail` へ（動作は変えない）**
+  - `lib/domain/gmail/mail_models.dart`: `MailKind`・`ParsedPayment`・`AmazonFact`・`PayPayTransferMail` をそのまま移した（`gmail_service.dart` から再 export。
+    既存の import のままで使える）。新しく `MailText`（1 通のメールの件名・スニペット・本文・受信日時。本文は読むときだけ取り出す）
+  - `lib/domain/gmail/mail_parser.dart`: `MailParser(now)`。カード別の解析（`parseCardMail`）・Amazon の材料（`parseAmazonMail`）・銀行の引落確定
+    （`parseBankMail`）・楽天/メルカリ/メルカード・日付と金額の抽出、Amazon の突き合わせ（`amazonPaymentsOf`。`_fetchAmazon` の後半をそのまま移した）
+  - 💡 解析の中で読んでいた `DateTime.now()`（年の無い日付の年・日付が読めない明細の代わり）は、取得の始めに 1 回だけ読んで `MailParser` に渡す。
+    同じ取得の中の明細はすべて同じ「今」で解析される（以前は 1 通ごとに読んでいた。違いは取得にかかる数秒だけ）
+  - `gmail_service.dart` は 1,819 → 1,144 行。取得・キャッシュ・Gmail の型から `MailText` を作るところ（`_mailText`）・入金と PayPay の取得は残した
+  - 確かめたこと: 移す前のコードを一時的にそのまま残し、同じ架空のメール 46 通（三井住友 7・PayPay 4・楽天 2・メルカード 3 の件名×本文を
+    プレーン/HTML の 2 通り、銀行 3、Amazon 7）を両方に通して結果が一致することを確かめた（日付の無い明細の「今」の時刻だけが違う。上の 💡 のとおり）。
+    一時的なコードは消した
+  - `test/domain/mail_parser_test.dart`（23）: 手で決めた期待値で、三井住友（クレジット/デビット/Vポイントペイ/Amazon・宣伝は本文を読まない・
+    取引の目印が無ければ 0 件）、PayPay（速報/通常/請求）、銀行（明細ごと・全角の金額・カード名の対応・予定日が無いとき）、Amazon の材料 4 種と
+    突き合わせ（キャンセル・注文の金額を優先・分割発送・デジタル）、文字の正規化
+  - 検証: `flutter test` 752 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・解析の警告 0（info 84 のまま）・
+    Web ビルド成功（`main.dart.js` 6,253,463 → 6,254,340 バイト）
+  - 見つけた以前からの不具合（4-5a では直さない。次のコミットで直す）:
+    1. 銀行の引落確定で、明細の「内容」に括弧が無いと、次の明細まで「内容」として読み込む（本文の改行を空白にまとめてから
+       `[^\n（(]+` で読むため、改行で止まらない）。カード名を取り違え、後ろの明細が消える
+    2. 年の無い日付（「12月28日」）の年の決め方が 1 月だけ外れる（「先月から 12 か月」のつもりが、1 月に読むと 12 月を今年の 12 月にする）。
+       また、過去 2 年分の取得では「今」を基準にするので、古いメールの年がずれる
+
 ## 次の作業
-1. Phase 4-5 から順に進める（上の表）
+1. Phase 4-5 の続き（上の表）
 2. Phase 5 → GPT の中間レビューで止まる
