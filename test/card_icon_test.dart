@@ -8,7 +8,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/ui/card_icon.dart';
@@ -175,9 +174,7 @@ void main() {
         app = await fixedApp(day);
         app.cardIcons['カードA'] = iconA;
       });
-      await tester.pumpWidget(ChangeNotifierProvider.value(
-        value: app,
-        child: const MaterialApp(
+      await tester.pumpWidget(hostApp(app, const MaterialApp(
           home: Scaffold(
             body: Column(children: [
               CardIcon('カードA', key: Key('a')),

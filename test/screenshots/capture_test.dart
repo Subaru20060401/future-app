@@ -15,7 +15,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/background_themes.dart';
@@ -92,9 +91,7 @@ ThemeData appTheme() {
 }
 
 Widget host(AppState app, Widget screen, {double textScale = 1.0}) =>
-    ChangeNotifierProvider<AppState>.value(
-      value: app,
-      child: MaterialApp(
+    hostApp(app, MaterialApp(
         debugShowCheckedModeBanner: false,
         locale: const Locale('ja'),
         localizationsDelegates: const [

@@ -3,12 +3,11 @@
 //   カードを選び直すと保存後の月額（新しいカードの金利）と食い違っていた。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/money_format.dart';
 import 'package:my_counter_app/screens/payment_screen.dart';
-import 'support/test_app.dart' show testClock;
+import 'support/test_app.dart' show hostApp, testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -56,9 +55,7 @@ void main() {
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
     final a = await app();
-    await t.pumpWidget(ChangeNotifierProvider.value(
-      value: a,
-      child: const MaterialApp(home: PaymentScreen()),
+    await t.pumpWidget(hostApp(a, const MaterialApp(home: PaymentScreen()),
     ));
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(Tab, '分割'));

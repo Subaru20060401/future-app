@@ -323,6 +323,17 @@ class AppState extends ChangeNotifier {
   late final CommitmentRepository _commitmentRepo = CommitmentRepositoryLocal(_store, _id);
   late final BalanceRepository _balanceRepo = BalanceRepositoryLocal(_store, _id);
   late final BudgetRepository _budgetRepo = BudgetRepositoryLocal(_store);
+
+  // 💡 Phase 5 の橋渡し: Riverpod の Provider（lib/app/providers.dart）が同じ Store・Repository を使うために出す。
+  //   ⚠️ 画面から直接使わない（ViewModel が Provider を通して使う）。Phase 5 の最後に Provider の側で作る形にして消す
+  HouseholdStore get store => _store;
+  ShiftRepository get shiftRepository => _shiftRepo;
+  CalendarItemRepository get calendarItemRepository => _calendarItemRepo;
+  CardRepository get cardRepository => _cardRepo;
+  CommitmentRepository get commitmentRepository => _commitmentRepo;
+  BalanceRepository get balanceRepository => _balanceRepo;
+  BudgetRepository get budgetRepository => _budgetRepo;
+
   // 💡 家計データの正本（Store が持つ。Phase 4-6a）。上の同じ名前の項目はここを指す
   HouseholdState get _h => _store.state;
 

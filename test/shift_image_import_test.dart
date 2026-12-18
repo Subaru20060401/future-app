@@ -9,7 +9,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:provider/provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,7 +16,7 @@ import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/gemini_client.dart';
 import 'package:my_counter_app/shift_image_import.dart';
 import 'package:my_counter_app/screens/shift_image_import_screen.dart';
-import 'support/test_app.dart' show testClock;
+import 'support/test_app.dart' show hostApp, testClock;
 
 String reply(List<Map<String, Object?>> shifts,
         {List<String> warnings = const [], bool personFound = true}) =>
@@ -357,9 +356,7 @@ void main() {
       app.workplaces.add(Workplace(id: 'w1', name: 'カフェ・ロングネームの勤務先', wagePeriods: [
         WagePeriod(hourlyWage: wage),
       ]));
-      await t.pumpWidget(ChangeNotifierProvider.value(
-        value: app,
-        child: MaterialApp(
+      await t.pumpWidget(hostApp(app, MaterialApp(
           home: Builder(
             builder: (context) => Scaffold(
               body: Center(

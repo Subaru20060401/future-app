@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:provider/provider.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/screens/income_screen.dart';
 
 import 'support/rich_fixture.dart';
+import 'support/test_app.dart';
 
 Future<AppState> _pump(WidgetTester tester, Size size, {double textScale = 1.0}) async {
   await initializeDateFormatting('ja_JP');
@@ -18,9 +18,7 @@ Future<AppState> _pump(WidgetTester tester, Size size, {double textScale = 1.0})
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(ChangeNotifierProvider.value(
-    value: app,
-    child: MaterialApp(
+  await tester.pumpWidget(hostApp(app, MaterialApp(
       locale: const Locale('ja'),
       supportedLocales: const [Locale('ja')],
       localizationsDelegates: const [

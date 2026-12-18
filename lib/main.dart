@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:provider/provider.dart'; // 💡 追加
-import 'app_state.dart'; // 💡 追加
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:provider/provider.dart';
+import 'app/providers.dart';
+import 'app_state.dart';
 import 'background_themes.dart';
 import 'gmail_service.dart';
 import 'data/services/google/google_redirect_auth.dart';
@@ -75,10 +77,16 @@ void main() async {
   }
 
   runApp(
-    // 💡 アプリ全体を「共有金庫（Provider）」で包み込む
-    ChangeNotifierProvider.value(
-      value: appState,
-      child: const MyApp(),
+    // 💡 Riverpod（Phase 5）の根。移行中は今の AppState を渡し、同じ家計データ・Repository を使う。
+    //   ⚠️ 自動の再試行はしない（noAutomaticRetry。設計 §15 A6）
+    ProviderScope(
+      retry: noAutomaticRetry,
+      overrides: [appStateProvider.overrideWithValue(appState)],
+      // 💡 まだ移していない画面は、今までどおり provider パッケージで AppState を読む（Phase 5 の最後に外す）
+      child: ChangeNotifierProvider.value(
+        value: appState,
+        child: const MyApp(),
+      ),
     ),
   );
 }

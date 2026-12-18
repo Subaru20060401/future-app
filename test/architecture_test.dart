@@ -147,6 +147,12 @@ void main() {
               ]));
     });
 
+    // 💡 Riverpod（Phase 5）は結線（lib/app）と画面（ViewModel・View）だけで使う。Store・Repository・Service は
+    //   Riverpod を知らない（Provider で包むのは lib/app/providers.dart）。差し替え・テストが Riverpod なしでできるように
+    test('lib/data は Riverpod を import しない（Provider で包むのは lib/app）', () {
+      expectImports('lib/data', (to, _) => !_startsWithAny(to, ['package:flutter_riverpod/', 'package:riverpod/']));
+    });
+
     test('lib/ui は services を直接 import しない（ViewModel → Repository・UseCase 経由）', () {
       expectImports('lib/ui', (to, _) => !to.startsWith('lib/data/services/'));
     });

@@ -2,7 +2,12 @@
 //   ・「今日」を固定する（実行した日で結果が変わらないように）
 //   ・保存データの読み込みが終わってから中身を入れる
 //     （⚠️ 読み込みより先に項目を書くと、読み込みの続きで上書きされる）
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_counter_app/app/providers.dart';
 import 'package:my_counter_app/app_state.dart';
 
 /// 💡 「今」を特に決めていないテストの既定の時刻（2026-12-18 10:00）。
@@ -78,3 +83,11 @@ Future<AppState> clockApp(DateTime Function() clock, {Map<String, Object>? prefs
 /// 書き出しの比較用（書き出した時刻の行だけ除く）
 String exportWithoutStamp(AppState app) =>
     app.exportJson().replaceAll(RegExp(r'"exportedAt": "[^"]*",?\n'), '');
+
+/// 💡 画面のテストの入口（Phase 5）。main.dart と同じ形で包む: Riverpod の根（AppState を渡す・自動の再試行なし）と、
+///   まだ移していない画面のための provider パッケージ。⚠️ 画面のテストは必ずこれで包む（どちらの形の画面も動く）
+Widget hostApp(AppState app, Widget child, {List<Override> overrides = const []}) => ProviderScope(
+      retry: noAutomaticRetry,
+      overrides: [appStateProvider.overrideWithValue(app), ...overrides],
+      child: ChangeNotifierProvider<AppState>.value(value: app, child: child),
+    );

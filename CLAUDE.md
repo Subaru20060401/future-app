@@ -31,6 +31,11 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   **端末×ブラウザごとに完全に独立**している
 - 端末間は Google ドライブの `appDataFolder` で同期する（`lib/drive_sync.dart`）
 - 画面から使うデータ・計算の窓口は `lib/app_state.dart` の `AppState`。**画面は計算しない**
+- 状態管理は **Riverpod 3（コード生成なし）へ移行中**（Phase 5。`docs/migration-progress.md`）。結線は `lib/app/providers.dart`。
+  移行中は根の `ProviderScope` で AppState を渡し（`appStateProvider`）、同じ Store・Repository を使う。
+  計算は `householdCalcProvider`（リビジョンか今（分）が変わったときだけ作り直して共有。取引の外で持ち続けない）。
+  ⚠️ Riverpod の自動の再試行は使わない（`noAutomaticRetry`）。`lib/domain`・`lib/data` は Riverpod を import しない。
+  画面のテストは `hostApp(app, 画面)`（`test/support/test_app.dart`）で包む
   （合計・規則の判定は AppState に置き、画面は受け取った値を出すだけ）
 - 純粋な部品は AppState の外に置き、AppState から呼ぶ（画面からは直接呼ばない）:
   - `lib/domain/models/`: データ型と JSON（`app_state.dart` から再 export。既存の import のままで使える）

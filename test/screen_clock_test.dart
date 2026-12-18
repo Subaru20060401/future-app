@@ -4,11 +4,11 @@
 //   時計を実際の日付とも既定のテスト時刻（2026-12-18）とも違う日にして、画面がその月を出すかを見る。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/screens/breakdown_screen.dart';
 import 'package:my_counter_app/screens/payment_screen.dart';
+import 'support/test_app.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -23,7 +23,7 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     final app = AppState(clock: () => day);
     await app.ready;
-    await t.pumpWidget(ChangeNotifierProvider.value(value: app, child: MaterialApp(home: home)));
+    await t.pumpWidget(hostApp(app, MaterialApp(home: home)));
     await t.pumpAndSettle();
     return app;
   }

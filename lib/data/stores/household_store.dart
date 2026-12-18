@@ -59,7 +59,21 @@ class HouseholdStore {
   int get revision => _revision;
 
   /// 家計データが変わった（取引の外で変えたとき: 読込・取り込み・AppState の saveData）
-  void bumpRevision() => _revision++;
+  void bumpRevision() => _bumpRevision();
+
+  // 💡 リビジョンが上がったことを知りたいもの（Phase 5: Riverpod の householdRevisionProvider）。
+  //   ⚠️ 上がった直後に同期で呼ぶ（取引の保存より前）。呼ばれた側は「作り直しの印を付ける」だけにし、ここで家計データを変えない
+  final List<void Function()> _revisionListeners = [];
+  void addRevisionListener(void Function() listener) => _revisionListeners.add(listener);
+  void removeRevisionListener(void Function() listener) => _revisionListeners.remove(listener);
+  int get revisionListenerCount => _revisionListeners.length; // テストで解除漏れを確かめる
+
+  void _bumpRevision() {
+    _revision++;
+    for (final l in List.of(_revisionListeners)) {
+      l();
+    }
+  }
 
   /// 保存する全キーと値（この瞬間の状態）
   Map<String, Object> persistedValues({required bool includeUpdatedAt}) =>
@@ -75,7 +89,7 @@ class HouseholdStore {
   Future<void> commit({bool markModified = true}) {
     if (markModified) {
       state.dataUpdatedAt = issueStamp();
-      _revision++;
+      _bumpRevision();
     }
     final f = write(persistedValues(includeUpdatedAt: markModified));
     f.catchError((_) {});

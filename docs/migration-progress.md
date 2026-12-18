@@ -20,7 +20,7 @@
 | 2 テストと CI | **済み**（2026-12-18） | 時計の固定・画面の今日・PR の CI・依存の向きと自動検査 |
 | 3 メールから予定の削除 | **済み**（2026-12-18） | データは残し、読み書き・書き出しの対象外（Q5） |
 | 4 データ・Domain・保存・同期の整理 | **済み**（4-1〜4-8。4-7 は不採用と判断） | 下の「Phase 4 の進め方」 |
-| 5 全機能の MVVM 化 | 未着手 | 完了後に GPT の中間レビューで止まる |
+| 5 全機能の MVVM 化 | 進行中（5-1） | 下の「Phase 5 の進め方」。完了後に GPT の中間レビューで止まる |
 | 6 自動更新・同期 | 未着手 | 完了後に GPT の中間レビューで止まる |
 | 7 新機能 | 未着手 | |
 | 8 デザインシステム・全画面 | 未着手 | |
@@ -518,10 +518,10 @@
 | 家計データの転送 | getter・setter と注釈で 100 行 | `payments` などの getter（正本 `HouseholdState` を指す）・テスト用の setter | Phase 5: Repository の Provider（`revision` で読み直す）。setter はテストの準備ごと Store へ |
 | Repository への委譲 | 呼び出し 85 か所 | `addShift`・`applyDraw` などの変更系（取引は Repository の中） | Phase 5: ViewModel が Repository を直接呼ぶ |
 | 計算への委譲 | 呼び出し 125 か所（約 160 行） | `forecastMonths`・`pendingDraws` など（`HouseholdCalc` を毎回作る） | Phase 5: 派生の Provider（`(revision, today)` で 1 回だけ計算。設計 §4.3） |
-| 外部への副作用の段取り | 約 230 行 | シフト・予定の書き出し、給料日・シフト前・残高不足の通知（取り込み中は待つ・世代を比べてやり直す） | Phase 6: カレンダーの書き出しを `SyncCoordinator` の下へ（自動同期と同じ決まりで 1 回だけ走らせる） |
+| 外部への副作用の段取り | 約 230 行 | シフト・予定の書き出し、給料日・シフト前・残高不足の通知（取り込み中は待つ・世代を比べてやり直す） | Phase 5-4: 中身を変えずに書き出しの部品へ移す（ViewModel が Repository の戻り値を渡す）。Phase 6: `SyncCoordinator` の下へ（自動同期と同じ決まりで 1 回だけ走らせる） |
 | 端末の設定 | 6 項目 | 翌々月の表示・財布・背景・自動バックアップ・ドライブ同期・起動時のログイン | Phase 5: 端末の設定の Provider（端末ごと。Q4 のホームの並びと同じ置き場所）。保存の失敗を出すのは Phase 6 |
-| ドライブ同期の状態 | 約 140 行 | 同期済みの時刻・相手の時刻・どちらが変わったかの判定（`decideSyncState`） | Phase 6: `DriveSyncRepository`＋`SyncCoordinator`（両方変わったら選ばせる・複数タブ） |
-| バックアップ | 約 150 行 | 書き出し・自動バックアップ（ドライブ）・CSV | 書き出しの形は `HouseholdCodec` に済み。自動バックアップは Phase 6（同期と同じ決まり） |
+| ドライブ同期の状態 | 約 140 行 | 同期済みの時刻・相手の時刻・どちらが変わったかの判定（`decideSyncState`） | Phase 5-7: 中身を変えずに Provider の側へ。Phase 6: `DriveSyncRepository`＋`SyncCoordinator`（両方変わったら選ばせる・複数タブ） |
+| バックアップ | 約 150 行 | 書き出し・自動バックアップ（ドライブ）・CSV | 書き出しの形は `HouseholdCodec` に済み。Phase 5-7: 中身を変えずに Provider の側へ。Phase 6: 自動バックアップを同期と同じ決まりに |
 | 取り込み中の変更の停止 | 約 60 行 | `dataLocked`・`runWhenEditable`・`runWithDataLock`・`_ensureEditable` | 中身は Store の `ImportGate`。窓口は Phase 5 で Store の Provider へ |
 | 保存・読込 | 約 200 行 | 読込（自己修復・初回の種・ID の振り直し・読み終えてから 1 回保存）・取り込み（復旧点）・保存のやり直し | Phase 5 の最後: 起動の手順（`bootstrap`）と Store へ。読込の途中で保存しない決まりはそのまま |
 
@@ -529,6 +529,43 @@
 - 検証: `flutter test` 860 件成功・46 件スキップ（UTC と Asia/Tokyo）、`flutter analyze` 85 件（すべて info。`lib/` は 50 のまま）、
   Web のビルド成功（main.dart.js 6,278,045 バイト）
 
+## Phase 5 の進め方（2026-12-18 に決めた小さな段階。各段階でテスト・解析・ビルドを通してコミット・push・CI）
+AppState を根で渡して同じ Store・Repository を使いながら（橋渡し）、画面を 1 つずつ ViewModel へ移す。最後に AppState を外す（設計 §11）。
+⚠️ 中身（お金の計算・保存・取り込みの鍵・外部への副作用の順番）は変えない。差分テスト・手計算テスト・画面のテストを毎回流す。
+| 段階 | 内容 | 状態 |
+|---|---|---|
+| 5-1 | 土台: flutter_riverpod 3.5.0・根の `ProviderScope`（自動の再試行なし）・`lib/app/providers.dart`（時計・今・今日・AppState の橋渡し・Store・リビジョン・計算・Repository）・Store のリビジョンの通知・画面のテストの入口 `hostApp` | **済み**（下の 5-1 の記録） |
+| 5-2 | 小さな画面から ViewModel へ（予算・ゴミ箱・推移・履歴・カードの設定・勤務先の一覧）。ViewModel の形（不変の状態・操作・Command）を決めて記録する | 未着手 |
+| 5-3 | 中くらいの画面（勤務先の編集・給料の期間・予定の編集・やること・内訳・入出金の履歴・Gmail） | 未着手 |
+| 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 未着手 |
+| 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 未着手 |
+| 5-6 | ホーム（数字・確認待ち・お知らせ）と設定（Google・ドライブ・バックアップ・表示・ロック・診断） | 未着手 |
+| 5-7 | 起動の手順（`lib/app/startup.dart`）・端末の設定・ドライブ同期の状態・バックアップ・読込と取り込みを AppState から移す（中身は変えない。自動同期の作り直しは Phase 6）。Store・Repository を Provider の側で作る | 未着手 |
+| 5-8 | AppState と provider パッケージを外す・文書 → **GPT の中間レビューで止まる** | 未着手 |
+
+### 5-1 の記録（土台）
+- 依存: `flutter_riverpod: ^3.5.0`（解決は 3.5.0。`riverpod` 3.5.0・`state_notifier` 1.0.0・`material_ui` 1.14.0・`cupertino_ui` 1.1.8 が一緒に入る。
+  `material_ui` を使うため、`pubspec.lock` の下限が Dart 3.13・Flutter 3.47 に上がった。CI と公開のビルドは stable 3.50.3 なので満たす）。
+  ⚠️ この端末の Flutter（3.50.0）で `pub get` すると、SDK に固定された `clock` などの版もずれる。lock には Riverpod で増えた 5 つだけを足し、
+  SDK の版のずれは入れていない
+- 根: `ProviderScope(retry: noAutomaticRetry, overrides: [appStateProvider.overrideWithValue(appState)])` の下に今までの
+  `ChangeNotifierProvider`（まだ移していない画面のため）。⚠️ Riverpod の既定は、失敗した Provider（`Exception`。`Error` は対象外）を
+  最大 10 回まで自動で再試行する。再試行は Phase 6 のバックオフ 1 つに寄せるので無効にした（テストで既定との違いを確かめた）
+- `lib/app/providers.dart`:
+  - 時計 `clockProvider`（移行中は AppState と同じ時計）・今 `nowProvider`（分の始まりで読み直す。`refresh()` で今すぐ）・今日 `todayProvider`（日付が変わったときだけ変わる）
+  - `householdStoreProvider`・`householdRevisionProvider`（Store の通知でリビジョンを写す。保存の状態や端末の設定だけの通知では変わらない）
+  - `householdCalcProvider`: リビジョンか今（分）が変わったときだけ `HouseholdCalc` を作り直し、全画面で共有する。
+    以前の AppState は呼ぶたびに時計を読んでいたので、時刻で変わる表示（終わったシフトを出さない など）が最大 1 分遅れる
+  - Repository の Provider 6 つ（移行中は AppState と同じもの。ID の採番も同じ）
+- Store: リビジョンが上がったら知らせる（`addRevisionListener`）。読込・取り込み・取引のどれで上がっても知らせる
+- テストの入口 `hostApp(app, child)`（`test/support/test_app.dart`）: main.dart と同じ形で包む。画面のテスト 13 ファイルをこれに替えた
+- テスト: `test/app/providers_test.dart`（9）: リビジョンは取引・取り込みで変わり、何も変えない取引・端末の設定では変わらない／破棄で
+  Store の通知を外す／同じリビジョンでは計算を使い回し、予想は 1 回だけ作る／計算の答えが AppState と同じ（手計算 90,000 円）／
+  今は分で進み、今日は日付が変わったときだけ／`refresh()`／自動の再試行をしない（既定ではする）。
+  `architecture_test`: `lib/data` は Riverpod を import しない
+- 検証: `flutter test` 870 件成功・46 件スキップ（UTC と Asia/Tokyo）、`flutter analyze` 85 件（すべて info。`lib/` は 50 のまま）、
+  Web のビルド成功（main.dart.js 6,288,299 バイト。Riverpod で +10,254 バイト＝+0.16%）
+
 ## 次の作業
-1. Phase 5（Riverpod 3・コード生成なしで全画面を MVVM に。最後に AppState と provider パッケージを外す）
+1. Phase 5-2（小さな画面から ViewModel へ。形を決める）
 2. Phase 5 の完了で止まり、GPT の中間レビューを受ける（コミット SHA・PR・変更・テスト結果・既知の問題・未検証を報告）

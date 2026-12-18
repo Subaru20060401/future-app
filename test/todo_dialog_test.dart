@@ -3,11 +3,10 @@
 //   ・開いている間に取り込みで置き換わった・消されたやることには当てない（以前は消えたものを足し直していた）
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/screens/todo_screen.dart';
-import 'support/test_app.dart' show testClock;
+import 'support/test_app.dart' show hostApp, testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -25,9 +24,7 @@ void main() {
     final todo = TodoData(
         id: 'td-1', title: '振込', deadline: DateTime(today.year, today.month, today.day + 3), reminderDaysBefore: []);
     app.addTodo(todo);
-    await t.pumpWidget(ChangeNotifierProvider.value(
-      value: app,
-      child: const MaterialApp(home: TodoScreen()),
+    await t.pumpWidget(hostApp(app, const MaterialApp(home: TodoScreen()),
     ));
     await t.pumpAndSettle();
     await t.tap(find.text('振込'));

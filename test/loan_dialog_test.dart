@@ -3,12 +3,11 @@
 //   元金100円・年利3%・3回・初回2円で、画面は「49円×2」、保存後は「50円×2」だった。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/money_format.dart';
 import 'package:my_counter_app/screens/payment_screen.dart';
-import 'support/test_app.dart' show testClock;
+import 'support/test_app.dart' show hostApp, testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,9 +20,7 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     final app = AppState(clock: testClock);
     await app.ready;
-    await t.pumpWidget(ChangeNotifierProvider.value(
-      value: app,
-      child: const MaterialApp(home: PaymentScreen()),
+    await t.pumpWidget(hostApp(app, const MaterialApp(home: PaymentScreen()),
     ));
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(Tab, 'ローン'));
