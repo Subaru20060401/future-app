@@ -31,6 +31,8 @@ import 'data/repositories/card_repository_local.dart';
 import 'data/repositories/commitment_repository_local.dart';
 import 'data/repositories/shift_repository_local.dart';
 import 'data/stores/household_store.dart';
+import 'app/calendar_export.dart';
+import 'domain/rules/calendar_reminders.dart';
 import 'domain/repositories/balance_repository.dart';
 import 'domain/repositories/budget_repository.dart';
 import 'domain/repositories/calendar_item_repository.dart';
@@ -51,62 +53,9 @@ export 'domain/gmail/reconcile.dart' show MailPayment;
 export 'domain/shifts/shift_csv.dart' show CsvImportResult;
 // 💡 保存の状態・取り込みの鍵は lib/data/stores（Phase 4-4）。画面からは今までどおり app_state.dart で使える。
 export 'data/stores/household_store.dart' show StorageIssue, StorageWriteFailure, DataLock, DataLockedException;
-import 'money_format.dart';
-
-// 💡 カレンダー連携のフック。実装は lib/google_calendar_sync.dart（Googleカレンダー）。
-//   AppState はプラットフォーム依存を持たないよう、この抽象だけ参照する（テストでは null）。
-abstract class CalendarSyncHook {
-  Future<bool> enableAndSyncAll();
-  void upsertShift(DateTime date, ShiftData shift);
-  // 💡 待てる版（通知の設定を変えたときに、先のシフトを1件ずつ書き直す）
-  Future<void> syncShiftNow(DateTime date, ShiftData shift);
-  void upsertEvent(EventData event);
-  void deleteEvent(String calendarEventId);
-  // 給料日・引き落とし日などの特殊イベント同期。keyは内部管理用(カレンダーIDを返す)。
-  // remind=true なら、その日に通知が出るようにする（カレンダー側の既定任せにしない）。
-  Future<String?> upsertSpecialEvent({
-    required String existingCalId,
-    required String title,
-    required DateTime date,
-    required String description,
-    bool remind = false,
-    // 💡 通知の時刻を細かく決めたいとき（その日の0時から何分前か）。remind より優先
-    List<int>? reminderMinutes,
-  });
-}
-
-// 💡 シフトの通知をいつ出すか（Googleカレンダーの通知として書き出す）
-enum ShiftReminder {
-  calendarDefault, // カレンダーの既定のまま（以前の動き）
-  none, // 通知しない
-  hourBefore, // 1時間前
-  eveningBefore, // 前日の21時
-  both, // 前日の21時と1時間前
-}
-
-// 💡 シフトの開始時刻から、カレンダーの通知（開始の何分前か）を決める。
-//   null＝カレンダーの既定に任せる、空＝通知しない。
-List<int>? shiftReminderMinutes(ShiftReminder mode, DateTime start) {
-  int evening() => start
-      .difference(DateTime(start.year, start.month, start.day - 1, 21))
-      .inMinutes;
-  switch (mode) {
-    case ShiftReminder.calendarDefault:
-      return null;
-    case ShiftReminder.none:
-      return const [];
-    case ShiftReminder.hourBefore:
-      return const [60];
-    case ShiftReminder.eveningBefore:
-      return [evening()];
-    case ShiftReminder.both:
-      return [evening(), 60];
-  }
-}
-
-// 💡 残高不足の通知の時刻（終日の予定なので「その日の0時から何分前か」）。
-//   3日前の9時と前日の9時。ずらす・入金するなどの手を打てる余裕を持たせる。
-const List<int> kShortfallReminderMinutes = [3 * 1440 - 9 * 60, 1440 - 9 * 60];
+// 💡 カレンダーへの書き出しの段取りとフック（Phase 5-4a で lib/app/calendar_export.dart へ移した）、通知の決まり（lib/domain/rules）
+export 'app/calendar_export.dart' show CalendarSyncHook;
+export 'domain/rules/calendar_reminders.dart';
 
 // 💡 シフト・予定・やることを日ごとに入れる箱のキー（"2026-10-22"）。
 //   画面ごとに作ると書式がずれたときに別の日の箱を見てしまうので、ここ1か所で作る。
@@ -117,11 +66,10 @@ class AppState extends ChangeNotifier {
   List<Workplace> get workplaces => _h.workplaces;
   Map<String, List<EventData>> get events => _h.events;
 
-  // Appleカレンダー自動連携（ON/OFF）と、その実装フック。
+  // カレンダー自動連携（ON/OFF）。フックと書き出しの段取りは下の calendarExport
   bool get calendarAutoSync => _h.calendarAutoSync;
   @visibleForTesting
   set calendarAutoSync(bool v) => _h.calendarAutoSync = v;
-  CalendarSyncHook? calendarSync;
   // 給料日・引き落とし日のカレンダーイベントID（key="payday_WPID_YYYYMM" or "payment_CARDNAME_YYYYMM"）
   Map<String, String> get specialCalendarIds => _h.specialCalendarIds;
 
@@ -352,166 +300,44 @@ class AppState extends ChangeNotifier {
   int _idCounter = 0;
   String _id() => '${DateTime.now().microsecondsSinceEpoch}-${_idCounter++}';
 
-  // Appleカレンダー自動連携のON/OFF。ON時は権限取得＋既存を全同期。
-  // 💡 ON/OFF の記録は予定とやることの Repository（Phase 4-6f）。書き出し（外部への副作用）はここ。
-  Future<bool> setCalendarAutoSync(bool on) async {
-    _calendarItemRepo.setCalendarAutoSync(on);
-    if (on && calendarSync != null) {
-      final ok = await calendarSync!.enableAndSyncAll();
-      if (!ok) {
-        // 権限が得られなければOFFへ戻す。
-        // ⚠️ 待っている間に取り込みが始まっていたら戻さない（取り込みが中身を置き換える。以前は保存の安全網で
-        //   取り込み前の中身へ巻き戻していた＝不具合の経路。カードの画像を戻すときと同じ扱いにした）
-        if (!dataLocked) _calendarItemRepo.setCalendarAutoSync(false);
-      } else {
-        await syncPaydaysToCalendar(); // 給料日も書き出す
-        await syncShortfallsToCalendar(); // 残高不足の見込みも
-      }
-      return ok;
-    }
-    return true;
-  }
+  // ───── カレンダーへの書き出し（段取りは lib/app/calendar_export.dart。Phase 5-4a で移した。中身は変えていない）─────
+  // 💡 移行中は AppState が作り、同じ名前のメソッドはそこを呼ぶ（まだ移していない画面・テストのため）
+  late final CalendarExport _calendarExport = CalendarExport(
+    store: _store,
+    shifts: _shiftRepo,
+    items: _calendarItemRepo,
+    calc: () => _calc,
+    clock: clockNow,
+    shiftReminder: () => shiftReminder,
+    shortfallAlerts: () => shortfallAlerts,
+  );
+  CalendarExport get calendarExport => _calendarExport;
 
-  // ───── 給料日をGoogleカレンダーへ（「💰 給料日」の通知） ─────
-  // ⚠️ 以前の syncSpecialEventsToCalendar はどこからも呼ばれておらず、
-  //   設定に「給料日を書き出し」とあるのに一度もイベントが作られていなかった。
-  //   さらにイベントIDを保存していなかったので、動いていたら起動のたびに重複していた。
-  //   （引き落としの部分は「利用日」まで引き落としとして書く作りだったので、使わずに外した）
-  // 💡 キー＝勤務先×労働月。そこに置いたイベントのIDと「置いた日付・内容」を覚える。
-  //   ・給料日を変えたら、まだ来ていない給料日のイベントは新しい日付へ移す
-  //   ・もう来た給料日（その日付で通知済み）は動かさない（同じ月の通知が二度出るため）
-  //   ・日付も内容も同じなら書き直さない（API節約）
+  // カレンダー自動連携のフック（実装は lib/google_calendar_sync.dart。テストでは null か偽物）
+  CalendarSyncHook? get calendarSync => _calendarExport.hook;
+  set calendarSync(CalendarSyncHook? v) => _calendarExport.hook = v;
+
+  Future<bool> setCalendarAutoSync(bool on) => _calendarExport.setAutoSync(on);
+
   Map<String, String> get specialCalendarSigs => _h.specialCalendarSigs;
-  bool _paydaySyncRunning = false;
-  bool _paydaySyncAgain = false;
 
-  // 置いた日付・内容の記録（"2026-10-25|タイトル|説明"）から日付だけ取り出す
-  static DateTime? _sigDate(String? sig) =>
-      sig == null ? null : DateTime.tryParse(sig.split('|').first);
+  Future<void> syncPaydaysToCalendar({DateTime? now}) => _calendarExport.syncPaydays(now: now);
 
-  Future<void> syncPaydaysToCalendar({DateTime? now}) async {
-    if (!calendarAutoSync || calendarSync == null) return;
-    // ⚠️ 同時に2回走ると、どちらも「まだ無い」と判断して同じ給料日を2つ作る。
-    //   走っている間に頼まれたら、終わってからもう一度だけ回す。
-    if (_paydaySyncRunning) {
-      _paydaySyncAgain = true;
-      return;
-    }
-    _paydaySyncRunning = true;
-    try {
-      do {
-        _paydaySyncAgain = false;
-        await _syncPaydaysOnce(now ?? clockNow());
-      } while (_paydaySyncAgain);
-    } finally {
-      _paydaySyncRunning = false;
-    }
-  }
-
-  Future<void> _syncPaydaysOnce(DateTime now) async {
-    final today = DateTime(now.year, now.month, now.day);
-    final gen = _dataGeneration; // 💡 この回が見ている中身（取り込みで置き換わったら、やり直す）
-    // 先月〜3か月先の労働月ぶん（給料日はそれぞれの入金月に来る）
-    for (var dm = -1; dm <= 3; dm++) {
-      final m = DateTime(now.year, now.month + dm);
-      for (final entry in paydaysInMonth(m)) {
-        final key = 'payday_${entry.workplace.id}_${DateFormat('yyyyMM').format(m)}';
-        final existingId = specialCalendarIds[key] ?? '';
-        final placed = _sigDate(specialCalendarSigs[key]);
-        // ⚠️ もう来た給料日は動かさない（その日付で通知済み）
-        if (existingId.isNotEmpty && placed != null && placed.isBefore(today)) continue;
-        final title = '💰 給料日（${entry.workplace.name}）';
-        final desc = '${m.month}月分 ¥${yenNum(entry.amount)}';
-        final sig = '${dateKey(entry.date)}|$title|$desc';
-        if (existingId.isNotEmpty && specialCalendarSigs[key] == sig) continue;
-        final calId = await calendarSync!.upsertSpecialEvent(
-          existingCalId: existingId,
-          title: title,
-          date: entry.date,
-          description: desc,
-          remind: true, // 給料日の当日に通知する
-        );
-        // 💡 作った予定の ID は、取り込み中なら終わるまで待ってから記録する（捨てると次に重複して作る）
-        if (calId != null &&
-            !await _recordSpecialEvent(key, calId, sig, gen,
-                stillWanted: () => _paydayKeysOf(now).contains(key))) {
-          _paydaySyncAgain = true; // 取り込みで中身が変わった → 新しい中身でやり直す
-          return;
-        }
-      }
-    }
-    if (gen != _dataGeneration) _paydaySyncAgain = true;
-  }
-
-  // いまの中身で給料日の通知を置くキー（勤務先×労働月。_syncPaydaysOnce と同じ範囲）
-  Set<String> _paydayKeysOf(DateTime now) => {
-        for (var dm = -1; dm <= 3; dm++)
-          for (final entry in paydaysInMonth(DateTime(now.year, now.month + dm)))
-            'payday_${entry.workplace.id}_${DateFormat('yyyyMM').format(DateTime(now.year, now.month + dm))}',
-      };
-
-  // 自動の処理（カレンダーへの書き出し）の記録。取り込み中は終わるまで待つ（runWhenEditable）。
-  // 戻り値: この回の中身のまま記録できたら true。取り込みで中身が変わっていたら false（呼び出し側はやり直す）。
-  // ⚠️ 中身が変わっていたら、作った予定の扱いは取り込んだ中身で決める:
-  //   ・取り込んだ中身に同じキーの別の予定がある → こちらで作った予定を消す（二重にしない。取り込んだ方は残す）
-  //   ・無い、かつ取り込んだ中身でもそのキーの通知が要る（stillWanted） → 記録する（内容はやり直しで決め直す）
-  //   ・無い、かつ要らない（勤務先が消えた・足りるようになった など） → 作った予定を消し、記録しない
-  //   ⚠️ 以前は「無ければ記録し、やり直しで片付ける」だったが、給料日にはその片付けが無く、
-  //     消した勤務先のキーと通知が残っていた（GPT 再レビュー f8a716c）。片付けに頼らず、ここで判定する。
-  Future<bool> _recordSpecialEvent(String key, String calId, String sig, int gen,
-          {required bool Function() stillWanted}) =>
-      runWhenEditable(() {
-        if (gen != _dataGeneration) {
-          final existing = specialCalendarIds[key] ?? '';
-          if (existing.isNotEmpty && existing != calId) {
-            calendarSync?.deleteEvent(calId);
-          } else if (existing.isEmpty) {
-            if (stillWanted()) {
-              // 内容は新しい中身で決め直す（やり直しで書き直される）
-              _calendarItemRepo.recordSpecialEvent(key, calId, null);
-            } else {
-              calendarSync?.deleteEvent(calId);
-            }
-          }
-          return false;
-        }
-        _calendarItemRepo.recordSpecialEvent(key, calId, sig);
-        return true;
-      });
-
-  // ───── シフト前の通知 ─────
+  // ───── シフト前の通知（端末ごとの設定） ─────
   ShiftReminder shiftReminder = ShiftReminder.calendarDefault;
 
-  List<int>? shiftReminderFor(ShiftData s) => shiftReminderMinutes(shiftReminder, s.start);
+  List<int>? shiftReminderFor(ShiftData s) => _calendarExport.reminderFor(s);
 
-  // 💡 変えたら、まだ始まっていないシフトのカレンダー予定を書き直す（通知の時刻を揃える）。
-  //   ⚠️ 終わったシフトは触らない（通知済み・API節約）。1件ずつ待つ（まとめて投げると混み合う）。
+  // 💡 変えたら、まだ始まっていないシフトのカレンダー予定を書き直す（通知の時刻を揃える）
   Future<void> setShiftReminder(ShiftReminder mode) async {
     shiftReminder = mode;
     await _saveDeviceSetting('saved_shift_reminder', mode.index);
     notifyListeners();
-    final sync = calendarSync;
-    if (!calendarAutoSync || sync == null) return;
-    final now = clockNow();
-    for (final entry in shifts.entries) {
-      final d = DateTime.tryParse(entry.key);
-      if (d == null) continue;
-      for (final shift in List<ShiftData>.of(entry.value)) {
-        if (shift.start.isAfter(now)) await sync.syncShiftNow(d, shift);
-      }
-    }
+    await _calendarExport.rewriteUpcomingShifts();
   }
 
-  // ───── 残高不足の通知 ─────
-  // 💡 引き落としで残高が足りなくなる見込みの日を、カレンダーに通知付きで置く。
-  //   サーバーが無いので、アプリを閉じていても届くのはカレンダーの通知だけ。
-  //   ・見込みが無くなったら（入金・残高更新など）まだ来ていない予定は消す
-  //   ・不足額が変わったら書き直す。同じ内容なら書かない（API節約）
-  //   ・もう来た日は動かさない（通知済み）
-  //   ⚠️ タイトルに金額を入れない（ロック画面の通知に出るため）。金額は説明欄へ。
+  // ───── 残高不足の通知（端末ごとの設定） ─────
   bool shortfallAlerts = true;
-  bool _shortfallSyncRunning = false;
-  bool _shortfallSyncAgain = false;
 
   Future<void> setShortfallAlerts(bool on) async {
     shortfallAlerts = on;
@@ -520,184 +346,43 @@ class AppState extends ChangeNotifier {
     await syncShortfallsToCalendar();
   }
 
-  Future<void> syncShortfallsToCalendar({DateTime? now}) async {
-    if (!calendarAutoSync || calendarSync == null) return;
-    // ⚠️ 同時に2回走ると同じ日の予定を2つ作る。走っている間は後でもう一度だけ回す。
-    if (_shortfallSyncRunning) {
-      _shortfallSyncAgain = true;
-      return;
-    }
-    _shortfallSyncRunning = true;
-    try {
-      do {
-        _shortfallSyncAgain = false;
-        await _syncShortfallsOnce(now ?? clockNow());
-      } while (_shortfallSyncAgain);
-    } finally {
-      _shortfallSyncRunning = false;
-    }
-  }
-
-  static const _shortfallPrefix = 'shortfall_';
-
-  // いまの中身で不足の通知を置くキー（_syncShortfallsOnce と同じ）
-  Set<String> _shortfallKeysOf() => {
-        if (shortfallAlerts)
-          for (final day in shortfallDaysAhead())
-            '$_shortfallPrefix${DateFormat('yyyyMMdd').format(day.date)}',
-      };
-
-  Future<void> _syncShortfallsOnce(DateTime now) async {
-    final today = DateTime(now.year, now.month, now.day);
-    final gen = _dataGeneration; // 💡 この回が見ている中身（取り込みで置き換わったら、やり直す）
-    final wanted = <String>{};
-    if (shortfallAlerts) {
-      for (final day in shortfallDaysAhead()) {
-        final key = '$_shortfallPrefix${DateFormat('yyyyMMdd').format(day.date)}';
-        wanted.add(key);
-        final existingId = specialCalendarIds[key] ?? '';
-        const title = '⚠️ 引き落としで残高が足りない見込み';
-        final desc = '${day.labels.join('・')}の引き落としで '
-            '¥${yenNum(-day.balance)} 足りない見込みです'
-            '（ポケットメイドの予想）。入金や支払いの見直しを。';
-        final sig = '${dateKey(day.date)}|$title|$desc';
-        if (existingId.isNotEmpty && specialCalendarSigs[key] == sig) continue;
-        final calId = await calendarSync!.upsertSpecialEvent(
-          existingCalId: existingId,
-          title: title,
-          date: day.date,
-          description: desc,
-          reminderMinutes: kShortfallReminderMinutes,
-        );
-        if (calId != null &&
-            !await _recordSpecialEvent(key, calId, sig, gen,
-                stillWanted: () => _shortfallKeysOf().contains(key))) {
-          _shortfallSyncAgain = true; // 取り込みで中身が変わった → 新しい中身でやり直す
-          return;
-        }
-      }
-    }
-    // 見込みが無くなった日を片付ける（取り込み中なら終わってから）
-    // ⚠️ 「要らない日」はこの回の中身で求めたもの。待っている間に取り込みで中身が変わったら、
-    //   取り込んだ中身では必要な通知を消してしまうので片付けず、新しい中身でやり直す（GPT 再レビュー 6880887）。
-    await runWhenEditable(() {
-      if (gen != _dataGeneration) {
-        _shortfallSyncAgain = true;
-        return;
-      }
-      final stale = specialCalendarIds.keys
-          .where((k) => k.startsWith(_shortfallPrefix) && !wanted.contains(k))
-          .toList();
-      for (final key in stale) {
-        final placed = _sigDate(specialCalendarSigs[key]);
-        // ⚠️ もう来た日は通知済み。予定は記録として残し、管理からだけ外す
-        if (placed == null || !placed.isBefore(today)) {
-          calendarSync!.deleteEvent(specialCalendarIds[key]!);
-        }
-      }
-      _calendarItemRepo.forgetSpecialEvents(stale); // 無ければ保存しない（以前と同じ）
-    });
-  }
+  Future<void> syncShortfallsToCalendar({DateTime? now}) => _calendarExport.syncShortfalls(now: now);
 
   // ───── シフト ─────
-  void addShift(DateTime date, ShiftData shift) {
-    _shiftRepo.addShift(date, shift);
-    if (calendarAutoSync) calendarSync?.upsertShift(date, shift);
-  }
+  void addShift(DateTime date, ShiftData shift) => _calendarExport.addShift(date, shift);
 
-  // 💡 画像から読み取ったシフトをまとめて登録する（確認画面で選んだものだけ）。
-  //   給与は勤務先の設定でスナップショットする（AIには計算させない）。
-  //   保存と画面の更新は最後に1回。戻り値は「元に戻す」に使う。
-  //   ⚠️ 取り込み中は断る（以前は断る確認が無く、保存の安全網で巻き戻されたシフトの予定までカレンダーに書いていた）
   List<({String dateKey, ShiftData shift})> addShiftsBatch(
     Workplace w,
     Iterable<({DateTime date, DateTime start, DateTime end, int breakMinutes})> items,
-  ) {
-    final added = _shiftRepo.addShifts([
-      for (final it in items)
-        (date: it.date, shift: buildShiftFromWorkplace(w, it.date, it.start, it.end, breakMinutes: it.breakMinutes)),
-    ]);
-    if (calendarAutoSync) {
-      for (final a in added) {
-        calendarSync?.upsertShift(DateTime.parse(a.dateKey), a.shift);
-      }
-    }
-    return added;
-  }
+  ) =>
+      _calendarExport.addShiftsBatch(w, items);
 
-  // そのシフト（同じもの）がまだ登録されているか
-  // 💡 カレンダーへ書き出した予定の ID を記録する（lib/google_calendar_sync.dart から。取り込み中は runWhenEditable の中で呼ぶ）。
-  //   そのシフト・予定がもうデータに無ければ記録せず false（シフトなら呼び出し側が作った予定を消す）
-  bool recordShiftCalendarId(ShiftData s, String calendarId) => _calendarItemRepo.recordShiftCalendarId(s, calendarId);
-  bool recordEventCalendarId(EventData e, String calendarId) => _calendarItemRepo.recordEventCalendarId(e, calendarId);
+  bool recordShiftCalendarId(ShiftData s, String calendarId) => _calendarExport.recordShiftCalendarId(s, calendarId);
+  bool recordEventCalendarId(EventData e, String calendarId) => _calendarExport.recordEventCalendarId(e, calendarId);
 
-  // 💡 まとめて登録したものだけを取り消す。
-  //   ⚠️ 位置（index）ではなく、そのシフト自体で探す（元からあったシフトを巻き込まない）。
-  int undoShiftsBatch(List<({String dateKey, ShiftData shift})> added) {
-    final removed = _shiftRepo.removeAddedShifts(added);
-    if (calendarAutoSync) {
-      for (final s in removed) {
-        final id = s.calendarEventId;
-        if (id != null) calendarSync?.deleteEvent(id);
-      }
-    }
-    return removed.length;
-  }
+  int undoShiftsBatch(List<({String dateKey, ShiftData shift})> added) => _calendarExport.undoShiftsBatch(added);
 
-  void removeShift(String dateKey, int index) {
-    final calId = _shiftRepo.removeShift(dateKey, index)?.calendarEventId;
-    if (calendarAutoSync && calId != null) calendarSync?.deleteEvent(calId);
-  }
+  void removeShift(String dateKey, int index) => _calendarExport.removeShift(dateKey, index);
 
-  void updateShift(String dateKey, int index, ShiftData newShift) {
-    if (!_shiftRepo.updateShift(dateKey, index, newShift)) return;
-    if (calendarAutoSync) {
-      final date = DateTime.tryParse(dateKey) ?? clockNow();
-      calendarSync?.upsertShift(date, newShift);
-    }
-  }
+  void updateShift(String dateKey, int index, ShiftData newShift) =>
+      _calendarExport.updateShift(dateKey, index, newShift);
 
   // 💡 過去のシフトから定型（勤務先＋時刻＋休憩）を新しい順に重複なく抽出（中身は HouseholdCalc。Phase 4-8）
   List<({String? workplaceId, String workplace, int hourlyWage, int startHour, int startMinute, int endHour, int endMinute, int breakMinutes})>
       recentShiftTemplates({int limit = 8}) => _calc.recentShiftTemplates(limit: limit);
 
   // 💡 複数日のシフトをまとめて追加（繰り返し入力用。保存・通知は1回だけ）
-  void addShiftsBulk(Iterable<({DateTime date, ShiftData shift})> entries) {
-    final list = entries.toList();
-    _shiftRepo.addShifts(list);
-    if (calendarAutoSync) {
-      for (final e in list) {
-        calendarSync?.upsertShift(e.date, e.shift);
-      }
-    }
-  }
+  void addShiftsBulk(Iterable<({DateTime date, ShiftData shift})> entries) => _calendarExport.addShiftsBulk(entries);
 
   // ───── 勤務先マスタ ─────
   String newWorkplaceId() => 'wp-${_id()}';
 
-  void addWorkplace(Workplace w) {
-    _shiftRepo.addWorkplace(w);
-    syncPaydaysToCalendar(); // 給料日をカレンダーへ（自動連携ONのときだけ動く）
-  }
+  void addWorkplace(Workplace w) => _calendarExport.addWorkplace(w);
 
   // 既存の勤務先を丸ごと差し替え（編集画面の「保存する」用）
-  void updateWorkplace(Workplace w) {
-    if (!_shiftRepo.updateWorkplace(w)) return;
-    // 💡 給料日を変えたら、まだ来ていない給料日のカレンダー通知を新しい日へ移す
-    syncPaydaysToCalendar();
-  }
+  void updateWorkplace(Workplace w) => _calendarExport.updateWorkplace(w);
 
-  void removeWorkplace(String id) {
-    final today = clockNow();
-    final removed = _shiftRepo.removeWorkplace(id);
-    // 💡 給料日の予定は、まだ来ていないものだけカレンダーから消す（もう来た日は通知済み。予定は記録として残す）
-    for (final e in removed) {
-      final placed = _sigDate(e.sig);
-      if (calendarAutoSync && (placed == null || !placed.isBefore(today))) {
-        calendarSync?.deleteEvent(e.calendarId);
-      }
-    }
-  }
+  void removeWorkplace(String id) => _calendarExport.removeWorkplace(id);
 
   // 勤務先＋勤務日＋時刻から、給料情報をスナップショットした ShiftData を生成（中身は IncomeCalc。Phase 4-8）。
   // 後から勤務先設定を変えても過去のシフト給与は変わらない。
@@ -709,15 +394,9 @@ class AppState extends ChangeNotifier {
   String newEventId() => _calendarItemRepo.newEventId();
 
   // 予定の追加/更新（idで照合）。開始日が変わってもバケットを移動する。
-  void upsertEvent(EventData event) {
-    _calendarItemRepo.upsertEvent(event);
-    if (calendarAutoSync) calendarSync?.upsertEvent(event);
-  }
+  void upsertEvent(EventData event) => _calendarExport.upsertEvent(event);
 
-  void removeEvent(String dateKey, int index) {
-    final calId = _calendarItemRepo.removeEvent(dateKey, index)?.calendarEventId;
-    if (calendarAutoSync && calId != null) calendarSync?.deleteEvent(calId);
-  }
+  void removeEvent(String dateKey, int index) => _calendarExport.removeEvent(dateKey, index);
 
   // ───── Todo ─────
   void addTodo(TodoData todo) => _calendarItemRepo.addTodo(todo);
@@ -1481,9 +1160,6 @@ class AppState extends ChangeNotifier {
   //   ⚠️ 変更を受け付けてから巻き戻すと、入力した内容が黙って消える（GPT 再レビューの残件）。
   String? _lockSnapshot; // 鍵を持っている間の正しい中身（安全網の巻き戻し用）
   bool _importSucceededUnderLock = false;
-
-  // 💡 取り込みの始まりと終わりで増える。自動の処理は、始めたときの値と比べて「中身が置き換わったか」を知る
-  int get _dataGeneration => _store.gate.generation;
 
   /// 取り込み中なら true（画面はこれで全体を覆う）
   bool get dataLocked => _store.gate.locked;

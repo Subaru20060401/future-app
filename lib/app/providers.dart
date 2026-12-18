@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_state.dart';
+import 'calendar_export.dart';
 import 'calendar_linked_actions.dart';
 import 'gmail_link.dart';
 import '../data/stores/household_store.dart';
@@ -121,9 +122,12 @@ final budgetRepositoryProvider = Provider<BudgetRepository>((ref) => ref.watch(a
 
 // ───── 外部への副作用を伴う操作 ─────
 
-/// カレンダーへの書き出しを伴う操作（lib/app/calendar_linked_actions.dart）。移行中は AppState の段取りを呼ぶ（5-4 で差し替える）
-final calendarLinkedActionsProvider =
-    Provider<CalendarLinkedActions>((ref) => AppStateCalendarLinkedActions(ref.watch(appStateProvider)));
+/// カレンダーへの書き出しの段取り（lib/app/calendar_export.dart。5-4a で AppState から移した）。
+/// ⚠️ 移行中は AppState が作ったものを使う（AppState の同じ名前のメソッドもここを呼ぶ＝同じ「走っている」の記録を共有する）
+final calendarExportProvider = Provider<CalendarExport>((ref) => ref.watch(appStateProvider).calendarExport);
+
+/// カレンダーへの書き出しを伴う操作（lib/app/calendar_linked_actions.dart）。実装は CalendarExport
+final calendarLinkedActionsProvider = Provider<CalendarLinkedActions>((ref) => ref.watch(calendarExportProvider));
 
 /// 💡 Gmail 連携の画面の操作（ログイン・解除・過去 2 年分の取得）。lib/app/gmail_link.dart。テストでは偽物に差し替える
 final gmailLinkProvider = Provider<GmailLink>((ref) => AppStateGmailLink(ref.watch(appStateProvider)));

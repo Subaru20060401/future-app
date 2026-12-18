@@ -5,13 +5,17 @@
 //   Googleカレンダーに入れておけば、iPhoneやMacの純正カレンダーには
 //   端末側でGoogleアカウントを追加するだけで自動的に届く。
 //   （device_calendar と違い、Web版でも動くのが利点）
-import 'app_state.dart';
+import 'app/calendar_export.dart';
 import 'data/services/google/calendar_api.dart';
+import 'domain/models/calendar_items.dart';
+import 'domain/models/shift.dart';
 import 'money_format.dart';
 
+// 💡 段取り（いつ・何を書くか、作った予定の ID の記録）は lib/app/calendar_export.dart の CalendarExport（Phase 5-4a）。
+//   ここは Google カレンダーへの書き方だけ
 class GoogleCalendarSync implements CalendarSyncHook {
-  GoogleCalendarSync(this.appState);
-  final AppState appState;
+  GoogleCalendarSync(this.export);
+  final CalendarExport export;
 
   // 💡 API の呼び出しは lib/data/services/google/calendar_api.dart（Phase 4-5）。カレンダーの ID は 1 つの書き出し先ごとに覚える
   final GoogleCalendarApi _api = GoogleCalendarApi();
@@ -25,14 +29,14 @@ class GoogleCalendarSync implements CalendarSyncHook {
       end: s.end,
       description: '時給¥${yenNum(s.hourlyWage)} / 休憩${s.breakMinutes}分 / 給与¥${yenNum(s.earnings)}',
       // 💡 設定の「シフトの通知」（前日の夜・1時間前など）
-      reminderMinutes: appState.shiftReminderFor(s),
+      reminderMinutes: export.reminderFor(s),
     );
     if (id != null && id != s.calendarEventId) {
       // 💡 取り込み中なら、終わるまで待ってから記録する（取り込みの保存に混ぜない）
-      await appState.runWhenEditable(() {
+      await export.runWhenEditable(() {
         // ⚠️ 書き出している間に取り消された（まとめて登録→すぐ「元に戻す」）・取り込みで置き換わったなら、
         //   作った予定を消す。IDが付く前に消されると予定だけが残ってしまうため。
-        if (!appState.recordShiftCalendarId(s, id)) deleteEvent(id);
+        if (!export.recordShiftCalendarId(s, id)) deleteEvent(id);
       });
     }
   }
@@ -51,9 +55,9 @@ class GoogleCalendarSync implements CalendarSyncHook {
     );
     if (id != null && id != e.calendarEventId) {
       // 💡 取り込み中なら、終わるまで待ってから記録する
-      await appState.runWhenEditable(() {
+      await export.runWhenEditable(() {
         // 取り込みで置き換わった予定（もうデータに無い）には記録しない（以前と同じく、作った予定は消さない）
-        appState.recordEventCalendarId(e, id);
+        export.recordEventCalendarId(e, id);
       });
     }
   }
@@ -101,13 +105,13 @@ class GoogleCalendarSync implements CalendarSyncHook {
   @override
   Future<bool> enableAndSyncAll() async {
     if (!await _api.ensureCalendar()) return false;
-    for (final entry in appState.shifts.entries) {
+    for (final entry in export.shifts.entries) {
       final d = DateTime.tryParse(entry.key) ?? DateTime.now();
       for (final s in entry.value) {
         await _syncShift(d, s);
       }
     }
-    for (final list in appState.events.values) {
+    for (final list in export.events.values) {
       for (final e in list) {
         await _syncEvent(e);
       }

@@ -66,7 +66,7 @@ void main() async {
   //   iPhone/Macの純正カレンダーには、端末側でGoogleアカウントを追加すれば届く。
   //   端末アプリ専用だった device_calendar と違い、Web版でも動く。
   //   ⚠️ 両方つなぐと同じ予定が二重に出るので、Apple側は繋がない。
-  appState.calendarSync = GoogleCalendarSync(appState);
+  appState.calendarSync = GoogleCalendarSync(appState.calendarExport);
   // 💡 保存の容量が足りないとき、作り直せる Gmail の解析キャッシュを消して空きを作る（補助策）
   appState.freeStorageSpace = GmailService.instance.clearCache;
   if (!kIsWeb) {

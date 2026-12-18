@@ -537,7 +537,7 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 | 5-1 | 土台: flutter_riverpod 3.5.0・根の `ProviderScope`（自動の再試行なし）・`lib/app/providers.dart`（時計・今・今日・AppState の橋渡し・Store・リビジョン・計算・Repository）・Store のリビジョンの通知・画面のテストの入口 `hostApp` | **済み**（下の 5-1 の記録） |
 | 5-2 | 小さな画面から ViewModel へ（予算・ゴミ箱・推移・履歴・カードの設定・勤務先の一覧）。ViewModel の形（不変の状態・操作・Command）を決めて記録する | **済み**（下の 5-2 の記録） |
 | 5-3 | 中くらいの画面（勤務先の編集・給料の期間・予定の編集・やること・内訳・入出金の履歴・Gmail） | **済み**（下の 5-3a・5-3b の記録） |
-| 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 未着手 |
+| 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 進行中（5-4a 済み。下の記録） |
 | 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 未着手 |
 | 5-6 | ホーム（数字・確認待ち・お知らせ）と設定（Google・ドライブ・バックアップ・表示・ロック・診断） | 未着手 |
 | 5-7 | 起動の手順（`lib/app/startup.dart`）・端末の設定・ドライブ同期の状態・バックアップ・読込と取り込みを AppState から移す（中身は変えない。自動同期の作り直しは Phase 6）。Store・Repository を Provider の側で作る | 未着手 |
@@ -581,7 +581,7 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
   - **Command（実行中・失敗・完了）は非同期の操作から使う**: 5-2 の操作はどれも端末の中の取引（同期で終わる。取り込み中は画面ごと覆われる）
     なので、ふつうのメソッドにした。実行中・失敗を出す必要がある通信・画像の読み取りの操作（5-3 の Gmail から）で小さな Command を作り、
     取り消し（Phase 7）の逆の操作もその形に載せる
-  - ⚠️ 移行の途中: 外部への副作用（カレンダーへの書き出し）がある操作は、5-4 で段取りを移すまで AppState を通す。
+  - ⚠️ 移行の途中: 外部への副作用（カレンダーへの書き出し）がある操作は、5-4 で段取りを移すまで AppState を通す。（→ 5-4a で `CalendarExport` へ移した）
     勤務先の一覧は、まだ移していない編集画面（`Workplace` を受け取る）を開くときだけ `workplaceForEdit(id)` で渡す（5-3 で消す）
 - 見え方（`HouseholdView`）に足した項目: `cardInterestRates`・`cardIcons`・`trashedPayments`（読み取り専用）。
   まだ見え方に出していない項目は `test/domain/household_view_test.dart` で固定した（足したら表も直す）
@@ -613,7 +613,7 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 - **カレンダーへの書き出しを伴う操作**: `lib/app/calendar_linked_actions.dart` の `CalendarLinkedActions`
   （`calendarLinkedActionsProvider`）。勤務先の追加・変更・削除（給料日の予定）と予定の保存。Repository は外部への副作用を
   しない決まりなので、その段取りの窓口をここに置いた。⚠️ 中身はまだ AppState の同じメソッド（取り込み中は待つ・世代を比べて
-  やり直す。中身は変えていない）。5-4 で段取りを AppState の外へ移し、この実装を差し替える（ViewModel は変えない）
+  やり直す。中身は変えていない）。5-4 で段取りを AppState の外へ移し、この実装を差し替える（ViewModel は変えない）→ 5-4a で差し替えた
 - ID の採番を Repository に足した: `ShiftRepository.newWorkplaceId`・`CalendarItemRepository.newEventId`・`newTodoId`
   （移行中は AppState と同じ採番。やることの ID だけ以前は画面で `DateTime.now()` のマイクロ秒だった＝形が変わる。
   ID の中身を読むコードは無く、通知の番号は ID と無関係なので影響なし）
@@ -666,7 +666,25 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
   増えた 1 件は新しい画面のテストの material の非推奨。`lib/` は 50 のまま）、Web のビルド成功
   （main.dart.js 6,368,336 バイト。5-3a から +9,417 バイト）
 
+### 5-4a の記録（カレンダーへの書き出しの段取りを AppState の外へ）
+- `lib/app/calendar_export.dart` の `CalendarExport` に移した（AppState から約 320 行減った。中身は以前のまま）:
+  給料日・残高不足の通知の予定（同時に 2 回走らせない・取り込み中は待つ・世代を比べてやり直す）、シフトの通知の書き直し、
+  シフト・勤務先・予定の操作のうちカレンダーへ書き出すもの（シフトの追加・まとめて追加・取り消し・変更・削除、勤務先の追加・変更・削除、予定の保存・削除）
+- `CalendarExport` は `CalendarLinkedActions` を実装する（5-3a の窓口の差し替え。ViewModel は変えていない）。
+  `calendarExportProvider`・`calendarLinkedActionsProvider` は AppState が持つ同じ部品を返す（2 つ作らない。テストで同じものか確かめた）
+- `CalendarSyncHook`（書き出し先の抽象）も同じファイルへ。`GoogleCalendarSync` は AppState ではなく `CalendarExport` を受け取る
+  （記録・取り込み中の待ち・通知の分）。シフトの通知の決まり（`ShiftReminder`・`shiftReminderMinutes`・`kShortfallReminderMinutes`）は
+  `lib/domain/rules/calendar_reminders.dart` へ（純粋な規則。AppState からは再 export するので既存の import のまま使える）
+- ⚠️ 移行中: AppState が `CalendarExport` を作り、AppState の同じ名前のメソッドはここを呼ぶだけ（まだ移していない画面のため）。
+  端末ごとの設定（シフトの通知・残高不足の通知）は AppState が持ち、関数で渡す（5-7 で端末の設定の Provider へ）。
+  シフトの通知の設定を変えたときの書き直しの順（保存→知らせる→先のシフトを書き直す）は以前のまま
+- テスト: `test/app/calendar_export_test.dart`（4。AppState を作らずに組み立てる・給料日の予定と ID の記録・自動の書き出しが OFF なら
+  書き出さない・過ぎたシフトは書き直さない・Provider が同じ部品を返す）。既存の給料日・通知・取り込み中の待ちのテスト（`payday_calendar_test`・
+  `calendar_alerts_test`・`import_lock_test`）はそのまま通る
+- 検証: `flutter test` 940 件成功・46 件スキップ（UTC と Asia/Tokyo。5-3b から +4）、`flutter analyze` 88 件（すべて info。
+  `lib/` は 50 のまま）、Web のビルド成功（main.dart.js 6,369,482 バイト。5-3b から +1,146 バイト）
+
 ## 次の作業
-1. Phase 5-4（カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す）
+1. Phase 5-4b（カレンダー・シフトの入力・画像の読み取りの画面を ViewModel へ）
 2. 5-5〜5-8
 3. Phase 5 の完了で止まり、GPT の中間レビューを受ける（コミット SHA・PR・変更・テスト結果・既知の問題・未検証を報告）

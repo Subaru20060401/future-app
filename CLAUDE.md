@@ -39,7 +39,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   移した画面は `lib/ui/features/<機能>/view_models`（不変の状態・操作は Repository へ）と `widgets`（`ConsumerWidget`）。
   形は `docs/migration-progress.md` の「5-2 の記録」「5-3a の記録」（フォーム）「5-3b の記録」（通信の操作）。View は AppState を、ViewModel は material を import しない（`architecture_test`）。
   通信の操作の状態（実行中・失敗・完了）は `CommandState`（`lib/ui/core/command.dart`）。Gmail 連携の画面の操作は `gmailLinkProvider`（`lib/app/gmail_link.dart`）
-  カレンダーへの書き出しを伴う操作（勤務先・予定の保存など）は `calendarLinkedActionsProvider` を通す（Repository は外部への副作用をしない）
+  カレンダーへの書き出しを伴う操作（勤務先・予定の保存など）は `calendarLinkedActionsProvider` を通す（Repository は外部への副作用をしない）。
+  書き出しの段取り（取り込み中は待つ・世代を比べてやり直す・同時に 2 回走らせない）は `lib/app/calendar_export.dart` の `CalendarExport`
   （どちらの画面も、合計・規則の判定は domain の計算に置き、画面は受け取った値を出すだけ）
 - 純粋な部品は AppState の外に置き、AppState から呼ぶ（画面からは直接呼ばない）:
   - `lib/domain/models/`: データ型と JSON（`app_state.dart` から再 export。既存の import のままで使える）
