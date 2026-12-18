@@ -1,0 +1,28 @@
+// 💡 保存してある記録のキー（受け取り済み・払い済みなど）。計算と変更の両方が同じ形で作る。
+//   ⚠️ 形を変えると、保存してある記録と一致しなくなる（処理済みのものが確認待ちに戻る・二重に数える）。
+import '../models/models.dart';
+import '../rules/date_keys.dart';
+
+// 受け取り済みの予定入金（receivedPlannedKeys）のキー
+String plannedIncomeKey(String id, DateTime date) =>
+    '$id|${monthKey(date)}';
+
+// 受け取り済みの給料（paidSalaryKeys）のキー「勤務先ID|給料日の年月」
+String salaryPaidKey(String wpId, DateTime payDate) =>
+    '$wpId|${monthKey(payDate)}';
+
+// 勤務先別の実給料（actualSalariesByWp）のキー「労働月|勤務先キー」
+String workplaceSalaryKey(DateTime m, String wpKey) => '${monthKey(m)}|$wpKey';
+
+// 払い済みの予定支出（paidPlannedExpenseKeys）のキー
+String plannedExpenseKey(String id, DateTime date) =>
+    '$id|${monthKey(date)}';
+
+// 重複判定キー: カード＋金額＋利用日時＋種別。
+//   利用日時の「時刻」まで含むので、同額・同日でも時刻が違えば別取引として残る。
+//   時刻が無い（00:00）同内容は1件に統合される。
+String paymentDupKey(String card, int amount, DateTime date, PaymentSource source) =>
+    '$card|$amount|${date.toIso8601String()}|${source.index}';
+
+// 💡 「年-月」（0 埋めなし）。要確認の判定（カード×請求の月）にだけ使う。
+String ymNoPad(DateTime d) => '${d.year}-${d.month}';

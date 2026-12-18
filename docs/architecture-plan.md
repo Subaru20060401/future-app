@@ -127,6 +127,14 @@ lib/
   `subscriptionDrawsIn`・給料・ローン・予定・PayPay・銀行確定の請求の月）を純粋関数として移す。
   **予想・最低残高・不足日・自由に使える金額・変化理由・シミュレーション・カレンダーの引き落としは全部これを使う**
 - 移すときは、今の AppState とこのエンジンを同じデータで並べて実行し、結果が一致することを確かめる（差分テスト。§11）
+- **Phase 4-3 で作った形**（2026-12-18）: `HouseholdCalc(HouseholdData, now)` が 5 つの計算のクラスを組み立てる入口。
+  `BillingRules`（請求の月・引落日・締め期間・カード名）→ `IncomeCalc`（給料・給料日・予定入金・PayPay）・
+  `ExpenseCalc`（利用月の支出。BillingRules を使う）→ `ForecastEngine`（予想と材料。前の 3 つを使う）→
+  `PendingQueue`（確認待ち。全部を使う）。依存は一方向で、循環しない
+  - 記録のキー（受け取り済み・払い済み）は `domain/household/keys.dart`、確認待ちの ID は `domain/pending/draw_ids.dart`、
+    日付の文字列は `domain/rules/date_keys.dart`（intl の DateFormat と同じ形。テストで固定）
+  - 支出の内訳は色を持たず種類（`ExpenseKind`）を返す。色は画面側（`card_styles.dart` の `expenseColorValueOf`）
+  - 「今」は計算 1 回につき 1 つ（`HouseholdCalc` を作るときに渡す）。以前は 1 回の計算の中で何度も時計を読んでいた
 
 ### 4.3 ViewModel
 - 画面ごとに 1 つ（公式どおり View と 1 対 1）。データは Repository の Provider と、派生の Provider（予想など）から受け取る
@@ -139,14 +147,14 @@ lib/
 
 | 不変条件（CLAUDE.md） | 今 | 移したあと |
 |---|---|---|
-| 二重計上ゲート（残高を書いた日より後だけ予想に入れる） | `_forecastInclude` | `domain/forecast` |
-| 予想の式は 1 か所・行は実際の日付の月 | `_forecastLinesOf` | `ForecastEngine` |
-| 銀行確定が正本・請求の月は `billMonthOf` だけ | AppState | `domain/rules/bill_month` |
-| 締め期間・月をまたぐ引落・休日/年末年始 | finance＋AppState | `domain/rules` |
-| 分割・カード払いのローン/頭金はカードの請求に合算 | `_expenseItemsOf` | `domain/expense` |
-| 財布は予想に入れない・ATM は口座→財布 | `forecastStart`・`addWithdrawal` | `ForecastEngine`・`BalanceRepository` |
+| 二重計上ゲート（残高を書いた日より後だけ予想に入れる） | `_forecastInclude` | `ForecastEngine.forecastInclude`（4-3 で移した） |
+| 予想の式は 1 か所・行は実際の日付の月 | `_forecastLinesOf` | `ForecastEngine._forecastLinesOf`（4-3 で移した） |
+| 銀行確定が正本・請求の月は `billMonthOf` だけ | AppState | `BillingRules.billMonthOf`（`domain/rules/billing_rules.dart`。4-3 で移した） |
+| 締め期間・月をまたぐ引落・休日/年末年始 | finance＋AppState | `domain/rules`（`billing_dates.dart`＋`BillingRules`。4-3 で移した） |
+| 分割・カード払いのローン/頭金はカードの請求に合算 | `_expenseItemsOf` | `ExpenseCalc.expenseItemsOf`（`domain/expense`。4-3 で移した） |
+| 財布は予想に入れない・ATM は口座→財布 | `forecastStart`・`addWithdrawal` | `ForecastEngine.forecastStart`（4-3 で移した）・`BalanceRepository` |
 | 定期の開始月（＋今回の終了月） | `Subscription.isUsedIn` | `domain/models`（同じ判定 1 か所） |
-| 日付が過ぎた支払い・入金は確認待ち・処理済みは予想から外す | `pendingDraws`・`dueSalaries` | `domain/pending` |
+| 日付が過ぎた支払い・入金は確認待ち・処理済みは予想から外す | `pendingDraws`・`dueSalaries` | `PendingQueue`（`domain/pending`。4-3 で移した。ID は `draw_ids.dart`） |
 | 確認待ちは二重に引かない | `applyDraw`・`skipDraw` | `BalanceRepository`（判定は Store の取引の中） |
 | 取り込み中は変更を断る・自動の処理は待つ | `DataLock`・`runWhenEditable` | `HouseholdStore` |
 | 保存は全部そろったときだけ有効・false も失敗 | `_writeValues`・`_checked` | `HouseholdStore`＋`KeyValueStore` |

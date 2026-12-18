@@ -34,7 +34,11 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   （合計・規則の判定は AppState に置き、画面は受け取った値を出すだけ）
 - 純粋な部品は AppState の外に置き、AppState から呼ぶ（画面からは直接呼ばない）:
   - `lib/domain/models/`: データ型と JSON（`app_state.dart` から再 export。既存の import のままで使える）
-  - `lib/domain/rules/`: 日付の規則（`billing_dates.dart`・`japanese_holidays.dart`）、`lib/domain/forecast/`: 予想の行と月（`forecast.dart`）
+  - `lib/domain/rules/`: 日付の規則（`billing_dates.dart`・`japanese_holidays.dart`・`date_keys.dart`）と請求の規則（`billing_rules.dart`）、
+    `lib/domain/forecast/`: 予想の行と月（`forecast.dart`）と予想の計算（`forecast_engine.dart`）
+  - 計算は `lib/domain` の計算のクラス（`HouseholdCalc` が組み立てる: `BillingRules`・`IncomeCalc`・`ExpenseCalc`・
+    `ForecastEngine`・`PendingQueue`）。AppState は家計データの読み取り専用の見え方（`HouseholdData`）を作って呼ぶだけ。
+    **計算を変えるときは lib/domain の側を変える**（AppState に計算を書き足さない）
   - ⚠️ `lib/domain` は `dart:*` と `lib/domain` だけを import する（AppState・画面・外部サービス・Flutter は不可）。
     `DateTime.now()` も読まない。ID は `lib/domain/ids.dart`（`test/architecture_test.dart` で固定）
 - 「今日」は `AppState.clockNow()`。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
@@ -57,7 +61,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - 金額は 3 つの意味を混ぜない（`docs/archive/2026-11-refactor/architecture-plan.md` §11）:
   ① 利用月の支出（`expenseBreakdownOf`）② 支払日の入出金 ③ 残高の予想（②のうちゲートより後）
 - **予想の式は 1 か所**: 月末・内訳・日ごとの並び・最低残高・足りない日は、すべて `forecastMonths` の行から作る。
-  足し引きを増やすときは `_forecastLinesOf` にだけ足す
+  足し引きを増やすときは `ForecastEngine._forecastLinesOf`（`lib/domain/forecast/forecast_engine.dart`）にだけ足す
 - 予想の行は **実際の日付の月** に入れる（月末が休みで翌月にずれた引落は翌月の予想に入る）
 - 銀行の休業日は土日祝＋年末年始（12/31〜1/3）。年末年始は `isBankHoliday` だけで、祝日（`isJapaneseHoliday`）には入れない
 - 確認待ちの引き落とし（`pendingDraws`）は予想と同じ日付・金額の規則（`cardBillAmountOf`）。

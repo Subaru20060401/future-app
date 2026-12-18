@@ -103,7 +103,7 @@
 |---|---|---|
 | 4-1 | 差分テストの記録: 乱数（種を固定）で作る架空の家計データを多数作り、**今の AppState の出力**（予想の行・最低残高・不足日・確認待ち・支出の内訳・カレンダーの引き落とし・年間集計など）を記録する。以後の段階は毎回これと一致させる | **済み**（`test/regression/parity_test.dart`。120 件・記録は 3ddf624 の出力） |
 | 4-2 | Domain の置き場所（移動だけ）: `lib/models`→`lib/domain/models`、`finance/billing_dates`・`japanese_holidays`→`lib/domain/rules`、`finance/forecast`→`lib/domain/forecast`。ID の採番を時刻に依らない `lib/domain/ids.dart` へ。依存の検査を domain に向ける | **済み** |
-| 4-3 | `HouseholdData`（家計データの読み取り専用の見え方）と計算の移動: 予想・確認待ち・支出・給料・請求の計算を `lib/domain` の純粋な関数へ移し、AppState はそれを呼ぶだけにする | 未着手 |
+| 4-3 | `HouseholdData`（家計データの読み取り専用の見え方）と計算の移動: 予想・確認待ち・支出・給料・請求の計算を `lib/domain` の純粋な関数へ移し、AppState はそれを呼ぶだけにする | **済み** |
 | 4-4 | `HouseholdStore`（`lib/data/stores`）: 保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・自己修復を移す（全量保存のまま。§15 S1）。読込の途中の直接書き込み 2 つ（Phase 2 の既知の例外）もここで保存の列に寄せる | 未着手 |
 | 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | 未着手 |
 | 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする | 未着手 |
@@ -127,6 +127,31 @@
 - 依存の検査: `lib/finance`・`lib/models` の検査を外し、`lib/domain`（dart:* と domain だけ・`DateTime.now()` 禁止）で見る
 - 検証: 688 成功（差分テスト一致）・解析の警告 0・Web ビルド成功
 
+### 4-3 の記録（2026-12-18）
+- 準備（00d916a）: 差分テストに x で始まる 5 項目（支出・収入・予想の材料・カード・確認待ちの窓口。色・設定から計算したぶん・予算・
+  勤務先ごとの収入・給料日・請求の候補・目標貯金など）を足し、18cf725 の出力で記録した。既存の 22 項目のハッシュは 120 件すべて同じ
+- 作ったもの（`lib/domain`）:
+  - `household/household_data.dart`: 家計データの読み取り専用の見え方（コレクションは Unmodifiable*View）と、項目を名前で読む `HouseholdView`
+  - `household/household_calc.dart`: `HouseholdCalc(data, now)` が計算のクラスを組み立てる（必要になったときに 1 回だけ作る）
+  - `rules/billing_rules.dart`（`BillingRules`）・`income/income.dart`（`IncomeCalc`）・`expense/expense.dart`（`ExpenseCalc`・`ExpenseKind`）・
+    `forecast/forecast_engine.dart`（`ForecastEngine`・`CashEvent`）・`pending/pending.dart`（`PendingQueue`・`HomeNotice`・`DrawReflection`）
+  - `household/keys.dart`（受け取り済み・払い済みなどのキー）・`pending/draw_ids.dart`（確認待ちの ID）・`rules/date_keys.dart`（intl の代わり）
+- 移し方: 本文は AppState から**機械的に**切り出してそのまま移した（手で書き写さない）。変えたのは次だけ
+  - 他の計算のクラスの名前に持ち主を付ける（`billing.isBillOf` など）・非公開の名前を公開にする（`_isBillOf`→`isBillOf` など）
+  - `clockNow()` → 計算に渡した `now`（1 回の計算の中で「今」が変わらない）
+  - `DateFormat('yyyy-MM')`・`('M/d')` → `monthKey`・`monthDay`（同じ形をテストで固定）、`TimeOfDay.fromDateTime(x).hour` → `x.hour`
+  - 色（`cardColorOf`・`Colors.*`）→ 種類（`ExpenseKind`）。色は画面側の `expenseColorValueOf`（`card_styles.dart`）で付ける
+- AppState: 移したメソッドは同じ名前・同じ引数の 1 行の委譲（`_calc.forecast.forecastMonths(count: count)` など）。
+  呼ぶたびに今の値で `HouseholdData` を作る（数値・日時はその時点の値、コレクションは包むだけで写さない）。5,955 行 → 4,008 行
+- ホームの確認待ち（`homeNotices`）の文言も PendingQueue に移した（予想の行の名前と同じく、規則と一緒に決まる文言のため）。
+  画面の文言として ViewModel へ分けるかは Phase 5 で決める
+- 検証: `flutter test` 694 成功（688＋直接試すテスト 6）・差分テスト 27 項目×120 件一致・解析の警告 0（info は 84 のまま）・Web ビルド成功
+  - 直接試すテスト（`test/domain/household_calc_test.dart`）: 手計算の予想（休日の繰り下げ・ゲート）・確認待ちとゲートの違い・処理済み・
+    読み取り専用・日付のキーの形・色。二重計上ゲートを壊すと失敗することを確かめた
+  - 差分テスト 120 件の時間は移す前 56 秒・移した後 58 秒（同じ項目）でほぼ同じ（呼ぶたびに見え方を作る負担は小さい）
+- 残り（4-4 以降）: 変更系（applyDraw など）・保存・取り込み・Gmail の作り直し・カレンダー連携・CSV は AppState のまま。
+  `upcomingSchedule`・`balanceLedger`・`buildShiftFromWorkplace` など計算に近いものも残っている（4-6 の Repository と一緒に移す）
+
 ## 次の作業
-1. Phase 4-3 から順に進める（上の表）
+1. Phase 4-4 から順に進める（上の表）
 2. Phase 5 → GPT の中間レビューで止まる

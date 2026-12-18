@@ -1,7 +1,7 @@
 // 💡 引き落とし・締め期間の日付の規則（純粋関数）。
-//   ・引数だけで決まる。DateTime.now() を読まない・保存しない・AppState を参照しない
-//   ・AppState の cardDrawDateOf / drawDateOf / cardClosingPeriodOf / drawDateForUsage /
-//     subscriptionDrawsIn / pendingDraws は、ここを呼ぶ（同じ規則を2か所に書かない）
+//   ・引数だけで決まる。DateTime.now() を読まない・保存しない・家計データを参照しない
+//   ・BillingRules の cardDrawDateOf / drawDateOf / cardClosingPeriodOf / drawDateForUsage、
+//     ForecastEngine の subscriptionDrawsIn、PendingQueue の pendingDraws は、ここを呼ぶ（同じ規則を2か所に書かない）
 //   ⚠️ 銀行の引落確定に載っている日付は「実際の日付」なので、ここで再調整しない
 //     （呼び出し側で確定日付があればそれを優先する）。
 import 'japanese_holidays.dart';

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'domain/expense/expense.dart';
+
 // 💡 カードごとの色・アイコン（画面全体で統一）
 class CardStyle {
   final Color color;
@@ -33,6 +35,15 @@ CardStyle cardStyleOf(String name) {
 }
 
 Color cardColorOf(String name) => cardStyleOf(name).color;
+
+// 💡 支出・引き落としの内訳の 1 行の色（円グラフ・凡例）。lib/domain は種類だけを返し、色はここで決める。
+int expenseColorValueOf(ExpenseKind kind, String label) => switch (kind) {
+      ExpenseKind.card => cardColorOf(label).toARGB32(),
+      ExpenseKind.unassignedInstallment => Colors.deepOrange.toARGB32(),
+      ExpenseKind.accountLoan => Colors.indigo.toARGB32(),
+      ExpenseKind.subscription => Colors.purple.toARGB32(),
+      ExpenseKind.atm => Colors.brown.toARGB32(),
+    };
 
 // ───────────────────────── 分割払いの制約 ─────────────────────────
 // 分割できる最低金額（これ未満は分割不可）
