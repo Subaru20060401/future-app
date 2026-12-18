@@ -1,14 +1,20 @@
 // 💡 予定とやることの Repository（Phase 4-6b。AppState の同じ名前のメソッドの本文を移した）。
 //   家計データは Store の取引（transact）の中でだけ変える。保存するかどうかは以前と同じ（shift_repository_local.dart の冒頭）。
+import '../../domain/ids.dart';
 import '../../domain/models/models.dart';
 import '../../domain/repositories/calendar_item_repository.dart';
 import '../../domain/rules/date_keys.dart';
 import '../stores/household_store.dart';
 
 class CalendarItemRepositoryLocal implements CalendarItemRepository {
-  CalendarItemRepositoryLocal(this._store);
+  /// [newId]: ID の数字の部分の採番（AppState の _id。テストでは省略して Ids.unique）
+  CalendarItemRepositoryLocal(this._store, [String Function()? newId]) : _newId = newId ?? Ids.unique;
 
   final HouseholdStore _store;
+  final String Function() _newId;
+
+  @override
+  String newEventId() => 'ev-${_newId()}';
 
   @override
   void upsertEvent(EventData event) => _store.transact('予定を保存', (tx) {
@@ -32,8 +38,19 @@ class CalendarItemRepositoryLocal implements CalendarItemRepository {
   void addTodo(TodoData todo) => _store.transact('やることを追加', (tx) => _add(tx.data, todo));
 
   @override
-  void toggleTodo(TodoData todo) => _store.transact('やることの済みを切り替え', (tx) {
-        todo.completed = !todo.completed;
+  String newTodoId() => _newId();
+
+  @override
+  void toggleTodo(String id) => _store.transact('やることの済みを切り替え', (tx) {
+        for (final list in tx.data.todos.values) {
+          for (final t in list) {
+            if (t.id == id) {
+              t.completed = !t.completed;
+              return;
+            }
+          }
+        }
+        tx.unchanged();
       });
 
   @override

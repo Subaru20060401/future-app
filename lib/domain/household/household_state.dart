@@ -82,6 +82,7 @@ class HouseholdState {
   HouseholdData view() => HouseholdData(
         shifts: shifts,
         events: events,
+        todos: todos,
         workplaces: workplaces,
         cardPaymentDays: cardPaymentDays,
         cardClosingDays: cardClosingDays,

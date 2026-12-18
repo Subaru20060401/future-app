@@ -216,7 +216,6 @@ void main() {
       'lib/lock_service.dart': 3, // 画面ロックの猶予
       'lib/notification_service.dart': 1, // 過去の通知を予約しない（端末の実時刻）
       'lib/screens/settings_screen.dart': 1, // 書き出すファイル名の時刻
-      'lib/screens/todo_screen.dart': 1, // ID の採番
     };
     final actual = <String, int>{};
     for (final f in dartFiles('lib')) {

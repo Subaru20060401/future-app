@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../screens/workplace_edit_screen.dart';
+import 'workplace_edit_screen.dart';
 import '../view_models/workplace_list_view_model.dart';
 
 // 勤務先一覧。参考画像1準拠。タップで編集、下部のボタンで追加。ViewModel: workplace_list_view_model.dart
@@ -39,16 +39,10 @@ class WorkplaceListScreen extends ConsumerWidget {
                             ? Text(w.subtitle!, style: const TextStyle(fontSize: 12))
                             : null,
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () {
-                          final workplace =
-                              ref.read(workplaceListViewModelProvider.notifier).workplaceForEdit(w.id);
-                          if (workplace == null) return; // 💡 開く前に消えていたら何もしない
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) => WorkplaceEditScreen(workplace: workplace)),
-                          );
-                        },
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => WorkplaceEditScreen(workplaceId: w.id)),
+                        ),
                       );
                     },
                   ),

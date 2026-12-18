@@ -61,8 +61,4 @@ class WorkplaceListViewModel extends Notifier<WorkplaceListViewState> {
     final parts = [w.genre, w.location].where((e) => e.isNotEmpty);
     return parts.isEmpty ? null : parts.join(' / ');
   }
-
-  /// ⚠️ 移行の途中だけ: 編集画面（workplace_edit_screen.dart）はまだ Workplace を受け取る形なので、
-  ///   開くときにだけ渡す。編集画面を ViewModel にしたら（5-3）消す。中身は書き換えない（保存は Repository）
-  Workplace? workplaceForEdit(String id) => ref.read(householdCalcProvider).income.workplaceById(id);
 }

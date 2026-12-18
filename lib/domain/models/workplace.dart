@@ -44,6 +44,22 @@ class WagePeriod {
         overtimeMultiplier: overtimeMultiplier ?? this.overtimeMultiplier,
       );
 
+  // 💡 値で比べる（変更できない値のクラスなので安全。Phase 5-3: 編集の最初の値が同じなら画面に知らせないため）
+  @override
+  bool operator ==(Object other) =>
+      other is WagePeriod &&
+      other.effectiveFrom == effectiveFrom &&
+      other.hourlyWage == hourlyWage &&
+      other.transportPerDay == transportPerDay &&
+      other.transportMonthlyCap == transportMonthlyCap &&
+      other.holidayMultiplier == holidayMultiplier &&
+      other.nightMultiplier == nightMultiplier &&
+      other.overtimeMultiplier == overtimeMultiplier;
+
+  @override
+  int get hashCode => Object.hash(effectiveFrom, hourlyWage, transportPerDay, transportMonthlyCap, holidayMultiplier,
+      nightMultiplier, overtimeMultiplier);
+
   Map<String, dynamic> toJson() => {
         'effectiveFrom': effectiveFrom?.toIso8601String(),
         'hourlyWage': hourlyWage,

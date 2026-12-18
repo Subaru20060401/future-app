@@ -18,7 +18,7 @@ import 'drive_sync.dart';
 import 'gmail_sync.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/income_screen.dart';
-import 'screens/todo_screen.dart';
+import 'ui/features/todo/widgets/todo_screen.dart';
 import 'screens/payment_screen.dart';
 import 'screens/settings_screen.dart';
 import 'widgets/app_gate.dart';

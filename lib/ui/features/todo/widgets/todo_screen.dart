@@ -1,18 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import '../app_state.dart';
-import '../notification_service.dart';
-import '../widgets/swipe_to_delete.dart';
+import '../../../../domain/models/calendar_items.dart';
+import '../../../../notification_service.dart';
+import '../../../../widgets/swipe_to_delete.dart';
+import '../view_models/todo_view_model.dart';
 
-class TodoScreen extends StatefulWidget {
+// やること。ViewModel: todo_view_model.dart（絞り込みのラベルは画面だけの状態）
+class TodoScreen extends ConsumerStatefulWidget {
   const TodoScreen({super.key});
 
   @override
-  State<TodoScreen> createState() => _TodoScreenState();
+  ConsumerState<TodoScreen> createState() => _TodoScreenState();
 }
 
-class _TodoScreenState extends State<TodoScreen> {
+class _TodoScreenState extends ConsumerState<TodoScreen> {
   String _filterLabel = ''; // '' = すべて
 
   // ラベルのプリセットと色
@@ -71,15 +73,18 @@ class _TodoScreenState extends State<TodoScreen> {
     }
   }
 
-  void _showTodoDialog(BuildContext context, AppState appState, {TodoData? existing}) {
-    final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final descCtrl = TextEditingController(text: existing?.description ?? '');
-    final labelCtrl = TextEditingController(text: existing?.label ?? '');
-    DateTime deadline = existing?.deadline ?? appState.clockNow();
-    bool hasTime = existing?.hasTime ?? false;
-    Priority priority = existing?.priority ?? Priority.middle;
-    RepeatType repeat = existing?.repeatType ?? RepeatType.none;
-    final reminders = {...(existing?.reminderDaysBefore ?? const [1, 0])};
+  void _showTodoDialog(BuildContext context, {TodoRow? existing}) {
+    // 💡 操作の窓口は待つ前に取る（ダイアログを待つ間に画面が閉じると、その後の ref は使えない）
+    final vm = ref.read(todoViewModelProvider.notifier);
+    final init = existing?.draft ?? vm.newDraft();
+    final titleCtrl = TextEditingController(text: init.title);
+    final descCtrl = TextEditingController(text: init.description);
+    final labelCtrl = TextEditingController(text: init.label);
+    DateTime deadline = init.deadline;
+    bool hasTime = init.hasTime;
+    Priority priority = init.priority;
+    RepeatType repeat = init.repeatType;
+    final reminders = {...init.reminderDaysBefore};
 
     showDialog(
       context: context,
@@ -214,37 +219,22 @@ class _TodoScreenState extends State<TodoScreen> {
               onPressed: () async {
                 if (titleCtrl.text.isEmpty) return;
                 // 通知を使うなら権限をリクエスト
+                // ⚠️ 端末の通知の窓口（Service）を画面から呼んでいる。Phase 6 で通知の Provider に寄せる
                 if (reminders.isNotEmpty) {
                   await NotificationService.instance.requestPermission();
                 }
-                final sortedReminders = reminders.toList()..sort((a, b) => b.compareTo(a));
-                if (existing == null) {
-                  appState.addTodo(TodoData(
-                    id: DateTime.now().microsecondsSinceEpoch.toString(),
-                    title: titleCtrl.text,
-                    description: descCtrl.text,
-                    deadline: deadline,
-                    priority: priority,
-                    repeatType: repeat,
-                    label: labelCtrl.text.trim(),
-                    reminderDaysBefore: sortedReminders,
-                    hasTime: hasTime,
-                  ));
-                } else {
-                  // 💡 書き換えは取引の中で当てる（画面はやることを直接書き換えない。取り込み中なら当てずに断る）
-                  appState.updateTodo(
-                      dateKey(existing.deadline),
-                      existing.id,
-                      (t) => t
-                        ..title = titleCtrl.text
-                        ..description = descCtrl.text
-                        ..deadline = deadline
-                        ..priority = priority
-                        ..repeatType = repeat
-                        ..label = labelCtrl.text.trim()
-                        ..reminderDaysBefore = sortedReminders
-                        ..hasTime = hasTime);
-                }
+                vm.save(
+                    existing,
+                    TodoDraft(
+                      title: titleCtrl.text,
+                      description: descCtrl.text,
+                      deadline: deadline,
+                      hasTime: hasTime,
+                      priority: priority,
+                      repeatType: repeat,
+                      label: labelCtrl.text,
+                      reminderDaysBefore: reminders,
+                    ));
                 if (context.mounted) Navigator.pop(context);
               },
               child: const Text('保存'),
@@ -257,13 +247,10 @@ class _TodoScreenState extends State<TodoScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final allTodos = appState.allTodos;
-    // 使われているラベル一覧
-    final labels = <String>{for (final t in allTodos) if (t.label.isNotEmpty) t.label}.toList()..sort();
-    final todos = _filterLabel.isEmpty
-        ? allTodos
-        : allTodos.where((t) => t.label == _filterLabel).toList();
+    final state = ref.watch(todoViewModelProvider);
+    final vm = ref.read(todoViewModelProvider.notifier);
+    final labels = state.labels; // 使われているラベル一覧
+    final todos = state.filtered(_filterLabel);
 
     return Scaffold(
       appBar: AppBar(title: const Text('やること')),
@@ -304,18 +291,17 @@ class _TodoScreenState extends State<TodoScreen> {
                     itemCount: todos.length,
                     itemBuilder: (context, i) {
                       final t = todos[i];
-                      final key = dateKey(t.deadline);
                       final dateText = t.hasTime
                           ? DateFormat('M/d HH:mm').format(t.deadline)
                           : DateFormat('M/d').format(t.deadline);
                       return SwipeToDelete(
                         itemKey: Key(t.id),
-                        onDelete: () => appState.removeTodo(key, t.id),
+                        onDelete: () => vm.remove(t),
                         child: Card(
                           child: ListTile(
                             leading: Checkbox(
                               value: t.completed,
-                              onChanged: (_) => appState.toggleTodo(t),
+                              onChanged: (_) => vm.toggle(t.id),
                             ),
                             title: Row(
                               children: [
@@ -366,7 +352,7 @@ class _TodoScreenState extends State<TodoScreen> {
                               child: Text(_priorityLabel(t.priority),
                                   style: TextStyle(color: _priorityColor(t.priority), fontWeight: FontWeight.bold)),
                             ),
-                            onTap: () => _showTodoDialog(context, appState, existing: t),
+                            onTap: () => _showTodoDialog(context, existing: t),
                           ),
                         ),
                       );
@@ -377,7 +363,7 @@ class _TodoScreenState extends State<TodoScreen> {
       ),
       floatingActionButton: FloatingActionButton(
         heroTag: 'todo_fab',
-        onPressed: () => _showTodoDialog(context, appState),
+        onPressed: () => _showTodoDialog(context),
         backgroundColor: Colors.pink,
         child: const Icon(Icons.add, color: Colors.white),
       ),

@@ -6,7 +6,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
-import '../screens/event_edit_screen.dart';
+import '../ui/features/events/widgets/event_edit_screen.dart';
 import '../screens/shift_image_import_screen.dart';
 import 'app_sheet.dart';
 import '../money_format.dart';

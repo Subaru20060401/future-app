@@ -18,7 +18,6 @@ void main() {
     expect(viewFields.difference(stateFields), isEmpty, reason: '見え方にだけある項目');
     const notYet = {
       'dataUpdatedAt', // 変更時刻（同期の判定。Phase 5-7・6）
-      'todos', // やること（Phase 5-3）
       'calendarAutoSync', 'specialCalendarIds', 'specialCalendarSigs', // カレンダーへの書き出し（Phase 5-4）
       'paymentNotes', 'amazonCardOverrides', 'convertedPaymentKeys', 'convertedSourceIds', // 明細の記録（Phase 5-5）
       'deletedSourceIds', 'deletedDupKeys', 'gmailFirstSyncDone', // Gmail の作り直しの記録（画面では使わない）

@@ -12,6 +12,7 @@ class HouseholdData {
   HouseholdData({
     required Map<String, List<ShiftData>> shifts,
     required Map<String, List<EventData>> events,
+    required Map<String, List<TodoData>> todos,
     required List<Workplace> workplaces,
     required Map<String, int> cardPaymentDays,
     required Map<String, int> cardClosingDays,
@@ -47,6 +48,7 @@ class HouseholdData {
     required Map<String, int> actualSalariesByWp,
   })  : shifts = UnmodifiableMapView(shifts),
         events = UnmodifiableMapView(events),
+        todos = UnmodifiableMapView(todos),
         workplaces = UnmodifiableListView(workplaces),
         cardPaymentDays = UnmodifiableMapView(cardPaymentDays),
         cardClosingDays = UnmodifiableMapView(cardClosingDays),
@@ -78,6 +80,7 @@ class HouseholdData {
   // ── シフト・予定・勤務先・実給料 ──
   final Map<String, List<ShiftData>> shifts; // "yyyy-MM-dd" → その日のシフト
   final Map<String, List<EventData>> events; // "yyyy-MM-dd" → その日の予定（直近の予定の表示に使う）
+  final Map<String, List<TodoData>> todos; // "yyyy-MM-dd"（期限）→ やること
   final List<Workplace> workplaces;
   final Map<String, int> actualSalaries; // 旧: "yyyy-MM" → 月合計の実給料
   final Map<String, int> actualSalariesByWp; // "yyyy-MM|勤務先キー" → 実給料
@@ -127,6 +130,7 @@ mixin HouseholdView {
 
   Map<String, List<ShiftData>> get shifts => data.shifts;
   Map<String, List<EventData>> get events => data.events;
+  Map<String, List<TodoData>> get todos => data.todos;
   List<Workplace> get workplaces => data.workplaces;
   Map<String, int> get actualSalaries => data.actualSalaries;
   Map<String, int> get actualSalariesByWp => data.actualSalariesByWp;

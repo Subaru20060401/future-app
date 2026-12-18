@@ -32,6 +32,7 @@ HouseholdData household({
       cardIcons: const {},
       payments: payments ?? [],
       trashedPayments: const [],
+      todos: const {},
       installments: [],
       subscriptions: [],
       loans: loans ?? [],

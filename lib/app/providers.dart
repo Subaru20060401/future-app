@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_state.dart';
+import 'calendar_linked_actions.dart';
 import '../data/stores/household_store.dart';
 import '../domain/household/household_calc.dart';
 import '../domain/repositories/balance_repository.dart';
@@ -116,3 +117,9 @@ final commitmentRepositoryProvider =
     Provider<CommitmentRepository>((ref) => ref.watch(appStateProvider).commitmentRepository);
 final balanceRepositoryProvider = Provider<BalanceRepository>((ref) => ref.watch(appStateProvider).balanceRepository);
 final budgetRepositoryProvider = Provider<BudgetRepository>((ref) => ref.watch(appStateProvider).budgetRepository);
+
+// ───── 外部への副作用を伴う操作 ─────
+
+/// カレンダーへの書き出しを伴う操作（lib/app/calendar_linked_actions.dart）。移行中は AppState の段取りを呼ぶ（5-4 で差し替える）
+final calendarLinkedActionsProvider =
+    Provider<CalendarLinkedActions>((ref) => AppStateCalendarLinkedActions(ref.watch(appStateProvider)));

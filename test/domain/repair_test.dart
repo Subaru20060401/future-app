@@ -40,6 +40,7 @@ class Messy {
         cardIcons: const {},
         payments: payments,
         trashedPayments: const [],
+      todos: const {},
         installments: installments,
         subscriptions: const [],
         loans: loans,

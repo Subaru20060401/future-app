@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../widgets/legend_dot.dart';
 import '../widgets/swipe_to_delete.dart';
-import 'event_edit_screen.dart';
+import '../ui/features/events/widgets/event_edit_screen.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/add_entry_sheets.dart';
 import '../money_format.dart';
@@ -139,7 +139,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   void _editEvent(EventData e) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => EventEditScreen(day: e.start ?? _selectedDay ?? context.read<AppState>().clockNow(), event: e)),
+      MaterialPageRoute(builder: (_) => EventEditScreen(day: e.start ?? _selectedDay ?? context.read<AppState>().clockNow(), eventId: e.id)),
     );
   }
 

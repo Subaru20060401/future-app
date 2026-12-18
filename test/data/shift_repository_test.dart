@@ -177,8 +177,11 @@ void main() {
       repo.updateTodo('2026-12-20', 'td-1', (_) => called = true);
       expect(called, isFalse);
       expect(store.revision, r + 1);
-      repo.toggleTodo(moved);
+      repo.toggleTodo('td-1');
       expect(moved.completed, isTrue);
+      expect(store.revision, r + 2);
+      repo.toggleTodo('nope'); // 無いやることは何もしない（保存しない）
+      expect(store.revision, r + 2);
       repo.removeTodo('2026-12-24', 'td-1');
       expect(store.state.todos, isEmpty);
     });
@@ -321,7 +324,7 @@ void main() {
       'upsertEvent': () => items.upsertEvent(EventData(id: 'ev-1', title: 'x', start: DateTime(2026, 12, 20))),
       'removeEvent': () => items.removeEvent('2026-12-20', 0),
       'addTodo': () => items.addTodo(TodoData(id: 'td-2', title: 'x', deadline: DateTime(2026, 12, 20))),
-      'toggleTodo': () => items.toggleTodo(todo),
+      'toggleTodo': () => items.toggleTodo('td-1'),
       'updateTodo': () => items.updateTodo('2026-12-20', 'td-1', (t) => t.title = 'y'),
       'removeTodo': () => items.removeTodo('2026-12-20', 'td-1'),
       'setCalendarAutoSync': () => items.setCalendarAutoSync(true),

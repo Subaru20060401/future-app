@@ -8,14 +8,21 @@ abstract interface class CalendarItemRepository {
   /// 予定を足す・置き換える（ID で照合。開始日が変わったら入れる日も移す。開始日が無ければ今日）
   void upsertEvent(EventData event);
 
+  /// 新しい予定の ID を採る（保存はしない）
+  String newEventId();
+
   /// その日の [index] 番目の予定を消す。消した予定を返す（その日の予定が無ければ null。そのときも保存する＝以前と同じ）
   EventData? removeEvent(String dateKey, int index);
 
   /// やることを期限の日に足す
   void addTodo(TodoData todo);
 
-  /// 済み・未済みを切り替える
-  void toggleTodo(TodoData todo);
+  /// 新しいやることの ID を採る（保存はしない）
+  String newTodoId();
+
+  /// [id] のやることの済み・未済みを切り替える（ID で探す。もう無ければ何もしない＝保存しない）。
+  /// ⚠️ 以前は渡されたやること自体を書き換えていた（画面がモデルを持っている前提。ViewModel はモデルを持たない）
+  void toggleTodo(String id);
 
   /// [oldKey] の日にある [id] のやることに [edit] を当て、（期限が変わったら）新しい期限の日へ移す（保存は 1 回）。
   /// 💡 [edit] は取引の中で呼ぶ（取り込み中なら呼ばずに断る）。画面はやることを直接書き換えない（Phase 4-7）。

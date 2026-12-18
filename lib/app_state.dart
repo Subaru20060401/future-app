@@ -318,7 +318,7 @@ class AppState extends ChangeNotifier {
   //   ⚠️ カレンダーへの書き出しなどの外部への副作用は AppState に残した（Repository の戻り値で何をするか決める）
   late final ShiftRepository _shiftRepo =
       ShiftRepositoryLocal(_store, newWorkplaceId: newWorkplaceId, workplacePalette: _workplacePalette);
-  late final CalendarItemRepository _calendarItemRepo = CalendarItemRepositoryLocal(_store);
+  late final CalendarItemRepository _calendarItemRepo = CalendarItemRepositoryLocal(_store, _id);
   late final CardRepository _cardRepo = CardRepositoryLocal(_store, _id);
   late final CommitmentRepository _commitmentRepo = CommitmentRepositoryLocal(_store, _id);
   late final BalanceRepository _balanceRepo = BalanceRepositoryLocal(_store, _id);
@@ -706,7 +706,7 @@ class AppState extends ChangeNotifier {
       _calc.income.buildShiftFromWorkplace(w, date, start, end, breakMinutes: breakMinutes, overrideWage: overrideWage);
 
   // ───── 予定 ─────
-  String newEventId() => 'ev-${_id()}';
+  String newEventId() => _calendarItemRepo.newEventId();
 
   // 予定の追加/更新（idで照合）。開始日が変わってもバケットを移動する。
   void upsertEvent(EventData event) {
@@ -722,7 +722,7 @@ class AppState extends ChangeNotifier {
   // ───── Todo ─────
   void addTodo(TodoData todo) => _calendarItemRepo.addTodo(todo);
 
-  void toggleTodo(TodoData todo) => _calendarItemRepo.toggleTodo(todo);
+  void toggleTodo(TodoData todo) => _calendarItemRepo.toggleTodo(todo.id);
 
   // 💡 [edit] は取引の中で当てる（画面はやることを直接書き換えない。Phase 4-7）
   void updateTodo(String oldKey, String id, void Function(TodoData todo) edit) =>

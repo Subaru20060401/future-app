@@ -1,19 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../app_state.dart';
-import '../workplace_styles.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../domain/models/workplace.dart';
+import '../../../../workplace_styles.dart';
+import '../view_models/workplace_edit_view_model.dart';
 import 'wage_period_edit_screen.dart';
 
-// 勤務先の編集／新規。参考画像2準拠。
-class WorkplaceEditScreen extends StatefulWidget {
-  final Workplace? workplace; // null = 新規
-  const WorkplaceEditScreen({super.key, this.workplace});
+// 勤務先の編集／新規。参考画像2準拠。ViewModel: workplace_edit_view_model.dart
+// 💡 入力中の値はこの画面の State に置く（最初の値・保存・削除・入力の検査は ViewModel）
+class WorkplaceEditScreen extends ConsumerStatefulWidget {
+  final String? workplaceId; // null = 新規
+  const WorkplaceEditScreen({super.key, this.workplaceId});
 
   @override
-  State<WorkplaceEditScreen> createState() => _WorkplaceEditScreenState();
+  ConsumerState<WorkplaceEditScreen> createState() => _WorkplaceEditScreenState();
 }
 
-class _WorkplaceEditScreenState extends State<WorkplaceEditScreen> {
+class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
   late TextEditingController _nameCtrl;
   late TextEditingController _locationCtrl;
   late int _colorValue;
@@ -24,39 +26,45 @@ class _WorkplaceEditScreenState extends State<WorkplaceEditScreen> {
   late PaydayAdjust _paydayAdjust;
   late List<WagePeriod> _periods;
 
-  bool get _isNew => widget.workplace == null;
+  late final WorkplaceEditViewModel _vm = ref.read(workplaceEditViewModelProvider(widget.workplaceId).notifier);
+  late String _originalName; // 見出しに出す名前（保存されている名前）
+
+  bool get _isNew => widget.workplaceId == null;
 
   @override
   void initState() {
     super.initState();
-    final w = widget.workplace;
-    _nameCtrl = TextEditingController(text: w?.name ?? '');
-    _locationCtrl = TextEditingController(text: w?.location ?? '');
-    _colorValue = w?.colorValue ?? workplaceColorOptions.first.color.toARGB32();
-    _genre = w?.genre ?? '';
-    _closingDay = w?.closingDay ?? 31;
-    _paydayMonthOffset = w?.paydayMonthOffset ?? 1;
-    _paydayDay = w?.paydayDay ?? 25;
-    _paydayAdjust = w?.paydayAdjust ?? PaydayAdjust.before;
-    _periods = w == null
-        ? [WagePeriod(hourlyWage: 1000)]
-        : w.wagePeriods.map((e) => e.copyWith()).toList();
-    _sortPeriods();
+    // 💡 最初の値は開いたときに 1 回だけ読む（入力中に家計データが変わっても、フォームは上書きしない）
+    final d = ref.read(workplaceEditViewModelProvider(widget.workplaceId)).initial;
+    _originalName = d.name;
+    _nameCtrl = TextEditingController(text: d.name);
+    _locationCtrl = TextEditingController(text: d.location);
+    _colorValue = d.colorValue;
+    _genre = d.genre;
+    _closingDay = d.closingDay;
+    _paydayMonthOffset = d.paydayMonthOffset;
+    _paydayDay = d.paydayDay;
+    _paydayAdjust = d.paydayAdjust;
+    _periods = d.periods.toList();
   }
+
+  WorkplaceDraft get _draft => WorkplaceDraft(
+        name: _nameCtrl.text,
+        location: _locationCtrl.text,
+        colorValue: _colorValue,
+        genre: _genre,
+        closingDay: _closingDay,
+        paydayMonthOffset: _paydayMonthOffset,
+        paydayDay: _paydayDay,
+        paydayAdjust: _paydayAdjust,
+        periods: _periods,
+      );
 
   @override
   void dispose() {
     _nameCtrl.dispose();
     _locationCtrl.dispose();
     super.dispose();
-  }
-
-  void _sortPeriods() {
-    _periods.sort((a, b) {
-      if (a.effectiveFrom == null) return -1;
-      if (b.effectiveFrom == null) return 1;
-      return a.effectiveFrom!.compareTo(b.effectiveFrom!);
-    });
   }
 
   String _fmt(DateTime d) => '${d.year}年${d.month}月${d.day}日';
@@ -220,52 +228,23 @@ class _WorkplaceEditScreenState extends State<WorkplaceEditScreen> {
 
   // 給料情報を追加（変更の有効日を選び、締日基準でスナップ）
   Future<void> _addPeriod() async {
-    final now = context.read<AppState>().clockNow();
     final picked = await showDatePicker(
       context: context,
-      initialDate: now,
+      initialDate: _vm.today(),
       firstDate: DateTime(2018, 1, 1),
       lastDate: DateTime(2035, 12, 31),
       helpText: '給料が変わる日を選択',
     );
     if (picked == null) return;
-    // 締日基準で期間の開始日へスナップ
-    final tmp = Workplace(id: 'tmp', name: '', closingDay: _closingDay);
-    final from = tmp.payPeriodStartFor(picked);
-    // 直近の時給を引き継ぐ
-    final base = _periods.isNotEmpty ? _periods.last : WagePeriod(hourlyWage: 1000);
-    setState(() {
-      // 同じ開始日が既にあれば置き換え扱いにせず追加を避ける
-      _periods.removeWhere((p) => p.effectiveFrom == from);
-      _periods.add(base.copyWith(effectiveFrom: from));
-      _sortPeriods();
-    });
+    // 締日基準で期間の開始日へスナップし、直近の時給を引き継ぐ（同じ開始日は置き換える）
+    setState(() => _periods = WorkplaceEditViewModel.addPeriod(_periods, _closingDay, picked));
   }
 
   void _save() {
-    final name = _nameCtrl.text.trim();
-    if (name.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('勤務先名を入力してください')));
+    final error = _vm.save(_draft);
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
       return;
-    }
-    final appState = context.read<AppState>();
-    final w = Workplace(
-      id: widget.workplace?.id ?? appState.newWorkplaceId(),
-      name: name,
-      colorValue: _colorValue,
-      genre: _genre,
-      location: _locationCtrl.text.trim(),
-      closingDay: _closingDay,
-      paydayMonthOffset: _paydayMonthOffset,
-      paydayDay: _paydayDay,
-      paydayAdjust: _paydayAdjust,
-      wagePeriods: _periods,
-    );
-    if (_isNew) {
-      appState.addWorkplace(w);
-    } else {
-      appState.updateWorkplace(w);
     }
     Navigator.pop(context);
   }
@@ -285,8 +264,8 @@ class _WorkplaceEditScreenState extends State<WorkplaceEditScreen> {
         ],
       ),
     );
-    if (ok == true && widget.workplace != null && mounted) {
-      context.read<AppState>().removeWorkplace(widget.workplace!.id);
+    if (ok == true && !_isNew && mounted) {
+      _vm.delete();
       Navigator.pop(context);
     }
   }
@@ -320,10 +299,12 @@ class _WorkplaceEditScreenState extends State<WorkplaceEditScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 💡 開いている間 ViewModel を保つ（autoDispose）。フォームの値はこの画面の State（最初の値は initState で 1 回だけ読む）
+    ref.watch(workplaceEditViewModelProvider(widget.workplaceId));
     final color = Color(_colorValue);
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isNew ? '勤務先の追加' : '${widget.workplace!.name}の編集'),
+        title: Text(_isNew ? '勤務先の追加' : '$_originalNameの編集'),
       ),
       body: ListView(
         padding: const EdgeInsets.all(12),

@@ -78,6 +78,9 @@ class ShiftRepositoryLocal implements ShiftRepository {
       });
 
   @override
+  String newWorkplaceId() => _newWorkplaceId();
+
+  @override
   void addWorkplace(Workplace w) => _store.transact('勤務先を追加', (tx) {
         w.sortWagePeriods();
         tx.data.workplaces.add(w);

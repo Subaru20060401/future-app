@@ -21,15 +21,4 @@ void main() {
     expect(rows.first.colorValue, 0xFF112233);
     await settle();
   });
-
-  test('編集画面に渡す勤務先（無い ID は null）', () async {
-    final app = await fixedApp(kTestNow);
-    final c = containerFor(app);
-    addTearDown(c.dispose);
-    c.read(shiftRepositoryProvider).addWorkplace(Workplace(id: 'w1', name: 'カフェ'));
-    final vm = c.read(workplaceListViewModelProvider.notifier);
-    expect(vm.workplaceForEdit('w1')?.name, 'カフェ');
-    expect(vm.workplaceForEdit('nope'), isNull);
-    await settle();
-  });
 }

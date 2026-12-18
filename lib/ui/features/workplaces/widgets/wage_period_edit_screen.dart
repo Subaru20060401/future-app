@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../app_state.dart';
-import '../money_format.dart';
+import '../../../../domain/models/workplace.dart';
+import '../../../../money_format.dart';
 
 // 給料情報（1区間）の詳細編集。参考画像3準拠。
 // 期間（締日基準・読み取り）／時給／交通費／休日・深夜・残業手当（なし or 倍率）。

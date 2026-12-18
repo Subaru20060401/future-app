@@ -536,7 +536,7 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 |---|---|---|
 | 5-1 | 土台: flutter_riverpod 3.5.0・根の `ProviderScope`（自動の再試行なし）・`lib/app/providers.dart`（時計・今・今日・AppState の橋渡し・Store・リビジョン・計算・Repository）・Store のリビジョンの通知・画面のテストの入口 `hostApp` | **済み**（下の 5-1 の記録） |
 | 5-2 | 小さな画面から ViewModel へ（予算・ゴミ箱・推移・履歴・カードの設定・勤務先の一覧）。ViewModel の形（不変の状態・操作・Command）を決めて記録する | **済み**（下の 5-2 の記録） |
-| 5-3 | 中くらいの画面（勤務先の編集・給料の期間・予定の編集・やること・内訳・入出金の履歴・Gmail） | 未着手 |
+| 5-3 | 中くらいの画面（勤務先の編集・給料の期間・予定の編集・やること・内訳・入出金の履歴・Gmail） | 進行中（5-3a のフォームは済み。下の 5-3a の記録） |
 | 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 未着手 |
 | 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 未着手 |
 | 5-6 | ホーム（数字・確認待ち・お知らせ）と設定（Google・ドライブ・バックアップ・表示・ロック・診断） | 未着手 |
@@ -600,6 +600,38 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
   増えた 1 件は新しい画面のテストの `package:flutter/material.dart` の非推奨＝ほかの画面のテストと同じ。`lib/` は 50 のまま）、
   Web のビルド成功（main.dart.js 6,345,656 バイト。5-1 から +57,357 バイト＝+0.9%。`ConsumerWidget`・`Notifier` などを初めて使ったため）
 
+### 5-3a の記録（フォーム: 勤務先の編集・給料の期間・予定の編集・やること）
+- 移した画面: 勤務先の編集と給料の期間（`ui/features/workplaces`）・予定の編集（`ui/features/events`）・やること（`ui/features/todo`）
+- **フォームの形**（5-2 の形に足す）:
+  - 入力中の値は View の `State` に置く（入力のたびに家計データの通知を起こさない）。ViewModel は最初の値（不変の
+    `XxxDraft`）・入力の検査・保存・削除を持つ。⚠️ 最初の値は開いたときに 1 回だけ読む（自動の同期などで家計データが
+    変わっても、入力中のフォームを上書きしない）
+  - 画面ごとの ViewModel は `NotifierProvider.autoDispose.family`（引数は ID。新規は null）。画面は `build` で watch して
+    開いている間だけ保つ。保存の結果は「入力の不足の理由（文字）か null」で返し、画面が知らせる
+  - 画面は ID で開く（`WorkplaceEditScreen(workplaceId:)`・`EventEditScreen(eventId:)`）。モデルを画面に渡さない
+    （5-2 の `workplaceForEdit` は消した）
+- **カレンダーへの書き出しを伴う操作**: `lib/app/calendar_linked_actions.dart` の `CalendarLinkedActions`
+  （`calendarLinkedActionsProvider`）。勤務先の追加・変更・削除（給料日の予定）と予定の保存。Repository は外部への副作用を
+  しない決まりなので、その段取りの窓口をここに置いた。⚠️ 中身はまだ AppState の同じメソッド（取り込み中は待つ・世代を比べて
+  やり直す。中身は変えていない）。5-4 で段取りを AppState の外へ移し、この実装を差し替える（ViewModel は変えない）
+- ID の採番を Repository に足した: `ShiftRepository.newWorkplaceId`・`CalendarItemRepository.newEventId`・`newTodoId`
+  （移行中は AppState と同じ採番。やることの ID だけ以前は画面で `DateTime.now()` のマイクロ秒だった＝形が変わる。
+  ID の中身を読むコードは無く、通知の番号は ID と無関係なので影響なし）
+- やることの済みの切り替えは ID で探す（`toggleTodo(id)`）。以前は渡されたやること自体を書き換えていた（ViewModel は
+  モデルを持たない）。もう無いやることは何もしない（保存しない。以前は切り離されたものを書き換えて保存していた）
+- 見え方（`HouseholdView`）に `todos` を足した。`WagePeriod` を値で比べるようにした（変更できない値のクラス。
+  同じ値の最初の値で画面に知らせないため）
+- **不具合の修正（コードで確かめた）**: 予定を編集して保存すると、書き出したカレンダーの予定の ID（`calendarEventId`）を
+  持たない予定を作っていた。カレンダーへの書き出しは ID が無いと新しく作るので、編集のたびに Google カレンダーに同じ予定が
+  1 つずつ増え、前の予定が残っていた。保存のときに ID を引き継ぐようにした（テストで確かめ、外すと落ちるのも確かめた）。
+  ⚠️ 既に増えてしまったカレンダーの予定は消していない（アプリはどれが重複かを記録していない。必要なら手で消す）
+- 端末の通知の権限の確認（`NotificationService`）は、やることの画面から呼んだまま（Phase 6 で通知の Provider に寄せる）
+- テスト: `test/ui/features/form_view_models_test.dart`（10）・`form_screens_widget_test.dart`（3）。既存の
+  `todo_dialog_test`・`shift_repository_test`（ID での切り替え・無いものは保存しない）も通る
+- 検証: `flutter test` 906 件成功・46 件スキップ（UTC と Asia/Tokyo。5-2 から +12＝足した 13・消した 1）、`flutter analyze` 87 件
+  （すべて info。増えた 1 件は新しい画面のテストの material の非推奨。`lib/` は 50 のまま）、Web のビルド成功
+  （main.dart.js 6,358,919 バイト。5-2 から +13,263 バイト）
+
 ## 次の作業
-1. Phase 5-3（中くらいの画面: 勤務先の編集・給料の期間・予定の編集・やること・内訳・入出金の履歴・Gmail。Command を作る）
+1. Phase 5-3b（内訳・入出金の履歴・Gmail。非同期の操作の Command を作る）
 2. Phase 5 の完了で止まり、GPT の中間レビューを受ける（コミット SHA・PR・変更・テスト結果・既知の問題・未検証を報告）

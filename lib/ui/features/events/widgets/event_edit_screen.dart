@@ -1,21 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../app_state.dart';
-import '../workplace_styles.dart';
-import '../widgets/app_sheet.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../workplace_styles.dart';
+import '../../../../widgets/app_sheet.dart';
+import '../view_models/event_edit_view_model.dart';
 
 // 予定の詳細編集（タイトル/色タグ/終日/開始終了/場所/URL/メモ/通知）。
-// iOS純正カレンダーの新規画面を参考にしたレイアウト。
-class EventEditScreen extends StatefulWidget {
+// iOS純正カレンダーの新規画面を参考にしたレイアウト。ViewModel: event_edit_view_model.dart
+// 💡 入力中の値はこの画面の State に置く（最初の値・保存・入力の検査は ViewModel）
+class EventEditScreen extends ConsumerStatefulWidget {
   final DateTime day; // 新規時の基準日
-  final EventData? event; // null = 新規
-  const EventEditScreen({super.key, required this.day, this.event});
+  final String? eventId; // null = 新規
+  const EventEditScreen({super.key, required this.day, this.eventId});
 
   @override
-  State<EventEditScreen> createState() => _EventEditScreenState();
+  ConsumerState<EventEditScreen> createState() => _EventEditScreenState();
 }
 
-class _EventEditScreenState extends State<EventEditScreen> {
+class _EventEditScreenState extends ConsumerState<EventEditScreen> {
   late TextEditingController _titleCtrl;
   late TextEditingController _locationCtrl;
   late TextEditingController _urlCtrl;
@@ -26,7 +27,9 @@ class _EventEditScreenState extends State<EventEditScreen> {
   late DateTime _end;
   int? _notify;
 
-  bool get _isNew => widget.event == null;
+  late final EventEditArgs _args = (eventId: widget.eventId, day: widget.day);
+
+  bool get _isNew => widget.eventId == null;
 
   // 通知の選択肢（開始の何分前）
   static const _notifyOptions = <int?, String>{
@@ -42,17 +45,17 @@ class _EventEditScreenState extends State<EventEditScreen> {
   @override
   void initState() {
     super.initState();
-    final e = widget.event;
-    _titleCtrl = TextEditingController(text: e?.title ?? '');
-    _locationCtrl = TextEditingController(text: e?.location ?? '');
-    _urlCtrl = TextEditingController(text: e?.url ?? '');
-    _memoCtrl = TextEditingController(text: e?.memo ?? '');
-    _colorValue = e?.colorValue ?? 0xFFFFA726;
-    _allDay = e?.allDay ?? false;
-    final base = DateTime(widget.day.year, widget.day.month, widget.day.day, 9, 0);
-    _start = e?.start ?? base;
-    _end = e?.end ?? base.add(const Duration(hours: 1));
-    _notify = e?.notifyMinutesBefore;
+    // 💡 最初の値は開いたときに 1 回だけ読む（入力中に家計データが変わっても、フォームは上書きしない）
+    final d = ref.read(eventEditViewModelProvider(_args)).initial;
+    _titleCtrl = TextEditingController(text: d.title);
+    _locationCtrl = TextEditingController(text: d.location);
+    _urlCtrl = TextEditingController(text: d.url);
+    _memoCtrl = TextEditingController(text: d.memo);
+    _colorValue = d.colorValue;
+    _allDay = d.allDay;
+    _start = d.start;
+    _end = d.end;
+    _notify = d.notifyMinutesBefore;
   }
 
   @override
@@ -137,30 +140,28 @@ class _EventEditScreenState extends State<EventEditScreen> {
       '${d.hour}:${d.minute.toString().padLeft(2, '0')}';
 
   void _save() {
-    if (_titleCtrl.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('タイトルを入力してください')));
-      return;
-    }
-    final appState = context.read<AppState>();
-    final e = EventData(
-      id: widget.event?.id ?? appState.newEventId(),
-      title: _titleCtrl.text.trim(),
-      location: _locationCtrl.text.trim(),
-      url: _urlCtrl.text.trim(),
-      memo: _memoCtrl.text.trim(),
+    final error = ref.read(eventEditViewModelProvider(_args).notifier).save(EventDraft(
+      title: _titleCtrl.text,
+      location: _locationCtrl.text,
+      url: _urlCtrl.text,
+      memo: _memoCtrl.text,
       colorValue: _colorValue,
       allDay: _allDay,
       start: _start,
       end: _end,
       notifyMinutesBefore: _notify,
-    );
-    appState.upsertEvent(e);
+    ));
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
     Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
+    // 💡 開いている間 ViewModel を保つ（autoDispose）。フォームの値はこの画面の State（最初の値は initState で 1 回だけ読む）
+    ref.watch(eventEditViewModelProvider(_args));
     final color = Color(_colorValue);
     return Scaffold(
       appBar: AppBar(

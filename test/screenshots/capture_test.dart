@@ -22,15 +22,15 @@ import 'package:my_counter_app/screens/balance_history_screen.dart';
 import 'package:my_counter_app/ui/features/budget/widgets/budget_screen.dart';
 import 'package:my_counter_app/screens/calendar_screen.dart';
 import 'package:my_counter_app/ui/features/cards/widgets/card_settings_screen.dart';
-import 'package:my_counter_app/screens/event_edit_screen.dart';
+import 'package:my_counter_app/ui/features/events/widgets/event_edit_screen.dart';
 import 'package:my_counter_app/ui/features/history/widgets/history_screen.dart';
 import 'package:my_counter_app/screens/income_screen.dart';
 import 'package:my_counter_app/screens/payment_screen.dart';
 import 'package:my_counter_app/screens/settings_screen.dart';
-import 'package:my_counter_app/screens/todo_screen.dart';
+import 'package:my_counter_app/ui/features/todo/widgets/todo_screen.dart';
 import 'package:my_counter_app/ui/features/trash/widgets/trash_screen.dart';
 import 'package:my_counter_app/ui/features/history/widgets/trend_screen.dart';
-import 'package:my_counter_app/screens/workplace_edit_screen.dart';
+import 'package:my_counter_app/ui/features/workplaces/widgets/workplace_edit_screen.dart';
 import 'package:my_counter_app/ui/features/workplaces/widgets/workplace_list_screen.dart';
 import 'package:my_counter_app/widgets/home_sections.dart';
 

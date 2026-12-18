@@ -24,6 +24,9 @@ abstract interface class ShiftRepository {
   /// （メール由来の変更・取消が当てられるように）。置き換えたら true（位置が無ければ何もしないで false）
   bool updateShift(String dateKey, int index, ShiftData newShift);
 
+  /// 新しい勤務先の ID を採る（保存はしない）
+  String newWorkplaceId();
+
   /// 勤務先を足す（給料の区間を日付順に並べてから）
   void addWorkplace(Workplace w);
 
