@@ -18,16 +18,19 @@ import 'domain/household/household_calc.dart';
 import 'domain/household/household_codec.dart';
 import 'domain/household/household_data.dart';
 import 'domain/household/keys.dart';
-import 'domain/pending/draw_ids.dart';
 import 'domain/pending/pending.dart';
 import 'domain/rules/billing_rules.dart';
 import 'domain/rules/installment_rules.dart' as installment;
 import 'domain/household/repair.dart' as repair;
+import 'data/repositories/balance_repository_local.dart';
+import 'data/repositories/budget_repository_local.dart';
 import 'data/repositories/calendar_item_repository_local.dart';
 import 'data/repositories/card_repository_local.dart';
 import 'data/repositories/commitment_repository_local.dart';
 import 'data/repositories/shift_repository_local.dart';
 import 'data/stores/household_store.dart';
+import 'domain/repositories/balance_repository.dart';
+import 'domain/repositories/budget_repository.dart';
 import 'domain/repositories/calendar_item_repository.dart';
 import 'domain/repositories/card_repository.dart';
 import 'domain/repositories/commitment_repository.dart';
@@ -237,9 +240,9 @@ class AppState extends ChangeNotifier {
   //   (2)別端末で消したカードが同期のたびに復活する、という不具合になる。
   //   代わりに、初回起動時だけ下の種をデータとして書き込む。
   Map<String, int> get cardPaymentDays => _h.cardPaymentDays;
+  set cardPaymentDays(Map<String, int> v) => _h.cardPaymentDays = v;
 
   // 初回起動時にだけ配る初期カード（以後はただのデータ。削除も同期もできる）
-  set cardPaymentDays(Map<String, int> v) => _h.cardPaymentDays = v;
   static const Map<String, int> kSeedCardPaymentDays = HouseholdCodec.kSeedCardPaymentDays;
 
   // ───── Googleドライブ同期 ─────
@@ -305,8 +308,8 @@ class AppState extends ChangeNotifier {
   //   締め日を月末以外にすると、その月の引き落としは
   //   「前々月の締め日の翌日 〜 前月の締め日」の利用ぶんになる。
   Map<String, int> get cardClosingDays => _h.cardClosingDays;
-  // 💡 カードごとの自分の画像（アイコン用に縮小した PNG を base64 で）。無いカードは既定のマーク。
   set cardClosingDays(Map<String, int> v) => _h.cardClosingDays = v;
+  // 💡 カードごとの自分の画像（アイコン用に縮小した PNG を base64 で）。無いカードは既定のマーク。
   //   キーはカード名（名前を変える・まとめると付け替わる）。書き出し・ドライブ同期にも入る。
   Map<String, String> get cardIcons => _h.cardIcons;
   set cardIcons(Map<String, String> v) => _h.cardIcons = v;
@@ -327,23 +330,23 @@ class AppState extends ChangeNotifier {
   set withdrawals(List<Withdrawal> v) => _h.withdrawals = v;
 
   int get currentBalance => _h.currentBalance;
-  // 財布の中の現金（手動編集）。口座残高とは別に保持し、予想残高の起点に加える。
   set currentBalance(int v) => _h.currentBalance = v;
+  // 財布の中の現金（手動編集）。口座残高とは別に保持し、予想残高の起点に加える。
   int get walletCash => _h.walletCash;
-  // #6 残高を最後に編集した日時。これより後のイベント（デビット/引き落とし/給料）だけ
   set walletCash(int v) => _h.walletCash = v;
+  // #6 残高を最後に編集した日時。これより後のイベント（デビット/引き落とし/給料）だけ
   //    予測に反映する（編集時点の残高には過去分が既に含まれているため二重計上を防ぐ）。
   DateTime? get balanceUpdatedAt => _h.balanceUpdatedAt;
-  // 💡 利用者が通帳・アプリの残高を見て「残高そのもの」を入力した時刻。
   set balanceUpdatedAt(DateTime? v) => _h.balanceUpdatedAt = v;
+  // 💡 利用者が通帳・アプリの残高を見て「残高そのもの」を入力した時刻。
   //   balanceUpdatedAt（予想のゲート）は入金・引き落としの反映でも進むので、
   //   「この引き落としは入力した残高に含まれているか」の判断には使えない
   //   （1件引いただけで、他の引き落としまで含まれているように見えてしまう）。
   //   旧データには無い（null＝判断できない）。
   DateTime? get balanceEnteredAt => _h.balanceEnteredAt;
+  set balanceEnteredAt(DateTime? v) => _h.balanceEnteredAt = v;
 
   // カードごとの分割金利（年率%）
-  set balanceEnteredAt(DateTime? v) => _h.balanceEnteredAt = v;
   Map<String, double> get cardInterestRates => _h.cardInterestRates;
   double interestRateOf(String card) => installment.cardInterestRateOf(cardInterestRates, card);
   void setInterestRate(String card, double rate) => _cardRepo.setInterestRate(card, rate);
@@ -375,8 +378,8 @@ class AppState extends ChangeNotifier {
   // ───── ゴミ箱（削除した支払い）と墓石（更新で復活させない）─────
   // 削除した支払いを退避するフォルダ（PCのゴミ箱と同じ。復元可能）。
   List<Payment> get trashedPayments => _h.trashedPayments;
-  // 更新(Gmail取込)で再追加させないための墓石。
   set trashedPayments(List<Payment> v) => _h.trashedPayments = v;
+  // 更新(Gmail取込)で再追加させないための墓石。
   //   sourceId（メール由来の一意キー）と dupKey（カード|金額|日時|種別）の両方で照合。
   Set<String> get deletedSourceIds => _h.deletedSourceIds;
   Set<String> get deletedDupKeys => _h.deletedDupKeys;
@@ -404,6 +407,8 @@ class AppState extends ChangeNotifier {
   late final CalendarItemRepository _calendarItemRepo = CalendarItemRepositoryLocal(_store);
   late final CardRepository _cardRepo = CardRepositoryLocal(_store, _id);
   late final CommitmentRepository _commitmentRepo = CommitmentRepositoryLocal(_store, _id);
+  late final BalanceRepository _balanceRepo = BalanceRepositoryLocal(_store, _id);
+  late final BudgetRepository _budgetRepo = BudgetRepositoryLocal(_store);
   // 💡 家計データの正本（Store が持つ。Phase 4-6a）。上の同じ名前の項目はここを指す
   HouseholdState get _h => _store.state;
 
@@ -925,7 +930,6 @@ class AppState extends ChangeNotifier {
   //   （test/card_alias_test.dart で全部の行き先を固定している）
   void renameOrMergeCard(String from, String to) => _cardRepo.renameOrMergeCard(from, to);
 
-
   static const String kAmazonSourcePrefix = amazonSourcePrefix;
 
   bool isAmazonPayment(Payment p) => isAmazonSourceId(p.sourceId);
@@ -1198,212 +1202,55 @@ class AppState extends ChangeNotifier {
   // 💡 ATM で引き出した＝口座のお金が財布へ移る。口座残高から引き、財布に足す（入出金の履歴にも残す）。
   //   支出の内訳の「ATM」には、これまでどおり引き出した月の支出として出す。
   //   ⚠️ 財布の現金は口座の予想に入らないので、口座の見込みは引き出した分だけ減る。
-  void addWithdrawal({required DateTime date, required int amount, String memo = ''}) {
-    _ensureEditable();
-    final w = Withdrawal(id: _id(), date: date, amount: amount, memo: memo, movedToWallet: amount > 0);
-    withdrawals.add(w);
-    if (amount > 0) {
-      _foldDebitsIntoBalance();
-      currentBalance -= amount;
-      walletCash += amount;
-      balanceUpdatedAt = clockNow();
-      _recordBalanceEntry(
-        kind: BalanceEntryKind.draw,
-        label: 'ATM引き出し',
-        amount: amount,
-        sourceKey: _atmKey(w.id),
-      );
-    }
-    saveData();
-    notifyListeners();
-  }
-
-  static String _atmKey(String withdrawalId) => 'atm:$withdrawalId';
+  void addWithdrawal({required DateTime date, required int amount, String memo = ''}) =>
+      _balanceRepo.addWithdrawal(date: date, amount: amount, memo: memo);
 
   // 💡 引き出しを消したら、口座と財布も元に戻す（登録したときに動かした分だけ）。
-  void removeWithdrawal(String id) {
-    _ensureEditable();
-    final i = withdrawals.indexWhere((e) => e.id == id);
-    if (i < 0) return;
-    final w = withdrawals.removeAt(i);
-    if (w.movedToWallet) {
-      _foldDebitsIntoBalance();
-      currentBalance += w.amount;
-      walletCash -= w.amount;
-      balanceUpdatedAt = clockNow();
-      balanceHistory.removeWhere((e) => e.sourceKey == _atmKey(w.id));
-    }
-    saveData();
-    notifyListeners();
-  }
+  void removeWithdrawal(String id) => _balanceRepo.removeWithdrawal(id);
 
-  void updateBalance(int balance) {
-    _ensureEditable();
-    // 💡 手で書いた残高は通帳の値＝その時点までのデビットは既に引かれている。
-    //   金額は動かさず「済み」とだけ記録する（引くと二重になる）。
-    _markDebitsAccounted();
-    currentBalance = balance;
-    balanceUpdatedAt = clockNow(); // #6 編集日時を記録
-    balanceEnteredAt = balanceUpdatedAt;
-    saveData();
-    notifyListeners();
-  }
+  // 💡 手で書いた残高は通帳の値＝その時点までのデビットは既に引かれている（引かずに「済み」とだけ記録する）
+  void updateBalance(int balance) => _balanceRepo.updateBalance(balance);
 
-  // 💡 残高を「増減で」動かす前に、それまでのデビット利用を残高へ畳み込む。
-  // ⚠️ 基準日(balanceUpdatedAt)が進むと、それより前のデビットは「反映済み」と
-  //   みなされて差し引かれなくなる。畳み込まずに基準日だけ進めると、
-  //   使ったはずのデビットが消えて残高が増えて見える。
-  //   （手入力の updateBalance では呼ばないこと＝二重に引くため）
-  // 💡 いま時点までのデビットを「残高に入っている」ことにする（金額は動かさない）。
-  //   手で残高を書き直したときに使う。
-  void _markDebitsAccounted() {
-    final now = clockNow();
-    for (final p in payments) {
-      if (!_isDebit(p.cardName)) continue;
-      if (p.paymentDate.isAfter(now)) continue; // これから使うぶんは対象外
-      foldedDebitKeys.add(_debitKey(p));
-    }
-  }
-
-  void _foldDebitsIntoBalance() {
-    var spent = 0;
-    for (final p in payments) {
-      if (!_isDebit(p.cardName) || !_afterSnapshot(p.paymentDate)) continue;
-      final k = _debitKey(p);
-      if (foldedDebitKeys.contains(k)) continue;
-      spent += p.amount;
-      foldedDebitKeys.add(k); // 二度と引かない
-    }
-    if (spent > 0) currentBalance -= spent;
-  }
-
-  void updateWalletCash(int amount) {
-    _ensureEditable();
-    walletCash = amount;
-    saveData();
-    notifyListeners();
-  }
+  void updateWalletCash(int amount) => _balanceRepo.updateWalletCash(amount);
 
   // ════════════ 予定入金 ════════════
   List<PlannedIncome> get plannedIncomes => _h.plannedIncomes;
-  // 受け取り済みの予定入金（キー: "id|yyyy-MM"）
   set plannedIncomes(List<PlannedIncome> v) => _h.plannedIncomes = v;
+  // 受け取り済みの予定入金（キー: "id|yyyy-MM"）
   Set<String> get receivedPlannedKeys => _h.receivedPlannedKeys;
 
-  void addPlannedIncome(
-      {required String title, required int amount, required DateTime date, bool monthly = false}) {
-    _ensureEditable();
-    plannedIncomes.add(PlannedIncome(
-        id: _id(), title: title, amount: amount, date: date, monthly: monthly));
-    saveData();
-    notifyListeners();
-  }
+  void addPlannedIncome({required String title, required int amount, required DateTime date, bool monthly = false}) =>
+      _balanceRepo.addPlannedIncome(title: title, amount: amount, date: date, monthly: monthly);
 
-  void updatePlannedIncome(String id,
-      {String? title, int? amount, DateTime? date, bool? monthly}) {
-    _ensureEditable();
-    final i = plannedIncomes.indexWhere((e) => e.id == id);
-    if (i < 0) return;
-    final p = plannedIncomes[i];
-    if (title != null) p.title = title;
-    if (amount != null) p.amount = amount;
-    if (date != null) p.date = date;
-    if (monthly != null) p.monthly = monthly;
-    saveData();
-    notifyListeners();
-  }
+  void updatePlannedIncome(String id, {String? title, int? amount, DateTime? date, bool? monthly}) =>
+      _balanceRepo.updatePlannedIncome(id, title: title, amount: amount, date: date, monthly: monthly);
 
-  void removePlannedIncome(String id) {
-    _ensureEditable();
-    plannedIncomes.removeWhere((e) => e.id == id);
-    receivedPlannedKeys.removeWhere((k) => k.startsWith('$id|'));
-    saveData();
-    notifyListeners();
-  }
+  void removePlannedIncome(String id) => _balanceRepo.removePlannedIncome(id);
 
   // 予定入金を受け取った → 残高に加算して履歴に残す
-  void receivePlannedIncome(String id, int amount, DateTime date) {
-    _ensureEditable();
-    final p = plannedIncomes.firstWhere((e) => e.id == id,
-        orElse: () => PlannedIncome(id: '', title: '入金', amount: 0, date: date));
-    receivedPlannedKeys.add(_plannedKey(id, date));
-    if (amount > 0) {
-      _foldDebitsIntoBalance();
-      currentBalance += amount;
-      balanceUpdatedAt = clockNow();
-      _recordBalanceEntry(
-        kind: BalanceEntryKind.deposit,
-        label: p.title.isEmpty ? '予定入金' : p.title,
-        amount: amount,
-      );
-    }
-    saveData();
-    notifyListeners();
-  }
+  void receivePlannedIncome(String id, int amount, DateTime date) => _balanceRepo.receivePlannedIncome(id, amount, date);
 
   // 予定入金を「受け取らなかった」ことにする（残高は変えない）
-  void skipPlannedIncome(String id, DateTime date) {
-    _ensureEditable();
-    receivedPlannedKeys.add(_plannedKey(id, date));
-    saveData();
-    notifyListeners();
-  }
+  void skipPlannedIncome(String id, DateTime date) => _balanceRepo.skipPlannedIncome(id, date);
 
   // ════════════ 残高の増減履歴 ════════════
   List<BalanceEntry> get balanceHistory => _h.balanceHistory;
+  set balanceHistory(List<BalanceEntry> v) => _h.balanceHistory = v;
 
   // 💡 給料を受け取り済みの「勤務先×支払月」（キー: "wpId|yyyy-MM"）。
-  set balanceHistory(List<BalanceEntry> v) => _h.balanceHistory = v;
   //   入金の選択肢から、もう入金済みのバイトを外すために使う。
   Set<String> get paidSalaryKeys => _h.paidSalaryKeys;
   // この月までの給料はすべて受け取り済みとみなす（初期移行用）。
   DateTime? get salaryPaidThroughMonth => _h.salaryPaidThroughMonth;
+  set salaryPaidThroughMonth(DateTime? v) => _h.salaryPaidThroughMonth = v;
 
   /// 給料を受け取った → 残高に足して、その月の給料を受け取り済みにする（実給料にも記録）。
-  set salaryPaidThroughMonth(DateTime? v) => _h.salaryPaidThroughMonth = v;
   /// [amount] が 0 以下なら、残高は変えずに受け取り済みだけにする。
-  void receiveSalary(String workplaceId, DateTime payDate, int amount) {
-    _ensureEditable();
-    if (amount <= 0) {
-      markSalaryIncluded(workplaceId, payDate);
-      return;
-    }
-    addDeposit(amount, workplaceId: workplaceId, date: payDate);
-  }
+  void receiveSalary(String workplaceId, DateTime payDate, int amount) =>
+      _balanceRepo.receiveSalary(workplaceId, payDate, amount);
 
   /// 給料はもう入力した残高に入っている → 残高は変えず、受け取り済みにする（予想でも二重に足さない）。
-  void markSalaryIncluded(String workplaceId, DateTime payDate) {
-    _ensureEditable();
-    paidSalaryKeys.add(_paidKey(workplaceId, payDate));
-    saveData();
-    notifyListeners();
-  }
-
-  void _recordBalanceEntry({
-    required BalanceEntryKind kind,
-    required String label,
-    required int amount,
-    String? workplaceId,
-    String? sourceKey,
-  }) {
-    balanceHistory.insert(
-      0,
-      BalanceEntry(
-        id: _id(),
-        kind: kind,
-        label: label,
-        amount: amount,
-        at: clockNow(),
-        balanceAfter: currentBalance,
-        workplaceId: workplaceId,
-        sourceKey: sourceKey,
-      ),
-    );
-    // 履歴が増えすぎないよう直近300件まで
-    if (balanceHistory.length > 300) {
-      balanceHistory = balanceHistory.sublist(0, 300);
-    }
-  }
+  void markSalaryIncluded(String workplaceId, DateTime payDate) => _balanceRepo.markSalaryIncluded(workplaceId, payDate);
 
   // 💡 入出金の履歴に並べるものを1本化する。
   //   デビットは口座から即時に出ていくお金なのに、残高そのものを書き換えない
@@ -1443,67 +1290,18 @@ class AppState extends ChangeNotifier {
     required int amount,
     required DateTime at,
     String? workplaceId,
-  }) {
-    _ensureEditable();
-    if (amount <= 0) return;
-    balanceHistory.add(BalanceEntry(
-      id: _id(),
-      kind: kind,
-      label: label,
-      amount: amount,
-      at: at,
-      balanceAfter: currentBalance, // 残高は動かさない（記録のみ）
-      workplaceId: workplaceId,
-    ));
-    balanceHistory.sort((a, b) => b.at.compareTo(a.at)); // 新しい順
-    saveData();
-    notifyListeners();
-  }
+  }) =>
+      _balanceRepo.addPastBalanceEntry(kind: kind, label: label, amount: amount, at: at, workplaceId: workplaceId);
 
   // 💡 履歴を取り消して残高を元に戻す（入力ミスの修正用）。
   //   元の通知も未処理に戻すので、もう一度入力し直せる。
-  void undoBalanceEntry(String entryId) {
-    _ensureEditable();
-    final i = balanceHistory.indexWhere((e) => e.id == entryId);
-    if (i < 0) return;
-    final e = balanceHistory[i];
-    _foldDebitsIntoBalance();
-    currentBalance -= e.signedAmount; // 反映を打ち消す
-    balanceUpdatedAt = clockNow();
-    balanceHistory.removeAt(i);
-    final key = e.sourceKey;
-    // 💡 ATM 引き出しの取り消し: 財布に足した分も戻し、引き出しの記録も消す（口座だけ戻ると二重になる）
-    if (key != null && key.startsWith('atm:')) {
-      final wi = withdrawals.indexWhere((w) => _atmKey(w.id) == key);
-      if (wi >= 0) {
-        final w = withdrawals.removeAt(wi);
-        if (w.movedToWallet) walletCash -= w.amount;
-      }
-    }
-    if (key != null && key.isNotEmpty) {
-      final planned = _plannedKeyOfDrawId(key);
-      if (planned != null) paidPlannedExpenseKeys.remove(planned); // 予定支出は未払いに戻る
-      handledDrawIds.remove(key);
-      handledDepositIds.remove(key);
-      pendingDeposits.removeWhere((d) => d.sourceId == key);
-      // PayPayの出金を受け取り済みにしていたら、未着に戻す（予想にまた入る）
-      receivedTransfers.removeWhere((_, src) => src == key);
-    }
-    // 給料入金の取り消しなら「受け取り済み」も解除
-    final wp = e.workplaceId;
-    if (wp != null) {
-      paidSalaryKeys.remove(_paidKey(wp, e.at));
-      paidSalaryKeys.removeWhere((k) => k.startsWith('$wp|'));
-    }
-    saveData();
-    notifyListeners();
-  }
+  void undoBalanceEntry(String entryId) => _balanceRepo.undoBalanceEntry(entryId);
 
   // ════════════ 口座への入金 ════════════
   // 未処理の入金通知（アプリ起動時にポップアップで金額を聞く）
   List<DepositNotice> get pendingDeposits => _h.pendingDeposits;
-  // 入力済み/スキップ済みのメールID（同じ通知を何度も出さない）
   set pendingDeposits(List<DepositNotice> v) => _h.pendingDeposits = v;
+  // 入力済み/スキップ済みのメールID（同じ通知を何度も出さない）
   Set<String> get handledDepositIds => _h.handledDepositIds;
 
   // ───── PayPayからの出金（口座への入金予定） ─────
@@ -1511,95 +1309,22 @@ class AppState extends ChangeNotifier {
   // 💡 受け取り済みにした出金 → そのとき反映した入金の識別子（取り消しで戻すため）
   Map<String, String> get receivedTransfers => _h.receivedTransfers;
 
-  // 💡 口座として追っているのは三井住友銀行だけ（それ以外への出金は残高に関係しない）
-  static bool _isTrackedBank(String bank) => bank.contains('三井住友');
-
   // 💡 Gmailから読んだ出金を足す。
   // ⚠️ 取り込みの「作り直し」はしない（取得に失敗したときに消えないよう、足すだけ）。
   //   同じ取引番号は1件として扱う。古いもの（振込予定日から120日超）は掃除する。
-  void addPayPayTransfers(Iterable<PayPayTransfer> list) {
-    _ensureEditable();
-    var changed = false;
-    for (final t in list) {
-      if (!_isTrackedBank(t.bank)) continue;
-      if (paypayTransfers.any((e) => e.id == t.id)) continue;
-      paypayTransfers.add(t);
-      changed = true;
-    }
-    final oldest = clockNow().subtract(const Duration(days: 120));
-    final before = paypayTransfers.length;
-    paypayTransfers.removeWhere((t) => t.scheduledDate.isBefore(oldest));
-    receivedTransfers.removeWhere((id, _) => !paypayTransfers.any((t) => t.id == id));
-    if (changed || before != paypayTransfers.length) {
-      saveData();
-      notifyListeners();
-    }
-  }
-
+  void addPayPayTransfers(Iterable<PayPayTransfer> list) => _balanceRepo.addPayPayTransfers(list);
 
   // 💡 入金を口座残高へ加算する（手入力・通知どちらも共通）。
   //   残高の編集日時も更新するので、この入金が予想残高で二重計上されない。
-  void addDeposit(int amount,
-      {String? workplaceId, DateTime? date, String? sourceKey, String? label}) {
-    _ensureEditable();
-    if (amount == 0) return;
-    _foldDebitsIntoBalance();
-    currentBalance += amount;
-    balanceUpdatedAt = clockNow();
-    final d = date ?? clockNow();
-    // バイトの給料として入力された場合は、その労働月の実給料にも反映する
-    final w = workplaceById(workplaceId);
-    if (w != null) {
-      setActualSalaryOfWorkplace(workMonthForPayday(w, d), w.id, amount);
-      paidSalaryKeys.add(_paidKey(w.id, d)); // この月はもう受け取った
-    }
-    _recordBalanceEntry(
-      kind: BalanceEntryKind.deposit,
-      label: w?.name ?? label ?? 'その他の入金',
-      amount: amount,
-      workplaceId: w?.id,
-      sourceKey: sourceKey,
-    );
-    saveData();
-    notifyListeners();
-  }
+  void addDeposit(int amount, {String? workplaceId, DateTime? date, String? sourceKey, String? label}) =>
+      _balanceRepo.addDeposit(amount, workplaceId: workplaceId, date: date, sourceKey: sourceKey, label: label);
 
   // メールから見つけた入金通知を取り込む（処理済み・既存は無視）
-  int addDepositNotices(Iterable<({String sourceId, DateTime date})> notices) {
-    _ensureEditable();
-    var added = 0;
-    for (final n in notices) {
-      if (n.sourceId.isEmpty) continue;
-      if (handledDepositIds.contains(n.sourceId)) continue;
-      if (pendingDeposits.any((e) => e.sourceId == n.sourceId)) continue;
-      pendingDeposits.add(DepositNotice(sourceId: n.sourceId, date: n.date));
-      added++;
-    }
-    if (added > 0) {
-      pendingDeposits.sort((a, b) => a.date.compareTo(b.date));
-      saveData();
-      notifyListeners();
-    }
-    return added;
-  }
+  int addDepositNotices(Iterable<({String sourceId, DateTime date})> notices) => _balanceRepo.addDepositNotices(notices);
 
   // 入金通知に金額を入力して残高へ反映
-  void applyDepositNotice(String sourceId, int amount,
-      {String? workplaceId, String? transferId}) {
-    _ensureEditable();
-    final idx = pendingDeposits.indexWhere((e) => e.sourceId == sourceId);
-    final date = idx >= 0 ? pendingDeposits[idx].date : clockNow();
-    if (idx >= 0) pendingDeposits.removeAt(idx);
-    handledDepositIds.add(sourceId);
-    // 💡 PayPayの出金の着金なら「受け取り済み」にする。
-    //   ⚠️ しないと、予定日がまだ先のとき予想でもう一度足してしまう。
-    if (transferId != null) receivedTransfers[transferId] = sourceId;
-    addDeposit(amount,
-        workplaceId: workplaceId,
-        date: date,
-        sourceKey: sourceId,
-        label: transferId != null ? 'PayPayからの入金' : null);
-  }
+  void applyDepositNotice(String sourceId, int amount, {String? workplaceId, String? transferId}) =>
+      _balanceRepo.applyDepositNotice(sourceId, amount, workplaceId: workplaceId, transferId: transferId);
 
   // ════════════ 口座からの引き落とし ════════════
   // 反映済み/スキップ済みの引き落としID（同じものを何度も聞かない）
@@ -1630,94 +1355,37 @@ class AppState extends ChangeNotifier {
     return out;
   }
 
-  // 💡 引き落としを口座残高から引く（残高の編集日時も更新するので二重計上しない）
-  // 💡 確認待ちの引き落としを残高から引く。戻り値: 実際に引いたら true。
+  // 💡 確認待ちの引き落としを残高から引く（残高の編集日時も更新するので二重計上しない）。戻り値: 実際に引いたら true。
   // ⚠️ 同じ引き落とし（同じ ID）は一度だけ。処理済みなら何もしない（連打・古い画面からの再操作・
-  //   再起動後の再操作で二重に引かない）。判定は画面ではなくここで行う。
-  bool applyDraw(String id, int amount, {String? label}) {
-    _ensureEditable();
-    if (handledDrawIds.contains(id)) return false;
-    if (amount != 0) {
-      _foldDebitsIntoBalance();
-      currentBalance -= amount;
-      balanceUpdatedAt = clockNow();
-      _recordBalanceEntry(
-        kind: BalanceEntryKind.draw,
-        label: label ?? '引き落とし',
-        amount: amount,
-        sourceKey: id,
-      );
-    }
-    handledDrawIds.add(id);
-    // 💡 予定支出は「払い済み」にもする（予定の一覧と予想から外れる。基準日が進まなくても二重に引かない）
-    final planned = _plannedKeyOfDrawId(id);
-    if (planned != null) paidPlannedExpenseKeys.add(planned);
-    saveData();
-    notifyListeners();
-    return true;
-  }
+  //   再起動後の再操作で二重に引かない）。判定は画面ではなく BalanceRepository の取引の中で行う。
+  bool applyDraw(String id, int amount, {String? label}) => _balanceRepo.applyDraw(id, amount, label: label);
 
   // 引き落としを「確認した」にする（残高は変えない。同じものは二度と出さない）。
   // 💡 入力した残高に含まれている可能性があるときの基本の操作。戻り値: 状態を変えたら true。
-  bool skipDraw(String id) {
-    _ensureEditable();
-    if (!handledDrawIds.add(id)) return false;
-    final planned = _plannedKeyOfDrawId(id);
-    if (planned != null) paidPlannedExpenseKeys.add(planned);
-    saveData();
-    notifyListeners();
-    return true;
-  }
+  bool skipDraw(String id) => _balanceRepo.skipDraw(id);
 
   // 💡 未反映の見込みの引き落としだけをまとめて引く（含まれている可能性があるもの・判断できないものは引かない）。
   //   戻り値: 引いた件数と金額。
   ({int count, int amount}) applyLikelyNotIncludedDraws() {
     _ensureEditable();
-    var count = 0, amount = 0;
-    for (final d in List.of(pendingDraws)) {
-      if (drawReflectionOf(d.date) != DrawReflection.likelyNotIncluded) continue;
-      if (applyDraw(d.id, d.amount, label: d.label)) {
-        count++;
-        amount += d.amount;
-      }
-    }
-    return (count: count, amount: amount);
+    // 💡 「含まれているか」の推定は残高を入力した時刻（balanceEnteredAt）で決まり、引いても変わらないので先に選んでよい
+    return _balanceRepo.applyDraws([
+      for (final d in pendingDraws)
+        if (drawReflectionOf(d.date) == DrawReflection.likelyNotIncluded) (id: d.id, amount: d.amount, label: d.label),
+    ]);
   }
 
   // 未反映の引き落としをまとめてスキップ（過去分の一括整理用）
   void skipAllDraws() {
     _ensureEditable();
-    for (final d in pendingDraws) {
-      handledDrawIds.add(d.id);
-    }
-    saveData();
-    notifyListeners();
+    _balanceRepo.skipDraws([for (final d in pendingDraws) d.id]);
   }
 
   // 口座からの支払いを手入力で引く（引き落とし・現金払いなど）
-  void subtractFromBalance(int amount, {String label = '手入力'}) {
-    _ensureEditable();
-    if (amount == 0) return;
-    _foldDebitsIntoBalance();
-    currentBalance -= amount;
-    balanceUpdatedAt = clockNow();
-    _recordBalanceEntry(
-      kind: BalanceEntryKind.draw,
-      label: label,
-      amount: amount,
-    );
-    saveData();
-    notifyListeners();
-  }
+  void subtractFromBalance(int amount, {String label = '手入力'}) => _balanceRepo.subtractFromBalance(amount, label: label);
 
   // 入金通知をスキップ（残高は変えない。同じ通知は二度と出さない）
-  void skipDepositNotice(String sourceId) {
-    _ensureEditable();
-    pendingDeposits.removeWhere((e) => e.sourceId == sourceId);
-    handledDepositIds.add(sourceId);
-    saveData();
-    notifyListeners();
-  }
+  void skipDepositNotice(String sourceId) => _balanceRepo.skipDepositNotice(sourceId);
 
   // ════════════════ 計算（lib/domain へ移した。ここは呼ぶだけ） ════════════════
   // 💡 Phase 4-3: 予想・確認待ち・支出・収入・請求の計算は lib/domain の純粋な計算のクラスにある。
@@ -1840,9 +1508,7 @@ class AppState extends ChangeNotifier {
   List<({Loan loan, int amount, DateTime date})> accountLoanDrawsIn(DateTime payMonth) => _calc.forecast.accountLoanDrawsIn(payMonth);
   List<({String label, int amount, DateTime date})> oneTimeExpensesIn(DateTime month) => _calc.forecast.oneTimeExpensesIn(month);
   int oneTimeExpenseForecastIn(DateTime month) => _calc.forecast.oneTimeExpenseForecastIn(month);
-  bool _afterSnapshot(DateTime d) => _calc.forecast.afterSnapshot(d);
   int debitsAfterSnapshot() => _calc.forecast.debitsAfterSnapshot();
-  String _debitKey(Payment p) => _calc.forecast.debitKey(p);
   int get effectiveBalance => _calc.forecast.effectiveBalance;
   int cardBillAmountOf(String card, DateTime payMonth) => _calc.forecast.cardBillAmountOf(card, payMonth);
   List<({String title, int amount, DateTime date})> subscriptionDrawsIn(DateTime payMonth) => _calc.forecast.subscriptionDrawsIn(payMonth);
@@ -1882,40 +1548,17 @@ class AppState extends ChangeNotifier {
 
   // ── 記録のキー（lib/domain/household/keys.dart） ──
   String _dupKey(String card, int amount, DateTime date, PaymentSource source) => paymentDupKey(card, amount, date, source);
-  String _plannedKey(String id, DateTime date) => plannedIncomeKey(id, date);
-  String _paidKey(String wpId, DateTime payDate) => salaryPaidKey(wpId, payDate);
-  String _wpSalKey(DateTime m, String wpKey) => workplaceSalaryKey(m, wpKey);
-  String _plannedExpenseKey(String id, DateTime date) => plannedExpenseKey(id, date);
-
-  // ── 確認待ちの ID（lib/domain/pending/draw_ids.dart） ──
-  static String _plannedDrawId(String expenseId, DateTime date) => plannedDrawId(expenseId, date);
-  static String? _plannedKeyOfDrawId(String drawId) => plannedKeyOfDrawId(drawId);
 
   // ───── 予算（カテゴリ別の月上限。カテゴリ名＝支出内訳のラベル）─────
   Map<String, int> get budgets => _h.budgets;
-  void setBudget(String category, int amount) {
-    _ensureEditable();
-    if (amount <= 0) {
-      budgets.remove(category);
-    } else {
-      budgets[category] = amount;
-    }
-    saveData();
-    notifyListeners();
-  }
+  void setBudget(String category, int amount) => _budgetRepo.setBudget(category, amount);
 
   // ───── 目標貯金（目標額＋目標年月）─────
   int get goalAmount => _h.goalAmount; // 0 = 未設定
   set goalAmount(int v) => _h.goalAmount = v;
   DateTime? get goalDate => _h.goalDate; // 目標年月（その月末までに達成したい）
   set goalDate(DateTime? v) => _h.goalDate = v;
-  void setGoal(int amount, DateTime? date) {
-    _ensureEditable();
-    goalAmount = amount;
-    goalDate = date;
-    saveData();
-    notifyListeners();
-  }
+  void setGoal(int amount, DateTime? date) => _budgetRepo.setGoal(amount, date);
 
   // ───── 実給料（手入力）─────
   // 旧: 月合計（yyyy-MM → 金額）。後方互換のため残す。
@@ -1923,17 +1566,8 @@ class AppState extends ChangeNotifier {
   // 新: 勤務先別（"yyyy-MM|wpKey" → 金額）。#3
   Map<String, int> get actualSalariesByWp => _h.actualSalariesByWp;
 
-  void setActualSalaryOfWorkplace(DateTime month, String wpKey, int? amount) {
-    _ensureEditable();
-    final key = _wpSalKey(month, wpKey);
-    if (amount == null || amount <= 0) {
-      actualSalariesByWp.remove(key);
-    } else {
-      actualSalariesByWp[key] = amount;
-    }
-    saveData();
-    notifyListeners();
-  }
+  void setActualSalaryOfWorkplace(DateTime month, String wpKey, int? amount) =>
+      _balanceRepo.setActualSalaryOfWorkplace(month, wpKey, amount);
 
   void addLoan({
     required String name,
@@ -1981,34 +1615,12 @@ class AppState extends ChangeNotifier {
   /// [subtract] が true なら残高から引く（確認待ちの「引く」と同じ。入出金の履歴に残る）。
   /// false なら、もう残高に入っているとして払い済みにだけする。どちらも予想から外れる。
   /// 💡 確認待ちと同じ ID で処理するので、確認待ちにも二度と出ない（二重に引かない）。
-  bool payPlannedExpense(String id, DateTime date, {required bool subtract, int? amount}) {
-    _ensureEditable();
-    final e = plannedExpenses.where((x) => x.id == id).firstOrNull;
-    if (e == null) return false;
-    final drawId = _plannedDrawId(id, date);
-    if (!subtract) {
-      final changed = skipDraw(drawId);
-      paidPlannedExpenseKeys.add(_plannedExpenseKey(id, date));
-      return changed;
-    }
-    return applyDraw(drawId, amount ?? e.amount, label: '${e.title}（予定支出）');
-  }
+  bool payPlannedExpense(String id, DateTime date, {required bool subtract, int? amount}) =>
+      _balanceRepo.payPlannedExpense(id, date, subtract: subtract, amount: amount);
 
   // 払い済みを取り消す（押し間違えたとき）。
   // 💡 「払った」で残高から引いていたら、その引いた分も戻す（入出金の履歴の取り消しと同じ）。
-  void unmarkPlannedExpensePaid(String id, DateTime date) {
-    _ensureEditable();
-    final drawId = _plannedDrawId(id, date);
-    final entry = balanceHistory.where((e) => e.sourceKey == drawId).firstOrNull;
-    if (entry != null) {
-      undoBalanceEntry(entry.id); // 残高を戻し、未払い・未処理に戻す
-      return;
-    }
-    paidPlannedExpenseKeys.remove(_plannedExpenseKey(id, date));
-    handledDrawIds.remove(drawId);
-    saveData();
-    notifyListeners();
-  }
+  void unmarkPlannedExpensePaid(String id, DateTime date) => _balanceRepo.unmarkPlannedExpensePaid(id, date);
 
   void removeLoan(String id) => _commitmentRepo.removeLoan(id);
 

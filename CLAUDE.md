@@ -82,7 +82,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   口座振替/手動の定期・予定支出・口座払いのローン（月々・頭金）・給料・予定入金。⚠️ 出さないと、残高を書き直す
   （基準日が進む）だけで予想から黙って消える。処理済み（引いた／入っていると確かめた）は予想からも外す
   （`handledDrawIds`・`paidPlannedExpenseKeys`・`paidSalaryKeys`）。新しい支払いの種類を足すときは確認待ちにも足す
-- **確認待ちは二重に引かない**: `applyDraw`・`skipDraw` は処理済みなら何もしない（判定は AppState）。
+- **確認待ちは二重に引かない**: `applyDraw`・`skipDraw` は処理済みなら何もしない（判定は `BalanceRepository` の取引の中。画面ではしない）。
   「入力した残高に含まれているか」は `drawReflectionOf` の推定で、断定しない（同じ日は判断できない）。
   判断には `balanceEnteredAt`（残高そのものを入力した時刻）を使い、入金・引落の反映で進む `balanceUpdatedAt` は使わない
 - **請求の月と実際の引落日は別**: 銀行確定・請求予定が何月の請求かは `billMonthOf` 1 か所で決める（金額では決めない）。
