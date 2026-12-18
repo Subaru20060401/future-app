@@ -50,7 +50,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - 見た目の決まりと共通部品は `lib/ui/`（`tokens.dart`・`components.dart`）。色だけで区別しない
   （金額は +/− と言葉、状態は「確定」「見込み」「要確認」の文字、カレンダーの印は形も変える）。
   金額の表記は `money_format.dart` の `yen()` 1 か所（¥85,000 ／ −¥5,000 ／ +¥5,000）
-- Google 連携（Gmail・Drive・Calendar）は `lib/gmail_service.dart` に集約。同じトークンを使う
+- Google 連携（Gmail・Drive・Calendar）の窓口は `lib/gmail_service.dart` の `GmailService.instance`。同じトークンを使う。
+  中身は `lib/data/services/google/`（認証＝`google_auth_service.dart`、Gmail API の呼び出し＝`gmail_api.dart`）
 - カレンダーは Google カレンダーの専用カレンダー「ポケットメイド」へ一方向で書き出す
   （`lib/google_calendar_sync.dart`）。iOS/Mac の純正カレンダーには端末側で Google アカウントを
   追加すれば届く。Apple 側の連携（`calendar_sync.dart`）は二重になるので繋いでいない
@@ -127,7 +128,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 ## Google 認証の落とし穴
 
 - iOS（WebKit）では Google の JS ライブラリ（ポップアップ／FedCM）が動かない。
-  `isPopupUnfriendly` のときはページ移動のリダイレクト方式（`lib/google_redirect_auth_web.dart`）
+  `isPopupUnfriendly` のときはページ移動のリダイレクト方式（`lib/data/services/google/google_redirect_auth_web.dart`）
 - `requestScopes` は失敗しても例外ではなく `false` を返すことがある。成功したときだけ return する
 - ブラウザではリフレッシュトークンを発行できない。アクセストークン（約 1 時間）を保存して使い回す
 - 連携の判定は **`isUsable`（実際に API を叩けるか）**。`isSignedIn` は iOS で永久に false なので使わない
@@ -175,7 +176,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - `MaterialApp.builder` の中で `context.watch` しない。
   データが変わるたびに全体が作り直され、SnackBar が取り残されてタブバーが浮く。`Selector` を使う
 - ボトムシートは `showAppSheet`（高さの上限＋スクロール）を使う。素の `Column` だと下が選べなくなる
-- ファイル保存は `download_file.dart`、リダイレクト認証は `google_redirect_auth.dart`
+- ファイル保存は `download_file.dart`、リダイレクト認証は `data/services/google/google_redirect_auth.dart`
   （どちらも Web と端末で実装を切り替える条件付きインポート）
 
 ## 開発の約束

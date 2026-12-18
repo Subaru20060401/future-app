@@ -126,6 +126,9 @@ lib/
 - **Phase 4-5a で作った形**（2026-12-18）: メールの解析を `domain/gmail` へ。`MailParser(now)` は Gmail の型を知らず、
   1 通のメールを `MailText`（件名・スニペット・本文（読むときだけ）・受信日時）で受け取る。Gmail の `Message` から `MailText` を作るのは
   Service 側。明細の照合（reconcile）は今は AppState にあり、4-6 で移す
+- **Phase 4-5b で作った形**（2026-12-18）: `lib/data/services/google/` に `GoogleAuthService`（認証）と `GmailApiService`（Gmail API の
+  呼び出し・ペース配分）。`GmailService.instance` は窓口として残り、取得の組み立て（どのメールを取り、どう解析し、取りこぼしをどう数えるか）と
+  解析キャッシュを持つ。これは 4-6 で `GmailSyncRepository` になる（Service は通信だけ、という §1 の分け方に合わせる）
 - 機能ごとの Repository は Store を受け取り、`transact` で自分のデータだけを変える。
   カード名の変更のように複数のコレクションにまたがるものは、Card の Repository が 1 回の取引で行う
 

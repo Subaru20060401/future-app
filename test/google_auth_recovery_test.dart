@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/google_auth_recovery.dart';
+import 'package:my_counter_app/data/services/google/google_auth_recovery.dart';
 import 'package:my_counter_app/gmail_sync.dart';
 import 'package:my_counter_app/drive_sync.dart';
 

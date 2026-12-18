@@ -8,7 +8,7 @@ import 'package:provider/provider.dart'; // 💡 追加
 import 'app_state.dart'; // 💡 追加
 import 'background_themes.dart';
 import 'gmail_service.dart';
-import 'google_redirect_auth.dart';
+import 'data/services/google/google_redirect_auth.dart';
 import 'lock_service.dart';
 import 'notification_service.dart';
 import 'google_calendar_sync.dart';

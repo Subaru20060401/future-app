@@ -105,7 +105,7 @@
 | 4-2 | Domain の置き場所（移動だけ）: `lib/models`→`lib/domain/models`、`finance/billing_dates`・`japanese_holidays`→`lib/domain/rules`、`finance/forecast`→`lib/domain/forecast`。ID の採番を時刻に依らない `lib/domain/ids.dart` へ。依存の検査を domain に向ける | **済み** |
 | 4-3 | `HouseholdData`（家計データの読み取り専用の見え方）と計算の移動: 予想・確認待ち・支出・給料・請求の計算を `lib/domain` の純粋な関数へ移し、AppState はそれを呼ぶだけにする | **済み** |
 | 4-4 | `HouseholdStore`（`lib/data/stores`）: 保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・自己修復を移す（全量保存のまま。§15 S1）。読込の途中の直接書き込み 2 つ（Phase 2 の既知の例外）もここで保存の列に寄せる | **済み** |
-| 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | 進行中（4-5a 解析の移動 済み） |
+| 4-5 | Service の分割（`lib/data/services`）: 端末の保存（false も失敗）、Google の認証・Gmail・ドライブ・カレンダーの API。メールの解析は純粋な関数として `lib/domain/gmail` へ | 進行中（4-5a 解析の移動・4-5b 認証と Gmail API 済み） |
 | 4-6 | Repository: 抽象を `lib/domain/repositories`、実装を `lib/data/repositories`（Store の取引を使う）。AppState の変更系のメソッドはそれを呼ぶだけにする | 未着手 |
 | 4-7 | 不変のモデル: フィールドを final にして `copyWith`。Store の取引でスナップショットを置き換え、変わったときだけリビジョンを上げる | 未着手 |
 | 4-8 | 仕上げ: AppState が委譲だけになっていることを確かめる（行数・責務）。文書の更新 | 未着手 |
@@ -223,6 +223,20 @@
   - テスト: `mail_parser_test` に 5 件（直す前のコードで 4 件が落ちることを確かめた。窓の両端の 1 件は前後で同じ）、
     `test/gmail_cache_version_test.dart`（2。読み込み時の掃除を外すと落ちることを確かめた）
   - 検証: `flutter test` 759 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・解析の警告 0（info 84 のまま）
+- **4-5b Google の認証と Gmail API を `lib/data/services/google` へ（動作は変えない）**
+  - `google_auth_service.dart`（`GoogleAuthService`）: トークンの保存と使い回し・拒否されたトークン・リダイレクト方式・静かな取り直し・
+    スコープの確認と要求・診断・ドライブとカレンダーの API の作成。`gmail_service.dart` の該当行をスクリプトで切り出した（手で書き写していない）。
+    変えたのは `@override` を外したこと・`_authClient` を公開（`authClient`）にしたこと・403（スコープ不足）で使う `markScopeMissing()` だけ
+  - `gmail_api.dart`（`GmailApiService`）: 30 回/秒のペース配分・混雑時の再試行・ページング（上限で止めたかを返す）・本文の並列取得
+    （取れなかった件数を返す）・件名/本文/受信日時の取り出し。取りこぼしの数え方（`lastFetchFailures` など）は `GmailService` に残した
+  - `google_auth_recovery.dart`・`google_redirect_auth*.dart` も同じ場所へ移した（`git mv`。中身は同じ）
+  - `GmailService.instance` は窓口として残し、認証は委譲するだけ（画面・同期・テストはそのまま）。取得の組み立てと解析キャッシュは
+    `GmailService` に残る（4-6 で Repository へ）。`gmail_service.dart` は 1,193 → 570 行
+  - ⚠️ 認証の保存は今も SharedPreferences を直接使う（移しただけ。4-5d で KeyValueStore へ寄せる）
+  - `architecture_test` の表: `DateTime.now()` は場所が変わっただけで合計は同じ（gmail_service 16 → 6・認証 8・Gmail API 2）。
+    SharedPreferences を直接使う場所に認証を足した（gmail_service はキャッシュだけ）
+  - 検証: `flutter test` 759 成功・46 スキップ・失敗 0（UTC と `TZ=Asia/Tokyo`）・解析の警告 0（info 84 のまま）・
+    Web ビルド成功（`main.dart.js` 6,256,303 バイト）
 
 ## 次の作業
 1. Phase 4-5 の続き（上の表）

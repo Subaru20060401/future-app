@@ -119,10 +119,12 @@ void main() {
   test('DateTime.now() を読む箇所を増やさない（今日の判定は AppState.clockNow()）', () {
     const allowed = {
       'lib/app_state.dart': 1, // ID の採番（_id）
-      'lib/gmail_service.dart': 16, // トークン・スコープの確認の期限、解析の「今」（MailParser に渡す。受信日時の代わり・年の無い日付）
+      'lib/data/services/google/gmail_api.dart': 2, // Gmail API のペース配分（実時間の間隔）
+      'lib/data/services/google/google_auth_service.dart': 8, // トークン・スコープの確認の期限
+      'lib/data/services/google/google_redirect_auth_web.dart': 4, // 認証の期限・state
+      'lib/gmail_service.dart': 6, // 解析の「今」（MailParser に渡す。受信日時の代わり・年の無い日付が読めないとき）
       'lib/gmail_sync.dart': 1, // 最後に成功した時刻（表示用）
       'lib/google_calendar_sync.dart': 1, // 日付キーが読めないときの代わり
-      'lib/google_redirect_auth_web.dart': 4, // 認証の期限・state
       'lib/lock_service.dart': 3, // 画面ロックの猶予
       'lib/notification_service.dart': 1, // 過去の通知を予約しない（端末の実時刻）
       'lib/screens/settings_screen.dart': 1, // 書き出すファイル名の時刻
@@ -141,9 +143,10 @@ void main() {
   test('SharedPreferences を直接 import する場所を増やさない', () {
     const allowed = {
       'lib/app_state.dart', // 端末ごとの設定（ドライブ同期の状態・通知・表示の切り替え・自動バックアップの日時）
+      'lib/data/services/google/google_auth_service.dart', // Google のトークン（4-5d で KeyValueStore へ）
       'lib/data/services/key_value_store.dart', // 家計データの保存の入口
       'lib/gemini_client.dart', // API キー（local_ 始まり。書き出し・同期に含めない）
-      'lib/gmail_service.dart', // トークン・解析のキャッシュ
+      'lib/gmail_service.dart', // 解析のキャッシュ
       'lib/google_calendar_sync.dart', // 専用カレンダーの ID
       'lib/lock_service.dart', // 画面ロック
       'lib/screens/shift_image_import_screen.dart', // 読み取る人の名前（local_ 始まり。同期しない）
