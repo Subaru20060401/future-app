@@ -1,18 +1,94 @@
-# my_counter_app
+# ポケットメイド（Pocket Maid）
 
-A new Flutter project.
+アルバイトのシフトから給料を見積もり、カードの支払い予定と合わせて
+**今月末・来月末・翌々月末の口座残高を予測する**家計管理アプリです。Flutter で個人開発しています。
 
-## Getting Started
+- **Web 版**: https://subaru20060401.github.io/future-app/
+- 開発期間: 2026年5月〜（継続中）／個人開発
 
-This project is a starting point for a Flutter application.
+> データはすべて利用者のブラウザ内に保存され、サーバーには送りません。
+> URL を開くと空の状態のアプリが表示されます。
 
-A few resources to get you started if this is your first Flutter project:
+## 作ったきっかけ
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+アルバイト代とクレジットカードの引き落としの時期がずれるため、
+「今は残高があっても、来月の引き落とし後に足りるか」が分かりにくい、という自分の困りごとから作りました。
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
-# future-app
+## 主な機能
+
+| 機能 | 内容 |
+| --- | --- |
+| 残高予測 | 給料の見込み・カード請求・ローン・予定の出費から、3か月先までの月末残高を計算 |
+| シフト・給料 | 勤務先ごとの時給・締め日・給料日から給料を見積もる。シフト画面のスクリーンショットから端末内の文字読み取り（OCR）で登録 |
+| Gmail 取り込み | カード会社の利用通知メール（三井住友・楽天・PayPay など）を読み取り、支払いを自動で記録 |
+| カード・分割・ローン | カードごとの締め日／引き落とし日で請求を集計。分割払い・ローンも反映 |
+| 端末間の同期 | Google ドライブのアプリ専用領域にバックアップし、PC とスマホで同じデータを使う |
+| カレンダー | 給料日・支払日を Google カレンダーへ書き出す |
+
+## 工夫した点
+
+### 1. お金の計算の正しさを自動テストで守る
+このアプリの不具合は、画面は壊れずに **金額だけが静かに間違う** 形で出ます。
+そのため次のようにして計算を守っています。**自動テストは約 790 件**あります。
+
+- **計算を 1 か所に集める**: 7 か所に散らばっていた残高予測の式を 1 か所（`lib/finance/forecast.dart`）にまとめ、画面では計算しない
+- **手計算と突き合わせる**: 予測結果を手で計算した値と比べるテスト、過去の結果と変わっていないかを見る回帰テストを用意
+- **時刻を固定してテストする**: 「今日」を差し替えられるようにし、日付が進んでもテスト結果が変わらないようにした
+- **設計のルールもテストする**: 計算部品が画面や外部サービスに依存していないことを `test/architecture_test.dart` で確認
+
+テストで守っている計算ルールの例:
+- 「n 月の引き落とし ＝ n-1 月の利用ぶん」。ただし頭金などの一度きりの出費は月をずらさない
+- 残高を手入力した日より前の支出は、予測から二重に引かない
+- 締め日が月末でないカードは、締め期間ごとに集計する
+
+### 2. データを失わない同期と取り込み
+- メールの取り込みは、1 件でも取得に失敗したら結果を反映しない（中途半端な状態を作らない）
+- ドライブ同期は「新しい方で黙って上書き」せず、両方で変更があれば利用者に選んでもらう
+- Gmail API の利用上限（1 分あたりの回数制限）を超えないよう、リクエストを順番に送る
+
+### 3. サーバーを持たない構成
+サーバーやデータベースを使わず、GitHub Pages で配る静的な Web アプリにしました。
+家計という個人情報を、作者のサーバーに一切置かないためです。
+
+## 技術構成
+
+| 分類 | 使用技術 |
+| --- | --- |
+| 言語・フレームワーク | Dart / Flutter（Web が主。Android・iOS もビルド可） |
+| 状態管理 | provider |
+| データ保存 | shared_preferences（Web ではブラウザの localStorage） |
+| 外部連携 | Google Sign-In、Gmail API、Google Drive API、Google Calendar API |
+| グラフ・カレンダー | fl_chart、table_calendar |
+| CI/CD | GitHub Actions（`main` への push で Web 版をビルドし GitHub Pages へ自動公開） |
+
+## 開発の進め方
+
+- 生成 AI（Claude Code など）にコードを書かせ、自分は **仕様を決める・結果をテストと実機で確かめる** 役割を担いました
+- AI への指示や「壊してはいけない計算のルール」は [`CLAUDE.md`](CLAUDE.md) にまとめ、毎回の作業で守らせています
+- 未対応の課題は [`docs/handoff.md`](docs/handoff.md) で管理しています
+
+## フォルダ構成
+
+```
+lib/
+  app_state.dart        データと計算の窓口（画面は計算しない）
+  finance/              残高予測・引き落とし日の計算（画面や外部に依存しない）
+  models/               データの型
+  gmail_service.dart    Gmail・Google 連携とメールの読み取り
+  drive_sync.dart       Google ドライブ同期
+  screens/              各画面
+  widgets/, ui/         共通の部品・見た目の決まり
+test/                   自動テスト（regression/ は回帰テスト）
+.github/workflows/      Web 版の自動デプロイ
+```
+
+## 手元で動かす
+
+```bash
+flutter pub get
+flutter test             # 自動テスト
+flutter run -d chrome    # Web 版を起動
+```
+
+> Gmail などの Google 連携は、OAuth の同意画面が「テスト」状態のため、登録済みのアカウントでのみ使えます。
+> それ以外の機能（シフト・支出の入力、残高予測）は誰でも試せます。

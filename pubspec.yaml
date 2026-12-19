@@ -1,5 +1,5 @@
 name: my_counter_app
-description: "A new Flutter project."
+description: "ポケットメイド：シフトから給料を見積もり、数か月先の口座残高を予測する家計管理アプリ"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

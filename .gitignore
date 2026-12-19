@@ -43,3 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# レビュー用に作った一時ファイル（コミットしない）
+/.review-snapshot/
+/gpt-review-*.zip

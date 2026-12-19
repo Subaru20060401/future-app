@@ -55,7 +55,8 @@ void main() {
       );
 
   setUp(() async {
-    app = AppState();
+    // 💡 時計を固定する（実際の日付が 11/25 を過ぎると「過去の給料日」扱いになりテストが落ちていた）
+    app = AppState(clock: () => now);
     // ⚠️ 読み込み（loadData）が終わる前に足すと、途中で保存データに上書きされる
     await app.ready;
     cal = FakeCalendar();
