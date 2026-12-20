@@ -65,6 +65,7 @@
 | `AmountRow` | 「名前 … 金額」の 1 行（折り返し時は金額を下段へ） |
 | `CertaintyBadge` / `ReviewBadge` | 確定・見込み・要確認 |
 | `StatusBanner` | 情報・注意・失敗＋次の操作 |
+| `FormErrorLine` | ダイアログ・入力欄の下の入力の誤り（印＋文字。色だけにしない）。5-5c で `lib/ui/components.dart` に置いた（今は支払い・予定支出のダイアログが使う） |
 | `AlertTray` | ホーム上部の警告の枠（並べ替えの対象外） |
 | `AppButton` | 主（塗り）・副（枠線）・文字の 3 種。最小 48px |
 | `AppTextField` / `MoneyField` / `MonthPickerField` / `DateField` | 入力。金額は数字キーボード・桁区切り表示 |

@@ -8,7 +8,7 @@ import '../../../../widgets/month_picker_field.dart';
 import '../../../../widgets/swipe_to_delete.dart';
 import '../../../tokens.dart';
 import '../view_models/subscriptions_view_model.dart';
-import 'form_error_line.dart';
+import '../../../components.dart';
 
 class SubscriptionsTab extends ConsumerWidget {
   const SubscriptionsTab({super.key});

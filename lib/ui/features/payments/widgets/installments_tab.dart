@@ -9,7 +9,7 @@ import '../../../../money_format.dart';
 import '../../../../widgets/swipe_to_delete.dart';
 import '../../../tokens.dart';
 import '../view_models/installments_view_model.dart';
-import 'form_error_line.dart';
+import '../../../components.dart';
 import 'installment_plan_preview.dart';
 
 class InstallmentsTab extends ConsumerWidget {

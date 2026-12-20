@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/widgets/deposit_dialog.dart';
+import 'package:my_counter_app/ui/features/balance/widgets/balance_dialogs.dart';
 
 import 'support/test_app.dart';
 
@@ -197,16 +197,18 @@ void main() {
       a.applyDraw(draw(a, 'I Phone（予定支出）').id, 83000);
       a.applyDraw(draw(a, 'PCローン（返済）').id, 10000);
     });
-    await t.pumpWidget(MaterialApp(
+    final s = a.dueSalaries.single;
+    await t.pumpWidget(hostApp(a, MaterialApp(
       home: Builder(
         builder: (context) => Scaffold(
           body: ElevatedButton(
-            onPressed: () => showSalaryDialog(context, a, a.dueSalaries.single),
+            onPressed: () => showSalaryDialog(context,
+                (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payDate: s.payDate, amount: s.amount)),
             child: const Text('開く'),
           ),
         ),
       ),
-    ));
+    )));
     await t.tap(find.text('開く'));
     await t.pumpAndSettle();
     return a;

@@ -4,10 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../app_state.dart';
+import '../ui/features/balance/widgets/balance_dialogs.dart';
+import '../ui/features/planned/widgets/planned_income_sheet.dart';
 import '../ui/features/shifts/widgets/shift_sheets.dart';
 import 'app_sheet.dart';
-import 'deposit_dialog.dart';
-import 'planned_income_sheet.dart';
 import '../money_format.dart';
 
 // 💡 請求の月を判定できない銀行確定を、どの月の請求か選んでもらう。
@@ -59,14 +59,16 @@ Future<void> openHomeNotice(
     BuildContext context, AppState appState, HomeNotice notice) async {
   switch (notice.kind) {
     case HomeNoticeKind.draw:
-      await showDrawDialog(context, appState, notice.draw!);
+      await showDrawDialog(context, notice.draw!);
     case HomeNoticeKind.deposit:
       // 引き落としの先確認は showDepositDialog の中で行う
-      await showDepositDialog(context, appState, notice.deposit!);
+      await showDepositDialog(context, notice.deposit!);
     case HomeNoticeKind.plannedIncome:
-      await showPlannedIncomeSheet(context, appState);
+      await showPlannedIncomeSheet(context);
     case HomeNoticeKind.salary:
-      await showSalaryDialog(context, appState, notice.salary!);
+      final s = notice.salary!;
+      await showSalaryDialog(
+          context, (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payDate: s.payDate, amount: s.amount));
     case HomeNoticeKind.bankBillMonthUnknown:
       await showBankBillMonthDialog(context, appState, notice.bankRecord!);
     case HomeNoticeKind.installmentWithoutCard:

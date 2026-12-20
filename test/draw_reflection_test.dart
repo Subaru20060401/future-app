@@ -8,7 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/widgets/deposit_dialog.dart';
+import 'package:my_counter_app/ui/features/balance/widgets/balance_dialogs.dart';
 
 import 'support/test_app.dart';
 
@@ -151,7 +151,7 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(hostApp(a, MaterialApp(
         locale: const Locale('ja'),
         supportedLocales: const [Locale('ja')],
         localizationsDelegates: const [
@@ -162,12 +162,12 @@ void main() {
         home: Scaffold(
           body: Builder(
             builder: (c) => TextButton(
-              onPressed: () => showDrawDialog(c, a, d),
+              onPressed: () => showDrawDialog(c, d),
               child: const Text('開く'),
             ),
           ),
         ),
-      ));
+      )));
       await tester.tap(find.text('開く'));
       await tester.pumpAndSettle();
     }

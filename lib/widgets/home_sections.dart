@@ -6,16 +6,16 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../card_styles.dart';
 import '../drive_sync.dart';
+import '../ui/features/balance/widgets/balance_dialogs.dart';
 import '../ui/features/balance_history/widgets/balance_history_screen.dart';
+import '../ui/features/planned/widgets/planned_expense_sheet.dart';
+import '../ui/features/planned/widgets/planned_income_sheet.dart';
 import '../ui/components.dart';
 import '../ui/tokens.dart';
 import '../money_format.dart';
 import 'animated_amount.dart';
 import 'app_sheet.dart';
-import 'deposit_dialog.dart';
 import 'drive_sync_dialog.dart';
-import 'planned_expense_sheet.dart';
-import 'planned_income_sheet.dart';
 
 String _md(DateTime d) => '${d.month}/${d.day}';
 
@@ -500,25 +500,25 @@ class MoneyActionsCard extends StatelessWidget {
         icon: Icons.savings_outlined,
         label: '口座に入金',
         badge: null,
-        onTap: () => showManualDepositDialog(context, appState),
+        onTap: () => showManualDepositDialog(context),
       ),
       (
         icon: Icons.money_off,
         label: '引き落としを反映',
         badge: pending > 0 ? '$pending' : null,
-        onTap: () => showDrawSheet(context, appState),
+        onTap: () => showDrawSheet(context),
       ),
       (
         icon: Icons.event_available,
         label: '予定の入金',
         badge: dueIncome > 0 ? '$dueIncome' : null,
-        onTap: () => showPlannedIncomeSheet(context, appState),
+        onTap: () => showPlannedIncomeSheet(context),
       ),
       (
         icon: Icons.event_busy,
         label: '予定の支出',
         badge: null,
-        onTap: () => showPlannedExpenseSheet(context, appState),
+        onTap: () => showPlannedExpenseSheet(context),
       ),
       (
         icon: Icons.receipt_long,

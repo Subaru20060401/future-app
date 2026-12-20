@@ -3,6 +3,7 @@
 //   CertaintyBadge … 確定／見込み（文字で示す。色だけにしない）
 //   StatusBanner … 状態（情報・注意・失敗）と、次に押すボタン
 //   SectionCard … 見出しつきのカード
+//   FormErrorLine … ダイアログの入力の誤り（印と文字）
 //   ⚠️ どれも計算しない。金額や状態は AppState から受け取ったものをそのまま出す。
 import 'package:flutter/material.dart';
 
@@ -193,4 +194,26 @@ class SectionCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// ダイアログの入力の誤りを 1 行で出す（色だけに頼らず、印と文字で伝える）
+class FormErrorLine extends StatelessWidget {
+  const FormErrorLine(this.message, {super.key});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.error_outline, size: 16, color: Theme.of(context).colorScheme.error),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(message, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error)),
+            ),
+          ],
+        ),
+      );
 }

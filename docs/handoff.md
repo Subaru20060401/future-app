@@ -37,7 +37,7 @@ Gmail の取りこぼし・件数上限・2年分の作り直し範囲、バッ�
 ## B. 重複（残り）
 
 - `PlannedExpense` と `PlannedIncome` はクラスの形が同じ。ただし意味が違うので、形が同じだけで統合しない
-  （別のAIも同意見）。入力シート（`planned_expense_sheet.dart` / `planned_income_sheet.dart`）の共通化は検討の余地あり
+  （別のAIも同意見）。入力シート（`lib/ui/features/planned/widgets/planned_expense_sheet.dart` / `planned_income_sheet.dart`。Phase 5-5c で移した）の共通化は検討の余地あり
 - 日付を文字にする小さな関数（`_fmt` など）が 5 ファイル。書式がそれぞれ違うので、まとめる価値は小さい
 
 ## C. 本番で使われなくなったもの

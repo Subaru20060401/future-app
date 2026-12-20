@@ -7,8 +7,8 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/gemini_client.dart';
-import 'package:my_counter_app/widgets/planned_expense_sheet.dart';
-import 'support/test_app.dart' show testClock;
+import 'package:my_counter_app/ui/features/planned/widgets/planned_expense_sheet.dart';
+import 'support/test_app.dart' show hostApp, testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -68,16 +68,16 @@ void main() {
     a.currentBalance = 100000;
     final d = today.add(const Duration(days: 40));
     a.addPlannedExpense(title: '車検', amount: 80000, date: d);
-    await t.pumpWidget(MaterialApp(
+    await t.pumpWidget(hostApp(a, MaterialApp(
       home: Builder(
         builder: (context) => Scaffold(
           body: ElevatedButton(
-            onPressed: () => showPlannedExpenseSheet(context, a),
+            onPressed: () => showPlannedExpenseSheet(context),
             child: const Text('開く'),
           ),
         ),
       ),
-    ));
+    )));
     await t.tap(find.text('開く'));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('払い済みにする'));
@@ -101,16 +101,16 @@ void main() {
     a.currentBalance = 100000;
     final d = today.add(const Duration(days: 40));
     a.addPlannedExpense(title: '車検', amount: 80000, date: d);
-    await t.pumpWidget(MaterialApp(
+    await t.pumpWidget(hostApp(a, MaterialApp(
       home: Builder(
         builder: (context) => Scaffold(
           body: ElevatedButton(
-            onPressed: () => showPlannedExpenseSheet(context, a),
+            onPressed: () => showPlannedExpenseSheet(context),
             child: const Text('開く'),
           ),
         ),
       ),
-    ));
+    )));
     await t.tap(find.text('開く'));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('払い済みにする'));
