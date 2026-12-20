@@ -50,6 +50,40 @@ class FakeGmailLink implements GmailLink {
     if (fetchError != null) throw fetchError!;
     return fetchResult!;
   }
+
+  @override
+  Future<GmailFetchOutcome> fetchRecent() async {
+    calls.add('fetchRecent');
+    if (gate != null) await gate!.future;
+    if (fetchError != null) throw fetchError!;
+    return fetchResult!;
+  }
+
+  /// ensureConnected の結果（使えるとき＝usable は求めずに ok）
+  ({bool ok, bool redirecting}) connectRequestResult = (ok: true, redirecting: false);
+
+  @override
+  Future<({bool ok, bool redirecting})> ensureConnected() async {
+    if (usable) return (ok: true, redirecting: false);
+    calls.add('requestAccess');
+    if (connectRequestResult.ok) usable = true;
+    return connectRequestResult;
+  }
+
+  @override
+  Future<void> clearCache() async => calls.add('clearCache');
+
+  @override
+  Future<String> rawBodyOf(String query) async {
+    calls.add('raw:$query');
+    return '本文（$query）';
+  }
+
+  @override
+  Future<String> amazonSummary() async {
+    calls.add('amazonSummary');
+    return 'Amazon の集計';
+  }
 }
 
 ParsedPayment mail(String card, int amount, MailKind kind) => ParsedPayment(

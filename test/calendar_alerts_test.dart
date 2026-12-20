@@ -8,6 +8,8 @@ import 'package:my_counter_app/app_state.dart';
 import 'support/test_app.dart' show testClock;
 
 class FakeCalendar implements CalendarSyncHook {
+  @override
+  String? get lastError => null;
   final upserts = <({String existingCalId, String title, DateTime date, String description, List<int>? reminders})>[];
   final deleted = <String>[];
   final shiftSyncs = <ShiftData>[];

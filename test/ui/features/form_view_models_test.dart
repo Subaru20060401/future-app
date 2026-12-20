@@ -15,6 +15,8 @@ import '../../support/test_app.dart';
 
 /// カレンダーへの書き出しを記録する（予定だけ）
 class _FakeCalendar implements CalendarSyncHook {
+  @override
+  String? get lastError => null;
   final upserted = <EventData>[];
   @override
   void upsertEvent(EventData event) => upserted.add(event);

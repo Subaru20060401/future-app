@@ -473,6 +473,8 @@ void main() {
 
 /// 予定を作る途中で止められるカレンダー（作った予定の ID は new-ev）
 class _GatedCalendar implements CalendarSyncHook {
+  @override
+  String? get lastError => null;
   final entered = Completer<void>();
   final release = Completer<void>();
   final upserts = <String>[];

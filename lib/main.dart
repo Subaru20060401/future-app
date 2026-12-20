@@ -20,7 +20,7 @@ import 'ui/features/calendar/widgets/calendar_screen.dart';
 import 'ui/features/home/widgets/home_screen.dart';
 import 'ui/features/todo/widgets/todo_screen.dart';
 import 'ui/features/payments/widgets/payment_screen.dart';
-import 'screens/settings_screen.dart';
+import 'ui/features/settings/widgets/settings_screen.dart';
 import 'widgets/app_gate.dart';
 import 'gemini_client.dart';
 import 'widgets/drive_sync_dialog.dart';

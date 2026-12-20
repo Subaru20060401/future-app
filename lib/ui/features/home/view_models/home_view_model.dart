@@ -112,7 +112,8 @@ class BalanceCardState {
 
 final balanceCardProvider = Provider.autoDispose<BalanceCardState>((ref) {
   final calc = ref.watch(householdCalcProvider);
-  final settings = ref.watch(deviceSettingsProvider);
+  // 💡 財布を出すかだけを見る（背景・通知など別の端末の設定が変わっただけでは描き直さない）
+  final showWallet = ref.watch(deviceSettingsProvider.select((s) => s.showWalletCash));
   return BalanceCardState(
     effectiveBalance: calc.forecast.effectiveBalance,
     enteredBalance: calc.currentBalance,
@@ -120,7 +121,7 @@ final balanceCardProvider = Provider.autoDispose<BalanceCardState>((ref) {
     // 💡 財布の現金は計算に使わない（口座の予想に入れない）ので家計データの見え方に無い。正本の Store から読む。
     //   リビジョンが変わると householdCalcProvider が作り直されるので、ここも描き直される
     walletCash: ref.watch(householdStoreProvider).state.walletCash,
-    showWallet: settings.showWalletCash,
+    showWallet: showWallet,
     updatedAt: calc.balanceUpdatedAt,
     daysSinceUpdate: calc.forecast.daysSinceBalanceUpdate,
   );

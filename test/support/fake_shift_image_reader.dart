@@ -28,6 +28,11 @@ class FakeShiftImageReader implements ShiftImageReader {
   @override
   Future<bool> hasGeminiKey() async => hasKey;
 
+  String model = 'gemini-2.5-flash';
+
+  @override
+  Future<String> geminiModel() async => model;
+
   @override
   Future<CalendarOcrResult> readOnDevice(Uint8List bytes, {required int year, required int month}) async {
     calls.add('device:$year-$month');

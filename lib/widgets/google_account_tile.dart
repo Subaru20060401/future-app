@@ -7,23 +7,6 @@ import '../app_state.dart';
 import '../gmail_service.dart';
 import 'drive_sync_dialog.dart';
 
-// 連携済みなら true。未連携ならその場で連携を求める（ボタン操作から呼ぶこと）。
-Future<bool> ensureGoogleConnected(BuildContext context) async {
-  // 「連携したことがある」ではなく「いま叩けるか」で判定する
-  if (await GmailService.instance.isUsable) return true;
-  final ok = await GmailService.instance.requestGmailAccess();
-  if (!ok && !GmailService.instance.isRedirecting && context.mounted) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('Googleとの連携が必要です。ポップアップがブロックされていないか確認してください。'),
-        ),
-      );
-  }
-  return ok;
-}
-
 class GoogleAccountTile extends StatefulWidget {
   const GoogleAccountTile({super.key});
 

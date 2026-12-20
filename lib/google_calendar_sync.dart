@@ -19,6 +19,7 @@ class GoogleCalendarSync implements CalendarSyncHook {
 
   // 💡 API の呼び出しは lib/data/services/google/calendar_api.dart（Phase 4-5）。カレンダーの ID は 1 つの書き出し先ごとに覚える
   final GoogleCalendarApi _api = GoogleCalendarApi();
+  @override
   String? get lastError => _api.lastError;
 
   Future<void> _syncShift(DateTime date, ShiftData s) async {

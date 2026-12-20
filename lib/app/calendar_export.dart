@@ -24,6 +24,8 @@ import 'calendar_linked_actions.dart';
 //   段取りはプラットフォーム依存を持たないよう、この抽象だけ参照する（テストでは null か偽物）。
 abstract class CalendarSyncHook {
   Future<bool> enableAndSyncAll();
+  // 💡 うまくいかなかったときの理由（連携を ON にできなかったときに画面へ出す。無ければ null）
+  String? get lastError;
   void upsertShift(DateTime date, ShiftData shift);
   // 💡 待てる版（通知の設定を変えたときに、先のシフトを1件ずつ書き直す）
   Future<void> syncShiftNow(DateTime date, ShiftData shift);

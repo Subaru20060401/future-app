@@ -1,153 +1,34 @@
+// 💡 設定の画面（Phase 5-6c で ViewModel へ移した。以前は lib/screens/settings_screen.dart で AppState を直接見ていた）。
+//   状態は settingsProvider、操作は settingsActionsProvider（Gmail・ドライブ・通知・カレンダーの窓口を通す）。
+//   ⚠️ 移行中: Google アカウントの行（GoogleAccountTile）・競合を選ばせる同期（runDriveSyncFrom）・パスコード・
+//     Gemini のキーのシートは lib/widgets のまま（5-7 で端末の設定・同期の状態と一緒に移す）
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
-import 'package:provider/provider.dart';
-import '../app_state.dart';
-import '../build_info.dart';
-import '../drive_sync.dart';
-import '../widgets/drive_sync_dialog.dart';
-import '../widgets/google_account_tile.dart';
-import '../widgets/passcode_settings.dart';
-import '../background_themes.dart';
-import '../notification_service.dart';
-import '../gmail_service.dart';
-import '../gmail_sync.dart';
-import '../ui/features/gmail/widgets/gmail_screen.dart';
-import '../ui/features/backup/widgets/backup_sheets.dart';
-import '../ui/features/cards/widgets/card_days_sheet.dart';
-import '../ui/features/cards/widgets/card_settings_screen.dart';
-import '../ui/features/workplaces/widgets/workplace_list_screen.dart';
-import '../ui/features/budget/widgets/budget_screen.dart';
-import '../widgets/app_sheet.dart';
-import '../google_calendar_sync.dart';
-import '../gemini_client.dart';
-import '../widgets/gemini_settings_sheet.dart';
-import '../money_format.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class SettingsScreen extends StatelessWidget {
+import '../../../../background_themes.dart';
+import '../../../../build_info.dart';
+import '../../../../widgets/app_sheet.dart';
+import '../../../../widgets/drive_sync_dialog.dart';
+import '../../../../widgets/gemini_settings_sheet.dart';
+import '../../../../widgets/google_account_tile.dart';
+import '../../../../widgets/passcode_settings.dart';
+import '../../backup/widgets/backup_sheets.dart';
+import '../../budget/widgets/budget_screen.dart';
+import '../../cards/widgets/card_days_sheet.dart';
+import '../../cards/widgets/card_settings_screen.dart';
+import '../../gmail/widgets/gmail_screen.dart';
+import '../../workplaces/widgets/workplace_list_screen.dart';
+import '../view_models/settings_view_model.dart';
+
+class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
-  // 🔧 デバッグ情報をダイアログ表示（パーサー調整用）
-  Future<void> _showDebug(BuildContext context, String title, Future<String> Function() load) async {
-    showDialog(
-      context: context,
-      builder: (_) => const AlertDialog(content: Center(child: Padding(
-        padding: EdgeInsets.all(24), child: CircularProgressIndicator()))),
-    );
-    final raw = await load();
-    if (!context.mounted) return;
-    Navigator.pop(context); // ローディングを閉じる
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(title),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(child: SelectableText(raw)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: raw));
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(const SnackBar(content: Text('コピーしました')));
-            },
-            child: const Text('コピー'),
-          ),
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('閉じる')),
-        ],
-      ),
-    );
-  }
-
-  String _fmtDt(DateTime dt) => DateFormat('M/d HH:mm').format(dt);
-
-  // 背景色（グラデーション）を選ぶ
-  void _showBackgroundPicker(BuildContext context, AppState appState) {
-    showAppSheet(context, (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('アプリの背景色', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
-              GridView.count(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisCount: 4,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 0.8,
-                children: kBackgroundThemes.map((t) {
-                  final selected = t.key == appState.backgroundTheme;
-                  return GestureDetector(
-                    onTap: () {
-                      appState.setBackgroundTheme(t.key);
-                      Navigator.pop(context);
-                    },
-                    child: Column(
-                      children: [
-                        Container(
-                          width: 56,
-                          height: 56,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: t.colors,
-                            ),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: selected ? Colors.pink : Colors.grey.shade300,
-                              width: selected ? 3 : 1,
-                            ),
-                          ),
-                          child: selected
-                              ? const Icon(Icons.check, color: Colors.pink)
-                              : null,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(t.label, style: const TextStyle(fontSize: 12)),
-                      ],
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 取り返しがつかない操作の確認
-  Future<bool?> _confirm(BuildContext context, String title, String body) {
-    return showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('キャンセル')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('実行する'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(settingsProvider);
+    final gemini = ref.watch(geminiSummaryProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -155,7 +36,7 @@ class SettingsScreen extends StatelessWidget {
       ),
       body: ListView(
         children: [
-          _SectionHeader('Google連携と同期', note: 'メールの取り込みとドライブ同期は、同じGoogleアカウントを使います。'),
+          const _SectionHeader('Google連携と同期', note: 'メールの取り込みとドライブ同期は、同じGoogleアカウントを使います。'),
           // 連携はここ1か所（Gmail取込とドライブ同期で共用）
           const GoogleAccountTile(),
           SwitchListTile(
@@ -164,10 +45,12 @@ class SettingsScreen extends StatelessWidget {
             subtitle: const Text(
                 'ログインするとドライブから自分のデータが出てきます',
                 style: TextStyle(fontSize: 12)),
-            value: appState.requireGoogleLogin,
+            value: s.requireGoogleLogin,
             onChanged: (v) async {
-              if (v && !await ensureGoogleConnected(context)) return;
-              await appState.setRequireGoogleLogin(v);
+              final actions = ref.read(settingsActionsProvider);
+              if (v && !await _ensureGoogle(context, actions)) return;
+              final error = await actions.setRequireGoogleLogin(v);
+              if (error != null && context.mounted) _toast(context, error);
             },
           ),
           // 💡 端末をまたいでデータを持ち回るための同期。
@@ -175,26 +58,28 @@ class SettingsScreen extends StatelessWidget {
           SwitchListTile(
             secondary: const Icon(Icons.cloud_sync, color: Colors.lightBlue),
             title: const Text('Googleドライブと同期'),
-            subtitle: Text(appState.driveSyncEnabled
-                ? '最終同期: ${appState.driveSyncedAt == null ? 'まだ' : DateFormat('M/d HH:mm').format(appState.driveSyncedAt!)}'
-                : 'iPhone・iPad・Macで同じデータを使う'),
-            value: appState.driveSyncEnabled,
+            subtitle: Text(s.driveSyncLabel),
+            value: s.driveSyncEnabled,
             onChanged: (v) async {
+              final actions = ref.read(settingsActionsProvider);
               // 💡 未連携のままONにしても同期できないので、ここで連携まで済ませる
-              if (v && !await ensureGoogleConnected(context)) return;
-              await appState.setDriveSyncEnabled(v);
-              if (v && context.mounted) await runDriveSync(context, appState);
+              if (v && !await _ensureGoogle(context, actions)) return;
+              final error = await actions.setDriveSyncEnabled(v);
+              if (!context.mounted) return;
+              // ⚠️ 保存できなかったら同期しない（次に開いたときは OFF に戻るため）
+              if (error != null) return _toast(context, error);
+              if (v) await runDriveSyncFrom(context);
             },
           ),
-          if (appState.driveSyncEnabled) ...[
+          if (s.driveSyncEnabled) ...[
             ListTile(
               dense: true,
               leading: const Icon(Icons.sync, color: Colors.lightBlue),
               title: const Text('今すぐ同期'),
               subtitle: const Text('新しい方に合わせる（両方変わっていたら選べます）'),
               onTap: () async {
-                if (!await ensureGoogleConnected(context)) return;
-                if (context.mounted) await runDriveSync(context, appState);
+                if (!await _ensureGoogle(context, ref.read(settingsActionsProvider))) return;
+                if (context.mounted) await runDriveSyncFrom(context);
               },
             ),
             ListTile(
@@ -202,8 +87,7 @@ class SettingsScreen extends StatelessWidget {
               leading: const Icon(Icons.help_outline, color: Colors.lightBlue),
               title: const Text('同期の状態を確認'),
               subtitle: const Text('データが出てこないときはここを見てください'),
-              onTap: () => _showDebug(context, '同期の状態',
-                  () => DriveSync.instance.diagnose(appState)),
+              onTap: () => _showDebug(context, '同期の状態', ref.read(settingsActionsProvider).diagnoseDrive),
             ),
             ListTile(
               dense: true,
@@ -211,18 +95,14 @@ class SettingsScreen extends StatelessWidget {
               title: const Text('ドライブの内容で置き換える'),
               subtitle: const Text('この端末のデータは消えます'),
               onTap: () async {
-                if (!await ensureGoogleConnected(context)) return;
+                final actions = ref.read(settingsActionsProvider);
+                if (!await _ensureGoogle(context, actions)) return;
                 if (!context.mounted) return;
                 final ok = await _confirm(context, 'ドライブの内容で置き換える',
                     'この端末のデータはすべて消えて、ドライブの内容になります。');
                 if (ok != true) return;
-                final r = await DriveSync.instance.pullNow(appState);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content: Text(r.state == DriveSyncState.error
-                          ? r.message
-                          : 'ドライブの内容にしました')));
-                }
+                final r = await actions.replaceWithDrive();
+                if (context.mounted) _toast(context, r.message);
               },
             ),
             ListTile(
@@ -231,18 +111,14 @@ class SettingsScreen extends StatelessWidget {
               title: const Text('この端末の内容で上書きする'),
               subtitle: const Text('ドライブのデータは消えます'),
               onTap: () async {
-                if (!await ensureGoogleConnected(context)) return;
+                final actions = ref.read(settingsActionsProvider);
+                if (!await _ensureGoogle(context, actions)) return;
                 if (!context.mounted) return;
                 final ok = await _confirm(context, 'この端末の内容で上書きする',
                     'ドライブにある内容はすべて消えて、この端末の内容になります。');
                 if (ok != true) return;
-                final r = await DriveSync.instance.pushNow(appState);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content: Text(r.state == DriveSyncState.error
-                          ? r.message
-                          : 'ドライブへ保存しました')));
-                }
+                final r = await actions.overwriteDrive();
+                if (context.mounted) _toast(context, r.message);
               },
             ),
           ],
@@ -250,22 +126,7 @@ class SettingsScreen extends StatelessWidget {
             leading: const Icon(Icons.sync, color: Colors.red),
             title: const Text('カード利用メールを今すぐ取得'),
             subtitle: const Text('先月＋今月の差分をすばやく取り込み'),
-            onTap: () async {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('取得中...')),
-              );
-              var result = await syncGmail(appState);
-              // 許可が無ければこの場で求めてから再試行（ポップアップは操作中のみ開ける）
-              if (result.needsPermission &&
-                  await GmailService.instance.requestGmailAccess()) {
-                result = await syncGmail(appState);
-              }
-              if (context.mounted) {
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(SnackBar(content: Text(result.message)));
-              }
-            },
+            onTap: () => _fetchMails(context, ref, '取得中...'),
           ),
           ListTile(
             leading: const Icon(Icons.mail, color: Colors.red),
@@ -278,7 +139,7 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const Divider(),
-          _SectionHeader('支払い・収入の設定'),
+          const _SectionHeader('支払い・収入の設定'),
           ListTile(
             leading: const Icon(Icons.work, color: Colors.blue),
             title: const Text('勤務先の管理'),
@@ -319,34 +180,36 @@ class SettingsScreen extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.document_scanner_outlined, color: Colors.indigo),
             title: const Text('シフト画像の読み取り（Gemini）'),
-            subtitle: Text(GeminiClient.instance.hasKey
-                ? 'APIキー設定済み・モデル: ${GeminiClient.instance.model}'
-                : 'APIキーとモデルの設定'),
+            subtitle: Text(gemini.value ?? 'APIキーとモデルの設定'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => showGeminiSettingsSheet(context),
+            onTap: () async {
+              await showGeminiSettingsSheet(context);
+              // 💡 閉じたらキー・モデルの説明を読み直す
+              if (context.mounted) ref.invalidate(geminiSummaryProvider);
+            },
           ),
           const Divider(),
-          _SectionHeader('表示・通知'),
+          const _SectionHeader('表示・通知'),
           ListTile(
             leading: const Icon(Icons.palette, color: Colors.deepPurple),
             title: const Text('アプリの背景色'),
-            subtitle: Text('現在: ${backgroundThemeByKey(appState.backgroundTheme).label}'),
+            subtitle: Text('現在: ${backgroundThemeByKey(s.backgroundTheme).label}'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _showBackgroundPicker(context, appState),
+            onTap: () => _showBackgroundPicker(context, ref, s.backgroundTheme),
           ),
           SwitchListTile(
             secondary: const Icon(Icons.calendar_month, color: Colors.pink),
             title: const Text('翌々月の予想残高を表示'),
             subtitle: const Text('残高画面に翌々月末の予想も表示する'),
-            value: appState.showMonthAfterNext,
-            onChanged: (v) => appState.setShowMonthAfterNext(v),
+            value: s.showMonthAfterNext,
+            onChanged: (v) => ref.read(settingsActionsProvider).setShowMonthAfterNext(v),
           ),
           SwitchListTile(
             secondary: const Icon(Icons.wallet, color: Colors.brown),
             title: const Text('財布の現金を使う'),
             subtitle: const Text('残高画面に「財布の現金」を表示する（口座の予想残高には入れません）'),
-            value: appState.showWalletCash,
-            onChanged: (v) => appState.setShowWalletCash(v),
+            value: s.showWalletCash,
+            onChanged: (v) => ref.read(settingsActionsProvider).setShowWalletCash(v),
           ),
           // 💡 Googleカレンダーへ書き出す。iPhone/Macの純正カレンダーには、
           //   端末側でGoogleアカウントを追加すれば自動的に届く。
@@ -355,48 +218,44 @@ class SettingsScreen extends StatelessWidget {
             title: const Text('Googleカレンダーに自動連携'),
             subtitle: const Text(
                 'シフト・予定・給料日・引き落とし日を「ポケットメイド」カレンダーへ書き出し'),
-            value: appState.calendarAutoSync,
+            value: s.calendarAutoSync,
             onChanged: (v) async {
-              if (v && !await ensureGoogleConnected(context)) return;
+              final actions = ref.read(settingsActionsProvider);
+              if (v && !await _ensureGoogle(context, actions)) return;
               if (!context.mounted) return;
               if (v) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('カレンダーへ同期中...')),
                 );
               }
-              final ok = await appState.setCalendarAutoSync(v);
-              if (context.mounted && v) {
-                final sync = appState.calendarSync;
-                final why = sync is GoogleCalendarSync ? sync.lastError : null;
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(SnackBar(
-                    content: Text(ok
-                        ? 'Googleカレンダーに連携しました'
-                        : (why ?? 'カレンダーに連携できませんでした')),
-                    duration: Duration(seconds: ok ? 4 : 8),
-                  ));
-              }
+              final r = await actions.setCalendarAutoSync(v);
+              if (r == null || !context.mounted) return;
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(
+                  content: Text(r.message),
+                  duration: Duration(seconds: r.ok ? 4 : 8),
+                ));
             },
           ),
           // 💡 通知はカレンダーの通知として届く（アプリを閉じていても届く）
-          if (appState.calendarAutoSync) ...[
+          if (s.calendarAutoSync) ...[
             ListTile(
               leading: const Icon(Icons.notifications_active_outlined,
                   color: Colors.indigo),
               title: const Text('シフトの通知'),
-              subtitle: Text(_shiftReminderLabel(appState.shiftReminder)),
-              onTap: () => _pickShiftReminder(context, appState),
+              subtitle: Text(shiftReminderLabel(s.shiftReminder)),
+              onTap: () => _pickShiftReminder(context, ref, s.shiftReminder),
             ),
             SwitchListTile(
               secondary: const Icon(Icons.warning_amber, color: Colors.orange),
               title: const Text('残高不足の通知'),
               subtitle: const Text('引き落としで足りなくなる見込みの日の3日前と前日の9時に通知'),
-              value: appState.shortfallAlerts,
-              onChanged: (v) => appState.setShortfallAlerts(v),
+              value: s.shortfallAlerts,
+              onChanged: (v) => ref.read(settingsActionsProvider).setShortfallAlerts(v),
             ),
           ],
-          if (appState.calendarAutoSync)
+          if (s.calendarAutoSync)
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: Text(
@@ -413,15 +272,8 @@ class SettingsScreen extends StatelessWidget {
               subtitle: const Text('支払い・Todoのリマインダーを受け取る'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () async {
-                final granted = await NotificationService.instance.requestPermission();
-                if (granted) {
-                  await NotificationService.instance.rescheduleAll(appState);
-                }
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(granted ? '通知を許可しました 🔔' : '通知が許可されませんでした')),
-                  );
-                }
+                final message = await ref.read(settingsActionsProvider).requestNotificationPermission();
+                if (context.mounted) _show(context, message);
               },
             ),
             ListTile(
@@ -430,29 +282,16 @@ class SettingsScreen extends StatelessWidget {
               subtitle: const Text('今月末がマイナスなら通知でお知らせ'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () async {
-                final balance = appState.thisMonthBalance;
-                if (balance < 0) {
-                  await NotificationService.instance.notifyShortage(balance);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('残高不足の通知を送りました ⚠')),
-                    );
-                  }
-                } else {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('今月末の予想残高は ¥${yenNum(balance)} です 👍')),
-                    );
-                  }
-                }
+                final message = await ref.read(settingsActionsProvider).checkShortage();
+                if (context.mounted) _show(context, message);
               },
             ),
           ],
           const Divider(),
-          _SectionHeader('セキュリティ'),
+          const _SectionHeader('セキュリティ'),
           const PasscodeSettings(),
           const Divider(),
-          _SectionHeader('データ管理'),
+          const _SectionHeader('データ管理'),
           ListTile(
             leading: const Icon(Icons.backup, color: Colors.blueGrey),
             title: const Text('データのバックアップ'),
@@ -464,11 +303,9 @@ class SettingsScreen extends StatelessWidget {
           SwitchListTile(
             secondary: const Icon(Icons.cloud_done, color: Colors.teal),
             title: const Text('自動バックアップ'),
-            subtitle: Text(appState.lastAutoBackupAt != null
-                ? '最終: ${_fmtDt(appState.lastAutoBackupAt!)}'
-                : '1日1回、アプリ内に自動保存'),
-            value: appState.autoBackupEnabled,
-            onChanged: (v) => appState.setAutoBackupEnabled(v),
+            subtitle: Text(s.autoBackupLabel),
+            value: s.autoBackupEnabled,
+            onChanged: (v) => ref.read(settingsActionsProvider).setAutoBackupEnabled(v),
           ),
           if (!kIsWeb)
           ListTile(
@@ -492,64 +329,36 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('メールの解析キャッシュを消す'),
                 subtitle: const Text('取り込み内容がおかしいときに。次回の更新が遅くなります'),
                 onTap: () async {
-                  await GmailService.instance.clearCache();
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('キャッシュを消しました')),
-                    );
-                  }
+                  await ref.read(settingsActionsProvider).clearMailCache();
+                  if (context.mounted) _show(context, 'キャッシュを消しました');
                 },
               ),
               ListTile(
                 leading: const Icon(Icons.history, color: Colors.indigo),
                 title: const Text('過去2年分をすべて取り込み直す'),
                 subtitle: const Text('時間がかかります（漏れた過去分もまとめて取得）'),
-                onTap: () async {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('全期間を取得中... 少し時間がかかります')),
-                  );
-                  var result = await syncGmail(appState, full: true);
-                  // 許可が無ければこの場で求めてから再試行（ポップアップは操作中のみ開ける）
-                  if (result.needsPermission &&
-                      await GmailService.instance.requestGmailAccess()) {
-                    result = await syncGmail(appState, full: true);
-                  }
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(SnackBar(content: Text(result.message)));
-                  }
-                },
+                onTap: () => _fetchMails(context, ref, '全期間を取得中... 少し時間がかかります', full: true),
               ),
               ListTile(
                 leading: const Icon(Icons.bug_report, color: Colors.indigo),
                 title: const Text('🔧 楽天メールの中身を確認'),
                 subtitle: const Text('最新の楽天メール本文を表示'),
                 onTap: () => _showDebug(context, '楽天メール 生テキスト',
-                    () => GmailService.instance.debugRawBody('from:rakuten-card.co.jp カード利用のお知らせ')),
+                    () => ref.read(settingsActionsProvider).mailRawBody('from:rakuten-card.co.jp カード利用のお知らせ')),
               ),
               ListTile(
                 leading: const Icon(Icons.bug_report, color: Colors.indigo),
                 title: const Text('🔧 Amazonの取得状況を確認'),
                 subtitle: const Text('発送・注文メール件数と抽出結果を表示'),
-                onTap: () => _showDebug(context, 'Amazon 取得状況',
-                    () => GmailService.instance.debugAmazonSummary()),
+                onTap: () => _showDebug(context, 'Amazon 取得状況', ref.read(settingsActionsProvider).amazonMailSummary),
               ),
               ListTile(
                 leading: const Icon(Icons.bug_report, color: Colors.indigo),
                 title: const Text('🔧 アプリ内のAmazon登録状況'),
                 subtitle: const Text('取り込み後にアプリへ残っているAmazon明細'),
                 onTap: () {
-                  final amzn = appState.payments.where((p) => p.cardName == 'Amazonマスター').toList()
-                    ..sort((a, b) => b.paymentDate.compareTo(a.paymentDate));
-                  final sb = StringBuffer()
-                    ..writeln('全支払い: ${appState.payments.length}件')
-                    ..writeln('Amazonマスター: ${amzn.length}件')
-                    ..writeln('────────────');
-                  for (final p in amzn.take(60)) {
-                    sb.writeln('${p.paymentDate.toString().substring(0, 10)}  ¥${yenNum(p.amount)}  ${p.note}');
-                  }
-                  _showDebug(context, 'アプリ内Amazon', () async => sb.toString());
+                  final report = ref.read(settingsActionsProvider).amazonInAppReport();
+                  _showDebug(context, 'アプリ内Amazon', () async => report);
                 },
               ),
               ListTile(
@@ -557,7 +366,7 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('🔧 Amazon発送メールの中身を確認'),
                 subtitle: const Text('最新の発送メール本文を表示'),
                 onTap: () => _showDebug(context, 'Amazon発送 生テキスト',
-                    () => GmailService.instance.debugRawBody('from:shipment-tracking@amazon.co.jp')),
+                    () => ref.read(settingsActionsProvider).mailRawBody('from:shipment-tracking@amazon.co.jp')),
               ),
             ],
           ),
@@ -577,22 +386,150 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
-String _shiftReminderLabel(ShiftReminder m) {
-  switch (m) {
-    case ShiftReminder.calendarDefault:
-      return 'カレンダーの既定のまま';
-    case ShiftReminder.none:
-      return '通知しない';
-    case ShiftReminder.hourBefore:
-      return '開始の1時間前';
-    case ShiftReminder.eveningBefore:
-      return '前日の21時';
-    case ShiftReminder.both:
-      return '前日の21時と、開始の1時間前';
+void _show(BuildContext context, String message) =>
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+
+// 前の一言を消してから出す（実行中の「取得中...」などを残さない）
+void _toast(BuildContext context, String message) => ScaffoldMessenger.of(context)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(message)));
+
+// 連携済みなら true。未連携ならその場で連携を求める（ボタン操作から呼ぶこと）。
+// 💡 ページを移動して連携する途中は知らせない（このあとページが切り替わる）
+Future<bool> _ensureGoogle(BuildContext context, SettingsActions actions) async {
+  final r = await actions.ensureGoogle();
+  if (r == GoogleConnectResult.failed && context.mounted) {
+    _toast(context, 'Googleとの連携が必要です。ポップアップがブロックされていないか確認してください。');
   }
+  return r == GoogleConnectResult.connected;
 }
 
-Future<void> _pickShiftReminder(BuildContext context, AppState appState) async {
+// カード利用のメールを取り込む（許可が無ければ、この操作の中で求めてからもう一度。ViewModel の窓口が行う）
+Future<void> _fetchMails(BuildContext context, WidgetRef ref, String progress, {bool full = false}) async {
+  final actions = ref.read(settingsActionsProvider);
+  _show(context, progress);
+  final message = await actions.fetchMails(full: full);
+  if (context.mounted) _toast(context, message);
+}
+
+// 🔧 デバッグ情報をダイアログ表示（パーサー調整用）
+Future<void> _showDebug(BuildContext context, String title, Future<String> Function() load) async {
+  showDialog(
+    context: context,
+    builder: (_) => const AlertDialog(content: Center(child: Padding(
+      padding: EdgeInsets.all(24), child: CircularProgressIndicator()))),
+  );
+  final raw = await load();
+  if (!context.mounted) return;
+  Navigator.pop(context); // ローディングを閉じる
+  showDialog(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(child: SelectableText(raw)),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: raw));
+            ScaffoldMessenger.of(context)
+                .showSnackBar(const SnackBar(content: Text('コピーしました')));
+          },
+          child: const Text('コピー'),
+        ),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('閉じる')),
+      ],
+    ),
+  );
+}
+
+// 背景色（グラデーション）を選ぶ
+void _showBackgroundPicker(BuildContext context, WidgetRef ref, String current) {
+  final actions = ref.read(settingsActionsProvider);
+  showAppSheet(context, (_) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('アプリの背景色', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 4,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 0.8,
+              children: kBackgroundThemes.map((t) {
+                final selected = t.key == current;
+                return GestureDetector(
+                  onTap: () {
+                    actions.setBackgroundTheme(t.key);
+                    Navigator.pop(context);
+                  },
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: t.colors,
+                          ),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: selected ? Colors.pink : Colors.grey.shade300,
+                            width: selected ? 3 : 1,
+                          ),
+                        ),
+                        child: selected
+                            ? const Icon(Icons.check, color: Colors.pink)
+                            : null,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(t.label, style: const TextStyle(fontSize: 12)),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+// 取り返しがつかない操作の確認
+Future<bool?> _confirm(BuildContext context, String title, String body) {
+  return showDialog<bool>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: Text(title),
+      content: Text(body),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('キャンセル')),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red, foregroundColor: Colors.white),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('実行する'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> _pickShiftReminder(BuildContext context, WidgetRef ref, ShiftReminder current) async {
+  final actions = ref.read(settingsActionsProvider);
   final picked = await showAppSheet<ShiftReminder>(
     context,
     (ctx) => Column(
@@ -613,8 +550,8 @@ Future<void> _pickShiftReminder(BuildContext context, AppState appState) async {
         ),
         for (final m in ShiftReminder.values)
           ListTile(
-            title: Text(_shiftReminderLabel(m)),
-            trailing: m == appState.shiftReminder
+            title: Text(shiftReminderLabel(m)),
+            trailing: m == current
                 ? const Icon(Icons.check, color: Colors.indigo)
                 : null,
             onTap: () => Navigator.pop(ctx, m),
@@ -622,8 +559,8 @@ Future<void> _pickShiftReminder(BuildContext context, AppState appState) async {
       ],
     ),
   );
-  if (picked == null || picked == appState.shiftReminder) return;
-  await appState.setShiftReminder(picked);
+  if (picked == null || picked == current) return;
+  await actions.setShiftReminder(picked);
 }
 
 // 💡 設定の区切りの見出し（用途別に分けて、普段の設定を探しやすくする）

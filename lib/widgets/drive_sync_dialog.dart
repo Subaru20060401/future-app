@@ -1,8 +1,11 @@
 // 💡 Googleドライブ同期の実行と、競合したときの選択ダイアログ。
 //   家計データなので、どちらも変わっているときは必ずユーザーに選ばせる。
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../app/drive_link.dart';
+import '../app/providers.dart';
 import '../app_state.dart';
 import '../drive_sync.dart';
 
@@ -14,12 +17,19 @@ String _fmt(DateTime? d) =>
 //
 // 💡 pullOnly: 同期をONにしていない状態（ログインしただけ）で使う。
 //   勝手にアップロードはせず、ドライブに置いてあるものを降ろす方向だけ行う。
+// 💡 sync: テストでドライブの窓口を差し替えるとき（ふだんは DriveSync.instance）
+//
+// ⚠️ できたのは「最新（upToDate）」になったときだけ。以前は「失敗（error）以外」をできたとしていたので、
+//   保存の途中で連携が切れた（notSignedIn）・連携の復帰中（restoringAuth）でも「ドライブへ保存しました」と出て
+//   true を返していた（何も上がっていないのに済んだように見えた）
 Future<bool> runDriveSync(
   BuildContext context,
   AppState appState, {
   bool silent = false,
   bool pullOnly = false,
+  DriveSync? sync,
 }) async {
+  final drive = sync ?? DriveSync.instance;
   // 💡 silent は「順調なときに黙る」ためのもの。
   //   失敗まで黙ると「ログインしても何も起きない」になるので、エラーは必ず出す。
   void toast(String text, {Color? color, bool always = false}) {
@@ -29,7 +39,7 @@ Future<bool> runDriveSync(
       ..showSnackBar(SnackBar(content: Text(text), backgroundColor: color));
   }
 
-  final r = await DriveSync.instance.check(appState);
+  final r = await drive.check(appState);
   if (!context.mounted) return false;
 
   switch (r.state) {
@@ -50,18 +60,19 @@ Future<bool> runDriveSync(
     case DriveSyncState.localNewer:
       // 同期OFFのまま勝手に上げない（ユーザーが許可していない）
       if (pullOnly) return false;
-      final up = await DriveSync.instance.pushNow(appState);
+      final up = await drive.pushNow(appState);
+      final pushed = up.state == DriveSyncState.upToDate;
       toast(
-        up.state == DriveSyncState.error ? up.message : 'ドライブへ保存しました',
-        color: up.state == DriveSyncState.error ? Colors.orange[800] : null,
-        always: up.state == DriveSyncState.error,
+        pushed ? 'ドライブへ保存しました' : up.message,
+        color: pushed ? null : Colors.orange[800],
+        always: !pushed,
       );
-      return up.state != DriveSyncState.error;
+      return pushed;
 
     case DriveSyncState.remoteNewer:
       // こちらに未同期の変更が無いので、そのまま取り込んで安全
       // ⚠️ ただし判定のあとにこの端末で変更していたら取り込まない（basedOn で確かめる）
-      final down = await DriveSync.instance.pullNow(
+      final down = await drive.pullNow(
         appState,
         snapshot: r.remote,
         basedOn: r,
@@ -86,21 +97,35 @@ Future<bool> runDriveSync(
       if (keep == null || !context.mounted) return false;
       if (keep == _Keep.local) {
         if (pullOnly) return false; // 同期OFFなら「この端末のまま」＝何もしない
-        final up = await DriveSync.instance.pushNow(appState);
+        final up = await drive.pushNow(appState);
+        final pushed = up.state == DriveSyncState.upToDate;
         toast(
-          up.state == DriveSyncState.error ? up.message : 'この端末の内容で上書きしました',
+          pushed ? 'この端末の内容で上書きしました' : up.message,
+          color: pushed ? null : Colors.orange[800],
+          always: !pushed,
         );
-        return up.state != DriveSyncState.error;
+        return pushed;
       }
-      final down = await DriveSync.instance.pullNow(
+      final down = await drive.pullNow(
         appState,
         snapshot: r.remote,
       );
+      final pulled = down.state == DriveSyncState.upToDate;
       toast(
-        down.state == DriveSyncState.error ? down.message : 'ドライブの内容で置き換えました',
+        pulled ? 'ドライブの内容で置き換えました' : down.message,
+        color: pulled ? null : Colors.orange[800],
+        always: !pulled,
       );
-      return down.state != DriveSyncState.error;
+      return pulled;
   }
+}
+
+/// 💡 AppState を持たない画面（ViewModel へ移した画面）から同期を 1 回まわす。
+///   ⚠️ 移行中の橋渡し（中身は runDriveSync のまま）。Phase 6 で同期の仕組み（SyncCoordinator）へ差し替える
+Future<bool> runDriveSyncFrom(BuildContext context, {bool silent = false, bool pullOnly = false}) {
+  final c = ProviderScope.containerOf(context, listen: false);
+  return runDriveSync(context, c.read(appStateProvider),
+      silent: silent, pullOnly: pullOnly, sync: c.read(driveSyncProvider));
 }
 
 enum _Keep { local, remote }

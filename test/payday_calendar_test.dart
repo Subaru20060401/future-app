@@ -7,6 +7,8 @@ import 'package:my_counter_app/app_state.dart';
 
 // カレンダーに何を書いたかを記録するだけの偽物
 class FakeCalendar implements CalendarSyncHook {
+  @override
+  String? get lastError => null;
   final upserts = <({String existingCalId, String title, DateTime date, bool remind})>[];
   final deleted = <String>[];
   int _n = 0;

@@ -30,6 +30,9 @@ abstract interface class ShiftImageReader {
   /// Gemini の API キーが入っているか（端末に保存したキーを読んでから答える）
   Future<bool> hasGeminiKey();
 
+  /// Gemini で使うモデルの名前（設定の画面に出す）
+  Future<String> geminiModel();
+
   /// この端末の中で読む（カレンダー形式の画面）
   Future<CalendarOcrResult> readOnDevice(Uint8List bytes, {required int year, required int month});
 
@@ -64,6 +67,12 @@ class DefaultShiftImageReader implements ShiftImageReader {
   Future<bool> hasGeminiKey() async {
     await GeminiClient.instance.load();
     return GeminiClient.instance.hasKey;
+  }
+
+  @override
+  Future<String> geminiModel() async {
+    await GeminiClient.instance.load();
+    return GeminiClient.instance.model;
   }
 
   @override

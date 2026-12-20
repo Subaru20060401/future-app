@@ -19,6 +19,8 @@ import '../support/test_app.dart';
 final now = DateTime(2026, 10, 15, 12);
 
 class _Hook implements CalendarSyncHook {
+  @override
+  String? get lastError => null;
   final calls = <String>[];
   int _n = 0;
 

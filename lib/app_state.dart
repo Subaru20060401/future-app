@@ -126,16 +126,24 @@ class AppState extends ChangeNotifier {
     await _saveDriveSyncState();
   }
 
+  // ⚠️ 端末に保存できなければ例外（呼び出し側が知らせる）。値は変えたまま画面にも知らせる
+  //   （以前は例外で知らせが飛ばされ、この起動の間は ON なのに画面は OFF のまま、と食い違っていた）
   Future<void> setRequireGoogleLogin(bool on) async {
     requireGoogleLogin = on;
-    await _saveDriveSyncState();
-    notifyListeners();
+    try {
+      await _saveDriveSyncState();
+    } finally {
+      notifyListeners();
+    }
   }
 
   Future<void> setDriveSyncEnabled(bool on) async {
     driveSyncEnabled = on;
-    await _saveDriveSyncState();
-    notifyListeners();
+    try {
+      await _saveDriveSyncState();
+    } finally {
+      notifyListeners();
+    }
   }
 
   // 💡 ドライブ同期の記録（端末ごと。家計データではない）。false も失敗（例外）にする。
