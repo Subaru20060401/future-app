@@ -2,14 +2,16 @@
 //   ・同期の記録（ON/OFF・起動時にログインを求めるか・最後にそろえた時刻）は端末ごと（家計データではない）
 //   ・「同期の状態を確認」「ドライブの内容で置き換える」「この端末の内容で上書きする」は明示の操作。結果は言葉で返す
 //   ・ViewModel はこの抽象だけを見る（テストでは偽物に差し替える）
-//   ⚠️ 移行中の橋渡し: 中身は AppState と DriveSync（lib/drive_sync.dart）を通す。判定・保存の仕方は変えていない。
-//     Phase 5-7 で同期の記録を AppState の外へ、Phase 6 で DriveSyncRepository・SyncCoordinator へ差し替える（画面と ViewModel は変えない）
+//   ・同期の記録の持ち主は DriveSyncRecord（5-7a で AppState から移した）
+//   ⚠️ 移行中の橋渡し: 明示の操作は DriveSync（lib/drive_sync.dart）に AppState を渡す。判定・保存の仕方は変えていない。
+//     Phase 6 で DriveSyncRepository・SyncCoordinator へ差し替える（画面と ViewModel は変えない）
 //   ⚠️ 競合を選ばせる同期（runDriveSync）は、選ぶダイアログを出すので lib/widgets/drive_sync_dialog.dart のまま
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_state.dart';
 import '../drive_sync.dart';
+import 'drive_sync_record.dart';
 import 'providers.dart';
 
 @immutable
@@ -25,11 +27,8 @@ class DriveSyncSettings {
   /// 最後にドライブとそろえた時刻（まだなら null）
   final DateTime? syncedAt;
 
-  factory DriveSyncSettings.of(AppState app) => DriveSyncSettings(
-        enabled: app.driveSyncEnabled,
-        requireGoogleLogin: app.requireGoogleLogin,
-        syncedAt: app.driveSyncedAt,
-      );
+  factory DriveSyncSettings.of(DriveSyncRecord r) =>
+      DriveSyncSettings(enabled: r.enabled, requireGoogleLogin: r.requireGoogleLogin, syncedAt: r.syncedAt);
 
   @override
   bool operator ==(Object other) =>
@@ -42,24 +41,27 @@ class DriveSyncSettings {
   int get hashCode => Object.hash(enabled, requireGoogleLogin, syncedAt);
 }
 
+/// ドライブ同期の記録の持ち主（lib/app/drive_sync_record.dart。⚠️ 移行中は AppState が作ったもの。5-7b でまとめる側へ）
+final driveSyncRecordProvider = Provider<DriveSyncRecord>((ref) => ref.watch(appStateProvider).driveSyncRecord);
+
 final driveSyncSettingsProvider =
     NotifierProvider<DriveSyncSettingsNotifier, DriveSyncSettings>(DriveSyncSettingsNotifier.new);
 
 class DriveSyncSettingsNotifier extends Notifier<DriveSyncSettings> {
   @override
   DriveSyncSettings build() {
-    final app = ref.watch(appStateProvider);
-    void onChange() => state = DriveSyncSettings.of(app);
-    app.addListener(onChange);
-    ref.onDispose(() => app.removeListener(onChange));
-    return DriveSyncSettings.of(app);
+    final record = ref.watch(driveSyncRecordProvider);
+    void onChange() => state = DriveSyncSettings.of(record);
+    record.addListener(onChange);
+    ref.onDispose(() => record.removeListener(onChange));
+    return DriveSyncSettings.of(record);
   }
 
   /// ⚠️ 端末に保存できなければ例外（false も失敗）。画面の値は変えたまま（次に開いたときは前の値に戻る）
-  Future<void> setEnabled(bool on) => ref.read(appStateProvider).setDriveSyncEnabled(on);
+  Future<void> setEnabled(bool on) => ref.read(driveSyncRecordProvider).setEnabled(on);
 
   /// ⚠️ 端末に保存できなければ例外（false も失敗）
-  Future<void> setRequireGoogleLogin(bool on) => ref.read(appStateProvider).setRequireGoogleLogin(on);
+  Future<void> setRequireGoogleLogin(bool on) => ref.read(driveSyncRecordProvider).setRequireGoogleLogin(on);
 }
 
 /// 明示の操作の結果（できたか・画面に出す言葉）

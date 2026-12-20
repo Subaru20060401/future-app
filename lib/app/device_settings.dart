@@ -1,12 +1,13 @@
 // 💡 端末ごとの設定（家計データではない。書き出し・ドライブ同期に入れない）の窓口（Phase 5-6a・5-6c で設定の画面の項目を足した）。
 //   ・画面（ViewModel）はこの Provider だけを見る。値が変わったときだけ知らせる（== で比べる）
 //   ・使う側は要る項目だけを select で見る（別の設定が変わっただけで描き直さない）
-//   ⚠️ 移行中の橋渡し: 中身は AppState の項目を写し、変更も AppState を通す（保存の仕方＝端末の保存・false も失敗、は今のまま）。
-//     Phase 5-7 で端末の設定を AppState の外へ出すときに、実装だけを差し替える（画面と ViewModel は変えない）
-import 'package:flutter/foundation.dart' show immutable;
+//   ・値と保存の持ち主は DeviceSettingsStore（5-7a で AppState から移した）。変えたあとにカレンダーを書き直す設定だけ、
+//     移行中は AppState を通す（5-7b で家計の部品をまとめる側へ）
+import 'package:flutter/foundation.dart' show ChangeNotifier, immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_state.dart';
+import '../domain/household/household_codec.dart' show StoredValues;
 import 'providers.dart';
 
 @immutable
@@ -42,14 +43,26 @@ class DeviceSettings {
   /// 最後に自動バックアップした時刻（まだなら null）
   final DateTime? lastAutoBackupAt;
 
-  factory DeviceSettings.of(AppState app) => DeviceSettings(
-        showWalletCash: app.showWalletCash,
-        showMonthAfterNext: app.showMonthAfterNext,
-        backgroundTheme: app.backgroundTheme,
-        shiftReminder: app.shiftReminder,
-        shortfallAlerts: app.shortfallAlerts,
-        autoBackupEnabled: app.autoBackupEnabled,
-        lastAutoBackupAt: app.lastAutoBackupAt,
+  /// まだ何も保存していない端末の値（以前の AppState の初期値と同じ）
+  static const initial = DeviceSettings(showWalletCash: true, showMonthAfterNext: true);
+
+  DeviceSettings copyWith({
+    bool? showWalletCash,
+    bool? showMonthAfterNext,
+    String? backgroundTheme,
+    ShiftReminder? shiftReminder,
+    bool? shortfallAlerts,
+    bool? autoBackupEnabled,
+    DateTime? lastAutoBackupAt,
+  }) =>
+      DeviceSettings(
+        showWalletCash: showWalletCash ?? this.showWalletCash,
+        showMonthAfterNext: showMonthAfterNext ?? this.showMonthAfterNext,
+        backgroundTheme: backgroundTheme ?? this.backgroundTheme,
+        shiftReminder: shiftReminder ?? this.shiftReminder,
+        shortfallAlerts: shortfallAlerts ?? this.shortfallAlerts,
+        autoBackupEnabled: autoBackupEnabled ?? this.autoBackupEnabled,
+        lastAutoBackupAt: lastAutoBackupAt ?? this.lastAutoBackupAt,
       );
 
   @override
@@ -68,32 +81,114 @@ class DeviceSettings {
       autoBackupEnabled, lastAutoBackupAt);
 }
 
+/// 💡 端末ごとの設定の持ち主（Phase 5-7a で AppState から移した。読み方・保存のキー・失敗の扱いは以前と同じ）。
+///   ・読むのは起動時の読込の中（端末の保存データ。家計データと同じ読み口）
+///   ・⚠️ 保存に失敗しても（false も）値は変えたまま進め、知らせる。続きの処理（画面の更新・カレンダーの書き直し）を
+///     止めない。保存できていなければ次の起動で前の値に戻る（以前と同じ）
+///   ・変えたあとの外への処理（カレンダーの書き直し・自動バックアップ）は呼び出し側が行う（この部品は値と保存だけ）
+class DeviceSettingsStore extends ChangeNotifier {
+  /// [_put]: 端末の保存（HouseholdStore.putDeviceValue。false も失敗）
+  DeviceSettingsStore(this._put);
+
+  final Future<void> Function(String key, Object value) _put;
+
+  DeviceSettings _value = DeviceSettings.initial;
+  DeviceSettings get value => _value;
+
+  // 保存のキー（以前と同じ。家計データではないので書き出し・ドライブ同期に入らない）
+  static const kShiftReminder = 'saved_shift_reminder';
+  static const kShortfallAlerts = 'saved_shortfall_alerts';
+  static const kAutoBackupEnabled = 'saved_auto_backup_enabled';
+  static const kShowMonthAfterNext = 'saved_show_month_after_next';
+  static const kShowWalletCash = 'saved_show_wallet_cash';
+  static const kBackgroundTheme = 'saved_background_theme';
+  static const kLastAutoBackupAt = 'saved_last_backup_at';
+
+  /// 起動時の読込（以前の AppState._loadDataInner と同じ読み方・既定値）
+  void load(StoredValues pv) {
+    final reminderIdx = pv.getInt(kShiftReminder);
+    final lba = pv.getString(kLastAutoBackupAt);
+    _value = DeviceSettings(
+      shiftReminder: reminderIdx != null && reminderIdx >= 0 && reminderIdx < ShiftReminder.values.length
+          ? ShiftReminder.values[reminderIdx]
+          : ShiftReminder.calendarDefault,
+      shortfallAlerts: pv.getBool(kShortfallAlerts) ?? true,
+      autoBackupEnabled: pv.getBool(kAutoBackupEnabled) ?? true,
+      showMonthAfterNext: pv.getBool(kShowMonthAfterNext) ?? true,
+      showWalletCash: pv.getBool(kShowWalletCash) ?? true,
+      backgroundTheme: pv.getString(kBackgroundTheme) ?? 'pink',
+      lastAutoBackupAt: lba != null && lba.isNotEmpty ? DateTime.tryParse(lba) : null,
+    );
+    notifyListeners();
+  }
+
+  /// テストの準備（保存しない）。⚠️ 移行中は AppState のテスト用の setter から呼ぶので印（@visibleForTesting）を付けていない。
+  ///   画面・ViewModel からは呼ばない（5-8 で AppState を外したら印を付ける）
+  void debugReplace(DeviceSettings v) {
+    _value = v;
+    notifyListeners();
+  }
+
+  Future<void> setShowWalletCash(bool on) => _set(_value.copyWith(showWalletCash: on), kShowWalletCash, on);
+
+  Future<void> setShowMonthAfterNext(bool on) =>
+      _set(_value.copyWith(showMonthAfterNext: on), kShowMonthAfterNext, on);
+
+  Future<void> setBackgroundTheme(String key) => _set(_value.copyWith(backgroundTheme: key), kBackgroundTheme, key);
+
+  Future<void> setShiftReminder(ShiftReminder mode) =>
+      _set(_value.copyWith(shiftReminder: mode), kShiftReminder, mode.index);
+
+  Future<void> setShortfallAlerts(bool on) => _set(_value.copyWith(shortfallAlerts: on), kShortfallAlerts, on);
+
+  Future<void> setAutoBackupEnabled(bool on) => _set(_value.copyWith(autoBackupEnabled: on), kAutoBackupEnabled, on);
+
+  /// 自動バックアップを書いた時刻を残す
+  Future<void> recordAutoBackup(DateTime at) =>
+      _set(_value.copyWith(lastAutoBackupAt: at), kLastAutoBackupAt, at.toIso8601String());
+
+  Future<void> _set(DeviceSettings next, String key, Object stored) async {
+    _value = next;
+    try {
+      await _put(key, stored);
+    } catch (_) {}
+    notifyListeners();
+  }
+}
+
+/// 端末ごとの設定の持ち主（⚠️ 移行中は AppState が作ったもの。5-7b で家計の部品をまとめる側へ）
+final deviceSettingsStoreProvider = Provider<DeviceSettingsStore>((ref) => ref.watch(appStateProvider).deviceSettings);
+
 final deviceSettingsProvider = NotifierProvider<DeviceSettingsNotifier, DeviceSettings>(DeviceSettingsNotifier.new);
 
 class DeviceSettingsNotifier extends Notifier<DeviceSettings> {
   @override
   DeviceSettings build() {
-    final app = ref.watch(appStateProvider);
-    void onChange() => state = DeviceSettings.of(app);
-    app.addListener(onChange);
-    ref.onDispose(() => app.removeListener(onChange));
-    return DeviceSettings.of(app);
+    final store = ref.watch(deviceSettingsStoreProvider);
+    void onChange() => state = store.value;
+    store.addListener(onChange);
+    ref.onDispose(() => store.removeListener(onChange));
+    return store.value;
   }
 
+  DeviceSettingsStore get _store => ref.read(deviceSettingsStoreProvider);
   AppState get _app => ref.read(appStateProvider);
 
-  Future<void> setShowWalletCash(bool on) => _app.setShowWalletCash(on);
+  Future<void> setShowWalletCash(bool on) => _store.setShowWalletCash(on);
 
-  Future<void> setShowMonthAfterNext(bool on) => _app.setShowMonthAfterNext(on);
+  Future<void> setShowMonthAfterNext(bool on) => _store.setShowMonthAfterNext(on);
 
-  Future<void> setBackgroundTheme(String key) => _app.setBackgroundTheme(key);
+  Future<void> setBackgroundTheme(String key) => _store.setBackgroundTheme(key);
 
-  /// 変えたら、まだ始まっていないシフトのカレンダーの予定を書き直す（AppState のまま）
+  // ⚠️ 下の 3 つは変えたあとの外への処理（カレンダーの書き直し・自動バックアップ）があるので、移行中は AppState を通す（5-7b で移す）
+
+  /// 変えたら、まだ始まっていないシフトのカレンダーの予定を書き直す
   Future<void> setShiftReminder(ShiftReminder mode) => _app.setShiftReminder(mode);
 
-  /// 変えたら、残高不足の見込みの予定を書き直す（AppState のまま）
+  /// 変えたら、残高不足の見込みの予定を書き直す
   Future<void> setShortfallAlerts(bool on) => _app.setShortfallAlerts(on);
 
+  /// ON にしたら、その場で自動バックアップを試す
   Future<void> setAutoBackupEnabled(bool on) => _app.setAutoBackupEnabled(on);
 }
 

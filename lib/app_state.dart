@@ -32,6 +32,8 @@ import 'data/repositories/commitment_repository_local.dart';
 import 'data/repositories/shift_repository_local.dart';
 import 'data/stores/household_store.dart';
 import 'app/calendar_export.dart';
+import 'app/device_settings.dart';
+import 'app/drive_sync_record.dart';
 import 'domain/rules/calendar_reminders.dart';
 import 'domain/repositories/balance_repository.dart';
 import 'domain/repositories/budget_repository.dart';
@@ -73,18 +75,26 @@ class AppState extends ChangeNotifier {
   // 給料日・引き落とし日のカレンダーイベントID（key="payday_WPID_YYYYMM" or "payment_CARDNAME_YYYYMM"）
   Map<String, String> get specialCalendarIds => _h.specialCalendarIds;
 
+  // ───── 端末ごとの設定（持ち主は lib/app/device_settings.dart の DeviceSettingsStore。Phase 5-7a で移した）─────
+  // 💡 移行中は AppState が作り、同じ名前の項目はそこを指す（まだ移していない画面・テストのため）
+  late final DeviceSettingsStore deviceSettings = DeviceSettingsStore(_store.putDeviceValue)
+    ..addListener(notifyListeners);
+  DeviceSettings get _ds => deviceSettings.value;
+
   // 自動バックアップ
-  bool autoBackupEnabled = true;
-  DateTime? lastAutoBackupAt;
+  bool get autoBackupEnabled => _ds.autoBackupEnabled;
+  DateTime? get lastAutoBackupAt => _ds.lastAutoBackupAt;
 
   // 翌々月の予想残高を表示するか（#3 非表示にできる）
-  bool showMonthAfterNext = true;
+  bool get showMonthAfterNext => _ds.showMonthAfterNext;
 
   // 財布の現金機能を表示するか（設定でON/OFF）
-  bool showWalletCash = true;
+  bool get showWalletCash => _ds.showWalletCash;
+  @visibleForTesting
+  set showWalletCash(bool v) => deviceSettings.debugReplace(_ds.copyWith(showWalletCash: v));
 
   // アプリの背景テーマ（グラデーションのキー）。既定はピンク。
-  String backgroundTheme = 'pink';
+  String get backgroundTheme => _ds.backgroundTheme;
 
   // 💡 カード別引き落とし日。**初期値をここに埋め込まない**。
   //   埋め込むと (1)既定のカードを二度と削除できない
@@ -102,16 +112,20 @@ class AppState extends ChangeNotifier {
   //   dataUpdatedAt（この端末で最後に変更した時刻）と
   //   driveSyncedAt（最後にドライブとそろえた時刻）を比べて
   //   「こちらだけ変わった／向こうだけ変わった／両方変わった」を判定する。
-  bool driveSyncEnabled = false;
+  //   記録の持ち主は lib/app/drive_sync_record.dart の DriveSyncRecord（Phase 5-7a で移した。読み方・保存・失敗の扱いは同じ）
+  late final DriveSyncRecord driveSyncRecord = DriveSyncRecord(_store.putDeviceValue)..addListener(notifyListeners);
+  bool get driveSyncEnabled => driveSyncRecord.enabled;
+  @visibleForTesting
+  set driveSyncEnabled(bool v) => driveSyncRecord.debugSet(enabled: v);
   // 💡 起動時にGoogleログインを求めるか（ONだとログイン後にドライブから復元される）。
   //   ⚠️ 他人からデータを守る仕組みではない（データはこの端末の中にある）。
   //     端末を他人が触るのを防ぎたいときはパスコードロック（LockService）を使う。
-  bool requireGoogleLogin = false;
+  bool get requireGoogleLogin => driveSyncRecord.requireGoogleLogin;
   DateTime? get dataUpdatedAt => _h.dataUpdatedAt; // この端末のデータが最後に変わった時刻
   @visibleForTesting
   set dataUpdatedAt(DateTime? v) => _h.dataUpdatedAt = v;
-  DateTime? driveSyncedAt; // 最後にドライブとそろえた時刻
-  DateTime? driveKnownRemoteAt; // そのときのドライブ側の更新時刻
+  DateTime? get driveSyncedAt => driveSyncRecord.syncedAt; // 最後にドライブとそろえた時刻
+  DateTime? get driveKnownRemoteAt => driveSyncRecord.knownRemoteAt; // そのときのドライブ側の更新時刻
 
   // 同期の表示に使う端末名（どの端末が書いたか分かるように）
   String get deviceLabel {
@@ -119,51 +133,13 @@ class AppState extends ChangeNotifier {
     return Platform.isIOS ? 'iPhone/iPad' : 'この端末';
   }
 
-  Future<void> markDriveSynced({required DateTime localAt, required DateTime remoteAt}) async {
-    driveSyncedAt = localAt;
-    driveKnownRemoteAt = remoteAt;
-    notifyListeners();
-    await _saveDriveSyncState();
-  }
+  // ⚠️ 端末に保存できなければ例外（false も失敗）。中身は DriveSyncRecord
+  Future<void> markDriveSynced({required DateTime localAt, required DateTime remoteAt}) =>
+      driveSyncRecord.markSynced(localAt: localAt, remoteAt: remoteAt);
 
-  // ⚠️ 端末に保存できなければ例外（呼び出し側が知らせる）。値は変えたまま画面にも知らせる
-  //   （以前は例外で知らせが飛ばされ、この起動の間は ON なのに画面は OFF のまま、と食い違っていた）
-  Future<void> setRequireGoogleLogin(bool on) async {
-    requireGoogleLogin = on;
-    try {
-      await _saveDriveSyncState();
-    } finally {
-      notifyListeners();
-    }
-  }
+  Future<void> setRequireGoogleLogin(bool on) => driveSyncRecord.setRequireGoogleLogin(on);
 
-  Future<void> setDriveSyncEnabled(bool on) async {
-    driveSyncEnabled = on;
-    try {
-      await _saveDriveSyncState();
-    } finally {
-      notifyListeners();
-    }
-  }
-
-  // 💡 ドライブ同期の記録（端末ごと。家計データではない）。false も失敗（例外）にする。
-  //   ⚠️ 同期済みの記録を残せなかったのに「最新」と見せない（ドライブの保存・取り込みは失敗として返る）。
-  Future<void> _saveDriveSyncState() async {
-    await _store.putDeviceValue('saved_drive_sync_enabled', driveSyncEnabled);
-    await _store.putDeviceValue('saved_require_google_login', requireGoogleLogin);
-    // ⚠️ saved_data_updated_at（家計データの変更時刻）は saveData の列だけが書く（ここで書くと順序が崩れる）
-    await _store.putDeviceValue('saved_drive_synced_at', driveSyncedAt?.toIso8601String() ?? '');
-    await _store.putDeviceValue('saved_drive_remote_at', driveKnownRemoteAt?.toIso8601String() ?? '');
-  }
-
-  // 💡 端末ごとの表示・通知の設定を書く（家計データではない。書き出し・ドライブ同期に入らない）。
-  //   ⚠️ 保存に失敗しても（false も）画面の値は変えたまま進める。続きの処理（画面の更新・カレンダーの書き直し）を
-  //     止めない。保存できていなければ次の起動で前の値に戻る（以前と同じ）。以前は例外のときに続きが止まっていた
-  Future<void> _saveDeviceSetting(String key, Object value) async {
-    try {
-      await _store.putDeviceValue(key, value);
-    } catch (_) {}
-  }
+  Future<void> setDriveSyncEnabled(bool on) => driveSyncRecord.setEnabled(on);
 
   // 💡 カード別の締め日（1〜28、31＝月末締め）。未設定＝31（従来どおり暦月で集計）。
   //   締め日を月末以外にすると、その月の引き落としは
@@ -316,8 +292,8 @@ class AppState extends ChangeNotifier {
     items: _calendarItemRepo,
     calc: () => _calc,
     clock: clockNow,
-    shiftReminder: () => shiftReminder,
-    shortfallAlerts: () => shortfallAlerts,
+    shiftReminder: () => _ds.shiftReminder,
+    shortfallAlerts: () => _ds.shortfallAlerts,
   );
   CalendarExport get calendarExport => _calendarExport;
 
@@ -332,25 +308,21 @@ class AppState extends ChangeNotifier {
   Future<void> syncPaydaysToCalendar({DateTime? now}) => _calendarExport.syncPaydays(now: now);
 
   // ───── シフト前の通知（端末ごとの設定） ─────
-  ShiftReminder shiftReminder = ShiftReminder.calendarDefault;
+  ShiftReminder get shiftReminder => _ds.shiftReminder;
 
   List<int>? shiftReminderFor(ShiftData s) => _calendarExport.reminderFor(s);
 
   // 💡 変えたら、まだ始まっていないシフトのカレンダー予定を書き直す（通知の時刻を揃える）
   Future<void> setShiftReminder(ShiftReminder mode) async {
-    shiftReminder = mode;
-    await _saveDeviceSetting('saved_shift_reminder', mode.index);
-    notifyListeners();
+    await deviceSettings.setShiftReminder(mode);
     await _calendarExport.rewriteUpcomingShifts();
   }
 
   // ───── 残高不足の通知（端末ごとの設定） ─────
-  bool shortfallAlerts = true;
+  bool get shortfallAlerts => _ds.shortfallAlerts;
 
   Future<void> setShortfallAlerts(bool on) async {
-    shortfallAlerts = on;
-    await _saveDeviceSetting('saved_shortfall_alerts', on);
-    notifyListeners();
+    await deviceSettings.setShortfallAlerts(on);
     await syncShortfallsToCalendar();
   }
 
@@ -971,23 +943,11 @@ class AppState extends ChangeNotifier {
   // ⚠️ 口座の予想には入れない（財布のお金は口座の引き落としに使えないため）。表示だけに使う。
   int get effectiveWalletCash => showWalletCash ? walletCash : 0;
 
-  Future<void> setShowMonthAfterNext(bool on) async {
-    showMonthAfterNext = on;
-    await _saveDeviceSetting('saved_show_month_after_next', on);
-    notifyListeners();
-  }
+  Future<void> setShowMonthAfterNext(bool on) => deviceSettings.setShowMonthAfterNext(on);
 
-  Future<void> setShowWalletCash(bool on) async {
-    showWalletCash = on;
-    await _saveDeviceSetting('saved_show_wallet_cash', on);
-    notifyListeners();
-  }
+  Future<void> setShowWalletCash(bool on) => deviceSettings.setShowWalletCash(on);
 
-  Future<void> setBackgroundTheme(String key) async {
-    backgroundTheme = key;
-    await _saveDeviceSetting('saved_background_theme', key);
-    notifyListeners();
-  }
+  Future<void> setBackgroundTheme(String key) => deviceSettings.setBackgroundTheme(key);
 
   void setCardPaymentDay(String cardName, int day) => _cardRepo.setCardPaymentDay(cardName, day);
 
@@ -1045,7 +1005,8 @@ class AppState extends ChangeNotifier {
       final ts = DateFormat('yyyyMMdd_HHmmss').format(clockNow());
       final file = File('${backupDir.path}/pocket_maid_$ts.json');
       await file.writeAsString(exportJson());
-      lastAutoBackupAt = clockNow();
+      // 💡 書けたら時刻を残す（以前は古いファイルを消し終えてから保存していた。消すのに失敗しても、書けた日は書けた日）
+      await deviceSettings.recordAutoBackup(clockNow());
       // 古い7件超えのバックアップを削除
       final files = (await backupDir.list().toList())
           .whereType<File>()
@@ -1055,7 +1016,6 @@ class AppState extends ChangeNotifier {
       for (var i = 7; i < files.length; i++) {
         await files[i].delete();
       }
-      await _saveDeviceSetting('saved_last_backup_at', lastAutoBackupAt!.toIso8601String());
     } catch (_) {}
   }
 
@@ -1084,9 +1044,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setAutoBackupEnabled(bool on) async {
-    autoBackupEnabled = on;
-    await _saveDeviceSetting('saved_auto_backup_enabled', on);
-    notifyListeners();
+    await deviceSettings.setAutoBackupEnabled(on);
     if (on) doAutoBackup();
   }
 
@@ -1346,30 +1304,9 @@ class AppState extends ChangeNotifier {
       salaryMigration = true;
     }
 
-    // ── 端末ごとの設定（家計データではない。書き出し・ドライブ同期に入らない） ──
-    final reminderIdx = pv.getInt('saved_shift_reminder');
-    shiftReminder = reminderIdx != null &&
-            reminderIdx >= 0 &&
-            reminderIdx < ShiftReminder.values.length
-        ? ShiftReminder.values[reminderIdx]
-        : ShiftReminder.calendarDefault;
-    shortfallAlerts = pv.getBool('saved_shortfall_alerts') ?? true;
-    autoBackupEnabled = pv.getBool('saved_auto_backup_enabled') ?? true;
-    showMonthAfterNext = pv.getBool('saved_show_month_after_next') ?? true;
-    showWalletCash = pv.getBool('saved_show_wallet_cash') ?? true;
-    backgroundTheme = pv.getString('saved_background_theme') ?? 'pink';
-    final lbaStr = pv.getString('saved_last_backup_at');
-    if (lbaStr != null && lbaStr.isNotEmpty) lastAutoBackupAt = DateTime.tryParse(lbaStr);
-
-    driveSyncEnabled = pv.getBool('saved_drive_sync_enabled') ?? false;
-    requireGoogleLogin = pv.getBool('saved_require_google_login') ?? false;
-    DateTime? readAt(String key) {
-      final s = pv.getString(key);
-      return (s == null || s.isEmpty) ? null : DateTime.tryParse(s);
-    }
-
-    driveSyncedAt = readAt('saved_drive_synced_at');
-    driveKnownRemoteAt = readAt('saved_drive_remote_at');
+    // ── 端末ごとの設定・ドライブ同期の記録（家計データではない。書き出し・ドライブ同期に入らない） ──
+    deviceSettings.load(pv);
+    driveSyncRecord.load(pv);
     _store.bumpRevision();
 
     if (repairData()) repaired = true;

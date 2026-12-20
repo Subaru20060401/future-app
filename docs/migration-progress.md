@@ -541,7 +541,7 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 | 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 済み（5-4a・5-4b・5-4c。下の記録） |
 | 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 済み（5-5a＝カードのタブ・5-5b＝残りのタブと画面の枠・5-5c＝入金・引き落とし・給料のダイアログと予定支出・予定入金のシート。下の記録） |
 | 5-6 | ホーム（数字・確認待ち・お知らせ）と設定（Google・ドライブ・バックアップ・表示・ロック・診断） | 済み（5-6a＝ホーム・5-6b＝カードの締め日／引落日とバックアップのシート・5-6c＝設定の画面の本体。下の記録） |
-| 5-7 | 起動の手順（`lib/app/startup.dart`）・端末の設定・ドライブ同期の状態・バックアップ・読込と取り込みを AppState から移す（中身は変えない。自動同期の作り直しは Phase 6）。Store・Repository を Provider の側で作る | 未着手 |
+| 5-7 | 起動の手順（`lib/app/startup.dart`）・端末の設定・ドライブ同期の状態・バックアップ・読込と取り込みを AppState から移す（中身は変えない。自動同期の作り直しは Phase 6）。Store・Repository を Provider の側で作る | 進行中（5-7a まで。下の 5-7 の進め方） |
 | 5-8 | AppState と provider パッケージを外す・文書 → **GPT の中間レビューで止まる** | 未着手 |
 
 ### 5-1 の記録（土台）
@@ -953,6 +953,42 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
   同期の本体の差し替え、の 26 か所のどれを外してもテストが落ちるのを確かめた
 - 検証: `flutter test` は UTC・Asia/Tokyo とも 1,130 件成功・46 件スキップ（5-6b から +33）。`flutter analyze lib/ test/` は 105 件（lib 60 は 5-6b と同じ。
   +1 は新しいテストの material の import の info。移した画面の info は場所を変えただけ。warning・error 0）。`flutter build web --release` 成功（main.dart.js 6,439,446 バイト。5-6b から +12,928）。CI は 5-6b（2839333）成功
+
+### 5-7 の進め方（2026-12-19 に決めた）
+AppState の中身を `lib/app` の部品へ移し、AppState はそれを指すだけにする（5-7）。5-8 で本番のコードから AppState を外す。
+⚠️ テストの 93 ファイルが AppState を直接使う（`payments`・`currentBalance`・`pendingDraws`・`saveData`・`exportJson`・`loadData` など）。
+期待値を変えずに続けて使えるよう、5-8 ではテストの側に本番の部品（Store・Repository・計算・セッション）を組んだ入口を置き、型の名前を機械的に替える
+（入口は別の名前にする。本番の AppState が残っているように見せない）。
+| 段階 | 内容 |
+|---|---|
+| 5-7a | 端末ごとの設定（`DeviceSettingsStore`）・ドライブ同期の記録（`DriveSyncRecord`）を AppState から移す |
+| 5-7b | 家計の部品をまとめる側（`lib/app/household_session.dart`）: Store・Repository・カレンダーへの書き出し・読込と自己修復・書き出しと取り込み・取り込みの鍵・保存のやり直し・自動バックアップ・外への処理を伴う設定（シフトの通知→予定の書き直し・残高不足の通知→予定の書き直し・自動バックアップ→その場で試す）。Provider はここから作る |
+| 5-7c | ドライブ同期・Gmail の取り込み・通知のサービスと `lib/app` の橋渡しをセッションへ。残りの部品（お知らせの帯・Google アカウントの行・同期のダイアログ・起動の門・取り込み中の覆い・同期の状態・カードのアイコン・ログインの画面）を Riverpod へ。`main.dart` の結線 |
+
+### 5-7a の記録（端末ごとの設定・ドライブ同期の記録）
+- `lib/app/device_settings.dart` に `DeviceSettingsStore`（`ChangeNotifier`）: 財布の現金・翌々月・背景・シフトの通知・残高不足の通知・
+  自動バックアップ（と最後の時刻）を持ち、端末に保存する（`HouseholdStore.putDeviceValue` を渡す）。読み方・キー・既定値は以前の AppState と同じ。
+  保存に失敗しても値は変えたまま知らせる（以前と同じ。失敗を画面に出していないのは既知の課題のまま）
+- 新しい `lib/app/drive_sync_record.dart` の `DriveSyncRecord`: 同期するか・起動時のログイン・最後にそろえた時刻・そのときのドライブ側の時刻。
+  保存できなければ例外（false も失敗）・値は変えたまま知らせる（5-6c で直した扱いのまま）。`saved_data_updated_at` は書かない（保存の列だけが書く）
+- AppState はこの 2 つを作り、同じ名前の項目・メソッドはそこを指す（まだ移していない画面・テストのため）。変わったら AppState の見張りにも知らせる。
+  読込（`_loadDataInner`）は 2 つの `load` を呼ぶ。`_saveDeviceSetting`・`_saveDriveSyncState` は消した
+- Riverpod の側: `deviceSettingsStoreProvider`・`driveSyncRecordProvider`（今は AppState が作ったものを返す。5-7b でセッションから）。
+  `deviceSettingsProvider`・`driveSyncSettingsProvider` は持ち主を見張って写す（AppState を見張らなくなった）。財布・翌々月・背景・ドライブの ON/OFF・
+  起動時のログインは持ち主へ直接。シフトの通知・残高不足の通知・自動バックアップは変えたあとの外への処理があるので、5-7b まで AppState を通す
+- ⚠️ `debugReplace`・`debugSet`（テストの準備）に `@visibleForTesting` を付けていない（AppState のテスト用の setter から呼ぶと解析が警告するため）。
+  5-8 で AppState を外したら付ける
+- **小さく変えたこと**: 自動バックアップの最後の時刻を、ファイルを書けた直後に残す（以前は古いファイルを消し終えてから。消すのに失敗すると、
+  書けたのに時刻が残らなかった）。端末アプリ版だけの処理（Web は書き出さない）。⚠️ 自動バックアップの本体にはテストがまだ無い
+  （`path_provider` を直接呼ぶため）。5-7b で置き場所を外から渡せるようにしてテストを足す
+- テスト: 新しい `test/app/device_settings_store_test.dart`（11。端末の設定 6: 既定値・保存した値と範囲外の番号／空の時刻・キーと形・保存の失敗・
+  再起動しても同じ・Riverpod が写す。ドライブ同期の記録 5: 読み方・4 つのキー・保存の失敗は例外で値は変えたまま・AppState の見張りにも知らせる・
+  再起動しても同じと Riverpod が写す）。既存のテストの期待値は変えていない。
+  変異: 既定値・番号の範囲・失敗しても知らせる・失敗を握る・保存の形（番号）・Riverpod の見張り・ドライブの失敗で知らせる・相手の時刻の保存／読込・
+  AppState の読込 2 つ・シフトの通知で予定を書き直す・残高不足の通知で書き直す・AppState への知らせ 2 つ・カレンダーへ渡す通知の設定、の 16 か所の
+  どれを外してもテストが落ちるのを確かめた（空の時刻の判定を外すのは同じ動き＝`DateTime.tryParse('')` は null なので数えない）
+- 検証: `flutter test` は UTC・Asia/Tokyo とも 1,141 件成功・46 件スキップ（5-6c から +11）。`flutter analyze lib/ test/` は 105 件（5-6c と同じ。warning・error 0）。
+  `flutter build web --release` 成功（main.dart.js 6,440,732 バイト。5-6c から +1,286）。CI は 5-6c（c0921ba）成功
 
 ## 次の作業
 1. 5-7 → 5-8
