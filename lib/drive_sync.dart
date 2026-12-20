@@ -8,7 +8,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 
-import 'app_state.dart';
+import 'app/household_session.dart';
 import 'data/services/google/drive_backup_file.dart';
 import 'gmail_service.dart';
 // 💡 ドライブのファイルの読み書きは lib/data/services/google/drive_backup_file.dart（Phase 4-5）。今までどおり使えるよう再 export する
@@ -131,16 +131,16 @@ class DriveSync {
 
   // 💡 いまの状況を判定する（何もしない）。
   //   「向こうが新しい」「両方変わっている」を区別して、勝手に上書きしないための入口。
-  Future<DriveSyncResult> check(AppState app) async {
-    final r = await _check(app);
+  Future<DriveSyncResult> check(HouseholdSession session) async {
+    final r = await _check(session);
     lastDriveSyncState.value = r.state;
     return r;
   }
 
-  Future<DriveSyncResult> _check(AppState app) async {
+  Future<DriveSyncResult> _check(HouseholdSession session) async {
     try {
       // 💡 「連携したことがある」ではなく「いま本当に叩けるか」で判定する。
-      final localAt = app.dataUpdatedAt;
+      final localAt = session.store.state.dataUpdatedAt;
       final access = await _store.ensureAccess();
       if (access == GoogleAccessState.redirecting) {
         return const DriveSyncResult(DriveSyncState.restoringAuth);
@@ -156,9 +156,9 @@ class DriveSync {
       return DriveSyncResult(
         decideSyncState(
           remoteUpdatedAt: remote.updatedAt,
-          knownRemoteAt: app.driveKnownRemoteAt,
-          dataUpdatedAt: app.dataUpdatedAt,
-          syncedAt: app.driveSyncedAt,
+          knownRemoteAt: session.driveSyncRecord.knownRemoteAt,
+          dataUpdatedAt: session.store.state.dataUpdatedAt,
+          syncedAt: session.driveSyncRecord.syncedAt,
         ),
         remote: remote,
         localAtCheck: localAt,
@@ -186,17 +186,17 @@ class DriveSync {
   // 💡 何が起きているのかを端末の画面で確認するための説明文。
   //   「ログインしたのにデータが出ない」の原因（未連携／Drive未有効／
   //   そもそもドライブに何も無い）を切り分けられるようにする。
-  Future<String> diagnose(AppState app) async {
+  Future<String> diagnose(HouseholdSession session) async {
     final sb = StringBuffer();
     final signedIn = await GmailService.instance.hasGmailAccess();
     sb.writeln('Google連携: ${signedIn ? 'OK' : '未連携'}');
     sb.writeln('────── 連携の内訳 ──────');
     sb.write(await GmailService.instance.authDiagnostics());
     sb.writeln('────────────');
-    sb.writeln('この端末: ${app.deviceLabel}');
-    sb.writeln('同期の設定: ${app.driveSyncEnabled ? 'ON' : 'OFF'}');
-    sb.writeln('この端末の最終変更: ${_fmt(app.dataUpdatedAt)}');
-    sb.writeln('最後にそろえた時刻: ${_fmt(app.driveSyncedAt)}');
+    sb.writeln('この端末: ${session.deviceLabel}');
+    sb.writeln('同期の設定: ${session.driveSyncRecord.enabled ? 'ON' : 'OFF'}');
+    sb.writeln('この端末の最終変更: ${_fmt(session.store.state.dataUpdatedAt)}');
+    sb.writeln('最後にそろえた時刻: ${_fmt(session.driveSyncRecord.syncedAt)}');
     sb.writeln('────────────');
 
     if (!signedIn) {
@@ -213,7 +213,7 @@ class DriveSync {
         sb.writeln('  書き込んだ端末: ${remote.device}');
         sb.writeln('  更新時刻: ${_fmt(remote.updatedAt)}');
         sb.writeln('  データ量: ${remote.json.length} 文字');
-        final r = await check(app);
+        final r = await check(session);
         sb.writeln('判定: ${r.message}');
       }
     } catch (e) {
@@ -231,28 +231,28 @@ class DriveSync {
   //   書き出すのと同じ瞬間に「この端末の最終変更時刻」と送信時刻を控え、成功したらその値で記録する。
   //   以前は送信の途中（認証の取り直し・通信待ち）で時刻を取っていたため、その間の変更が
   //   送られていないのに同期済み扱いになり、次の自動保存で上がらなかった（B7）。
-  Future<DriveSyncResult> pushNow(AppState app) async {
+  Future<DriveSyncResult> pushNow(HouseholdSession session) async {
     // ⚠️ 端末の保存が整っていない可能性がある間は、ドライブの正常なコピーを上書きしない
     //   （自動の保存・「この端末の内容で上書き」・競合で「この端末を残す」のすべてがここを通る）。
     //   取り込み（pullNow）と診断は使える。
     // ⚠️ 取り込み中は上げない（保存が終わる前の中身を送らない）。終わったあとの変更通知で自動保存がまた予約される
-    if (app.dataLocked) {
+    if (session.dataLocked) {
       return DriveSyncResult(DriveSyncState.error,
-          error: '${app.dataLockLabel}。終わってから、もう一度ドライブへ保存してください');
+          error: '${session.dataLockLabel}。終わってから、もう一度ドライブへ保存してください');
     }
-    if (app.uploadsBlocked) {
+    if (session.uploadsBlocked) {
       return const DriveSyncResult(DriveSyncState.error,
           error: 'この端末の保存データが整っていないため、ドライブへの保存を止めています。'
               'ドライブから取り込み直すか、保存をやり直してください');
     }
     try {
-      final sentAt = app.issueStamp();
-      final localAt = app.dataUpdatedAt ?? sentAt;
-      final json = app.exportJson();
+      final sentAt = session.store.issueStamp();
+      final localAt = session.store.state.dataUpdatedAt ?? sentAt;
+      final json = session.exportJson();
       await _store.withFreshToken(
-        () => _store.write(updatedAt: sentAt, device: app.deviceLabel, dataJson: json),
+        () => _store.write(updatedAt: sentAt, device: session.deviceLabel, dataJson: json),
       );
-      await app.markDriveSynced(localAt: localAt, remoteAt: sentAt);
+      await session.driveSyncRecord.markSynced(localAt: localAt, remoteAt: sentAt);
       lastDriveSyncState.value = DriveSyncState.upToDate;
       return const DriveSyncResult(DriveSyncState.upToDate);
     } catch (e) {
@@ -266,7 +266,7 @@ class DriveSync {
   //   明示的に選んだときは渡さない。
   // ⚠️ 取り込みの保存まで成功したときだけ同期済みにする（保存に失敗したらエラーを返す）。
   Future<DriveSyncResult> pullNow(
-    AppState app, {
+    HouseholdSession session, {
     DriveSnapshot? snapshot,
     DriveSyncResult? basedOn,
   }) async {
@@ -274,17 +274,17 @@ class DriveSync {
     //   ⚠️ 取得を待っている間の編集も、取り込みで置き換わって消える。だから取得の前から止める。
     //   もう取り込み中なら（二重の取り込み）、DataLockedException で断る。
     try {
-      return await app.runWithDataLock('ドライブから取り込んでいます', (lock) async {
+      return await session.runWithDataLock('ドライブから取り込んでいます', (lock) async {
         final remote = snapshot ?? await _store.withFreshToken(fetch);
         if (remote == null) return const DriveSyncResult(DriveSyncState.noRemote);
-        if (basedOn != null && app.dataUpdatedAt != basedOn.localAtCheck) {
+        if (basedOn != null && session.store.state.dataUpdatedAt != basedOn.localAtCheck) {
           return DriveSyncResult(DriveSyncState.localChangedSinceCheck, remote: remote);
         }
         // 💡 同期済みにするのは「取り込みを始めた時点」まで（鍵を持っているので、その後の編集は無い。
         //   念のため、鍵を外したあとの編集の時刻は必ずこれより後になる＝未同期として残る）
-        final importStartedAt = app.issueStamp();
-        await app.importJson(remote.json, lock: lock);
-        await app.markDriveSynced(localAt: importStartedAt, remoteAt: remote.updatedAt);
+        final importStartedAt = session.store.issueStamp();
+        await session.importJson(remote.json, lock: lock);
+        await session.driveSyncRecord.markSynced(localAt: importStartedAt, remoteAt: remote.updatedAt);
         lastDriveSyncState.value = DriveSyncState.upToDate;
         return DriveSyncResult(DriveSyncState.upToDate, remote: remote);
       });

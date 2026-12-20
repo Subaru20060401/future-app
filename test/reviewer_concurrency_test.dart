@@ -49,7 +49,7 @@ void main() {
     final d = FakeDriveStore()..remote = remote;
     final s = await installStore();
     s.blockKey = 'flutter.saved_pending_write';
-    final pulling = DriveSync.withStore(d).pullNow(a, snapshot: remote);
+    final pulling = DriveSync.withStore(d).pullNow(a.session, snapshot: remote);
     await s.entered.future;
     t = t.add(const Duration(seconds: 1));
     expect(() => a.updateBalance(3000), throwsA(isA<DataLockedException>()));

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'card_styles.dart';
@@ -118,10 +117,7 @@ class AppState extends ChangeNotifier {
   DateTime? get driveKnownRemoteAt => driveSyncRecord.knownRemoteAt; // そのときのドライブ側の更新時刻
 
   // 同期の表示に使う端末名（どの端末が書いたか分かるように）
-  String get deviceLabel {
-    if (kIsWeb) return 'ブラウザ（Web版）';
-    return Platform.isIOS ? 'iPhone/iPad' : 'この端末';
-  }
+  String get deviceLabel => session.deviceLabel;
 
   // ⚠️ 端末に保存できなければ例外（false も失敗）。中身は DriveSyncRecord
   Future<void> markDriveSynced({required DateTime localAt, required DateTime remoteAt}) =>

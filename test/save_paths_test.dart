@@ -144,7 +144,7 @@ void main() {
       final remote = DriveSnapshot(updatedAt: day, device: 'test', json: jsonEncode(data));
       final s = await install();
       s.blockKey = f(AppState.kPendingWriteKey);
-      final pulling = DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a, snapshot: remote);
+      final pulling = DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session, snapshot: remote);
       await s.entered.future;
       expect(a.dataLocked, isTrue);
       expect(() => a.updateBalance(3000), throwsA(isA<DataLockedException>()));
@@ -172,7 +172,7 @@ void main() {
       final s = await install();
       s.falseOnSet = {f('saved_payments')}; // 取り込んだ状態の保存の途中で false
       tick();
-      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a, snapshot: remote);
+      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session, snapshot: remote);
       expect(r.state, DriveSyncState.error);
       expect(a.driveSyncedAt, syncedBefore);
       expect(a.currentBalance, 1000);

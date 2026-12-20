@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../app/drive_link.dart';
+import '../app/household_session.dart';
 import '../app/providers.dart';
-import '../app_state.dart';
 import '../drive_sync.dart';
 
 String _fmt(DateTime? d) =>
@@ -24,7 +24,7 @@ String _fmt(DateTime? d) =>
 //   true を返していた（何も上がっていないのに済んだように見えた）
 Future<bool> runDriveSync(
   BuildContext context,
-  AppState appState, {
+  HouseholdSession session, {
   bool silent = false,
   bool pullOnly = false,
   DriveSync? sync,
@@ -39,7 +39,7 @@ Future<bool> runDriveSync(
       ..showSnackBar(SnackBar(content: Text(text), backgroundColor: color));
   }
 
-  final r = await drive.check(appState);
+  final r = await drive.check(session);
   if (!context.mounted) return false;
 
   switch (r.state) {
@@ -60,7 +60,7 @@ Future<bool> runDriveSync(
     case DriveSyncState.localNewer:
       // 同期OFFのまま勝手に上げない（ユーザーが許可していない）
       if (pullOnly) return false;
-      final up = await drive.pushNow(appState);
+      final up = await drive.pushNow(session);
       final pushed = up.state == DriveSyncState.upToDate;
       toast(
         pushed ? 'ドライブへ保存しました' : up.message,
@@ -73,7 +73,7 @@ Future<bool> runDriveSync(
       // こちらに未同期の変更が無いので、そのまま取り込んで安全
       // ⚠️ ただし判定のあとにこの端末で変更していたら取り込まない（basedOn で確かめる）
       final down = await drive.pullNow(
-        appState,
+        session,
         snapshot: r.remote,
         basedOn: r,
       );
@@ -90,14 +90,14 @@ Future<bool> runDriveSync(
       //   両方にデータがあるのは普通の状況なので、必ず選ばせる。
       final keep = await _askConflict(
         context,
-        appState,
+        session,
         r.remote!,
         pullOnly: pullOnly,
       );
       if (keep == null || !context.mounted) return false;
       if (keep == _Keep.local) {
         if (pullOnly) return false; // 同期OFFなら「この端末のまま」＝何もしない
-        final up = await drive.pushNow(appState);
+        final up = await drive.pushNow(session);
         final pushed = up.state == DriveSyncState.upToDate;
         toast(
           pushed ? 'この端末の内容で上書きしました' : up.message,
@@ -107,7 +107,7 @@ Future<bool> runDriveSync(
         return pushed;
       }
       final down = await drive.pullNow(
-        appState,
+        session,
         snapshot: r.remote,
       );
       final pulled = down.state == DriveSyncState.upToDate;
@@ -120,11 +120,11 @@ Future<bool> runDriveSync(
   }
 }
 
-/// 💡 AppState を持たない画面（ViewModel へ移した画面）から同期を 1 回まわす。
+/// 💡 Riverpod の画面（ViewModel へ移した画面）から同期を 1 回まわす。
 ///   ⚠️ 移行中の橋渡し（中身は runDriveSync のまま）。Phase 6 で同期の仕組み（SyncCoordinator）へ差し替える
 Future<bool> runDriveSyncFrom(BuildContext context, {bool silent = false, bool pullOnly = false}) {
   final c = ProviderScope.containerOf(context, listen: false);
-  return runDriveSync(context, c.read(appStateProvider),
+  return runDriveSync(context, c.read(householdSessionProvider),
       silent: silent, pullOnly: pullOnly, sync: c.read(driveSyncProvider));
 }
 
@@ -132,7 +132,7 @@ enum _Keep { local, remote }
 
 Future<_Keep?> _askConflict(
   BuildContext context,
-  AppState appState,
+  HouseholdSession session,
   DriveSnapshot remote, {
   bool pullOnly = false,
 }) {
@@ -155,8 +155,8 @@ Future<_Keep?> _askConflict(
           ),
           const SizedBox(height: 12),
           Text(
-            'この端末（${appState.deviceLabel}）\n'
-            '最終変更 ${_fmt(appState.dataUpdatedAt)}',
+            'この端末（${session.deviceLabel}）\n'
+            '最終変更 ${_fmt(session.store.state.dataUpdatedAt)}',
           ),
           const SizedBox(height: 8),
           Text(

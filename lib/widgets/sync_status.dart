@@ -61,11 +61,11 @@ class _SyncStatusBarState extends State<SyncStatusBar> {
   Future<void> _retry() async {
     setState(() => _retrying = true);
     final appState = context.read<AppState>();
-    var r = await syncGmail(appState);
+    var r = await syncGmail(appState.session);
     // 💡 期限切れは、ただ取り直しても直らない。このボタン操作の中で許可を求めてから
     //   もう一度だけ確認する（更新ボタンと同じ流れ）。
     if (r.needsPermission && await GmailService.instance.requestGmailAccess()) {
-      r = await syncGmail(appState);
+      r = await syncGmail(appState.session);
     }
     if (mounted) setState(() => _retrying = false);
   }

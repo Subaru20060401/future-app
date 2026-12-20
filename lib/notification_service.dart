@@ -1,7 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
-import 'app_state.dart' hide Priority;
+import 'domain/household/household_state.dart';
 import 'money_format.dart';
 
 // 💡 ローカル通知を一手に管理するサービス
@@ -76,8 +76,8 @@ class NotificationService {
     );
   }
 
-  // 💡 全データから通知を組み立て直す（変更のたびに呼ぶ）
-  Future<void> rescheduleAll(AppState state) async {
+  // 💡 全データから通知を組み立て直す（変更のたびに呼ぶ）。[state]: 家計データの正本（HouseholdStore.state。読むだけ）
+  Future<void> rescheduleAll(HouseholdState state) async {
     await init();
     await _plugin.cancelAll();
     int id = 0;
@@ -98,7 +98,9 @@ class NotificationService {
     }
 
     // Todo: 各Todoの設定した「何日前」に通知。時刻指定があれば締切の時刻、無ければ9:00。
-    for (final t in state.allTodos.where((e) => !e.completed)) {
+    // 💡 締切の順（以前の AppState.allTodos と同じ並び。通知の番号の振り方をそろえる）
+    final todos = state.todos.values.expand((list) => list).toList()..sort((a, b) => a.deadline.compareTo(b.deadline));
+    for (final t in todos.where((e) => !e.completed)) {
       for (final daysBefore in t.reminderDaysBefore) {
         final base = t.deadline.subtract(Duration(days: daysBefore));
         final when = t.hasTime

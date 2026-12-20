@@ -82,7 +82,7 @@ void main() {
       final s = await install();
       blockNext(s, f(AppState.kPendingWriteKey));
       s.falseOnSet = {f('saved_payments')};
-      final pulling = DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a, snapshot: remote);
+      final pulling = DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session, snapshot: remote);
       await s.entered.future;
       expect(a.dataLockLabel, 'ドライブから取り込んでいます');
       expect(() => a.setCardPaymentDay('A', 26), throwsA(isA<DataLockedException>()));
@@ -100,7 +100,7 @@ void main() {
       final store = FakeDriveStore()
         ..remote = DriveSnapshot(updatedAt: day, device: 'test', json: json)
         ..authGate = Completer<void>();
-      final pulling = DriveSync.withStore(store).pullNow(a);
+      final pulling = DriveSync.withStore(store).pullNow(a.session);
       await Future<void>.delayed(Duration.zero);
       expect(a.dataLocked, isTrue);
       expect(() => a.updateBalance(3000), throwsA(isA<DataLockedException>()));
@@ -121,7 +121,7 @@ void main() {
       await s.entered.future;
       await expectLater(a.importJson(jsonEncode(other)), throwsA(isA<DataLockedException>()));
       final remote = DriveSnapshot(updatedAt: day, device: 'test', json: jsonEncode(other));
-      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a, snapshot: remote);
+      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session, snapshot: remote);
       expect(r.state, DriveSyncState.error);
       expect(r.error, contains('取り込んでいます'));
       expect(a.dataLocked, isTrue); // 断った側は、先の取り込みの鍵を外さない
@@ -139,12 +139,12 @@ void main() {
       final store = FakeDriveStore();
       final importing = a.importJson(json);
       await s.entered.future;
-      final r = await DriveSync.withStore(store).pushNow(a);
+      final r = await DriveSync.withStore(store).pushNow(a.session);
       expect(r.state, DriveSyncState.error);
       expect(store.writes, 0);
       s.release.complete();
       await importing;
-      expect((await DriveSync.withStore(store).pushNow(a)).state, DriveSyncState.upToDate);
+      expect((await DriveSync.withStore(store).pushNow(a.session)).state, DriveSyncState.upToDate);
       expect(store.writes, 1);
     });
   });
@@ -184,7 +184,7 @@ void main() {
       final importing = a.importJson(json);
       await s.entered.future;
       final g = FakeGmail()..cards = [mail('楽天カード', 3000, DateTime(day.year, day.month, 1), 'm1')];
-      final syncing = syncGmail(a, source: g);
+      final syncing = syncGmail(a.session, source: g);
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(a.payments, isEmpty); // 取り込み中は反映しない
       s.release.complete();

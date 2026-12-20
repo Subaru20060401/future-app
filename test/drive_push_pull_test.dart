@@ -83,16 +83,47 @@ void main() {
     final a = await app();
     final s = FakeDriveStore();
     tick();
-    final r = await DriveSync.withStore(s).pushNow(a);
+    final r = await DriveSync.withStore(s).pushNow(a.session);
     expect(r.state, DriveSyncState.upToDate);
     expect(localState(a, s), DriveSyncState.upToDate);
+  });
+
+  // 💡 判定（check）が、この端末の同期の記録（そろえた時刻・そのときのドライブ側の時刻）と変更時刻を使うこと
+  //   （5-7c で家計の部品をまとめる側を渡すようにしたとき、結線を確かめるために足した）
+  test('判定: 送ったあとは最新。ほかの端末が書いたら向こうが新しい。両方変わったら競合', () async {
+    final a = await app();
+    final s = FakeDriveStore();
+    final sync = DriveSync.withStore(s);
+    tick();
+    await sync.pushNow(a.session);
+    expect((await sync.check(a.session)).state, DriveSyncState.upToDate);
+    s.remote = DriveSnapshot(updatedAt: t.add(const Duration(minutes: 5)), device: '別の端末', json: s.remote!.json);
+    expect((await sync.check(a.session)).state, DriveSyncState.remoteNewer);
+    tick();
+    a.updateWalletCash(300);
+    await settle();
+    expect((await sync.check(a.session)).state, DriveSyncState.conflict);
+  });
+
+  // ⚠️ ドライブ側の時刻が前と同じだと、前の時刻を覚えている別の端末が「向こうは変わっていない」と判定して取りこぼす。
+  //   時計が同じ値を返しても、送るたびに必ず進む時刻（issueStamp）を付ける
+  test('同じ時刻に 2 回送っても、ドライブ側の時刻は進む', () async {
+    final a = await app();
+    final s = FakeDriveStore();
+    final sync = DriveSync.withStore(s);
+    await sync.pushNow(a.session);
+    final first = s.remote!.updatedAt;
+    a.updateWalletCash(400);
+    await settle();
+    await sync.pushNow(a.session); // 時計は進めない
+    expect(s.remote!.updatedAt.isAfter(first), isTrue);
   });
 
   test('通信待ちの間の変更は未同期のまま残る', () async {
     final a = await app();
     final s = FakeDriveStore()..writeGate = Completer();
     tick();
-    final push = DriveSync.withStore(s).pushNow(a);
+    final push = DriveSync.withStore(s).pushNow(a.session);
     await Future<void>.delayed(Duration.zero);
     tick();
     a.updateBalance(2000); // 送信中の変更
@@ -107,7 +138,7 @@ void main() {
     final a = await app();
     final s = FakeDriveStore()..authGate = Completer();
     tick();
-    final push = DriveSync.withStore(s).pushNow(a);
+    final push = DriveSync.withStore(s).pushNow(a.session);
     await Future<void>.delayed(Duration.zero);
     tick();
     a.updateWalletCash(500);
@@ -126,7 +157,7 @@ void main() {
       ..failFirstWrites = 1;
     a = await app();
     tick();
-    await DriveSync.withStore(s).pushNow(a);
+    await DriveSync.withStore(s).pushNow(a.session);
     await settle();
     expect(s.writes, 2);
     expect(localState(a, s), DriveSyncState.localNewer);
@@ -136,7 +167,7 @@ void main() {
     final a = await app();
     final s = FakeDriveStore()..failFirstWrites = 2; // 再試行も失敗
     tick();
-    final r = await DriveSync.withStore(s).pushNow(a);
+    final r = await DriveSync.withStore(s).pushNow(a.session);
     expect(r.state, DriveSyncState.error);
     expect(a.driveSyncedAt, isNull);
   });
@@ -154,11 +185,11 @@ void main() {
       final a = await app();
       final s = FakeDriveStore()..remote = remote;
       final sync = DriveSync.withStore(s);
-      final checked = await sync.check(a);
+      final checked = await sync.check(a.session);
       tick();
       a.updateBalance(3333); // 判定のあとの変更
       await settle();
-      final r = await sync.pullNow(a, snapshot: checked.remote, basedOn: checked);
+      final r = await sync.pullNow(a.session, snapshot: checked.remote, basedOn: checked);
       expect(r.state, DriveSyncState.localChangedSinceCheck);
       expect(a.currentBalance, 3333);
     });
@@ -169,7 +200,7 @@ void main() {
       final store = await useFailingStore();
       store.failAfter = store.writes + 2;
       final r = await DriveSync.withStore(FakeDriveStore()..remote = remote)
-          .pullNow(a, snapshot: remote);
+          .pullNow(a.session, snapshot: remote);
       expect(r.state, DriveSyncState.error);
       expect(a.driveSyncedAt, isNull);
       expect(a.currentBalance, 1000); // 取り込む前に戻る
@@ -179,7 +210,7 @@ void main() {
       final remote = await remoteWith(9999);
       final a = await app();
       final s = FakeDriveStore()..remote = remote;
-      final r = await DriveSync.withStore(s).pullNow(a, snapshot: remote);
+      final r = await DriveSync.withStore(s).pullNow(a.session, snapshot: remote);
       expect(r.state, DriveSyncState.upToDate);
       expect(a.currentBalance, 9999);
       expect(localState(a, s), DriveSyncState.upToDate);

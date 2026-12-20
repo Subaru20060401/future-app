@@ -132,7 +132,7 @@ void main() {
       expect(exportWithoutStamp(r), want); // 混ざった保存ではなく、記録の値で読む
       expect(r.uploadsBlocked, isTrue);
       final drive = _RecordingStore();
-      final pushed = await DriveSync.withStore(drive).pushNow(r);
+      final pushed = await DriveSync.withStore(drive).pushNow(r.session);
       expect(pushed.state, DriveSyncState.error);
       expect(drive.writes, 0); // ドライブの正常なコピーを上書きしない
       // 空きができてから保存し直す → 整った状態になり、止めていたものも戻る

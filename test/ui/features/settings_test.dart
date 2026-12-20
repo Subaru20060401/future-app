@@ -254,7 +254,7 @@ void main() {
     });
   });
 
-  group('ドライブの明示の操作（AppStateDriveLink）', () {
+  group('ドライブの明示の操作（SessionDriveLink）', () {
     Future<DriveSnapshot> remoteWith(int balance) async {
       final other = await fixedApp(now);
       other.currentBalance = balance;
@@ -271,7 +271,7 @@ void main() {
     test('置き換え: できたときだけ「ドライブの内容にしました」', () async {
       final remote = await remoteWith(9999);
       final a = await local();
-      final r = await AppStateDriveLink(a, DriveSync.withStore(_Store()..remote = remote)).replaceWithDrive();
+      final r = await SessionDriveLink(a.session, DriveSync.withStore(_Store()..remote = remote)).replaceWithDrive();
       expect(r, (ok: true, message: 'ドライブの内容にしました'));
       expect(a.currentBalance, 9999);
     });
@@ -280,14 +280,14 @@ void main() {
     //   「ドライブの内容にしました」と出て、何も変わっていなかった
     test('置き換え: ドライブにまだ無ければ、そう知らせて何も変えない', () async {
       final a = await local();
-      final r = await AppStateDriveLink(a, DriveSync.withStore(_Store())).replaceWithDrive();
+      final r = await SessionDriveLink(a.session, DriveSync.withStore(_Store())).replaceWithDrive();
       expect(r, (ok: false, message: 'ドライブにまだバックアップがありません'));
       expect(a.currentBalance, 1000);
     });
 
     test('置き換え: 連携が切れていたら、連携の更新を案内する', () async {
       final a = await local();
-      final r = await AppStateDriveLink(a, DriveSync.withStore(_Store()..rejectReads = true)).replaceWithDrive();
+      final r = await SessionDriveLink(a.session, DriveSync.withStore(_Store()..rejectReads = true)).replaceWithDrive();
       expect(r.ok, isFalse);
       expect(r.message, const DriveSyncResult(DriveSyncState.notSignedIn).message);
       expect(a.currentBalance, 1000);
@@ -296,11 +296,11 @@ void main() {
     test('上書き: できたときだけ「ドライブへ保存しました」。連携が切れていたら上がっていないと知らせる', () async {
       final a = await local();
       final ok = _Store();
-      expect(await AppStateDriveLink(a, DriveSync.withStore(ok)).overwriteDrive(), (ok: true, message: 'ドライブへ保存しました'));
+      expect(await SessionDriveLink(a.session, DriveSync.withStore(ok)).overwriteDrive(), (ok: true, message: 'ドライブへ保存しました'));
       expect(ok.writes, 1);
 
       final rejected = _Store()..rejectWrites = true;
-      final r = await AppStateDriveLink(a, DriveSync.withStore(rejected)).overwriteDrive();
+      final r = await SessionDriveLink(a.session, DriveSync.withStore(rejected)).overwriteDrive();
       expect(r.ok, isFalse);
       expect(r.message, const DriveSyncResult(DriveSyncState.notSignedIn).message);
       expect(rejected.remote, isNull);
@@ -314,7 +314,7 @@ void main() {
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () async => result = await runDriveSync(context, a, sync: DriveSync.withStore(store)),
+              onPressed: () async => result = await runDriveSync(context, a.session, sync: DriveSync.withStore(store)),
               child: const Text('同期'),
             ),
           ),
@@ -360,7 +360,7 @@ void main() {
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () async => result = await runDriveSync(context, a, sync: DriveSync.withStore(store)),
+              onPressed: () async => result = await runDriveSync(context, a.session, sync: DriveSync.withStore(store)),
               child: const Text('同期'),
             ),
           ),
@@ -391,7 +391,7 @@ void main() {
           body: Builder(
             builder: (context) => TextButton(
               onPressed: () async =>
-                  result = await runDriveSync(context, a, sync: DriveSync.withStore(_Store()..remote = remote)),
+                  result = await runDriveSync(context, a.session, sync: DriveSync.withStore(_Store()..remote = remote)),
               child: const Text('同期'),
             ),
           ),

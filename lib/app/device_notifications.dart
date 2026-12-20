@@ -1,9 +1,9 @@
 // 💡 端末の通知（端末アプリ版だけ。Web 版の通知は Google カレンダーの通知で届く）の窓口（Phase 5-6c）。
 //   ・ViewModel はこの抽象だけを見る（テストでは偽物に差し替える。画面から NotificationService を直接呼ばない）
-//   ⚠️ 移行中の橋渡し: 中身は NotificationService（lib/notification_service.dart）。並べ直しは AppState を渡す（今のまま）
+//   中身は NotificationService（lib/notification_service.dart）。並べ直しは家計データの正本を渡す（読むだけ）
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app_state.dart';
+import '../data/stores/household_store.dart';
 import '../notification_service.dart';
 import 'providers.dart';
 
@@ -15,15 +15,15 @@ abstract interface class DeviceNotifications {
   Future<void> notifyShortage(int balance);
 }
 
-class AppStateDeviceNotifications implements DeviceNotifications {
-  AppStateDeviceNotifications(this._app);
+class LocalDeviceNotifications implements DeviceNotifications {
+  LocalDeviceNotifications(this._store);
 
-  final AppState _app;
+  final HouseholdStore _store;
 
   @override
   Future<bool> requestPermission() async {
     final granted = await NotificationService.instance.requestPermission();
-    if (granted) await NotificationService.instance.rescheduleAll(_app);
+    if (granted) await NotificationService.instance.rescheduleAll(_store.state);
     return granted;
   }
 
@@ -32,4 +32,4 @@ class AppStateDeviceNotifications implements DeviceNotifications {
 }
 
 final deviceNotificationsProvider =
-    Provider<DeviceNotifications>((ref) => AppStateDeviceNotifications(ref.watch(appStateProvider)));
+    Provider<DeviceNotifications>((ref) => LocalDeviceNotifications(ref.watch(householdStoreProvider)));

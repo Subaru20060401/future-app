@@ -138,7 +138,7 @@ final calendarExportProvider = Provider<CalendarExport>((ref) => ref.watch(house
 final calendarLinkedActionsProvider = Provider<CalendarLinkedActions>((ref) => ref.watch(calendarExportProvider));
 
 /// 💡 Gmail 連携の画面の操作（ログイン・解除・過去 2 年分の取得）。lib/app/gmail_link.dart。テストでは偽物に差し替える
-final gmailLinkProvider = Provider<GmailLink>((ref) => AppStateGmailLink(ref.watch(appStateProvider)));
+final gmailLinkProvider = Provider<GmailLink>((ref) => SessionGmailLink(ref.watch(householdSessionProvider)));
 
 /// 💡 シフト表の画像の読み取り（端末の中・Gemini）と、読み取る人の名前（lib/app/shift_image_reader.dart）。
 ///   テストでは偽物に差し替える

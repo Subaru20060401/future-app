@@ -21,12 +21,12 @@ class _GmailRefreshButtonState extends State<GmailRefreshButton> {
     if (_loading) return;
     setState(() => _loading = true);
     final appState = context.read<AppState>();
-    var result = await syncGmail(appState);
+    var result = await syncGmail(appState.session);
     // 💡 Webで読み取り許可が無いときは、この場（ボタン操作の延長）で許可を求めて
     //   もう一度だけ同期する。ここを逃すとポップアップがブロックされる。
     if (result.needsPermission) {
       if (await GmailService.instance.requestGmailAccess()) {
-        result = await syncGmail(appState);
+        result = await syncGmail(appState.session);
       }
     }
     if (!mounted) return;

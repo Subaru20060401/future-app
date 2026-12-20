@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show ValueNotifier;
 
-import 'app_state.dart';
+import 'app/household_session.dart';
+import 'domain/models/money.dart';
 import 'gmail_service.dart';
 
 // 取得結果
@@ -116,7 +117,7 @@ Future<GmailSyncResult>? _inFlight;
 bool _inFlightFull = false;
 
 Future<GmailSyncResult> syncGmail(
-  AppState appState, {
+  HouseholdSession session, {
   bool full = false,
   GmailSyncSource? source,
 }) async {
@@ -126,7 +127,7 @@ Future<GmailSyncResult> syncGmail(
     if (_inFlightFull == full) return running;
     await running;
   }
-  final f = _syncGmail(appState, source ?? GmailService.instance, full: full).then((r) {
+  final f = _syncGmail(session, source ?? GmailService.instance, full: full).then((r) {
     // 連携の復帰中（ページ移動中）は結果ではないので残さない
     final at = DateTime.now();
     if (r.ok) lastGmailSuccessAt = at;
@@ -142,7 +143,7 @@ Future<GmailSyncResult> syncGmail(
 }
 
 Future<GmailSyncResult> _syncGmail(
-  AppState appState,
+  HouseholdSession session,
   GmailSyncSource gmail, {
   bool full = false,
 }) async {
@@ -157,8 +158,8 @@ Future<GmailSyncResult> _syncGmail(
   if (access == GoogleAccessState.needsInteraction) {
     return GmailSyncResult(needsPermission: true);
   }
-  // 💡 取得する期間は「今日」から決めるので AppState の時計を使う（テストで時刻を固定するため）
-  final now = appState.clockNow();
+  // 💡 取得する期間は「今日」から決めるので家計の時計を使う（テストで時刻を固定するため）
+  final now = session.clock();
   // 通常更新は先月1日から（＝直近1〜2ヶ月）。full のときだけ全期間。
   final since = full ? null : DateTime(now.year, now.month - 1, 1);
   // 💡 削除の境界は明細の日付ではなく、取得対象メールの受信日時で比較する。
@@ -182,7 +183,7 @@ Future<GmailSyncResult> _syncGmail(
     }
     // 💡 取り込み中（ドライブ・復元）なら、終わるまで待ってから反映する（取り込みの保存に混ぜない）。
     //   メールが正本なので、取り込んだあとの中身に反映し直しても正しい。
-    final r = await appState.runWhenEditable(() => appState.reconcilePayments(
+    final r = await session.runWhenEditable(() => session.cardRepository.reconcilePayments(
       list.map(
         (p) => (
           cardName: p.cardName,
@@ -204,7 +205,7 @@ Future<GmailSyncResult> _syncGmail(
     var before = gmail.missTotal;
     try {
       final notices = await gmail.withFreshToken(() => gmail.fetchDepositNotices(since: since));
-      await appState.runWhenEditable(() => appState.addDepositNotices(notices));
+      await session.runWhenEditable(() => session.balanceRepository.addDepositNotices(notices));
       if (gmail.missTotal > before) partial.add('振込入金のお知らせを一部確認できませんでした');
     } catch (_) {
       partial.add('振込入金のお知らせを確認できませんでした');
@@ -215,7 +216,7 @@ Future<GmailSyncResult> _syncGmail(
     try {
       final transfers =
           await gmail.withFreshToken(() => gmail.fetchPayPayTransfers(since: since));
-      await appState.runWhenEditable(() => appState.addPayPayTransfers(transfers.map((t) => PayPayTransfer(
+      await session.runWhenEditable(() => session.balanceRepository.addPayPayTransfers(transfers.map((t) => PayPayTransfer(
             id: t.id,
             amount: t.amount,
             acceptedAt: t.acceptedAt,
@@ -226,7 +227,7 @@ Future<GmailSyncResult> _syncGmail(
     } catch (_) {
       partial.add('PayPayからの出金のお知らせを確認できませんでした');
     }
-    await appState.runWhenEditable(appState.markGmailSynced);
+    await session.runWhenEditable(session.cardRepository.markGmailSynced);
     return GmailSyncResult(
       added: r.added,
       removed: r.removed,

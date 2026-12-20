@@ -21,7 +21,7 @@ class DriveSyncBanner extends StatelessWidget {
     return ValueListenableBuilder<DriveSyncState?>(
       valueListenable: lastDriveSyncState,
       builder: (context, state, _) {
-        void sync() => runDriveSync(context, context.read<AppState>());
+        void sync() => runDriveSync(context, context.read<AppState>().session);
         return switch (state) {
           DriveSyncState.conflict => StatusBanner(
               kind: BannerKind.caution,
@@ -76,7 +76,7 @@ class StorageStatusBanner extends StatelessWidget {
       ),
     );
     if (ok != true || !context.mounted) return;
-    final r = await DriveSync.instance.pullNow(appState);
+    final r = await DriveSync.instance.pullNow(appState.session);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(r.state == DriveSyncState.upToDate ? 'ドライブの内容にしました' : r.message)));

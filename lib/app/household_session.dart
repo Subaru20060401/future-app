@@ -7,9 +7,9 @@
 //   ⚠️ 計算はしない（lib/domain の HouseholdCalc）。外への副作用（カレンダー）は CalendarExport の段取りを通す
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Directory, File;
+import 'dart:io' show Directory, File, Platform;
 
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb;
 
 import '../data/repositories/balance_repository_local.dart';
 import '../data/repositories/budget_repository_local.dart';
@@ -100,6 +100,12 @@ class HouseholdSession extends ChangeNotifier {
   String newId() => '${DateTime.now().microsecondsSinceEpoch}-${_idCounter++}';
 
   String newWorkplaceId() => 'wp-${newId()}';
+
+  // 同期の表示に使う端末名（ドライブのバックアップを、どの端末が書いたか分かるように）
+  String get deviceLabel {
+    if (kIsWeb) return 'ブラウザ（Web版）';
+    return Platform.isIOS ? 'iPhone/iPad' : 'この端末';
+  }
 
   // 自動で作る勤務先の色（ARGB。自己修復と CSV の取り込みで使う）。domain・data は Flutter の色を知らないので数値で渡す
   static List<int> get _workplacePalette => [for (final c in workplaceColorPalette) c.toARGB32()];

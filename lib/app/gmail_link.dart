@@ -1,10 +1,10 @@
 // 💡 Gmail 連携の画面（設定 → Gmail連携）と設定の画面が使う操作の窓口（Phase 5-3b。5-6c で設定の画面の操作を足した）。
 //   ・ログイン・解除・連携の確認は GmailService（Google 認証）、過去 2 年分の取得は普段の更新と同じ経路（syncGmail）
-//   ・ViewModel はこの抽象だけを見る（テストでは偽物に差し替える）。実装は移行中の橋渡しで、AppState を通す
-//   ⚠️ Phase 6（自動同期）で Gmail の同期を AppState の外へ出すときに、実装をそちらへ差し替える（画面と ViewModel は変えない）
-import '../app_state.dart';
+//   ・ViewModel はこの抽象だけを見る（テストでは偽物に差し替える）。取得の反映は家計の部品をまとめる側（HouseholdSession）を通す
+//   ⚠️ Phase 6（自動同期）で Gmail の同期を同期の仕組みへ移すときに、実装をそちらへ差し替える（画面と ViewModel は変えない）
 import '../gmail_service.dart';
 import '../gmail_sync.dart';
+import 'household_session.dart';
 
 /// ログインの結果: 取り消した／Gmail を読む許可があるか
 typedef GmailConnectOutcome = ({bool cancelled, bool hasAccess});
@@ -54,10 +54,10 @@ abstract interface class GmailLink {
   Future<String> amazonSummary();
 }
 
-class AppStateGmailLink implements GmailLink {
-  AppStateGmailLink(this._app, [GmailService? gmail]) : _gmail = gmail ?? GmailService.instance;
+class SessionGmailLink implements GmailLink {
+  SessionGmailLink(this._session, [GmailService? gmail]) : _gmail = gmail ?? GmailService.instance;
 
-  final AppState _app;
+  final HouseholdSession _session;
   final GmailService _gmail;
 
   @override
@@ -91,10 +91,10 @@ class AppStateGmailLink implements GmailLink {
   Future<GmailFetchOutcome> fetchRecent() => _fetch(full: false);
 
   Future<GmailFetchOutcome> _fetch({required bool full}) async {
-    var r = await syncGmail(_app, full: full);
+    var r = await syncGmail(_session, full: full);
     // 許可が無ければ、このボタン操作の中で求めてからもう一度（ポップアップは操作中のみ開ける）
     if (r.needsPermission && await _gmail.requestGmailAccess()) {
-      r = await syncGmail(_app, full: full);
+      r = await syncGmail(_session, full: full);
     }
     return (
       ok: r.ok,

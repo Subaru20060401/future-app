@@ -541,7 +541,7 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 | 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 済み（5-4a・5-4b・5-4c。下の記録） |
 | 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 済み（5-5a＝カードのタブ・5-5b＝残りのタブと画面の枠・5-5c＝入金・引き落とし・給料のダイアログと予定支出・予定入金のシート。下の記録） |
 | 5-6 | ホーム（数字・確認待ち・お知らせ）と設定（Google・ドライブ・バックアップ・表示・ロック・診断） | 済み（5-6a＝ホーム・5-6b＝カードの締め日／引落日とバックアップのシート・5-6c＝設定の画面の本体。下の記録） |
-| 5-7 | 起動の手順（`lib/app/startup.dart`）・端末の設定・ドライブ同期の状態・バックアップ・読込と取り込みを AppState から移す（中身は変えない。自動同期の作り直しは Phase 6）。Store・Repository を Provider の側で作る | 進行中（5-7b まで。下の 5-7 の進め方） |
+| 5-7 | 起動の手順（`lib/app/startup.dart`）・端末の設定・ドライブ同期の状態・バックアップ・読込と取り込みを AppState から移す（中身は変えない。自動同期の作り直しは Phase 6）。Store・Repository を Provider の側で作る | 進行中（5-7c-1 まで。下の 5-7 の進め方） |
 | 5-8 | AppState と provider パッケージを外す・文書 → **GPT の中間レビューで止まる** | 未着手 |
 
 ### 5-1 の記録（土台）
@@ -963,7 +963,8 @@ AppState の中身を `lib/app` の部品へ移し、AppState はそれを指す
 |---|---|
 | 5-7a | 端末ごとの設定（`DeviceSettingsStore`）・ドライブ同期の記録（`DriveSyncRecord`）を AppState から移す |
 | 5-7b | 家計の部品をまとめる側（`lib/app/household_session.dart`）: Store・Repository・カレンダーへの書き出し・読込と自己修復・書き出しと取り込み・取り込みの鍵・保存のやり直し・自動バックアップ・外への処理を伴う設定（シフトの通知→予定の書き直し・残高不足の通知→予定の書き直し・自動バックアップ→その場で試す）。Provider はここから作る |
-| 5-7c | ドライブ同期・Gmail の取り込み・通知のサービスと `lib/app` の橋渡しをセッションへ。残りの部品（お知らせの帯・Google アカウントの行・同期のダイアログ・起動の門・取り込み中の覆い・同期の状態・カードのアイコン・ログインの画面）を Riverpod へ。`main.dart` の結線 |
+| 5-7c-1 | ドライブ同期・Gmail の取り込み・通知のサービスと `lib/app` の橋渡しをセッションへ |
+| 5-7c-2 | 残りの部品（お知らせの帯・Google アカウントの行・同期のダイアログ・起動の門・取り込み中の覆い・同期の状態・カードのアイコン・ログインの画面）を Riverpod へ。`main.dart` の結線 |
 
 ### 5-7a の記録（端末ごとの設定・ドライブ同期の記録）
 - `lib/app/device_settings.dart` に `DeviceSettingsStore`（`ChangeNotifier`）: 財布の現金・翌々月・背景・シフトの通知・残高不足の通知・
@@ -1021,6 +1022,28 @@ AppState の中身を `lib/app` の部品へ移し、AppState はそれを指す
   （`runIfDue` の「書ける状態か」は `run` がもう一度確かめるので、外しても同じ動き＝数えない）
 - 検証: `flutter test` は UTC・Asia/Tokyo とも 1,155 件成功・46 件スキップ（5-7a から +14）。`flutter analyze lib/ test/` は 105 件（5-7a と同じ。warning・error 0）。
   `flutter build web --release` 成功（main.dart.js 6,442,921 バイト。5-7a から +2,189）。CI は 5-7a（b6f29b9）成功
+
+### 5-7c-1 の記録（サービスと橋渡しをまとめる側へ）
+- ドライブ同期（`lib/drive_sync.dart` の `check`・`diagnose`・`pushNow`・`pullNow`）・Gmail の取り込み（`syncGmail`）は、AppState の代わりに
+  `HouseholdSession` を受け取る。中身（鍵・判定・作り直し・取りこぼしたら反映しない）は変えていない。読む先だけを替えた:
+  変更時刻＝`store.state.dataUpdatedAt`、同期の記録＝`driveSyncRecord`、反映＝Repository（`cardRepository.reconcilePayments`・
+  `balanceRepository.addDepositNotices`・`addPayPayTransfers`・`cardRepository.markGmailSynced`。AppState の同じ名前のメソッドは
+  これを呼ぶだけだった）。端末名（`deviceLabel`）はまとめる側へ移した
+- 通知の並べ直し（`NotificationService.rescheduleAll`）は家計データの正本（`HouseholdState`。読むだけ）を受け取る。やることは
+  以前の `AppState.allTodos` と同じ締切の順で並べる（通知の番号の振り方をそろえる）
+- `lib/app` の橋渡し: `SessionDriveLink`（`AppStateDriveLink` を置き換え）・`SessionGmailLink`（`AppStateGmailLink`）・
+  `LocalDeviceNotifications`（`AppStateDeviceNotifications`。Store の正本を渡す）。どれも `householdSessionProvider` から作る
+- まだ AppState を持つ画面（`main.dart`・ログイン・お知らせの帯・Google アカウントの行・同期の状態・Gmail の更新ボタン）は
+  `appState.session` を渡す（5-7c-2 で Riverpod へ）
+- テスト: サービスを呼ぶテスト 9 ファイルは、渡すものを `app.session` にした（機械的に置き換え。期待値は変えていない）。
+  今まで結線を確かめていなかった所に足した: Gmail（入金のお知らせ・PayPay からの出金を足し、初回の取得済みにする）、
+  ドライブ（判定が同期の記録を使う＝送ったあとは最新・ほかの端末が書いたら向こうが新しい・両方なら競合／同じ時刻に 2 回送っても
+  ドライブ側の時刻は進む）。
+  変異: 取得の期間の「今」・取得済みの印・入金のお知らせ・PayPay の出金・判定に渡すドライブ側の時刻・そろえた時刻・送る時刻
+  （必ず進む時刻）・取り込みのあとの同期済みの記録、の 8 か所のどれを外してもテストが落ちるのを確かめた
+  （このうち 5 か所は、変える前からテストが無かった）
+- 検証: `flutter test` は UTC・Asia/Tokyo とも 1,158 件成功・46 件スキップ（5-7b から +3）。`flutter analyze lib/ test/` は 105 件（5-7b と同じ。warning・error 0）。
+  Web のリリースビルドは、手元では作業を止めたため途中で終わった（成功・失敗を確かめていない）。PR の CI（`pr-check.yml` の `flutter build web`）で確かめる
 
 ## 次の作業
 1. 5-7 → 5-8

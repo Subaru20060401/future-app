@@ -53,7 +53,7 @@ class _GoogleAccountTileState extends State<GoogleAccountTile> {
     final appState = context.read<AppState>();
     await runDriveSync(
       context,
-      appState,
+      appState.session,
       silent: true,
       pullOnly: !appState.driveSyncEnabled,
     );

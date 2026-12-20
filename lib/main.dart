@@ -72,7 +72,7 @@ void main() async {
   if (!kIsWeb) {
     // 💡 データが変わるたびに通知を組み立て直す
     appState.addListener(() {
-      NotificationService.instance.rescheduleAll(appState);
+      NotificationService.instance.rescheduleAll(appState.store.state);
     });
   }
 
@@ -199,7 +199,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       // 💡 まずドライブと突き合わせる（他の端末の変更を先に取り込むため）。
       //   両方変わっていたらダイアログで選ばせる＝勝手に消さない。
       if (appState.driveSyncEnabled) {
-        await runDriveSync(context, appState, silent: true);
+        await runDriveSync(context, appState.session, silent: true);
         if (!mounted || GmailService.instance.isRedirecting) return;
       }
       _startDriveAutoPush(appState);
@@ -208,7 +208,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       //     （confirmDrawsBeforeDeposit）で先に確認してもらう。
       // 💡 結果は通知で画面を覆わず、ホームの上の一行（SyncStatusBar）に出す。
       //   失敗・見送りのときは、そこに再試行のボタンが出る。
-      await syncGmail(appState);
+      await syncGmail(appState.session);
       // 💡 給料日のカレンダー通知を、先の月まで用意しておく（日付が変わっていれば移す）
       await appState.syncPaydaysToCalendar();
       // 💡 引き落としで足りなくなる見込みの日を、カレンダーの通知として置く
@@ -240,11 +240,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       if (!appState.driveSyncEnabled) return;
       _drivePush?.cancel();
       _drivePush = Timer(const Duration(seconds: 15), () async {
-        final r = await DriveSync.instance.check(appState);
+        final r = await DriveSync.instance.check(appState.session);
         // 競合しているときは自動で上げない（起動時か「今すぐ同期」で選ばせる）
         if (r.state == DriveSyncState.localNewer ||
             r.state == DriveSyncState.noRemote) {
-          await DriveSync.instance.pushNow(appState);
+          await DriveSync.instance.pushNow(appState.session);
         }
       });
     });

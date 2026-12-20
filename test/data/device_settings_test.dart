@@ -76,14 +76,14 @@ void main() {
       final a = await fixedApp(now);
       final store = await useCountingStore();
       store.falseOnSet = {'flutter.saved_drive_synced_at'};
-      final r = await DriveSync.withStore(FakeDriveStore()).pushNow(a);
+      final r = await DriveSync.withStore(FakeDriveStore()).pushNow(a.session);
       expect(r.state, DriveSyncState.error);
       expect(lastDriveSyncState.value, isNot(DriveSyncState.upToDate));
     });
 
     test('保存できれば最新になり、記録が端末に残る', () async {
       final a = await fixedApp(now);
-      final r = await DriveSync.withStore(FakeDriveStore()).pushNow(a);
+      final r = await DriveSync.withStore(FakeDriveStore()).pushNow(a.session);
       expect(r.state, DriveSyncState.upToDate);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('saved_drive_synced_at'), isNotEmpty);

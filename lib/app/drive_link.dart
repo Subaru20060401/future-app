@@ -3,15 +3,15 @@
 //   ・「同期の状態を確認」「ドライブの内容で置き換える」「この端末の内容で上書きする」は明示の操作。結果は言葉で返す
 //   ・ViewModel はこの抽象だけを見る（テストでは偽物に差し替える）
 //   ・同期の記録の持ち主は DriveSyncRecord（5-7a で AppState から移した）
-//   ⚠️ 移行中の橋渡し: 明示の操作は DriveSync（lib/drive_sync.dart）に AppState を渡す。判定・保存の仕方は変えていない。
-//     Phase 6 で DriveSyncRepository・SyncCoordinator へ差し替える（画面と ViewModel は変えない）
+//   ・明示の操作は DriveSync（lib/drive_sync.dart）に家計の部品をまとめる側（HouseholdSession）を渡す。判定・保存の仕方は変えていない。
+//     ⚠️ Phase 6 で DriveSyncRepository・SyncCoordinator へ差し替える（画面と ViewModel は変えない）
 //   ⚠️ 競合を選ばせる同期（runDriveSync）は、選ぶダイアログを出すので lib/widgets/drive_sync_dialog.dart のまま
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app_state.dart';
 import '../drive_sync.dart';
 import 'drive_sync_record.dart';
+import 'household_session.dart';
 import 'providers.dart';
 
 @immutable
@@ -79,28 +79,28 @@ abstract interface class DriveLink {
   Future<DriveActionOutcome> overwriteDrive();
 }
 
-class AppStateDriveLink implements DriveLink {
-  AppStateDriveLink(this._app, [DriveSync? sync]) : _sync = sync ?? DriveSync.instance;
+class SessionDriveLink implements DriveLink {
+  SessionDriveLink(this._session, [DriveSync? sync]) : _sync = sync ?? DriveSync.instance;
 
-  final AppState _app;
+  final HouseholdSession _session;
   final DriveSync _sync;
 
   @override
-  Future<String> diagnose() => _sync.diagnose(_app);
+  Future<String> diagnose() => _sync.diagnose(_session);
 
   // ⚠️ できたのは「最新（upToDate）」のときだけ。以前は「失敗（error）以外」をできたとしていたので、
   //   ドライブにまだバックアップが無い（noRemote）・連携が切れている（notSignedIn）・連携の復帰中でも
   //   「ドライブの内容にしました」「ドライブへ保存しました」と出て、何も変わっていないのに済んだように見えた
   @override
   Future<DriveActionOutcome> replaceWithDrive() async {
-    final r = await _sync.pullNow(_app);
+    final r = await _sync.pullNow(_session);
     final ok = r.state == DriveSyncState.upToDate;
     return (ok: ok, message: ok ? 'ドライブの内容にしました' : r.message);
   }
 
   @override
   Future<DriveActionOutcome> overwriteDrive() async {
-    final r = await _sync.pushNow(_app);
+    final r = await _sync.pushNow(_session);
     final ok = r.state == DriveSyncState.upToDate;
     return (ok: ok, message: ok ? 'ドライブへ保存しました' : r.message);
   }
@@ -110,4 +110,4 @@ class AppStateDriveLink implements DriveLink {
 final driveSyncProvider = Provider<DriveSync>((ref) => DriveSync.instance);
 
 final driveLinkProvider =
-    Provider<DriveLink>((ref) => AppStateDriveLink(ref.watch(appStateProvider), ref.watch(driveSyncProvider)));
+    Provider<DriveLink>((ref) => SessionDriveLink(ref.watch(householdSessionProvider), ref.watch(driveSyncProvider)));

@@ -48,7 +48,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await widget.appState.setDriveSyncEnabled(true);
     }
     if (!mounted) return;
-    await runDriveSync(context, widget.appState, silent: true);
+    await runDriveSync(context, widget.appState.session, silent: true);
     if (mounted) widget.onDone();
   }
 

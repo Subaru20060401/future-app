@@ -75,7 +75,7 @@ void main() {
 
       final c = await fixedApp(day);
       final remote = DriveSnapshot(updatedAt: day, device: 'test', json: json);
-      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(c, snapshot: remote);
+      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(c.session, snapshot: remote);
       expect(r.state, DriveSyncState.upToDate);
       expect(c.cardIcons, {'カードA': iconA, 'カードB': iconB});
       final d = await reloadApp(day);
