@@ -33,6 +33,9 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - 画面から使うデータ・計算の窓口は `lib/app_state.dart` の `AppState`。**画面は計算しない**
 - 状態管理は **Riverpod 3（コード生成なし）へ移行中**（Phase 5。`docs/migration-progress.md`）。結線は `lib/app/providers.dart`。
   移行中は根の `ProviderScope` で AppState を渡し（`appStateProvider`）、同じ Store・Repository を使う。
+  家計の部品（Store・Repository・カレンダーへの書き出し・端末の設定・ドライブ同期の記録・自動バックアップ）と読込・取り込み・
+  取り込みの鍵・保存の手順は `lib/app/household_session.dart` の `HouseholdSession`（Phase 5-7b。Provider は `householdSessionProvider` から取る。
+  AppState は同じ名前でここを呼ぶだけ）。
   計算は `householdCalcProvider`（リビジョンか今（分）が変わったときだけ作り直して共有。取引の外で持ち続けない）。
   ⚠️ Riverpod の自動の再試行は使わない（`noAutomaticRetry`）。`lib/domain`・`lib/data` は Riverpod を import しない。
   画面のテストは `hostApp(app, 画面)`（`test/support/test_app.dart`）で包む。
@@ -57,10 +60,10 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
     端末ごとの設定・ドライブ同期の記録も通る。例外は画面ロック・Gemini の API キー・シフト表の読み取りの名前で、Phase 5 で寄せる）。
     家計データの正本は Store の `HouseholdState`（`lib/domain/household/household_state.dart`。AppState の同じ名前の項目はここを指す）。
     保存キー・読込・書き出しの形は `HouseholdCodec`（`household_codec.dart`）。家計データを変える入口は Store の `transact`
-    （取り込み中は断る・保存の列・`revision` を上げる）と AppState の `saveData`
+    （取り込み中は断る・保存の列・`revision` を上げる）と `HouseholdSession.saveData`（AppState の `saveData` も同じもの）
   - 家計データを変える窓口は Repository（抽象＝`lib/domain/repositories`、実装＝`lib/data/repositories`。Phase 4-6 で移した）。
     Repository は Store の `transact` だけで変える（`commit`・`saveData` を直接呼ばない。`architecture_test` で検査）。
-    `saveData` を直接呼ぶのは AppState の読込・取り込み・保存のやり直しだけ（これも `architecture_test` で検査）。
+    `saveData` を直接呼ぶのは `HouseholdSession` の読込・取り込み・保存のやり直しだけ（これも `architecture_test` で検査）。
     カレンダーへの書き出しなど外部への副作用は Repository でしない（戻り値を見て AppState が行う）
   - Gmail の作り直しの照合は `lib/domain/gmail/reconcile.dart`、シフトの CSV は `lib/domain/shifts/shift_csv.dart`（反映はそれぞれの Repository）
   - ⚠️ モデル（`Payment` など）は変更できるクラスのまま（Phase 4-7 で不変にしないと決めた）。だから:
@@ -141,7 +144,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   （足し忘れると `test/domain/household_codec_test.dart` が落ちる）
 - 保存が整っていない間（`uploadsBlocked`）は、ドライブへの保存・自動バックアップをしない。取り込みと診断は使える
 - **取り込み中（`dataLocked`）は家計データの変更を受け付けない**（受け付けてから失敗の巻き戻しで消すと、入力が黙って消える）。
-  保存する公開メソッドは先頭で `_ensureEditable()`（付け忘れると `architecture_test` が落ちる）。自動の処理は `runWhenEditable` で
+  保存する公開メソッドは先頭で `_ensureEditable()`（`HouseholdSession` では `ensureEditable()`。付け忘れると `architecture_test` が落ちる）。自動の処理は `runWhenEditable` で
   終わるまで待つ。待つ前に求めた判定は、取り込みで中身が変わったら使わない（`_dataGeneration` を比べてやり直す）。
   待っている間に外へ作ったもの（カレンダーの予定）は、取り込んだ中身でも要るかを判定してから記録し、要らなければ消す
   画面は `DataLockOverlay` が覆い、背後からフォーカスも外す（タップだけ止めると Enter で押せる）。

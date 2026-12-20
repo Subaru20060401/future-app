@@ -41,8 +41,9 @@ class DriveSyncSettings {
   int get hashCode => Object.hash(enabled, requireGoogleLogin, syncedAt);
 }
 
-/// ドライブ同期の記録の持ち主（lib/app/drive_sync_record.dart。⚠️ 移行中は AppState が作ったもの。5-7b でまとめる側へ）
-final driveSyncRecordProvider = Provider<DriveSyncRecord>((ref) => ref.watch(appStateProvider).driveSyncRecord);
+/// ドライブ同期の記録の持ち主（lib/app/drive_sync_record.dart。家計の部品をまとめる側が作る）
+final driveSyncRecordProvider =
+    Provider<DriveSyncRecord>((ref) => ref.watch(householdSessionProvider).driveSyncRecord);
 
 final driveSyncSettingsProvider =
     NotifierProvider<DriveSyncSettingsNotifier, DriveSyncSettings>(DriveSyncSettingsNotifier.new);

@@ -1,13 +1,14 @@
 // 💡 端末ごとの設定（家計データではない。書き出し・ドライブ同期に入れない）の窓口（Phase 5-6a・5-6c で設定の画面の項目を足した）。
 //   ・画面（ViewModel）はこの Provider だけを見る。値が変わったときだけ知らせる（== で比べる）
 //   ・使う側は要る項目だけを select で見る（別の設定が変わっただけで描き直さない）
-//   ・値と保存の持ち主は DeviceSettingsStore（5-7a で AppState から移した）。変えたあとにカレンダーを書き直す設定だけ、
-//     移行中は AppState を通す（5-7b で家計の部品をまとめる側へ）
+//   ・値と保存の持ち主は DeviceSettingsStore（5-7a で AppState から移した）。作るのは家計の部品をまとめる側（HouseholdSession）。
+//     変えたあとにカレンダーを書き直す・自動バックアップを試す設定は、まとめる側を通す（5-7b）
 import 'package:flutter/foundation.dart' show ChangeNotifier, immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app_state.dart';
 import '../domain/household/household_codec.dart' show StoredValues;
+import '../domain/rules/calendar_reminders.dart';
+import 'household_session.dart';
 import 'providers.dart';
 
 @immutable
@@ -156,8 +157,9 @@ class DeviceSettingsStore extends ChangeNotifier {
   }
 }
 
-/// 端末ごとの設定の持ち主（⚠️ 移行中は AppState が作ったもの。5-7b で家計の部品をまとめる側へ）
-final deviceSettingsStoreProvider = Provider<DeviceSettingsStore>((ref) => ref.watch(appStateProvider).deviceSettings);
+/// 端末ごとの設定の持ち主（家計の部品をまとめる側が作る）
+final deviceSettingsStoreProvider =
+    Provider<DeviceSettingsStore>((ref) => ref.watch(householdSessionProvider).deviceSettings);
 
 final deviceSettingsProvider = NotifierProvider<DeviceSettingsNotifier, DeviceSettings>(DeviceSettingsNotifier.new);
 
@@ -172,7 +174,7 @@ class DeviceSettingsNotifier extends Notifier<DeviceSettings> {
   }
 
   DeviceSettingsStore get _store => ref.read(deviceSettingsStoreProvider);
-  AppState get _app => ref.read(appStateProvider);
+  HouseholdSession get _session => ref.read(householdSessionProvider);
 
   Future<void> setShowWalletCash(bool on) => _store.setShowWalletCash(on);
 
@@ -180,29 +182,29 @@ class DeviceSettingsNotifier extends Notifier<DeviceSettings> {
 
   Future<void> setBackgroundTheme(String key) => _store.setBackgroundTheme(key);
 
-  // ⚠️ 下の 3 つは変えたあとの外への処理（カレンダーの書き直し・自動バックアップ）があるので、移行中は AppState を通す（5-7b で移す）
+  // 💡 下の 3 つは変えたあとの外への処理（カレンダーの書き直し・自動バックアップ）があるので、家計の部品をまとめる側を通す
 
   /// 変えたら、まだ始まっていないシフトのカレンダーの予定を書き直す
-  Future<void> setShiftReminder(ShiftReminder mode) => _app.setShiftReminder(mode);
+  Future<void> setShiftReminder(ShiftReminder mode) => _session.setShiftReminder(mode);
 
   /// 変えたら、残高不足の見込みの予定を書き直す
-  Future<void> setShortfallAlerts(bool on) => _app.setShortfallAlerts(on);
+  Future<void> setShortfallAlerts(bool on) => _session.setShortfallAlerts(on);
 
   /// ON にしたら、その場で自動バックアップを試す
-  Future<void> setAutoBackupEnabled(bool on) => _app.setAutoBackupEnabled(on);
+  Future<void> setAutoBackupEnabled(bool on) => _session.setAutoBackupEnabled(on);
 }
 
 /// 保存データを読み終えたか（読み終えるまでホームは金額を出さない。0 円から動いて見えないように）
-/// ⚠️ 移行中の橋渡し（AppState.isLoaded を写す）。Phase 5-7 で起動の手順を移すときに差し替える
+/// 💡 家計の部品をまとめる側（HouseholdSession.isLoaded）を写す
 final householdLoadedProvider = NotifierProvider<HouseholdLoadedNotifier, bool>(HouseholdLoadedNotifier.new);
 
 class HouseholdLoadedNotifier extends Notifier<bool> {
   @override
   bool build() {
-    final app = ref.watch(appStateProvider);
-    void onChange() => state = app.isLoaded;
-    app.addListener(onChange);
-    ref.onDispose(() => app.removeListener(onChange));
-    return app.isLoaded;
+    final session = ref.watch(householdSessionProvider);
+    void onChange() => state = session.isLoaded;
+    session.addListener(onChange);
+    ref.onDispose(() => session.removeListener(onChange));
+    return session.isLoaded;
   }
 }

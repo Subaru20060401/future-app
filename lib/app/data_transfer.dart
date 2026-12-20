@@ -1,13 +1,14 @@
 // 💡 データの書き出し・取り込み・自動バックアップからの復元の窓口（Phase 5-6b）。
 //   バックアップの画面の ViewModel はこの抽象だけを見る（テストでは偽物に差し替えられる）。
-//   ⚠️ 移行中の橋渡し: 実装は AppState を通す（全置換の取り込みは鍵・復旧点・保存の完了まで待つ＝AppState.importJson のまま）。
-//     Phase 5-7 で読込と取り込みを AppState の外へ出すときに、実装だけを差し替える（画面と ViewModel は変えない）
+//   実装は家計の部品をまとめる側（HouseholdSession。5-7b で AppState から差し替えた。全置換の取り込みは鍵・復旧点・
+//   保存の完了まで待つ＝HouseholdSession.importJson。中身は以前の AppState.importJson と同じ）
 import 'dart:io' show File;
 
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app_state.dart';
+import '../domain/shifts/shift_csv.dart';
+import 'household_session.dart';
 import 'providers.dart';
 
 /// 自動バックアップのファイル（端末アプリだけ。Web には無い）
@@ -47,30 +48,33 @@ abstract interface class DataTransfer {
   Future<void> restoreBackup(BackupFile file);
 }
 
-class AppStateDataTransfer implements DataTransfer {
-  AppStateDataTransfer(this._app);
+class SessionDataTransfer implements DataTransfer {
+  SessionDataTransfer(this._session);
 
-  final AppState _app;
-
-  @override
-  String exportJson() => _app.exportJson();
+  final HouseholdSession _session;
 
   @override
-  String exportShiftsCsv() => _app.exportShiftsCsv();
+  String exportJson() => _session.exportJson();
+
+  // 表計算で見たい人向けの簡易版（lib/domain/shifts/shift_csv.dart）
+  @override
+  String exportShiftsCsv() => shiftsToCsv(_session.store.state.shifts);
 
   @override
-  Future<void> importJson(String text) => _app.importJson(text);
+  Future<void> importJson(String text) => _session.importJson(text);
 
+  // 💡 CSV には交通費・割増が載らないので、「給与」列から逆算して復元する（シフトの Repository）
   @override
-  CsvImportResult importShiftsCsv(String text, {required bool replace}) => _app.importShiftsCsv(text, replace: replace);
+  CsvImportResult importShiftsCsv(String text, {required bool replace}) =>
+      _session.shiftRepository.importShiftsCsv(text, replace: replace);
 
   @override
   Future<List<BackupFile>> listBackups() async => [
-        for (final f in await _app.listBackupFiles()) BackupFile(path: f.path, name: f.path.split('/').last),
+        for (final f in await _session.autoBackup.list()) BackupFile(path: f.path, name: f.path.split('/').last),
       ];
 
   @override
-  Future<void> restoreBackup(BackupFile file) => _app.restoreFromBackup(File(file.path));
+  Future<void> restoreBackup(BackupFile file) => _session.restoreFromBackup(File(file.path));
 }
 
-final dataTransferProvider = Provider<DataTransfer>((ref) => AppStateDataTransfer(ref.watch(appStateProvider)));
+final dataTransferProvider = Provider<DataTransfer>((ref) => SessionDataTransfer(ref.watch(householdSessionProvider)));

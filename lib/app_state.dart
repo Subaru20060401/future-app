@@ -1,13 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
 import 'card_styles.dart';
 import 'domain/forecast/forecast.dart';
-import 'workplace_styles.dart';
 import 'domain/models/calendar_items.dart';
 import 'domain/models/money.dart';
 import 'domain/models/shift.dart';
@@ -17,21 +14,15 @@ import 'domain/forecast/forecast_engine.dart';
 import 'domain/gmail/reconcile.dart';
 import 'domain/household/household_calc.dart';
 import 'domain/household/household_codec.dart';
-import 'domain/household/household_data.dart';
 import 'domain/household/keys.dart';
 import 'domain/pending/pending.dart';
 import 'domain/rules/billing_rules.dart';
 import 'domain/shifts/shift_csv.dart';
 import 'domain/rules/installment_rules.dart' as installment;
 import 'domain/household/repair.dart' as repair;
-import 'data/repositories/balance_repository_local.dart';
-import 'data/repositories/budget_repository_local.dart';
-import 'data/repositories/calendar_item_repository_local.dart';
-import 'data/repositories/card_repository_local.dart';
-import 'data/repositories/commitment_repository_local.dart';
-import 'data/repositories/shift_repository_local.dart';
 import 'data/stores/household_store.dart';
 import 'app/calendar_export.dart';
+import 'app/household_session.dart';
 import 'app/device_settings.dart';
 import 'app/drive_sync_record.dart';
 import 'domain/rules/calendar_reminders.dart';
@@ -76,9 +67,8 @@ class AppState extends ChangeNotifier {
   Map<String, String> get specialCalendarIds => _h.specialCalendarIds;
 
   // ───── 端末ごとの設定（持ち主は lib/app/device_settings.dart の DeviceSettingsStore。Phase 5-7a で移した）─────
-  // 💡 移行中は AppState が作り、同じ名前の項目はそこを指す（まだ移していない画面・テストのため）
-  late final DeviceSettingsStore deviceSettings = DeviceSettingsStore(_store.putDeviceValue)
-    ..addListener(notifyListeners);
+  // 💡 移行中は同じ名前の項目がそこを指す（まだ移していない画面・テストのため）。作るのは HouseholdSession
+  DeviceSettingsStore get deviceSettings => session.deviceSettings;
   DeviceSettings get _ds => deviceSettings.value;
 
   // 自動バックアップ
@@ -113,7 +103,7 @@ class AppState extends ChangeNotifier {
   //   driveSyncedAt（最後にドライブとそろえた時刻）を比べて
   //   「こちらだけ変わった／向こうだけ変わった／両方変わった」を判定する。
   //   記録の持ち主は lib/app/drive_sync_record.dart の DriveSyncRecord（Phase 5-7a で移した。読み方・保存・失敗の扱いは同じ）
-  late final DriveSyncRecord driveSyncRecord = DriveSyncRecord(_store.putDeviceValue)..addListener(notifyListeners);
+  DriveSyncRecord get driveSyncRecord => session.driveSyncRecord;
   bool get driveSyncEnabled => driveSyncRecord.enabled;
   @visibleForTesting
   set driveSyncEnabled(bool v) => driveSyncRecord.debugSet(enabled: v);
@@ -232,32 +222,30 @@ class AppState extends ChangeNotifier {
   // 💡 時計を差し替えられるようにする（テストで「今日」を固定するため）。
   //   ⚠️ 計算・判定は必ず clockNow() を使う。DateTime.now() を直接読むと、
   //     テストの日付と食い違い、実行した日によって結果が変わるテストになる。
-  //     ID の採番（_id など）だけは時計と無関係に一意であればよいので DateTime.now() のまま。
-  AppState({DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
+  // 💡 家計の部品（Store・Repository・カレンダーへの書き出し・端末の設定・自動バックアップ）と、読込・書き出し・取り込み・
+  //   取り込みの鍵・保存の手順は HouseholdSession（lib/app/household_session.dart。Phase 5-7b で移した）。
+  //   AppState はそれを作り、同じ名前の項目・メソッドから指すだけ（まだ移していない画面・テストのため。5-8 で外す）
+  AppState({DateTime Function()? clock}) : session = HouseholdSession(clock: clock) {
+    session.addListener(notifyListeners);
     loadData();
   }
 
-  final DateTime Function() _clock;
+  /// 家計の部品をまとめる側（Riverpod の Provider もここから Store・Repository を取る）
+  final HouseholdSession session;
 
   // いまの日時（注入した時計）
-  DateTime clockNow() => _clock();
+  DateTime clockNow() => session.clock();
 
-  // 💡 家計データの正本・保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・変更時刻（lib/data/stores。Phase 4-4・4-6a）。
-  //   保存する値・読み方・書き出しの形は HouseholdCodec（lib/domain/household/household_codec.dart）。
-  late final HouseholdStore _store = HouseholdStore(clock: _clock, onChanged: notifyListeners)
-    ..afterCommitSucceeded = _maybeAutoBackup;
-  // 💡 家計データを変える窓口（Phase 4-6。Store の取引を使う）。画面は今は AppState の同じ名前のメソッドを呼ぶ。
-  //   ⚠️ カレンダーへの書き出しなどの外部への副作用は AppState に残した（Repository の戻り値で何をするか決める）
-  late final ShiftRepository _shiftRepo =
-      ShiftRepositoryLocal(_store, newWorkplaceId: newWorkplaceId, workplacePalette: _workplacePalette);
-  late final CalendarItemRepository _calendarItemRepo = CalendarItemRepositoryLocal(_store, _id);
-  late final CardRepository _cardRepo = CardRepositoryLocal(_store, _id);
-  late final CommitmentRepository _commitmentRepo = CommitmentRepositoryLocal(_store, _id);
-  late final BalanceRepository _balanceRepo = BalanceRepositoryLocal(_store, _id);
-  late final BudgetRepository _budgetRepo = BudgetRepositoryLocal(_store);
+  HouseholdStore get _store => session.store;
+  ShiftRepository get _shiftRepo => session.shiftRepository;
+  CalendarItemRepository get _calendarItemRepo => session.calendarItemRepository;
+  CardRepository get _cardRepo => session.cardRepository;
+  CommitmentRepository get _commitmentRepo => session.commitmentRepository;
+  BalanceRepository get _balanceRepo => session.balanceRepository;
+  BudgetRepository get _budgetRepo => session.budgetRepository;
 
   // 💡 Phase 5 の橋渡し: Riverpod の Provider（lib/app/providers.dart）が同じ Store・Repository を使うために出す。
-  //   ⚠️ 画面から直接使わない（ViewModel が Provider を通して使う）。Phase 5 の最後に Provider の側で作る形にして消す
+  //   ⚠️ 画面から直接使わない（ViewModel が Provider を通して使う）。5-8 で AppState と一緒に消す
   HouseholdStore get store => _store;
   ShiftRepository get shiftRepository => _shiftRepo;
   CalendarItemRepository get calendarItemRepository => _calendarItemRepo;
@@ -272,29 +260,12 @@ class AppState extends ChangeNotifier {
   /// 家計データが変わるたびに増える番号（取引・取り込み・読込。画面だけの通知では増えない）
   int get revision => _store.revision;
 
-  // 💡 端末に保存したデータを読み終えたか。
-  // ⚠️ 読み終える前の画面は初期値（残高0円・明細なし）なので、そのまま出すと
-  //   「0円→実際の金額」と一瞬切り替わって見える。ホームは読み終えるまで待つ。
-  //   起動時の同期（Gmail・ドライブ）も、読み終えてから始める（空の状態に重ねないため）。
-  bool isLoaded = false;
-  final Completer<void> _loaded = Completer<void>();
-  Future<void> get ready => _loaded.future;
-
-  // 💡 一括追加でも衝突しないユニークID（マイクロ秒＋連番）
-  int _idCounter = 0;
-  String _id() => '${DateTime.now().microsecondsSinceEpoch}-${_idCounter++}';
+  /// 端末に保存したデータを読み終えたか（読み終える前の画面は初期値なので、ホームは待つ）
+  bool get isLoaded => session.isLoaded;
+  Future<void> get ready => session.ready;
 
   // ───── カレンダーへの書き出し（段取りは lib/app/calendar_export.dart。Phase 5-4a で移した。中身は変えていない）─────
-  // 💡 移行中は AppState が作り、同じ名前のメソッドはそこを呼ぶ（まだ移していない画面・テストのため）
-  late final CalendarExport _calendarExport = CalendarExport(
-    store: _store,
-    shifts: _shiftRepo,
-    items: _calendarItemRepo,
-    calc: () => _calc,
-    clock: clockNow,
-    shiftReminder: () => _ds.shiftReminder,
-    shortfallAlerts: () => _ds.shortfallAlerts,
-  );
+  CalendarExport get _calendarExport => session.calendarExport;
   CalendarExport get calendarExport => _calendarExport;
 
   // カレンダー自動連携のフック（実装は lib/google_calendar_sync.dart。テストでは null か偽物）
@@ -313,18 +284,13 @@ class AppState extends ChangeNotifier {
   List<int>? shiftReminderFor(ShiftData s) => _calendarExport.reminderFor(s);
 
   // 💡 変えたら、まだ始まっていないシフトのカレンダー予定を書き直す（通知の時刻を揃える）
-  Future<void> setShiftReminder(ShiftReminder mode) async {
-    await deviceSettings.setShiftReminder(mode);
-    await _calendarExport.rewriteUpcomingShifts();
-  }
+  Future<void> setShiftReminder(ShiftReminder mode) => session.setShiftReminder(mode);
 
   // ───── 残高不足の通知（端末ごとの設定） ─────
   bool get shortfallAlerts => _ds.shortfallAlerts;
 
-  Future<void> setShortfallAlerts(bool on) async {
-    await deviceSettings.setShortfallAlerts(on);
-    await syncShortfallsToCalendar();
-  }
+  // 💡 変えたら、残高不足の見込みの予定を書き直す
+  Future<void> setShortfallAlerts(bool on) => session.setShortfallAlerts(on);
 
   Future<void> syncShortfallsToCalendar({DateTime? now}) => _calendarExport.syncShortfalls(now: now);
 
@@ -355,7 +321,7 @@ class AppState extends ChangeNotifier {
   void addShiftsBulk(Iterable<({DateTime date, ShiftData shift})> entries) => _calendarExport.addShiftsBulk(entries);
 
   // ───── 勤務先マスタ ─────
-  String newWorkplaceId() => 'wp-${_id()}';
+  String newWorkplaceId() => session.newWorkplaceId();
 
   void addWorkplace(Workplace w) => _calendarExport.addWorkplace(w);
 
@@ -703,9 +669,7 @@ class AppState extends ChangeNotifier {
   // 💡 Phase 4-3: 予想・確認待ち・支出・収入・請求の計算は lib/domain の純粋な計算のクラスにある。
   //   AppState は呼ぶたびに今の値で家計データの見え方（HouseholdData）を作り、計算に渡すだけ。
   //   ⚠️ 計算の規則を変えるときは lib/domain の側を変える（ここに計算を書き足さない）。
-  HouseholdData _householdData() => _h.view();
-
-  HouseholdCalc get _calc => HouseholdCalc(_householdData(), clockNow());
+  HouseholdCalc get _calc => session.calc;
 
   // 💡 支出の内訳の色は画面側の決まり（lib/domain は種類だけを返す）
   static List<({String label, int amount, int colorValue})> _withColor(
@@ -974,14 +938,7 @@ class AppState extends ChangeNotifier {
 
   // ════════════════ バックアップ（エクスポート/インポート）════════════════
   // 全データを1つのJSON文字列に書き出す（機種変・バックアップ用）。
-  String exportJson() {
-    final map = {
-      'version': 1,
-      'exportedAt': clockNow().toIso8601String(),
-      ...HouseholdCodec.toExport(_h),
-    };
-    return const JsonEncoder.withIndent('  ').convert(map);
-  }
+  String exportJson() => session.exportJson();
 
   // CSV（シフトの実績一覧）を書き出す。表計算で見たい人向けの簡易版（lib/domain/shifts/shift_csv.dart）。
   String exportShiftsCsv() => shiftsToCsv(shifts);
@@ -992,195 +949,49 @@ class AppState extends ChangeNotifier {
   CsvImportResult importShiftsCsv(String text, {bool replace = false}) =>
       _shiftRepo.importShiftsCsv(text, replace: replace);
 
-  // ────── 自動バックアップ ──────
+  // ────── 自動バックアップ（lib/app/auto_backup.dart。Phase 5-7b で移した）──────
   // 1日1回、アプリのDocumentsディレクトリにJSONを保存。直近7件を保持。
-  Future<void> doAutoBackup() async {
-    if (kIsWeb) return; // Webはファイル保存できない（設定→書き出しで手動保存）
-    if (!autoBackupEnabled) return;
-    if (dataLocked || uploadsBlocked) return; // ⚠️ 取り込み中・保存が整っていない間は書き出さない
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final backupDir = Directory('${dir.path}/backups');
-      if (!await backupDir.exists()) await backupDir.create(recursive: true);
-      final ts = DateFormat('yyyyMMdd_HHmmss').format(clockNow());
-      final file = File('${backupDir.path}/pocket_maid_$ts.json');
-      await file.writeAsString(exportJson());
-      // 💡 書けたら時刻を残す（以前は古いファイルを消し終えてから保存していた。消すのに失敗しても、書けた日は書けた日）
-      await deviceSettings.recordAutoBackup(clockNow());
-      // 古い7件超えのバックアップを削除
-      final files = (await backupDir.list().toList())
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.json'))
-          .toList()
-        ..sort((a, b) => b.path.compareTo(a.path));
-      for (var i = 7; i < files.length; i++) {
-        await files[i].delete();
-      }
-    } catch (_) {}
-  }
+  Future<void> doAutoBackup() => session.autoBackup.run();
 
   // バックアップファイルの一覧を返す（新しい順）。
-  Future<List<File>> listBackupFiles() async {
-    if (kIsWeb) return [];
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final backupDir = Directory('${dir.path}/backups');
-      if (!await backupDir.exists()) return [];
-      final files = (await backupDir.list().toList())
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.json'))
-          .toList()
-        ..sort((a, b) => b.path.compareTo(a.path));
-      return files;
-    } catch (_) {
-      return [];
-    }
-  }
+  Future<List<File>> listBackupFiles() => session.autoBackup.list();
 
   // バックアップファイルからリストア。
-  Future<void> restoreFromBackup(File file) async {
-    final text = await file.readAsString();
-    await importJson(text, label: 'バックアップから復元しています');
-  }
+  Future<void> restoreFromBackup(File file) => session.restoreFromBackup(file);
 
-  Future<void> setAutoBackupEnabled(bool on) async {
-    await deviceSettings.setAutoBackupEnabled(on);
-    if (on) doAutoBackup();
-  }
+  // 💡 ON にしたら、その場で自動バックアップを試す
+  Future<void> setAutoBackupEnabled(bool on) => session.setAutoBackupEnabled(on);
 
-  // エクスポートしたJSONを取り込んで全データを置き換える。
-  // 💡 保存が終わるまで待つ（Future）。呼び出し側（ドライブの取り込み・復元）は、
-  //   保存まで成功したときだけ「同期済み」「復元しました」にする。
-  //   手順:
-  //   1) メモリで読み込む（壊れていたらメモリを戻して終わり。端末には何も書かない）
-  //   2) 取り込む前の全キーを「復旧点」に書く。⚠️ 書けなければ上書きを始めない（メモリを戻して例外）
-  //   3) 取り込んだ状態を保存（一時保存 → 全キー）。成功で一時保存と復旧点を消す
-  //   4) 3 が失敗したら、メモリを戻し、復旧点の値で端末も戻す。それも失敗したら「回復待ち」にして、
-  //      次の起動で復旧点から戻す（復旧点は消さずに残る）
-  //   ⚠️ 取り込みの間は家計データの変更を断る（DataLock）。成功しても失敗しても最後に外す。
-  //   [lock]: 呼び出し側が先に鍵を取っているとき（ドライブ: 取得から取り込みまでを 1 つの処理にする）
-  Future<void> importJson(String text, {DataLock? lock, String label = 'データを取り込んでいます'}) {
-    if (lock != null) {
-      if (!_store.gate.holds(lock)) {
-        return Future.error(StateError('取り込みの鍵が有効ではありません'));
-      }
-      return _importJsonLocked(text);
-    }
-    // 💡 JSON として読めないものは、鍵を取る前に断る（何も変えない・表示も切り替えない）
-    try {
-      if (jsonDecode(text) is! Map) throw const FormatException('取り込むデータの形が違います');
-    } catch (e) {
-      return Future.error(e);
-    }
-    final DataLock own;
-    try {
-      own = acquireDataLock(label);
-    } catch (e) {
-      return Future.error(e); // 二重の取り込み → 後から来た方を断る（先の取り込みはそのまま続く）
-    }
-    // 💡 鍵の取得とメモリでの読み込みは同じ同期区間で行う（間に他の変更が入らない）
-    return _importJsonLocked(text).whenComplete(() => releaseDataLock(own));
-  }
+  // ════════════════ 取り込み・取り込み中の変更の停止・保存・読込 ════════════════
+  // 💡 手順（復旧点・鍵・安全網・読込の途中で保存しない・自己修復）は HouseholdSession（lib/app/household_session.dart。
+  //   Phase 5-7b で移した。中身は変えていない）。ここは同じ名前で呼ぶだけ
 
-  Future<void> _importJsonLocked(String text) async {
-    final beforeJson = exportJson();
-    final beforeValues = _persistedValues(includeUpdatedAt: true);
-    try {
-      _importJson(text);
-    } catch (_) {
-      _importJson(beforeJson, repair: false);
-      rethrow;
-    }
-    _lockSnapshot = exportJson();
-    // 💡 成功した取り込みも「この端末での編集」には数えない（更新時刻は変えない）
-    final afterValues = _persistedValues(includeUpdatedAt: false);
-    // ⚠️ 取り込み前に始まっていた保存を終わらせてから復旧点を書く。
-    //   走っている保存は成功すると復旧点を消すので、先に書くと「戻す先」が消えて、
-    //   取り込みの保存が途中で止まったときに取り込む前の状態へ戻せなくなる。
-    //   （書く値はその保存を頼んだ時点のものなので、取り込んだ内容とは混ざらない。
-    //    失敗しても、取り込む前の状態は beforeValues として復旧点に入る）
-    await _store.drain();
-    try {
-      await _store.writeRestorePoint(before: beforeValues, after: afterValues);
-    } catch (_) {
-      _importJson(beforeJson, repair: false);
-      rethrow; // StorageWriteFailure（復旧点の保存）。⚠️ 上書きは始めていない
-    }
-    try {
-      await saveData(markModified: false);
-    } catch (_) {
-      _importJson(beforeJson, repair: false);
-      // 端末も取り込む前へ戻す。戻せなければ回復待ち（復旧点が残る → 次の起動で戻す）。
-      // ⚠️ 回復不能（元が混ざっている可能性）なら書き戻さず、そのまま
-      await _store.rollbackFailedImport(beforeValues);
-      rethrow;
-    }
-    _store.markImportSaved(); // 💡 取り込み直し・復元が保存まで成功した＝整った状態になった
-    _importSucceededUnderLock = true;
-    // 💡 画面への通知は、鍵を外すとき（releaseDataLock）にまとめて行う
-  }
-
-  // ════════════════ 取り込み中の変更の停止 ════════════════
-  // 💡 鍵と世代は HouseholdStore.gate（lib/data/stores/import_gate.dart。取り込み中は変更を断る・自動の処理は待つ）。
-  //   ここは家計データの側（鍵を持っている間の正しい中身・画面への通知・終わったあとの自動バックアップ）を持つ。
-  //   ⚠️ 変更を受け付けてから巻き戻すと、入力した内容が黙って消える（GPT 再レビューの残件）。
-  String? _lockSnapshot; // 鍵を持っている間の正しい中身（安全網の巻き戻し用）
-  bool _importSucceededUnderLock = false;
+  /// エクスポートしたJSONを取り込んで全データを置き換える（保存が終わるまで待つ）。
+  /// [lock]: 呼び出し側が先に鍵を取っているとき（ドライブ: 取得から取り込みまでを 1 つの処理にする）
+  Future<void> importJson(String text, {DataLock? lock, String label = 'データを取り込んでいます'}) =>
+      session.importJson(text, lock: lock, label: label);
 
   /// 取り込み中なら true（画面はこれで全体を覆う）
-  bool get dataLocked => _store.gate.locked;
+  bool get dataLocked => session.dataLocked;
 
   /// いま何をしているか（取り込み中でなければ null）
-  String? get dataLockLabel => _store.gate.label;
+  String? get dataLockLabel => session.dataLockLabel;
 
   /// 鍵を取る。もう取り込み中なら DataLockedException（二重の取り込みを断る）。
-  DataLock acquireDataLock(String label) {
-    final lock = _store.gate.acquire(label);
-    _lockSnapshot = exportJson();
-    _importSucceededUnderLock = false;
-    notifyListeners();
-    return lock;
-  }
+  DataLock acquireDataLock(String label) => session.acquireDataLock(label);
 
   /// 鍵を外す（成功でも失敗でも必ず呼ぶ）。待っていた自動の処理を動かす。
-  void releaseDataLock(DataLock lock) {
-    if (!_store.gate.release(lock)) return;
-    _lockSnapshot = null;
-    notifyListeners(); // 💡 ドライブの自動保存・不足の見込みの書き直しは、この通知でまた予約される
-    if (_importSucceededUnderLock) {
-      _importSucceededUnderLock = false;
-      _maybeAutoBackup(); // 取り込みの保存の直後は鍵を持っていて見送ったため
-    }
-  }
+  void releaseDataLock(DataLock lock) => session.releaseDataLock(lock);
 
   /// 鍵を持ったまま処理する（ドライブの取り込み: 取得 → 判定 → 取り込み を 1 つの処理にする）
-  Future<T> runWithDataLock<T>(String label, Future<T> Function(DataLock lock) body) async {
-    final lock = acquireDataLock(label);
-    try {
-      return await body(lock);
-    } finally {
-      releaseDataLock(lock);
-    }
-  }
+  Future<T> runWithDataLock<T>(String label, Future<T> Function(DataLock lock) body) =>
+      session.runWithDataLock(label, body);
 
   /// 自動の処理の変更は、取り込みが終わるまで待ってから行う（断らずに保留する）。
-  Future<T> runWhenEditable<T>(T Function() action) => _store.gate.runWhenEditable(action);
+  Future<T> runWhenEditable<T>(T Function() action) => session.runWhenEditable(action);
 
-  void _ensureEditable() => _store.gate.ensureEditable();
+  void _ensureEditable() => session.ensureEditable();
 
-  // [repair]: 取り込んだ後に自己修復するか。⚠️ 失敗時の巻き戻しでは修復しない（元の状態にそのまま戻す）
-  void _importJson(String text, {bool repair = true}) {
-    final map = jsonDecode(text) as Map<String, dynamic>;
-    // 💡 置き換え（マージしない）。中身は HouseholdCodec.readExport（lib/domain/household/household_codec.dart）
-    HouseholdCodec.readExport(_h, map);
-    _store.bumpRevision();
-    if (repair) repairData(); // 起動時と同じ自己修復（B8）。保存は importJson がまとめて行う
-  }
-
-  // ════════════════ 保存・読込 ════════════════
-  // 💡 保存は「全部そろったときだけ有効」にする（一時保存 → 全キー → 一時保存を消す）。
-  //   仕組みは HouseholdStore（lib/data/stores/persistence_engine.dart・startup_recovery.dart）。
-  //   保存する値・読み方は HouseholdCodec。ここは端末ごとの設定の読込と、読込・取り込みの手順（いつ保存するか）を持つ。
   static const String kPendingWriteKey = PersistenceEngine.kPendingWriteKey;
   static const String kRestorePointKey = PersistenceEngine.kRestorePointKey;
 
@@ -1197,167 +1008,24 @@ class AppState extends ChangeNotifier {
   set freeStorageSpace(Future<void> Function()? f) => _store.freeStorageSpace = f;
 
   /// 保存データが整っていない可能性がある間は、正常なコピー（ドライブ・バックアップ）を上書きしない
-  bool get uploadsBlocked => _store.uploadsBlocked;
+  bool get uploadsBlocked => session.uploadsBlocked;
 
-  // 保存する全キーと値（この瞬間の状態。HouseholdCodec.toStorage）。キー・型は以前の saveData と同じ。
-  // 💡 廃止した機能（メールから予定を探す。2026-12 に削除）の保存キー。
-  //   読まない・書かない・書き出さない・消さない（設計 §13 Q5）。端末に残っている値はそのまま残る。
-  //   ⚠️ 保存する値（HouseholdCodec.toStorage）に戻さないこと（戻すと空の値で上書きされる）。登録済みの予定・シフトは saved_events・saved_shifts にあり、
-  //     提案への参照を持たないので影響しない。test/retired_mail_schedule_test.dart で固定。
-  static const List<String> kRetiredKeys = [
-    'saved_schedule_suggestions',
-    'saved_mail_entity_links',
-    'local_mail_schedule_rules',
-    'local_mail_schedule_scan_at',
-  ];
-
-  Map<String, Object> _persistedValues({required bool includeUpdatedAt}) =>
-      _store.persistedValues(includeUpdatedAt: includeUpdatedAt);
+  // 💡 廃止した機能（メールから予定を探す）の保存キー。読まない・書かない・書き出さない・消さない（HouseholdSession.kRetiredKeys）
+  static const List<String> kRetiredKeys = HouseholdSession.kRetiredKeys;
 
   // 💡 変更時刻・同期の基準時刻は、時計が同じ値を返しても必ず増える値にする（HouseholdStore.issueStamp）。
   //   ⚠️ 取り込みを始めた時刻と、その後の編集の時刻が同じだと、編集が「同期済み」に紛れる（GPT 実装レビュー P1）。
   DateTime issueStamp() => _store.issueStamp();
 
-  Future<void> saveData({bool markModified = true}) {
-    if (markModified && dataLocked) {
-      // ⚠️ 安全網: 取り込み中に、断る確認（_ensureEditable）を通らずに書き換えた経路がある。
-      //   その変更は保存せず、取り込み中の正しい中身へ戻して断る（取り込みの保存に混ぜない）。
-      //   ここに来るのは不具合なので、見つけたら書き換える側に _ensureEditable / runWhenEditable を足す。
-      final label = dataLockLabel!;
-      final snap = _lockSnapshot;
-      if (snap != null) {
-        _importJson(snap, repair: false);
-        notifyListeners();
-      }
-      final f = Future<void>.error(DataLockedException(label));
-      f.catchError((_) {});
-      return f;
-    }
-    // 💡 変更時刻を進め、リビジョンを上げて保存の列に並べる（HouseholdStore.commit）。
-    // ⚠️ 呼び出し側の多くは待たない。失敗は storageIssue で画面に出すので、未処理の例外にしない
-    //   （待っている呼び出し側には、そのまま例外が届く）。
-    return _store.commit(markModified: markModified); // 成功したら自動バックアップを予約（afterCommitSucceeded）
-  }
+  /// 保存する（取り込み中の安全網・変更時刻・リビジョン・保存の列は HouseholdSession.saveData）
+  Future<void> saveData({bool markModified = true}) => session.saveData(markModified: markModified);
 
   /// 保存をやり直す（保存に失敗・回復待ちのとき、画面のボタンから）。成功したら true。
-  Future<bool> retryStorage() async {
-    if (dataLocked) return false; // 取り込み中は取り込みの保存を待つ
-    try {
-      await saveData(markModified: false);
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> retryStorage() => session.retryStorage();
 
-  void _maybeAutoBackup() {
-    // ⚠️ 取り込み中は書き出さない（保存が終わる前の中身をバックアップにしない）。終わったら releaseDataLock から呼ぶ
-    if (dataLocked) return;
-    if (uploadsBlocked) return; // ⚠️ 整っていない状態で、正常なバックアップを押し出さない
-    // 自動バックアップ（1日1回）
-    final now = clockNow();
-    if (autoBackupEnabled &&
-        (lastAutoBackupAt == null ||
-            lastAutoBackupAt!.year != now.year ||
-            lastAutoBackupAt!.month != now.month ||
-            lastAutoBackupAt!.day != now.day)) {
-      doAutoBackup();
-    }
-  }
+  Future<void> loadData() => session.load();
 
-  Future<void> loadData() async {
-    try {
-      await _loadDataInner();
-    } finally {
-      // ⚠️ 読み込みの途中で例外が出ても「読み終えた」にする。
-      //   そうしないとホームがずっと読み込み中のまま止まり、起動時の同期も始まらない。
-      isLoaded = true;
-      if (!_loaded.isCompleted) _loaded.complete();
-      notifyListeners();
-    }
-  }
-
-  // 💡 一度きりの移行（2026-08 までの給料を受け取り済みにする）の済み印。端末ごとの印で、家計データではない
-  static const String _kSalaryMigrationFlag = 'migrated_salary_paid_through_202608';
-
-  Future<void> _loadDataInner() async {
-    // 💡 前回の保存・取り込みが途中で止まっていたら、まず整った状態へ戻す（HouseholdStore.openForLoad）
-    final pv = await _store.openForLoad();
-    // ⚠️ 読込の途中では保存しない。保存する値はその瞬間の全項目なので、読み終える前に保存すると
-    //   まだ読んでいない項目（残高・定期支払いなど）を空の値で端末に書いてしまう（2026-12-18 に見つけた。
-    //   ID が重なった旧データの振り直しで、再起動すると残高が 0 円になった。test/data/startup_writes_test.dart）。
-    //   直したもの・初回の書き込みは印だけ付けて、読み終えてから 1 回だけ保存する。
-    var repaired = false; // 直した（＝この端末での変更として保存する）
-    var firstWrite = false; // 初回の既定のカード・一度きりの移行（変更時刻は変えずに保存する）
-    var salaryMigration = false;
-
-    // 💡 家計データ（HouseholdCodec.readStorage）。ここでは保存しない（直したこと・初回の書き込みは印だけ）
-    final report = HouseholdCodec.readStorage(_h, pv, newId: _id);
-    if (report.reassignedIds) repaired = true; // 旧データの重複した明細の ID を振り直した
-    if (report.seededCards) firstWrite = true; // 初回起動: 既定のカードを書き込んだ
-    // 💡 一度だけの移行: 2026年8月までの給料は受け取り済みとして扱う
-    //   （既存ユーザーは8月分まで入金済みのため、9月分から選択肢に出す）
-    //   ⚠️ 家計のキーは保存の列で書く（以前は直接書いていて、一時保存を飛ばしていた）。済み印は保存が成功してから書く
-    if (!(pv.getBool(_kSalaryMigrationFlag) ?? false)) {
-      salaryPaidThroughMonth ??= DateTime(2026, 8);
-      firstWrite = true;
-      salaryMigration = true;
-    }
-
-    // ── 端末ごとの設定・ドライブ同期の記録（家計データではない。書き出し・ドライブ同期に入らない） ──
-    deviceSettings.load(pv);
-    driveSyncRecord.load(pv);
-    _store.bumpRevision();
-
-    if (repairData()) repaired = true;
-    // 💡 IDの無い旧シフトに採番したIDを保存する（次の起動で別のIDにならないように）
-    //   ⚠️ legacyId は読み込んだ時点の印なので、起動時だけ見る（repairData に入れると冪等でなくなる）
-    if (shifts.values.any((l) => l.any((s) => s.legacyId))) repaired = true;
-    if (repaired) {
-      final saved = saveData(); // 直した＝この端末での変更（以前と同じ。自動バックアップの予約も含む）
-      if (firstWrite) await _afterFirstWrite(saved, salaryMigration: salaryMigration);
-    } else if (firstWrite) {
-      // 💡 初回の書き込みは「この端末での編集」に数えない（変更時刻を変えない。以前の直接の書き込みと同じ）。
-      //   自動バックアップも予約しない（空のデータでその日のバックアップを使い切らないため）
-      await _afterFirstWrite(_store.write(_persistedValues(includeUpdatedAt: false)),
-          salaryMigration: salaryMigration);
-    }
-
-    notifyListeners();
-  }
-
-  // 初回の書き込みの保存が終わるまで待つ（読み終える前に済ませる。以前も直接の書き込みを待っていた）。
-  // 一度きりの移行の済み印は、保存が成功したときだけ書く。
-  // ⚠️ 失敗したら印を書かない（次の起動でもう一度移行する。`??=` なので結果は同じ）。失敗は storageIssue に出る
-  Future<void> _afterFirstWrite(Future<void> saved, {required bool salaryMigration}) async {
-    try {
-      await saved;
-      if (salaryMigration) await _store.putDeviceValue(_kSalaryMigrationFlag, true);
-    } catch (_) {}
-  }
-
-  // 💡 自己修復（古いデータの形をいまの形にそろえる）。中身は lib/domain/household/repair.dart（Phase 4-4）。
-  //   起動時の読込と、取り込み（ドライブ・バックアップ）の両方でここを通す（B8）。
-  //   ・何度走らせても結果が同じ（2回目は何も変えず false を返す）
-  //   ・失った情報を推測で作らない（例: 消えた予定のIDは戻さない）
-  //   戻り値: 何か直したら true（呼び出し側が保存する）
+  // 💡 自己修復（中身は lib/domain/household/repair.dart。起動時の読込と取り込みの両方で通る。何度走らせても同じ）
   @visibleForTesting
-  bool repairData() => repair.repairHousehold(
-        repair.RepairTarget(
-          shifts: shifts,
-          workplaces: workplaces,
-          payments: payments,
-          installments: installments,
-          loans: loans,
-          plannedExpenses: plannedExpenses,
-          handledDrawIds: handledDrawIds,
-          paidPlannedExpenseKeys: paidPlannedExpenseKeys,
-        ),
-        billing: _calc.billing,
-        workplacePalette: _workplacePalette,
-        newWorkplaceId: newWorkplaceId,
-      );
-
-  // 自動で作る勤務先の色（ARGB。自己修復と CSV の取り込みで使う）。domain・data は Flutter の色を知らないので数値で渡す
-  static List<int> get _workplacePalette => [for (final c in workplaceColorPalette) c.toARGB32()];
+  bool repairData() => session.repairData();
 }

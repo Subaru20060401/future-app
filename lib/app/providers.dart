@@ -11,6 +11,7 @@ import '../app_state.dart';
 import 'calendar_export.dart';
 import 'calendar_linked_actions.dart';
 import 'gmail_link.dart';
+import 'household_session.dart';
 import 'shift_image_reader.dart';
 import '../data/stores/household_store.dart';
 import '../domain/household/household_calc.dart';
@@ -34,10 +35,15 @@ final appStateProvider = Provider<AppState>(
   (ref) => throw UnimplementedError('appStateProvider は根の ProviderScope で渡す（main.dart・テストの hostApp）'),
 );
 
+/// 家計の部品をまとめる側（lib/app/household_session.dart。Phase 5-7b）。Store・Repository・カレンダーへの書き出し・
+/// 端末の設定・ドライブ同期の記録・読込・取り込みはここから取る。
+/// ⚠️ 移行中は AppState が作ったもの（AppState と同じ部品を共有する）。5-8 で根の ProviderScope で渡す形にする
+final householdSessionProvider = Provider<HouseholdSession>((ref) => ref.watch(appStateProvider).session);
+
 // ───── 時計 ─────
 
-/// 時計（「今」を返す関数）。移行中は AppState と同じ時計（テストで固定した時計もそのまま使う）
-final clockProvider = Provider<DateTime Function()>((ref) => ref.watch(appStateProvider).clockNow);
+/// 時計（「今」を返す関数）。家計の部品と同じ時計（テストで固定した時計もそのまま使う）
+final clockProvider = Provider<DateTime Function()>((ref) => ref.watch(householdSessionProvider).clock);
 
 /// 今の時刻（分単位で進む）。計算の「今」に使う。
 /// 💡 以前の AppState は呼ぶたびに時計を読んでいた。計算を使い回すので、分が変わったときだけ読み直す
@@ -83,7 +89,7 @@ final todayProvider = Provider<DateTime>((ref) {
 // ───── 家計データ ─────
 
 /// 家計データの正本・保存の列・取り込みの鍵（lib/data/stores/household_store.dart）
-final householdStoreProvider = Provider<HouseholdStore>((ref) => ref.watch(appStateProvider).store);
+final householdStoreProvider = Provider<HouseholdStore>((ref) => ref.watch(householdSessionProvider).store);
 
 /// 家計データのリビジョン（取引・取り込み・読込で上がる）。家計データから作る値はこれを見て作り直す。
 /// 💡 保存の状態・取り込みの鍵だけが変わった通知では変わらない（予想を計算し直さない）
@@ -112,20 +118,21 @@ final householdCalcProvider = Provider<HouseholdCalc>((ref) {
 
 // ───── Repository（家計データを変える窓口。取引は Repository の中） ─────
 
-final shiftRepositoryProvider = Provider<ShiftRepository>((ref) => ref.watch(appStateProvider).shiftRepository);
+final shiftRepositoryProvider = Provider<ShiftRepository>((ref) => ref.watch(householdSessionProvider).shiftRepository);
 final calendarItemRepositoryProvider =
-    Provider<CalendarItemRepository>((ref) => ref.watch(appStateProvider).calendarItemRepository);
-final cardRepositoryProvider = Provider<CardRepository>((ref) => ref.watch(appStateProvider).cardRepository);
+    Provider<CalendarItemRepository>((ref) => ref.watch(householdSessionProvider).calendarItemRepository);
+final cardRepositoryProvider = Provider<CardRepository>((ref) => ref.watch(householdSessionProvider).cardRepository);
 final commitmentRepositoryProvider =
-    Provider<CommitmentRepository>((ref) => ref.watch(appStateProvider).commitmentRepository);
-final balanceRepositoryProvider = Provider<BalanceRepository>((ref) => ref.watch(appStateProvider).balanceRepository);
-final budgetRepositoryProvider = Provider<BudgetRepository>((ref) => ref.watch(appStateProvider).budgetRepository);
+    Provider<CommitmentRepository>((ref) => ref.watch(householdSessionProvider).commitmentRepository);
+final balanceRepositoryProvider =
+    Provider<BalanceRepository>((ref) => ref.watch(householdSessionProvider).balanceRepository);
+final budgetRepositoryProvider = Provider<BudgetRepository>((ref) => ref.watch(householdSessionProvider).budgetRepository);
 
 // ───── 外部への副作用を伴う操作 ─────
 
 /// カレンダーへの書き出しの段取り（lib/app/calendar_export.dart。5-4a で AppState から移した）。
-/// ⚠️ 移行中は AppState が作ったものを使う（AppState の同じ名前のメソッドもここを呼ぶ＝同じ「走っている」の記録を共有する）
-final calendarExportProvider = Provider<CalendarExport>((ref) => ref.watch(appStateProvider).calendarExport);
+/// 💡 家計の部品をまとめる側が作ったもの（AppState の同じ名前のメソッドもここを呼ぶ＝同じ「走っている」の記録を共有する）
+final calendarExportProvider = Provider<CalendarExport>((ref) => ref.watch(householdSessionProvider).calendarExport);
 
 /// カレンダーへの書き出しを伴う操作（lib/app/calendar_linked_actions.dart）。実装は CalendarExport
 final calendarLinkedActionsProvider = Provider<CalendarLinkedActions>((ref) => ref.watch(calendarExportProvider));

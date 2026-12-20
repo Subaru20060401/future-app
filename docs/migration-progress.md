@@ -541,7 +541,7 @@ AppState を根で渡して同じ Store・Repository を使いながら（橋渡
 | 5-4 | カレンダー・シフトの入力・画像の読み取り。カレンダーへの書き出しの段取りを AppState から部品へ移す（中身は変えない） | 済み（5-4a・5-4b・5-4c。下の記録） |
 | 5-5 | 支払い（明細・分割・定期・ローン・ATM・予定支出・入金のダイアログ） | 済み（5-5a＝カードのタブ・5-5b＝残りのタブと画面の枠・5-5c＝入金・引き落とし・給料のダイアログと予定支出・予定入金のシート。下の記録） |
 | 5-6 | ホーム（数字・確認待ち・お知らせ）と設定（Google・ドライブ・バックアップ・表示・ロック・診断） | 済み（5-6a＝ホーム・5-6b＝カードの締め日／引落日とバックアップのシート・5-6c＝設定の画面の本体。下の記録） |
-| 5-7 | 起動の手順（`lib/app/startup.dart`）・端末の設定・ドライブ同期の状態・バックアップ・読込と取り込みを AppState から移す（中身は変えない。自動同期の作り直しは Phase 6）。Store・Repository を Provider の側で作る | 進行中（5-7a まで。下の 5-7 の進め方） |
+| 5-7 | 起動の手順（`lib/app/startup.dart`）・端末の設定・ドライブ同期の状態・バックアップ・読込と取り込みを AppState から移す（中身は変えない。自動同期の作り直しは Phase 6）。Store・Repository を Provider の側で作る | 進行中（5-7b まで。下の 5-7 の進め方） |
 | 5-8 | AppState と provider パッケージを外す・文書 → **GPT の中間レビューで止まる** | 未着手 |
 
 ### 5-1 の記録（土台）
@@ -989,6 +989,38 @@ AppState の中身を `lib/app` の部品へ移し、AppState はそれを指す
   どれを外してもテストが落ちるのを確かめた（空の時刻の判定を外すのは同じ動き＝`DateTime.tryParse('')` は null なので数えない）
 - 検証: `flutter test` は UTC・Asia/Tokyo とも 1,141 件成功・46 件スキップ（5-6c から +11）。`flutter analyze lib/ test/` は 105 件（5-6c と同じ。warning・error 0）。
   `flutter build web --release` 成功（main.dart.js 6,440,732 バイト。5-6c から +1,286）。CI は 5-6c（c0921ba）成功
+
+### 5-7b の記録（家計の部品をまとめる側）
+- 新しい `lib/app/household_session.dart` の `HouseholdSession`（`ChangeNotifier`）: Store・Repository 6 つ・端末の設定・ドライブ同期の記録・
+  カレンダーへの書き出し・自動バックアップを作り、次の手順を持つ（AppState からそのまま移した。中身は変えていない）:
+  起動時の読込（`load`。読込の途中で保存しない・直したもの／初回の書き込みは読み終えてから 1 回・一度きりの移行の済み印）、
+  自己修復（`repairData`）、書き出し（`exportJson`）と全置換の取り込み（`importJson`。鍵・復旧点・保存の完了まで待つ・失敗したら戻す）、
+  自動バックアップからの復元、取り込みの鍵（取る・外す・鍵を持ったまま処理する・取り込みが終わるまで待つ・`ensureEditable`）、
+  保存（`saveData`。取り込み中の安全網）と保存のやり直し、ID の採番（`newId`・`newWorkplaceId`）、
+  外への処理を伴う端末の設定（シフトの通知 → まだ始まっていないシフトの予定を書き直す・残高不足の通知 → 見込みの予定を書き直す・
+  自動バックアップ → ON にしたらその場で試す）
+- 新しい `lib/app/auto_backup.dart` の `AutoBackup`: 1 日 1 回・新しい 7 件を残す・取り込み中と保存が整っていない間は書かない（以前と同じ）。
+  書く場所と「書ける端末か」を外から渡せるようにした（以前は `path_provider` を直接呼んでいてテストが無かった）
+- AppState は `HouseholdSession` を作り（`session`）、同じ名前の項目・メソッドはそこを指すだけ。まとめる側の通知を AppState の見張りへ流す
+  （まだ移していない画面のため）。テストが使う AppState の入口（`saveData`・`loadData`・`importJson`・`repairData`・テスト用の setter など）は残した
+- Riverpod の側: `householdSessionProvider`（移行中は AppState が作ったもの）。時計・Store・Repository・カレンダーへの書き出し・
+  端末の設定・ドライブ同期の記録・読み終えたか（`householdLoadedProvider`）はここから取る。端末の設定のうち外への処理を伴う 3 つは
+  まとめる側を通す（5-7a までは AppState を通していた）。書き出し・取り込みの窓口は `SessionDataTransfer`（`AppStateDataTransfer` を置き換えた）
+- `architecture_test`: 「保存する公開メソッドは取り込み中の変更を断る」は AppState と HouseholdSession の両方を見る。
+  「saveData を呼ぶのは読込・取り込み・保存のやり直しだけ」は HouseholdSession の中を見る（AppState は同じ名前で呼ぶだけ、も確かめる）。
+  `DateTime.now()` の許可は ID の採番ごと `household_session.dart` へ移した（数は同じ 1）
+- ⚠️ `repairData`（テストからも呼ぶ）に `@visibleForTesting` を付けていない（AppState のテスト用の入口から呼ぶため）。5-8 で付ける
+- テスト: 新しい `test/app/household_session_test.dart`（14。自動バックアップ 7: 書く場所・名前・中身・書いた時刻／7 件を残す（json 以外は数えない）／
+  OFF・書けない端末・取り込み中・回復待ちでは書かない（書けない端末は一覧も出さない）／1 日 1 回／保存の成功で書き、初回起動の書き込みでは書かない／
+  取り込みの成功のあと鍵を外してから取り込んだ中身で書く／ON にしたらその場で書き、一覧は新しい順で復元できる。部品の共有 6: Provider と AppState が
+  同じ部品を返す／読み終えたかを写す／AppState の見張りに届く／Riverpod からシフトの通知・残高不足の通知・自動バックアップを変えても外への処理が走る。
+  書き出し・取り込みの窓口 1: JSON・シフトの CSV（足す／置き換える）・自動バックアップの一覧と復元）。既存のテストの期待値は変えていない。
+  変異: 書けない端末・OFF・書けない状態・書いた時刻・7 件・日付の比べ方・一覧の書けない端末・並び・json だけ・保存の成功で予約・
+  取り込みのあとで予約・書ける状態の判定・ON にしたら試す・シフトの通知で書き直す・残高不足で書き直す・書く場所・端末の設定の共有・読み終えたかの見張り・
+  Riverpod から 3 つの設定がまとめる側を通る・CSV の置き換え・復元・時計の共有、の 24 か所のどれを外してもテストが落ちるのを確かめた
+  （`runIfDue` の「書ける状態か」は `run` がもう一度確かめるので、外しても同じ動き＝数えない）
+- 検証: `flutter test` は UTC・Asia/Tokyo とも 1,155 件成功・46 件スキップ（5-7a から +14）。`flutter analyze lib/ test/` は 105 件（5-7a と同じ。warning・error 0）。
+  `flutter build web --release` 成功（main.dart.js 6,442,921 バイト。5-7a から +2,189）。CI は 5-7a（b6f29b9）成功
 
 ## 次の作業
 1. 5-7 → 5-8

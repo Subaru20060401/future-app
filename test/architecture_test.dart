@@ -12,57 +12,33 @@ void main() {
   //   ⚠️ 足し忘れると、取り込み中に受け付けた変更が、取り込みの失敗の巻き戻しで黙って消える
   //     （saveData の安全網で保存はされないが、入力できたように見えてから消える）。
   //   自動の処理（取り込みが終わるのを待って行うもの）は runWhenEditable を使う。
-  test('AppState の公開メソッドで保存するものは、取り込み中の変更を断る', () {
-    final lines = File('lib/app_state.dart').readAsLinesSync();
-    final start = lines.indexWhere((l) => l.startsWith('class AppState'));
-    final end = lines.indexWhere((l) => l == '}', start);
-    final member = RegExp(r'^  [^ /}@]');
-    final name = RegExp(r'([A-Za-z_]\w*)\s*(?:<[^>]*>)?\(');
+  //   💡 Phase 5-7b で読込・取り込み・保存の手順を HouseholdSession（lib/app/household_session.dart）へ移したので、両方を見る
+  test('AppState・HouseholdSession の公開メソッドで保存するものは、取り込み中の変更を断る', () {
     // 保存の入口そのもの・取り込みの本体（自分で鍵を持つ）・取り込み中は何もしないもの
-    const allowed = {'saveData', 'retryStorage', 'importJson', 'AppState'};
-    final missing = <String>[];
-    var i = start + 1;
-    while (i < end) {
-      if (!member.hasMatch(lines[i]) || lines[i].contains(' get ') || lines[i].trimLeft().startsWith('static ')) {
-        i++;
-        continue;
-      }
-      var j = i + 1;
-      while (j < end && !member.hasMatch(lines[j])) {
-        j++;
-      }
-      final m = name.firstMatch(lines[i]);
-      final body = lines.sublist(i, j).where((l) => !l.trimLeft().startsWith('//')).join('\n');
-      if (m != null && !m.group(1)!.startsWith('_') && !allowed.contains(m.group(1))) {
-        final saves = body.contains('saveData(') || body.contains('_saveCardPaymentDays(');
-        final guarded = body.contains('_ensureEditable()') || body.contains('runWhenEditable(');
-        if (saves && !guarded) missing.add(m.group(1)!);
-      }
-      i = j;
-    }
-    expect(missing, isEmpty, reason: '取り込み中の変更を断っていないメソッド');
+    expect(_unguardedSaves('lib/app_state.dart', 'AppState', const {'saveData', 'retryStorage', 'importJson', 'AppState'}),
+        isEmpty,
+        reason: '取り込み中の変更を断っていないメソッド');
+    expect(
+        _unguardedSaves('lib/app/household_session.dart', 'HouseholdSession',
+            const {'saveData', 'retryStorage', 'importJson', 'HouseholdSession'}),
+        isEmpty,
+        reason: '取り込み中の変更を断っていないメソッド');
   });
 
   // 💡 家計データを変える入口は Repository（Store の取引）だけ（Phase 4-6f で全部移した）。
-  //   saveData を直接呼ぶのは、読込・取り込み・保存のやり直し（AppState の中の手順）だけにする。
+  //   saveData を直接呼ぶのは、読込・取り込み・保存のやり直し（HouseholdSession の中の手順。Phase 5-7b で AppState から移した）だけにする。
+  //   AppState は同じ名前で HouseholdSession.saveData を呼ぶだけ（まだ移していないテストのため。5-8 で外す）。
   //   ⚠️ 外から saveData を呼ぶと、取り込み中の断り・リビジョン・保存の判断が取引と別の経路になる（4-6 で寄せたものが戻る）。
-  test('saveData を呼ぶのは AppState の読込・取り込み・保存のやり直しだけ（ほかは Repository の取引）', () {
+  test('saveData を呼ぶのは HouseholdSession の読込・取り込み・保存のやり直しだけ（ほかは Repository の取引）', () {
+    const owners = {'lib/app_state.dart', 'lib/app/household_session.dart'};
     for (final f in dartFiles('lib')) {
-      if (f.path.endsWith('lib/app_state.dart')) continue;
+      if (owners.contains(f.path)) continue;
       expect(codeOf(f).contains('saveData('), isFalse, reason: '${f.path} が saveData を呼んでいる（Repository を通す）');
     }
-    final lines = File('lib/app_state.dart').readAsLinesSync();
-    final member = RegExp(r'^  [^ /}@]');
-    final name = RegExp(r'([A-Za-z_]\w*)\s*(?:<[^>]*>)?\(');
-    const allowed = {'saveData', 'retryStorage', '_importJsonLocked', '_loadDataInner'};
-    final callers = <String>{};
-    String? current;
-    for (final l in lines) {
-      if (member.hasMatch(l)) current = name.firstMatch(l)?.group(1);
-      if (l.trimLeft().startsWith('//')) continue;
-      if (l.contains('saveData(') && current != null) callers.add(current);
-    }
-    expect(callers.difference(allowed), isEmpty, reason: 'saveData を直接呼んでいるメソッド');
+    expect(_saveDataCallers('lib/app_state.dart'), {'saveData'}, reason: 'AppState は HouseholdSession.saveData を呼ぶだけ');
+    final callers = _saveDataCallers('lib/app/household_session.dart');
+    expect(callers.difference({'saveData', 'retryStorage', '_importJsonLocked', '_loadDataInner'}), isEmpty,
+        reason: 'saveData を直接呼んでいるメソッド');
     expect(callers, containsAll(['_importJsonLocked', '_loadDataInner', 'retryStorage']));
   });
 
@@ -206,7 +182,7 @@ void main() {
   // ───────────────────────────────────────────────
   test('DateTime.now() を読む箇所を増やさない（今日の判定は AppState.clockNow()）', () {
     const allowed = {
-      'lib/app_state.dart': 1, // ID の採番（_id）
+      'lib/app/household_session.dart': 1, // ID の採番（newId。5-7b で AppState から移した）
       'lib/data/services/google/gmail_api.dart': 2, // Gmail API のペース配分（実時間の間隔）
       'lib/data/services/google/google_auth_service.dart': 8, // トークン・スコープの確認の期限
       'lib/data/services/google/google_redirect_auth_web.dart': 4, // 認証の期限・state
@@ -297,6 +273,51 @@ void main() {
 
 
 // ───── 検査の道具 ─────
+
+final _member = RegExp(r'^  [^ /}@]');
+final _memberName = RegExp(r'([A-Za-z_]\w*)\s*(?:<[^>]*>)?\(');
+
+/// [path] の [className] の公開メソッドのうち、保存する（saveData を呼ぶ）のに取り込み中の変更を断っていないもの
+List<String> _unguardedSaves(String path, String className, Set<String> allowed) {
+  final lines = File(path).readAsLinesSync();
+  final start = lines.indexWhere((l) => l.startsWith('class $className'));
+  expect(start, isNot(-1), reason: '$path に class $className が無い');
+  final end = lines.indexWhere((l) => l == '}', start);
+  final missing = <String>[];
+  var i = start + 1;
+  while (i < end) {
+    if (!_member.hasMatch(lines[i]) || lines[i].contains(' get ') || lines[i].trimLeft().startsWith('static ')) {
+      i++;
+      continue;
+    }
+    var j = i + 1;
+    while (j < end && !_member.hasMatch(lines[j])) {
+      j++;
+    }
+    final m = _memberName.firstMatch(lines[i]);
+    final body = lines.sublist(i, j).where((l) => !l.trimLeft().startsWith('//')).join('\n');
+    if (m != null && !m.group(1)!.startsWith('_') && !allowed.contains(m.group(1))) {
+      final saves = body.contains('saveData(') || body.contains('_saveCardPaymentDays(');
+      // AppState は _ensureEditable()、HouseholdSession は ensureEditable()
+      final guarded = body.contains('ensureEditable()') || body.contains('runWhenEditable(');
+      if (saves && !guarded) missing.add(m.group(1)!);
+    }
+    i = j;
+  }
+  return missing;
+}
+
+/// [path] の中で saveData を呼んでいるメンバーの名前
+Set<String> _saveDataCallers(String path) {
+  final callers = <String>{};
+  String? current;
+  for (final l in File(path).readAsLinesSync()) {
+    if (_member.hasMatch(l)) current = _memberName.firstMatch(l)?.group(1);
+    if (l.trimLeft().startsWith('//')) continue;
+    if (l.contains('saveData(') && current != null) callers.add(current);
+  }
+  return callers;
+}
 
 /// [dir] の下の .dart ファイル（無ければ空）
 List<File> dartFiles(String dir) {
