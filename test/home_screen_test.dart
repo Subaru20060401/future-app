@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_counter_app/app_state.dart';
 import 'package:my_counter_app/drive_sync.dart';
-import 'package:my_counter_app/screens/income_screen.dart';
+import 'package:my_counter_app/ui/features/home/widgets/home_screen.dart';
 
 import 'support/rich_fixture.dart';
 import 'support/test_app.dart';
@@ -30,7 +30,7 @@ Future<AppState> _pump(WidgetTester tester, Size size, {double textScale = 1.0})
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
-      home: const IncomeScreen(),
+      home: const HomeScreen(),
     ),
   ));
   await tester.pump(const Duration(seconds: 2)); // 金額の動き（AnimatedAmount）を終わらせる

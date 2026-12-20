@@ -24,7 +24,7 @@ import 'package:my_counter_app/ui/features/calendar/widgets/calendar_screen.dart
 import 'package:my_counter_app/ui/features/cards/widgets/card_settings_screen.dart';
 import 'package:my_counter_app/ui/features/events/widgets/event_edit_screen.dart';
 import 'package:my_counter_app/ui/features/history/widgets/history_screen.dart';
-import 'package:my_counter_app/screens/income_screen.dart';
+import 'package:my_counter_app/ui/features/home/widgets/home_screen.dart';
 import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
 import 'package:my_counter_app/screens/settings_screen.dart';
 import 'package:my_counter_app/ui/features/todo/widgets/todo_screen.dart';
@@ -32,7 +32,7 @@ import 'package:my_counter_app/ui/features/trash/widgets/trash_screen.dart';
 import 'package:my_counter_app/ui/features/history/widgets/trend_screen.dart';
 import 'package:my_counter_app/ui/features/workplaces/widgets/workplace_edit_screen.dart';
 import 'package:my_counter_app/ui/features/workplaces/widgets/workplace_list_screen.dart';
-import 'package:my_counter_app/widgets/home_sections.dart';
+import 'package:my_counter_app/ui/features/home/widgets/home_sections.dart';
 
 import '../support/rich_fixture.dart';
 import '../support/test_app.dart';
@@ -162,7 +162,7 @@ Future<AppState> negativeData() async {
 typedef Shot = ({String name, Widget Function() screen, Future<AppState> Function() data});
 
 final allScreens = <Shot>[
-  (name: 'home', screen: () => const IncomeScreen(), data: richData),
+  (name: 'home', screen: () => const HomeScreen(), data: richData),
   (name: 'calendar', screen: () => const CalendarScreen(), data: richData),
   (name: 'todo', screen: () => const TodoScreen(), data: richData),
   (name: 'payment', screen: () => const PaymentScreen(), data: richData),
@@ -254,7 +254,7 @@ void main() {
       await t.pumpWidget(host(app, Builder(
         builder: (context) => Scaffold(
           body: Center(
-            child: ElevatedButton(onPressed: () => showForecastDetail(context, app, 0), child: const Text('開く')),
+            child: ElevatedButton(onPressed: () => showForecastDetail(context, 0), child: const Text('開く')),
           ),
         ),
       )));

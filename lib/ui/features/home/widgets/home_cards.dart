@@ -1,20 +1,21 @@
-// 💡 ホームに並べるカード（確認待ち・今日の予定）。
-//   計算はしない。中身は AppState（homeNotices / upcomingSchedule）が組み立てる。
+// 💡 ホームに並べるカード（確認待ち・今日の予定）（Phase 5-6a で ViewModel へ。以前は lib/widgets/home_cards.dart）。
+//   計算はしない。中身は ViewModel（home_notices_view_model.dart）が組み立てる。
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../app_state.dart';
-import '../ui/features/balance/widgets/balance_dialogs.dart';
-import '../ui/features/planned/widgets/planned_income_sheet.dart';
-import '../ui/features/shifts/widgets/shift_sheets.dart';
-import 'app_sheet.dart';
-import '../money_format.dart';
+import '../../../../money_format.dart';
+import '../../../../widgets/app_sheet.dart';
+import '../../balance/widgets/balance_dialogs.dart';
+import '../../planned/widgets/planned_income_sheet.dart';
+import '../../shifts/widgets/shift_sheets.dart';
+import '../view_models/home_notices_view_model.dart';
+import '../view_models/home_view_model.dart';
 
 // 💡 請求の月を判定できない銀行確定を、どの月の請求か選んでもらう。
 //   ⚠️ 金額や名前だけで決めない（同じカード・同じ額でも別の請求のことがある）。
 //   選ぶまでは日付の月の請求として数え、影響する予想に「要確認」を付けている。
-Future<void> showBankBillMonthDialog(BuildContext context, AppState appState, Payment p) async {
-  final candidates = appState.billMonthCandidatesOf(p);
+Future<void> showBankBillMonthDialog(BuildContext context, BankBillChoice choice) async {
   final chosen = await showDialog<DateTime>(
     context: context,
     builder: (context) => AlertDialog(
@@ -24,7 +25,7 @@ Future<void> showBankBillMonthDialog(BuildContext context, AppState appState, Pa
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${p.paymentDate.month}/${p.paymentDate.day}  ${p.cardName}  ¥${yenNum(p.amount)}',
+            Text('${choice.date.month}/${choice.date.day}  ${choice.cardName}  ¥${yenNum(choice.amount)}',
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             const Text(
@@ -34,7 +35,7 @@ Future<void> showBankBillMonthDialog(BuildContext context, AppState appState, Pa
               style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 8),
-            for (final c in candidates)
+            for (final c in choice.candidates)
               Text('・${c.month.month}月の請求なら、設定上の引落日は ${c.expectedDate.month}/${c.expectedDate.day}',
                   style: const TextStyle(fontSize: 12)),
           ],
@@ -42,7 +43,7 @@ Future<void> showBankBillMonthDialog(BuildContext context, AppState appState, Pa
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('あとで')),
-        for (final c in candidates)
+        for (final c in choice.candidates)
           TextButton(
             onPressed: () => Navigator.pop(context, c.month),
             child: Text('${c.month.month}月の請求'),
@@ -50,13 +51,19 @@ Future<void> showBankBillMonthDialog(BuildContext context, AppState appState, Pa
       ],
     ),
   );
-  if (chosen != null) appState.setBankBillMonth(p, chosen);
+  if (chosen == null || !context.mounted) return;
+  final ok = ProviderScope.containerOf(context, listen: false)
+      .read(homeActionsProvider)
+      .setBankBillMonth(choice.paymentId, chosen);
+  // 💡 開いている間に取り込み・削除で明細が無くなったときは、黙って閉じずに知らせる
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('この引落確定は見つかりませんでした（削除・更新されています）')));
+  }
 }
 
 // 確認待ちを1件開く（種類ごとに既存の確認処理へ渡す）。
 // 💡 開いただけでは残高を動かさない。反映・スキップの操作で解消する。
-Future<void> openHomeNotice(
-    BuildContext context, AppState appState, HomeNotice notice) async {
+Future<void> openHomeNotice(BuildContext context, HomeNoticeRow notice) async {
   switch (notice.kind) {
     case HomeNoticeKind.draw:
       await showDrawDialog(context, notice.draw!);
@@ -66,11 +73,9 @@ Future<void> openHomeNotice(
     case HomeNoticeKind.plannedIncome:
       await showPlannedIncomeSheet(context);
     case HomeNoticeKind.salary:
-      final s = notice.salary!;
-      await showSalaryDialog(
-          context, (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payDate: s.payDate, amount: s.amount));
+      await showSalaryDialog(context, notice.salary!);
     case HomeNoticeKind.bankBillMonthUnknown:
-      await showBankBillMonthDialog(context, appState, notice.bankRecord!);
+      await showBankBillMonthDialog(context, notice.bankBill!);
     case HomeNoticeKind.installmentWithoutCard:
       await showDialog<void>(
         context: context,
@@ -83,8 +88,7 @@ Future<void> openHomeNotice(
             style: TextStyle(fontSize: 13),
           ),
           actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context), child: const Text('閉じる')),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('閉じる')),
           ],
         ),
       );
@@ -109,7 +113,7 @@ Color _colorOf(HomeNoticeKind kind) => switch (kind) {
       HomeNoticeKind.bankBillMonthUnknown => Colors.orange,
     };
 
-Widget _noticeTile(BuildContext context, AppState appState, HomeNotice n) {
+Widget _noticeTile(BuildContext context, HomeNoticeRow n) {
   final color = _colorOf(n.kind);
   final amount = n.amount;
   return ListTile(
@@ -128,48 +132,49 @@ Widget _noticeTile(BuildContext context, AppState appState, HomeNotice n) {
             '${n.kind == HomeNoticeKind.draw ? '-' : '+'}¥${yenNum(amount)}',
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color),
           ),
-    onTap: () => openHomeNotice(context, appState, n),
+    onTap: () => openHomeNotice(context, n),
   );
 }
 
 // 確認待ちをすべて表示する（ホームには上位3件だけ出す）
-Future<void> showAllNotices(BuildContext context, AppState appState) async {
-  await showAppSheet<void>(context, (ctx) {
-    final notices = appState.homeNotices;
+Future<void> showAllNotices(BuildContext context) => showAppSheet<void>(context, (_) => const _AllNotices());
+
+class _AllNotices extends ConsumerWidget {
+  const _AllNotices();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // 💡 処理するたびに一覧から消える（開いたままでも最新を出す）
+    final notices = ref.watch(homeNoticesProvider).rows;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('確認待ち（${notices.length}件）',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          Text('確認待ち（${notices.length}件）', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
-          const Text('上から順に処理すると、予想残高がずれません',
-              style: TextStyle(fontSize: 12, color: Colors.black54)),
+          const Text('上から順に処理すると、予想残高がずれません', style: TextStyle(fontSize: 12, color: Colors.black54)),
           const SizedBox(height: 8),
           if (notices.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Text('確認待ちはありません'),
             ),
-          for (final n in notices)
-            _noticeTile(ctx, appState, n),
+          for (final n in notices) _noticeTile(context, n),
         ],
       ),
     );
-  });
+  }
 }
 
 // 💡 ホームの「確認待ち」。重要な順に3件まで出し、残りは「すべて見る」から。
-class HomeNoticesCard extends StatelessWidget {
-  const HomeNoticesCard({super.key, required this.appState});
-
-  final AppState appState;
+class HomeNoticesCard extends ConsumerWidget {
+  const HomeNoticesCard({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final notices = appState.homeNotices;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notices = ref.watch(homeNoticesProvider).rows;
     if (notices.isEmpty) return const SizedBox.shrink();
     return Card(
       child: Padding(
@@ -182,17 +187,16 @@ class HomeNoticesCard extends StatelessWidget {
                 const Icon(Icons.notifications_active, size: 18, color: Colors.pink),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text('確認待ち（${notices.length}件）',
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  child: Text('確認待ち（${notices.length}件）', style: const TextStyle(fontWeight: FontWeight.bold)),
                 ),
                 if (notices.length > 3)
                   TextButton(
-                    onPressed: () => showAllNotices(context, appState),
+                    onPressed: () => showAllNotices(context),
                     child: const Text('すべて見る'),
                   ),
               ],
             ),
-            for (final n in notices.take(3)) _noticeTile(context, appState, n),
+            for (final n in notices.take(3)) _noticeTile(context, n),
           ],
         ),
       ),
@@ -201,16 +205,14 @@ class HomeNoticesCard extends StatelessWidget {
 }
 
 // 💡 今日・直近の予定（承認済みのシフトと予定だけ）。
-class UpcomingScheduleCard extends StatelessWidget {
-  const UpcomingScheduleCard({super.key, required this.appState});
-
-  final AppState appState;
+class UpcomingScheduleCard extends ConsumerWidget {
+  const UpcomingScheduleCard({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final items = appState.upcomingSchedule();
-    final now = appState.clockNow();
-    final today = DateTime(now.year, now.month, now.day);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(upcomingScheduleProvider);
+    final items = s.items;
+    final today = s.today;
     String dayLabel(DateTime d) {
       final diff = DateTime(d.year, d.month, d.day).difference(today).inDays;
       if (diff == 0) return '今日';
@@ -218,7 +220,7 @@ class UpcomingScheduleCard extends StatelessWidget {
       return DateFormat('M/d(E)', 'ja_JP').format(d);
     }
 
-    String timeLabel(({DateTime start, DateTime? end, String title, bool isShift, bool allDay}) e) {
+    String timeLabel(ScheduleItem e) {
       if (e.allDay) return '終日';
       final f = DateFormat('H:mm');
       final end = e.end;
@@ -239,9 +241,7 @@ class UpcomingScheduleCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 6),
-            if (items.isEmpty)
-              const Text('3日以内の予定はありません',
-                  style: TextStyle(fontSize: 13, color: Colors.black54)),
+            if (items.isEmpty) const Text('3日以内の予定はありません', style: TextStyle(fontSize: 13, color: Colors.black54)),
             for (final e in items.take(5))
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
@@ -249,8 +249,7 @@ class UpcomingScheduleCard extends StatelessWidget {
                   children: [
                     SizedBox(
                       width: 64,
-                      child: Text(dayLabel(e.start),
-                          style: const TextStyle(fontSize: 13, color: Colors.black54)),
+                      child: Text(dayLabel(e.start), style: const TextStyle(fontSize: 13, color: Colors.black54)),
                     ),
                     SizedBox(
                       width: 92,
@@ -260,16 +259,13 @@ class UpcomingScheduleCard extends StatelessWidget {
                         size: 15, color: e.isShift ? Colors.indigo : Colors.orange),
                     const SizedBox(width: 4),
                     Expanded(
-                      child: Text(e.title,
-                          style: const TextStyle(fontSize: 13),
-                          overflow: TextOverflow.ellipsis),
+                      child: Text(e.title, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
                     ),
                   ],
                 ),
               ),
             if (items.length > 5)
-              Text('ほか${items.length - 5}件（カレンダーで確認）',
-                  style: const TextStyle(fontSize: 12, color: Colors.black54)),
+              Text('ほか${items.length - 5}件（カレンダーで確認）', style: const TextStyle(fontSize: 12, color: Colors.black54)),
             const SizedBox(height: 8),
             // 💡 カレンダーと同じ追加画面を開く。
             //   シフトの入力画面には日付の欄が無い（カレンダーで選んだ日に入る作り）ので、

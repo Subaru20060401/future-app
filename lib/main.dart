@@ -17,7 +17,7 @@ import 'google_calendar_sync.dart';
 import 'drive_sync.dart';
 import 'gmail_sync.dart';
 import 'ui/features/calendar/widgets/calendar_screen.dart';
-import 'screens/income_screen.dart';
+import 'ui/features/home/widgets/home_screen.dart';
 import 'ui/features/todo/widgets/todo_screen.dart';
 import 'ui/features/payments/widgets/payment_screen.dart';
 import 'screens/settings_screen.dart';
@@ -259,7 +259,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   // 💡 最初に開くのはホーム（残高と確認待ち）。既存の残高画面をホームに発展させた。
   final List<Widget> _screens = [
-    const IncomeScreen(),
+    const HomeScreen(),
     const CalendarScreen(),
     const TodoScreen(),
     const PaymentScreen(),
