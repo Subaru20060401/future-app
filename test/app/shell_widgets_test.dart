@@ -26,6 +26,7 @@ import 'package:my_counter_app/widgets/status_banners.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../drive_push_pull_test.dart' show FakeDriveStore;
+import '../support/failing_prefs.dart';
 import '../support/test_app.dart';
 
 class _FakeDriveLink implements DriveLink {
@@ -297,6 +298,34 @@ void main() {
       await t.pumpAndSettle();
       expect(prefs.getString('local_gemini_api_key'), isNull);
       expect(g.hasKey, isFalse);
+    });
+
+    testWidgets('端末に保存できなければ、閉じずに理由を出す（キーは開いている間は使え、保存済みとは出さない）', (t) async {
+      final store = (await t.runAsync(useCountingStore))!;
+      store.falseOnSet = {'flutter.local_gemini_api_key'};
+      await open(t);
+      await t.enterText(find.byType(TextField).first, 'dummy-4');
+      await t.tap(find.text('この端末に保存する'));
+      await t.pump();
+      await t.tap(find.text('保存'));
+      await t.pumpAndSettle();
+      expect(find.text('APIキーをこの端末に保存できませんでした（開いている間は使えます）'), findsOneWidget);
+      expect((g.hasKey, g.keySaved), (true, false));
+
+      store.falseOnSet = {};
+      await t.tap(find.text('保存'));
+      await t.pumpAndSettle();
+      expect(find.text('保存'), findsNothing, reason: 'もう一度押すと保存でき、シートが閉じる');
+      expect(g.keySaved, isTrue);
+
+      store.failFrom = store.keys.length; // 消せない
+      await t.tap(find.text('開く'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('キーを消す'));
+      await t.pumpAndSettle();
+      expect(find.text('端末に保存したAPIキーを消せませんでした。もう一度お試しください'), findsOneWidget);
+      expect((g.hasKey, g.keySaved), (false, true), reason: '端末には残っている');
+      store.failFrom = null;
     });
 
     testWidgets('一覧が取れなければ理由を出し、もう一度押せる', (t) async {

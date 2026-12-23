@@ -57,7 +57,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   - 保存の仕組みは `lib/data/stores/`（`HouseholdStore` が窓口: 保存の列・一時保存・復旧点＝`persistence_engine.dart`、
     起動時の回復＝`startup_recovery.dart`、取り込みの鍵と世代＝`import_gate.dart`、変更時刻）。端末の保存は
     `lib/data/services/key_value_store.dart` だけを通る（false も失敗。失敗しても困らないキャッシュ・トークンの写しは `tryPut`。
-    端末ごとの設定・ドライブ同期の記録も通る。例外は画面ロック・Gemini の API キー・シフト表の読み取りの名前で、Phase 5 で寄せる）。
+    端末ごとの設定・ドライブ同期の記録・画面ロック・Gemini の設定も通る。SharedPreferences を直接 import しない＝`architecture_test`）。
     家計データの正本は Store の `HouseholdState`（`lib/domain/household/household_state.dart`）。
     保存キー・読込・書き出しの形は `HouseholdCodec`（`household_codec.dart`）。家計データを変える入口は Store の `transact`
     （取り込み中は断る・保存の列・`revision` を上げる）と `HouseholdSession.saveData`

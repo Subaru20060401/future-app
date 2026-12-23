@@ -27,6 +27,16 @@ class _PasscodeSettingsState extends State<PasscodeSettings> {
     });
   }
 
+  /// 設定を変える操作を行い、端末に保存できなければ [failed] を知らせる（前の設定のまま。スイッチも元の位置に戻る）
+  Future<void> _apply(Future<void> Function() change, String failed) async {
+    try {
+      await change();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failed)));
+    }
+    if (mounted) setState(() {});
+  }
+
   // 💡 新規パスワードと確認を「1つのフォーム」にまとめる。
   //   Chromeは new-password + 確認欄の組を見て自動生成を提案するので、
   //   ダイアログを分けると生成も保存も効かない。
@@ -117,8 +127,12 @@ class _PasscodeSettingsState extends State<PasscodeSettings> {
     );
 
     if (ok != true || !mounted) return;
-    await _lock.setPasscode(ctrl.text);
-    if (mounted) setState(() {});
+    final change = _lock.isEnabled;
+    await _apply(
+        () => _lock.setPasscode(ctrl.text),
+        change
+            ? 'パスワードをこの端末に保存できませんでした。前のパスワードのままです。空き容量を確認してください'
+            : 'パスワードをこの端末に保存できませんでした。ロックは掛かっていません。空き容量を確認してください');
   }
 
   Future<void> _turnOff() async {
@@ -129,8 +143,7 @@ class _PasscodeSettingsState extends State<PasscodeSettings> {
           .showSnackBar(const SnackBar(content: Text('パスワードが違います')));
       return;
     }
-    await _lock.clearPasscode();
-    if (mounted) setState(() {});
+    await _apply(_lock.clearPasscode, 'ロックの解除をこの端末に保存できませんでした。ロックは掛かったままです');
   }
 
   // 解除するときの確認入力（既存パスワードなので autocomplete=password）
@@ -208,10 +221,7 @@ class _PasscodeSettingsState extends State<PasscodeSettings> {
               subtitle: const Text('端末アプリのみ。失敗したらパスワードで開けます',
                   style: TextStyle(fontSize: 12)),
               value: _lock.biometricEnabled,
-              onChanged: (v) async {
-                await _lock.setBiometricEnabled(v);
-                if (mounted) setState(() {});
-              },
+              onChanged: (v) => _apply(() => _lock.setBiometricEnabled(v), '設定をこの端末に保存できませんでした。前の設定のままです'),
             ),
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 12),

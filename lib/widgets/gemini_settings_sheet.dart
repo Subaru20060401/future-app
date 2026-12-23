@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/gemini_settings.dart';
+import '../gemini_client.dart' show GeminiException;
 import 'app_sheet.dart';
 
 Future<void> showGeminiSettingsSheet(BuildContext context) async {
@@ -76,14 +77,19 @@ class _GeminiSettingsFormState extends ConsumerState<_GeminiSettingsForm> {
     }
   }
 
-  Future<void> _clearKey() async {
-    await _settings.clearKey();
-    if (mounted) Navigator.pop(context);
-  }
+  Future<void> _clearKey() => _applyAndClose(_settings.clearKey);
 
-  Future<void> _save() async {
-    await _settings.save(key: _key.text, remember: _remember, model: _model.text);
-    if (mounted) Navigator.pop(context);
+  Future<void> _save() =>
+      _applyAndClose(() => _settings.save(key: _key.text, remember: _remember, model: _model.text));
+
+  /// できたら閉じる。端末に保存できなければ、閉じずに理由を出す
+  Future<void> _applyAndClose(Future<void> Function() change) async {
+    try {
+      await change();
+      if (mounted) Navigator.pop(context);
+    } on GeminiException catch (e) {
+      if (mounted) setState(() => _info = e.message);
+    }
   }
 
   @override

@@ -9,11 +9,14 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:local_auth/local_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'data/services/key_value_store.dart';
 
 class LockService {
   LockService._();
   static final LockService instance = LockService._();
+
+  static const KeyValueStore _storage = KeyValueStore();
 
   static const _kHash = 'saved_lock_hash';
   static const _kSalt = 'saved_lock_salt';
@@ -40,37 +43,51 @@ class LockService {
   Future<void> load() async {
     if (_loaded) return;
     _loaded = true;
-    final prefs = await SharedPreferences.getInstance();
-    _hash = prefs.getString(_kHash);
-    _salt = prefs.getString(_kSalt);
-    _biometric = prefs.getBool(_kBio) ?? false;
+    final kv = await _storage.open();
+    _hash = kv.getString(_kHash);
+    _salt = kv.getString(_kSalt);
+    _biometric = kv.getBool(_kBio) ?? false;
     _locked = isEnabled; // 起動時は必ずロック
   }
 
   String _digest(String code, String salt) =>
       sha256.convert(utf8.encode('$salt:$code')).toString();
 
+  /// パスワードを決める・変える。端末に保存できなければ例外（前の設定のまま）。
+  /// ⚠️ ソルトとハッシュは 2 つで 1 組。片方だけ新しくなると、次に開いたときどのパスワードでも開けなくなる。
+  ///   途中で失敗したら前の組へ戻してから知らせ、使っている値（_salt・_hash）は両方書けてから替える
   Future<void> setPasscode(String code) async {
     final rnd = Random.secure();
     final salt = base64Url.encode(List<int>.generate(16, (_) => rnd.nextInt(256)));
-    final prefs = await SharedPreferences.getInstance();
+    final hash = _digest(code, salt);
+    final kv = await _storage.open();
+    try {
+      await kv.put(_kSalt, salt);
+      await kv.put(_kHash, hash);
+    } catch (_) {
+      await _restore(kv, _kSalt, _salt);
+      await _restore(kv, _kHash, _hash);
+      rethrow;
+    }
     _salt = salt;
-    _hash = _digest(code, salt);
-    await prefs.setString(_kSalt, salt);
-    await prefs.setString(_kHash, _hash!);
+    _hash = hash;
     _locked = false;
     _unlockedAt = DateTime.now();
   }
 
+  static Future<bool> _restore(KeyValueSession kv, String key, String? before) =>
+      before == null ? kv.tryRemove(key) : kv.tryPut(key, before);
+
+  /// ロックをやめる。端末から消せなければ例外（ロックは掛かったまま。消えたふりをすると、次に開いたとき急に聞かれる）
   Future<void> clearPasscode() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kHash);
-    await prefs.remove(_kSalt);
-    await prefs.setBool(_kBio, false);
+    final kv = await _storage.open();
+    await kv.put(_kBio, false);
+    _biometric = false;
+    await kv.remove(_kHash); // ロックが掛かるかはハッシュの有無だけで決まる
     _hash = null;
     _salt = null;
-    _biometric = false;
     _locked = false;
+    await kv.tryRemove(_kSalt); // 残っても単独では使わない（次に決めるとき上書きする）
   }
 
   bool verify(String code) {
@@ -93,10 +110,10 @@ class LockService {
     if (at == null || DateTime.now().difference(at) > _kGrace) _locked = true;
   }
 
+  /// 端末に保存できなければ例外（前の設定のまま）
   Future<void> setBiometricEnabled(bool on) async {
+    await (await _storage.open()).put(_kBio, on);
     _biometric = on;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kBio, on);
   }
 
   // Face ID / Touch ID が使えるか（Webは常に false）

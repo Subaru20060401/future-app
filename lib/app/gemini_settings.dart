@@ -46,28 +46,33 @@ class GeminiSettingsNotifier extends Notifier<GeminiSettings> {
     return state = _current();
   }
 
-  /// [key] が空ならキーは変えない（保存のオン・オフだけ変わったら、今のキーで保存し直す）
-  Future<void> save({required String key, required bool remember, required String model}) async {
-    if (key.trim().isNotEmpty) {
-      await _client.setKey(key, remember: remember);
-    } else if (_client.hasKey && remember != _client.keySaved) {
-      await _client.setKey(_client.currentKeyForResave, remember: remember);
-    }
-    await _client.setModel(model);
-    state = _current();
-  }
+  /// [key] が空ならキーは変えない（保存のオン・オフだけ変わったら、今のキーで保存し直す）。
+  /// ⚠️ 端末に保存できなければ例外（GeminiException）。状態は実際の値にそろえてから知らせる
+  Future<void> save({required String key, required bool remember, required String model}) => _apply(() async {
+        if (key.trim().isNotEmpty) {
+          await _client.setKey(key, remember: remember);
+        } else if (_client.hasKey && remember != _client.keySaved) {
+          await _client.setKey(_client.currentKeyForResave, remember: remember);
+        }
+        await _client.setModel(model);
+      });
 
-  Future<void> clearKey() async {
-    await _client.clearKey();
-    state = _current();
+  /// ⚠️ 端末から消せなければ例外（GeminiException）
+  Future<void> clearKey() => _apply(_client.clearKey);
+
+  Future<void> _apply(Future<void> Function() change) async {
+    try {
+      await change();
+    } finally {
+      state = _current();
+    }
   }
 
   /// このキーで使えるモデルの一覧。[key] を入力していれば、先にそのキーにする。
   /// ⚠️ 失敗は例外（GeminiException。文言は画面にそのまま出す）
   Future<List<String>> listModels({required String key, required bool remember}) async {
     if (key.trim().isNotEmpty) {
-      await _client.setKey(key, remember: remember);
-      state = _current();
+      await _apply(() => _client.setKey(key, remember: remember));
     }
     return _client.listModels();
   }

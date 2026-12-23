@@ -230,12 +230,10 @@ void main() {
 
   // 💡 端末の保存（SharedPreferences）を直接使う場所を増やさない。家計データは HouseholdStore → KeyValueStore だけを通る
   //   （Phase 4-4）。端末ごとの設定・Google のトークン・カレンダーの ID・解析のキャッシュも KeyValueStore を通る（Phase 4-5）。
-  //   残り 3 つは画面と一緒に Phase 5 で作り直す（画面ロックは保存に失敗したときの扱いを決めてから）。
-  test('SharedPreferences を直接 import する場所を増やさない', () {
+  //   画面ロック・Gemini の設定も Phase 5 で寄せた。これで入口は 1 つだけ。
+  test('SharedPreferences を直接 import するのは KeyValueStore だけ', () {
     const allowed = {
       'lib/data/services/key_value_store.dart', // 端末の保存の入口（false も失敗）
-      'lib/gemini_client.dart', // API キー（local_ 始まり。書き出し・同期に含めない）
-      'lib/lock_service.dart', // 画面ロック（暗証番号の保存に失敗したときの扱いを Phase 5 で決める）
     };
     final actual = {
       for (final f in dartFiles('lib'))
