@@ -76,6 +76,12 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - バックアップの取り込み（手動・復元・ドライブ）は `parseHouseholdBackup`（`lib/domain/household/backup_format.dart`）で形式・項目・型を
   確かめ、新しい入れ物に読んでから差し替える。⚠️ **書き出しに項目を足す・意味を変えるときは `kBackupVersion` を上げ、`_laterKeys` の最後と
   `_schema` に足す**。以前の版が書いた `test/fixtures/backups/` が取り込めることを確かめる
+  値の範囲（実在する日付・年月・1〜31 日・回数・金額）も `_schema` で見る。⚠️ 範囲を狭めるときは、以前の版が書けた値を断らないことを
+  git の履歴で確かめてから
+- 取り込みの入口は 2 つ。`importJson`（本人の復元・ファイル）は **この端末の変更**（変更時刻を新しくする）、`importFromDrive` は
+  **同期済み**（時刻を付けない）。取り違えると、復元した中身が別の端末の内容で静かに上書きされるか、同期が終わらなくなる
+- 年月（`yyyy-MM`）の読み書きは `lib/domain/rules/date_keys.dart` の `monthKey`・`readMonthKey`（無い・null は null、不正は例外）だけ。
+  不正な年月を黙って null にしない
 - 「今日」は注入した時計（`HouseholdSession.clock`。画面は `todayProvider`・`nowProvider`）。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
 - カードのアイコンは `lib/ui/card_icon.dart` の `CardIcon` 1 つ（自分の画像 `cardIcons`＝`saved_card_icons`、無ければ既定のマーク）。
   画像は端末で 96×96 の PNG に縮小して保存（`card_icon_image.dart`）。⚠️ 公式ロゴは同梱しない（配布できる条件の素材が無い）
@@ -110,6 +116,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - **入金・反映の操作は「もう処理したか」を取引の中で見る**（`receivePlannedIncome`・`receiveSalary`・`applyDepositNotice` など）。
   処理しなければ false を返し、画面が理由を出す。印は予定・勤務先と月・通知の ID で見る（金額では見ない＝同じ額の別の入金は受け取れる）。
   入金の操作を足したら `test/double_receipt_test.dart` の表に足す
+  あわせて **画面で見ていた内容（額・日付）のままか** も取引の中で見る（開いたままの画面の古い額で反映しない）。本人が打った実際の額は
+  `actual` で別に渡す。操作を足したら `test/stale_screen_test.dart` の表にも足す
 - 給料の取り消しは、履歴の `paidSalaryKey` の月だけ外す。以前の行で月が決まらなければ外さずに知らせる（推測しない）
 - 分割払いの金利は、変換・追加・編集とも `installment_rules.dart` のカードの規則。「手数料なし」を選んだときだけ 0%
 - 入出金の履歴の「記録を追加」の行（`BalanceEntry.recordOnly`）は残高を動かしていない。取り消しても残高を動かさない
