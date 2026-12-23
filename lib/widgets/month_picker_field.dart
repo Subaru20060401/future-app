@@ -16,6 +16,9 @@ class MonthPickerField extends StatelessWidget {
     this.allowUnset = false,
     this.unsetHint = '',
     this.fallback,
+    this.unsetLabel = '未設定',
+    this.unsetAction = '未設定に戻す',
+    this.first,
   });
 
   final String label;
@@ -25,12 +28,18 @@ class MonthPickerField extends StatelessWidget {
   final String unsetHint;
   // 未設定から ◀ ▶ を押したときの出発点（今月など）
   final DateTime? fallback;
+  final String unsetLabel; // 選んでいないときの言葉
+  final String unsetAction; // 選んでいない状態に戻すボタン
+  final DateTime? first; // 選べる最初の月（終了月は開始月から）
+
+  bool _allowed(DateTime m) => first == null || !m.isBefore(first!);
 
   DateTime get _base => value ?? fallback ?? DateTime(2026, 1);
 
   void _shift(int months) {
     final b = _base;
-    onChanged(DateTime(b.year, b.month + months));
+    final m = DateTime(b.year, b.month + months);
+    onChanged(_allowed(m) ? m : first);
   }
 
   Future<void> _pick(BuildContext context) async {
@@ -66,7 +75,7 @@ class MonthPickerField extends StatelessWidget {
                   ChoiceChip(
                     label: Text('$m月'),
                     selected: value != null && value!.year == year && value!.month == m,
-                    onSelected: (_) => Navigator.pop(context, DateTime(year, m)),
+                    onSelected: _allowed(DateTime(year, m)) ? (_) => Navigator.pop(context, DateTime(year, m)) : null,
                   ),
               ],
             ),
@@ -96,7 +105,7 @@ class MonthPickerField extends StatelessWidget {
             Expanded(
               child: TextButton(
                 onPressed: () => _pick(context),
-                child: Text(yearMonthLabel(value),
+                child: Text(value == null ? unsetLabel : yearMonthLabel(value),
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ),
             ),
@@ -112,7 +121,7 @@ class MonthPickerField extends StatelessWidget {
             alignment: Alignment.centerRight,
             child: TextButton(
               onPressed: () => onChanged(null),
-              child: const Text('未設定に戻す', style: TextStyle(fontSize: 12)),
+              child: Text(unsetAction, style: const TextStyle(fontSize: 12)),
             ),
           ),
         if (value == null && unsetHint.isNotEmpty)

@@ -41,7 +41,7 @@ HouseholdState fullState() {
       Installment(id: 'i1', name: '家電', cardName: 'テストカード', totalAmount: 60000, installmentCount: 6,
           remainingMonths: 5, monthlyAmount: 10000, startDate: _d)
     ]
-    ..subscriptions = [Subscription(id: 'sb1', title: '動画', amount: 990, payDay: 10, method: 'テストカード')]
+    ..subscriptions = [Subscription(id: 'sb1', title: '動画', amount: 990, payDay: 10, method: 'テストカード', startMonth: DateTime(2026, 4), endMonth: DateTime(2027, 3))]
     ..loans = [Loan(id: 'l1', name: '奨学金', principal: 120000, totalCount: 12, startMonth: DateTime(2026, 4))]
     ..trashedPayments = [Payment(id: 'p9', cardName: 'テストカード', amount: 300, paymentDate: _d)]
     ..gmailFirstSyncDone = true
@@ -58,7 +58,8 @@ HouseholdState fullState() {
           workplaceId: 'wp-1', salaryPayMonth: DateTime(2026, 10), salaryBefore: 50000)
     ]
     ..goalAmount = 500000
-    ..goalDate = DateTime(2027, 3);
+    ..goalDate = DateTime(2027, 3)
+    ..reserveAmount = 30000;
   s.shifts['2026-11-03'] = [
     ShiftData(id: 'sh1', workplace: 'カフェ', workplaceId: 'wp-1', hourlyWage: 1200, start: _d, end: _d.add(const Duration(hours: 5)))
   ];
@@ -146,7 +147,7 @@ void main() {
         .allMatches(classBody)
         .map((m) => m.group(1)!)
         .toList();
-    expect(fields.length, 50);
+    expect(fields.length, 51);
     final codec = File('lib/domain/household/household_codec.dart').readAsStringSync();
     String part(String from, String to) => codec.substring(codec.indexOf(from), codec.indexOf(to, codec.indexOf(from)));
     final parts = {

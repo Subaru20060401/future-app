@@ -13,6 +13,7 @@ import 'package:my_counter_app/domain/income/salary_records.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:my_counter_app/domain/models/salary_receipt.dart';
 
+import '../support/old_app.dart';
 import '../support/fake_browser.dart';
 
 /// 形式 1 の最後の公開版（58d564a）が、1 件ずつの行に書いていた項目（git の履歴から写した。⚠️ 変えない）
@@ -35,7 +36,7 @@ const _publishedRowFields = {
 };
 
 /// 行の型 → 書き出しの一覧の名前（後から項目を足した型だけ）
-const _listOf = {'Workplace': 'workplaces', 'BalanceEntry': 'balanceHistory'};
+const _listOf = {'Workplace': 'workplaces', 'BalanceEntry': 'balanceHistory', 'Subscription': 'subscriptions'};
 
 /// 形式 2 で新しくできた型（以前の版に、その一覧ごと無い。別の方法で戻す）
 const _newTypes = {'SettledReceipt', 'UnresolvedReceipt'};
@@ -69,14 +70,8 @@ HouseholdState _state() => HouseholdState()
 
 /// 以前の版のアプリが読んで書き戻した形（知らない項目が無い）
 Map<String, dynamic> _asOldApp(Map<String, dynamic> export) {
-  final m = jsonDecode(jsonEncode({'version': 1, 'exportedAt': '2026-12-24T10:00:00.000', ...export})) as Map<String, dynamic>;
-  m.remove('salaryReceipts');
-  for (final e in kRowFieldsAddedIn[2]!.entries) {
-    for (final row in m[e.key] as List) {
-      e.value.forEach((row as Map).remove);
-    }
-  }
-  return m;
+  final m = jsonDecode(jsonEncode({'exportedAt': '2026-12-24T10:00:00.000', ...export})) as Map<String, dynamic>;
+  return toVersion1(m);
 }
 
 void main() {
@@ -160,6 +155,23 @@ void main() {
       expect((await other.open(() => at)).store.state.workplaces.map((w) => w.id), ['w2']);
     });
 
+    test('定期支払いの終了月も戻る。以前の版で終了月より後に開始し直した定期には、戻さない（どの月にも載らなくなる）', () async {
+      for (final (startByOldApp, end) in [(null, DateTime(2026, 11)), ('2026-11', DateTime(2026, 11)), ('2026-12', null)]) {
+        final browser = FakeBrowser();
+        final s = await browser.open(() => at);
+        s.commitmentRepository.addSubscription(title: '動画', amount: 990, payDay: 10, endMonth: DateTime(2026, 11));
+        s.budgetRepository.setReserve(30000);
+        await s.store.drain();
+        final rows = jsonDecode(browser.storage['saved_subscriptions']! as String) as List;
+        final row = rows.single as Map..remove('endMonth');
+        if (startByOldApp != null) row['startMonth'] = startByOldApp;
+        browser.storage.data['flutter.saved_subscriptions'] = jsonEncode(rows);
+        final again = (await browser.open(() => at)).store.state;
+        expect(again.subscriptions.single.endMonth, end, reason: '$startByOldApp');
+        expect(again.reserveAmount, 30000);
+      }
+    });
+
     test('控えが壊れていても、家計データは読める', () async {
       final (browser, _) = await saved();
       for (final broken in ['{', '[]', '{"workplaces":3}']) {
@@ -185,6 +197,23 @@ void main() {
       expect([for (final w in s.workplaces) (w.name, w.retiredOn)], [('カフェ（改名）', DateTime(2026, 11, 30)), ('書店', null), ('新しい店', null)]);
       final e = s.balanceHistory.single;
       expect((e.id, e.paidSalaryKey, e.salaryPayMonth, e.salaryBefore, e.recordOnly), ('b1', 'w1|2026-12', DateTime(2026, 12), 48000, false));
+    });
+
+    test('定期支払いの終了月・確保しておきたい金額（以前の版は知らない）を戻す。この版で 0 円にしたものは 0 円', () {
+      final local = _state()
+        ..reserveAmount = 30000
+        ..subscriptions.addAll([
+          for (final id in ['s1', 's2'])
+            Subscription(id: id, title: id, amount: 990, payDay: 10, startMonth: DateTime(2026, 4), endMonth: DateTime(2026, 11)),
+        ]);
+      final m = _asOldApp(HouseholdCodec.toExport(local.view()));
+      (m['subscriptions'] as List)[1]['startMonth'] = '2026-12'; // 以前の版で開始し直した
+      final s = from(m).withFieldsKeptFrom(local.view())!.toState(HouseholdState());
+      expect([for (final x in s.subscriptions) (x.startMonth, x.endMonth)],
+          [(DateTime(2026, 4), DateTime(2026, 11)), (DateTime(2026, 12), null)]);
+      expect(s.reserveAmount, 30000);
+      final cleared = {...m, 'version': 3, 'reserveAmount': 0, 'salaryReceipts': const []};
+      expect(from(cleared).withFieldsKeptFrom(local.view()), isNull);
     });
 
     test('給料の受け取りの記録は、以前の版でも受け取り済みのままのものだけ戻す（取り消したものは戻さない）', () {
@@ -217,9 +246,8 @@ void main() {
 
       List<bool> coveredAfterPull({required int known, required int inFile}) {
         final file = jsonDecode(jsonEncode(HouseholdCodec.toExport(received(inFile).view()))) as Map<String, dynamic>
-          ..addAll({'version': 1, 'exportedAt': DateTime(2027, 4, 2).toIso8601String()})
-          ..remove('salaryReceipts');
-        final parsed = parseHouseholdBackup(jsonEncode(file));
+          ..addAll({'exportedAt': DateTime(2027, 4, 2).toIso8601String()});
+        final parsed = parseHouseholdBackup(jsonEncode(toVersion1(file)));
         final s = (parsed.withFieldsKeptFrom(received(known).view()) ?? parsed).toState(HouseholdState());
         migrateSalaryRecords(s, writtenBy: parsed.exportedAt);
         return [for (final p in days) s.salaryReceipts.any((r) => r.covers('w1', p.payMonth, p.date))];

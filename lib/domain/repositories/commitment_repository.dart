@@ -35,10 +35,12 @@ abstract interface class CommitmentRepository {
     required int payDay,
     String method = '',
     DateTime? startMonth,
+    DateTime? endMonth,
   });
 
-  /// 支払い方法と開始月（月の 1 日にそろえる。null は未設定＝どの月にも載せる）。無い ID なら何もしない
-  void editSubscription(String id, {required String method, required DateTime? startMonth});
+  /// 支払い方法と、開始月（null は未設定＝どの月にも載せる）・終了月（最後に使う月。null は終了しない）。
+  /// 月の 1 日にそろえる。無い ID なら何もしない。⚠️ 開始月より前の終了月は、取引が断る（どの月にも載らなくなる）
+  void editSubscription(String id, {required String method, required DateTime? startMonth, required DateTime? endMonth});
 
   /// 支払い方法（'' は口座振替、ほかはカード名）。無い ID なら何もしない
   void setSubscriptionMethod(String id, String method);

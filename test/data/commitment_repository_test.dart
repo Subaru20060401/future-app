@@ -107,16 +107,16 @@ void main() {
     test('開始月は月の 1 日にそろえる。null は未設定。無い ID は何もしない（保存もしない）', () {
       repo.addSubscription(title: '動画', amount: 990, payDay: 10, method: 'A', startMonth: DateTime(2026, 12));
       final id = store.state.subscriptions.single.id;
-      repo.editSubscription(id, method: '', startMonth: DateTime(2027, 2, 14, 9));
+      repo.editSubscription(id, method: '', startMonth: DateTime(2027, 2, 14, 9), endMonth: null);
       var s = store.state.subscriptions.single;
       expect((s.method, s.startMonth), ('', DateTime(2027, 2)));
-      repo.editSubscription(id, method: '', startMonth: null);
+      repo.editSubscription(id, method: '', startMonth: null, endMonth: null);
       expect(store.state.subscriptions.single.startMonth, isNull);
       repo.setSubscriptionMethod(id, 'B');
       s = store.state.subscriptions.single;
       expect(s.method, 'B');
       final rev = store.revision;
-      repo.editSubscription('無い', method: 'A', startMonth: null);
+      repo.editSubscription('無い', method: 'A', startMonth: null, endMonth: null);
       repo.setSubscriptionMethod('無い', 'A');
       expect(store.revision, rev);
       repo.removeSubscription(id);
@@ -268,7 +268,7 @@ void main() {
       'removeInstallment': () => repo.removeInstallment('i1'),
       'convertPaymentToInstallment': () => repo.convertPaymentToInstallment('p1', 3),
       'addSubscription': () => repo.addSubscription(title: 'x', amount: 1, payDay: 1),
-      'editSubscription': () => repo.editSubscription('s1', method: 'A', startMonth: null),
+      'editSubscription': () => repo.editSubscription('s1', method: 'A', startMonth: null, endMonth: null),
       'setSubscriptionMethod': () => repo.setSubscriptionMethod('s1', 'A'),
       'removeSubscription': () => repo.removeSubscription('s1'),
       'addLoan': () => repo.addLoan(name: 'x', principal: 1, totalCount: 1, startMonth: now),

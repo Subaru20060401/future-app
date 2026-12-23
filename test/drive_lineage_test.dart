@@ -14,6 +14,7 @@ import 'package:my_counter_app/domain/sync/drive_lineage.dart';
 import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
+import 'support/old_app.dart';
 import 'support/fake_browser.dart';
 import 'support/fake_drive.dart';
 
@@ -80,11 +81,7 @@ int _balanceIn(DriveSnapshot s) => (jsonDecode(s.json) as Map)['currentBalance']
 
 /// 以前の版のアプリが読んで書き戻した中身（知らない項目・系譜が無い）
 DriveSnapshot _oldApp(DriveSnapshot from, {int? balance, DateTime? at}) {
-  final m = jsonDecode(from.json) as Map<String, dynamic>..['version'] = 1;
-  m.remove('salaryReceipts');
-  for (final w in m['workplaces'] as List) {
-    (w as Map).remove('retiredOn');
-  }
+  final m = toVersion1(jsonDecode(from.json) as Map<String, dynamic>);
   if (balance != null) m['currentBalance'] = balance;
   return DriveSnapshot(updatedAt: at ?? _now, device: '以前の版', json: jsonEncode(m));
 }

@@ -143,7 +143,7 @@ final homeGuidesProvider = Provider.autoDispose<HomeGuidesState>((ref) {
   final income = calc.income;
   final year = calc.now.year;
   final st = income.incomeWallStatus(year);
-  final subs = [for (final s in calc.subscriptions) (id: s.id, title: s.title, amount: s.amount)]
+  final subs = [for (final s in calc.expense.currentSubscriptions) (id: s.id, title: s.title, amount: s.amount)]
     // 💡 同じ金額は ID の順（List.sort は安定ではない）
     ..sort((a, b) {
       final c = b.amount.compareTo(a.amount);

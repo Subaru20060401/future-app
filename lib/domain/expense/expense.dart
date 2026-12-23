@@ -483,9 +483,11 @@ class ExpenseCalc with HouseholdView {
   // 指定年の総支出（各月の支出内訳合計を12か月ぶん。円グラフ中央の年支出用）
   int expenseOfYear(int year) => expenseSummaryOfYear(year).total;
 
-  // 定期支払い（毎月固定）合計
-  int get subscriptionTotal =>
-      subscriptions.fold(0, (sum, s) => sum + s.amount);
+  // 定期支払い（毎月固定）合計。💡 終了した定期は、もう毎月の固定費ではないので除く
+  int get subscriptionTotal => currentSubscriptions.fold(0, (sum, s) => sum + s.amount);
+
+  /// 終了していない定期支払い
+  List<Subscription> get currentSubscriptions => [for (final s in subscriptions) if (!s.hasEndedBy(now)) s];
 
   // 💡 指定月の支出に載せる定期支払いの合計。
   //   カード払いの定期は、その月が銀行確定していればカードの引き落とし額に既に含まれるので除く

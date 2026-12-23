@@ -77,6 +77,7 @@ class HouseholdState {
   final Map<String, int> budgets = {}; // 支出の内訳のラベル → 月の予算
   int goalAmount = 0; // 0 = 未設定
   DateTime? goalDate; // 目標年月（その月末までに達成したい）
+  int reserveAmount = 0; // 口座に残しておきたい金額（自由に使える金額から除く。0 = 決めていない）
 
   /// 写し（取引・取り込みで変えるため）。リスト・表は作り直し、中の 1 件ずつは同じもの（不変なので共有してよい）
   HouseholdState copy() => HouseholdState()
@@ -129,7 +130,8 @@ class HouseholdState {
     ..balanceHistory = [...balanceHistory]
     ..budgets.addAll(budgets)
     ..goalAmount = goalAmount
-    ..goalDate = goalDate;
+    ..goalDate = goalDate
+    ..reserveAmount = reserveAmount;
 
   static Map<String, List<T>> _copyBoxes<T>(Map<String, List<T>> m) =>
       {for (final e in m.entries) e.key: [...e.value]};
@@ -171,6 +173,7 @@ class HouseholdState {
         budgets: budgets,
         goalAmount: goalAmount,
         goalDate: goalDate,
+        reserveAmount: reserveAmount,
         actualSalaries: actualSalaries,
         actualSalariesByWp: actualSalariesByWp,
         dataUpdatedAt: dataUpdatedAt,

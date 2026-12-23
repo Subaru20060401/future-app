@@ -149,10 +149,10 @@ void main() {
 
     test('最初に口座から落ちる月: 口座振替・手動は開始月、カードは翌月。開始月が未設定なら出さない', () async {
       final (_, _, vm) = await open();
-      expect(vm.firstDrawMonthOf('', DateTime(2026, 12)), DateTime(2026, 12));
-      expect(vm.firstDrawMonthOf(manualPayMethod, DateTime(2026, 12)), DateTime(2026, 12));
-      expect(vm.firstDrawMonthOf('テストカード', DateTime(2026, 12)), DateTime(2027, 1));
-      expect(vm.firstDrawMonthOf('テストカード', null), isNull);
+      expect(vm.drawMonthOf('', DateTime(2026, 12)), DateTime(2026, 12));
+      expect(vm.drawMonthOf(manualPayMethod, DateTime(2026, 12)), DateTime(2026, 12));
+      expect(vm.drawMonthOf('テストカード', DateTime(2026, 12)), DateTime(2027, 1));
+      expect(vm.drawMonthOf('テストカード', null), isNull);
     });
 
     test('追加: 名前・金額・支払日（1〜31）を確かめる。正しければ名前の前後の空白を除いて保存', () async {
@@ -173,7 +173,7 @@ void main() {
 
     test('設定の変更（支払い方法・開始月を未設定に）と削除', () async {
       final (app, _, vm) = await open();
-      vm.edit('s1', method: 'テストカード', startMonth: null);
+      expect(vm.edit('s1', method: 'テストカード', startMonth: null, endMonth: null), isNull);
       final s1 = app.subscriptions.firstWhere((e) => e.id == 's1');
       expect((s1.method, s1.startMonth), ('テストカード', null));
       vm.remove('s2');

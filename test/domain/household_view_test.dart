@@ -17,6 +17,6 @@ void main() {
     };
     expect(viewFields.difference(stateFields), isEmpty, reason: '見え方にだけある項目');
     expect(stateFields.difference(viewFields), isEmpty, reason: '見え方に出していない項目');
-    expect(stateFields.length, 50);
+    expect(stateFields.length, 51);
   });
 }

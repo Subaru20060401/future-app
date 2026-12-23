@@ -71,8 +71,8 @@ void main() {
       expect(app.monthAfterNextBalance, 99000);
       final jan = app.forecastMonths(count: 3)[2].lines.single;
       expect(jan.date, DateTime(2027, 1, 26));
-      expect(app.subscriptionFirstDrawMonth('カードA', DateTime(2026, 12)), DateTime(2027, 1));
-      expect(app.subscriptionFirstDrawMonth('', DateTime(2026, 12)), DateTime(2026, 12));
+      expect(app.subscriptionDrawMonthOf('カードA', DateTime(2026, 12)), DateTime(2027, 1));
+      expect(app.subscriptionDrawMonthOf('', DateTime(2026, 12)), DateTime(2026, 12));
     });
 
     test('すでに届いている銀行の確定明細は残る（その月の請求は確定額を使い、定期を足さない）', () async {

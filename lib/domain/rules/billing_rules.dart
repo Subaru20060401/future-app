@@ -139,12 +139,12 @@ class BillingRules with HouseholdView {
           p.paymentDate.month == onDate.month && p.paymentDate.day == onDate.day)) &&
       loanForBankBillingName(p.cardName)?.id == loan.id);
 
-  /// 開始月から、最初に口座から落ちる月（画面の説明用）。
-  /// 口座振替・手動払いは開始月そのもの、カード払いは翌月（カードの請求として落ちる）。
-  DateTime? subscriptionFirstDrawMonth(String method, DateTime? startMonth) {
-    if (startMonth == null) return null;
+  /// [usedMonth] に使ったぶんが、口座から落ちる月（画面の説明用。開始月なら最初、終了月なら最後に落ちる月）。
+  /// 口座振替・手動払いは使った月そのもの、カード払いは翌月（カードの請求として落ちる）。
+  DateTime? subscriptionDrawMonthOf(String method, DateTime? usedMonth) {
+    if (usedMonth == null) return null;
     final card = method.isNotEmpty && method != kManualPayMethod;
-    return DateTime(startMonth.year, startMonth.month + (card ? 1 : 0));
+    return DateTime(usedMonth.year, usedMonth.month + (card ? 1 : 0));
   }
 
   // ────── #5 #6 デビット即時引き落とし ──────

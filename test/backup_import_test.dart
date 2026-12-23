@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'domain/household_codec_test.dart' show fullState;
+import 'support/old_app.dart';
 import 'support/fake_drive.dart';
 import 'support/random_household.dart';
 
@@ -39,10 +40,8 @@ Map<String, dynamic> _export() => jsonDecode(jsonEncode({
       ...HouseholdCodec.toExport(fullState().view()),
     })) as Map<String, dynamic>;
 
-/// 形式 1 の最後の版の書き出し（給料の受け取りの記録がまだ無い）
-Map<String, dynamic> _versionOne() => _export()
-  ..['version'] = 1
-  ..remove('salaryReceipts');
+/// 形式 1 の最後の版の書き出し（給料の受け取りの記録などがまだ無い）
+Map<String, dynamic> _versionOne() => toVersion1(_export());
 
 BackupProblem _problemOf(Object? json) {
   try {
@@ -62,7 +61,7 @@ void main() {
       expect(_export().keys.toSet(), {'version', 'exportedAt', ...backupKeys});
       expect(_export()['version'], kBackupVersion);
       // ⚠️ 項目を足したら kBackupVersion も上げる（上げないと、前の版が知らない項目を黙って捨てて上書きする）。両方そろえてここを直す
-      expect((kBackupVersion, backupKeys.length), (2, 50 - 2)); // 家計の 50 項目のうち、変更時刻とカレンダーの自動書き出しは入れない
+      expect((kBackupVersion, backupKeys.length), (3, 51 - 2)); // 家計の 51 項目のうち、変更時刻とカレンダーの自動書き出しは入れない
     });
 
     test('断る: JSON でない・途中で切れた・表でない・別のアプリの JSON', () {
@@ -92,7 +91,7 @@ void main() {
     test('断る: 必ず書いている項目が 1 つでも無い（全項目を 1 つずつ抜く。形式 1 で後から足した最後の項目だけは、古い版と見分けられない）', () {
       for (final k in backupKeys) {
         expect(_problemOf(_export()..remove(k)), BackupProblem.incomplete, reason: k);
-        if (k == 'salaryReceipts') continue; // 形式 1 には無い
+        if (keysAddedAfterVersion1.contains(k)) continue; // 形式 1 には無い
         final v1 = _versionOne()..remove(k);
         if (k == 'cardIcons') {
           expect(parseHouseholdBackup(jsonEncode(v1)), isNotNull);

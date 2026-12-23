@@ -22,4 +22,10 @@ class BudgetRepositoryLocal implements BudgetRepository {
         tx.data.goalAmount = amount;
         tx.data.goalDate = date;
       });
+
+  @override
+  void setReserve(int amount) => _store.transact('確保しておきたい金額', (tx) {
+        if (tx.data.reserveAmount == amount) return tx.unchanged();
+        tx.data.reserveAmount = amount;
+      });
 }

@@ -125,20 +125,20 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
     required int payDay,
     String method = '',
     DateTime? startMonth,
+    DateTime? endMonth,
   }) =>
       _store.transact('定期支払いを追加', (tx) {
         tx.data.subscriptions.add(Subscription(
-            id: _newId(), title: title, amount: amount, payDay: payDay, method: method, startMonth: startMonth));
+            id: _newId(), title: title, amount: amount, payDay: payDay, method: method, startMonth: startMonth, endMonth: endMonth));
       });
 
   @override
-  void editSubscription(String id, {required String method, required DateTime? startMonth}) =>
+  void editSubscription(String id, {required String method, required DateTime? startMonth, required DateTime? endMonth}) =>
       _store.transact('定期支払いを変更', (tx) {
         final subs = tx.data.subscriptions;
         final i = subs.indexWhere((e) => e.id == id);
         if (i < 0) return tx.unchanged();
-        subs[i] = subs[i].copyWith(
-            method: method, startMonth: startMonth == null ? null : DateTime(startMonth.year, startMonth.month));
+        subs[i] = subs[i].copyWith(method: method, startMonth: startMonth, endMonth: endMonth);
       });
 
   @override

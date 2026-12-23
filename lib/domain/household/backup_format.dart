@@ -23,7 +23,8 @@ import 'newer_fields.dart';
 /// 書き出しの形式の番号。⚠️ 項目を足す・意味を変えるときは上げる（古い版が、知らない項目を捨てて上書きしないように断れる）
 ///   2（2026-12-23）: 給料の受け取りの記録 salaryReceipts（paidSalaryKeys は、以前の版のための写しになった）・
 ///     勤務先の退職済みの日 workplaces[].retiredOn
-const int kBackupVersion = 2;
+///   3（2026-12-23）: 定期支払いの終了月 subscriptions[].endMonth・確保しておきたい金額 reserveAmount
+const int kBackupVersion = 3;
 
 enum BackupProblem {
   notJson, // JSON として読めない（途中で切れた・別のファイル）
@@ -62,6 +63,11 @@ class HouseholdBackup {
     var changed = false;
     for (final list in kept.keys) {
       if (restoreRowFields(list, map[list] as List? ?? const [], kept)) changed = true;
+    }
+    // 確保しておきたい金額（以前の版には、見る・変える画面が無い）
+    if (!map.containsKey('reserveAmount') && local.reserveAmount != 0) {
+      map['reserveAmount'] = local.reserveAmount;
+      changed = true;
     }
     // 給料の受け取りの記録は、写し（paidSalaryKeys）が残っているものだけ戻す。
     // 💡 写しが消えたもの（以前の版で取り消した）・写しにしか無いもの（以前の版で受け取った）は、migrateSalaryRecords が扱う
@@ -183,12 +189,15 @@ const List<List<String>> _laterKeys = [
   ['bankBillMonths'], // 2026-11-20
   ['cardIcons'], // 2026-11-20
   ['salaryReceipts'], // 2026-12-23（形式 2 から必ずある）
+  ['reserveAmount'], // 2026-12-23（形式 3 から必ずある）
 ];
 
+// 形式の番号 → その形式に必ずある、いちばん新しい項目（形式 1 は、途中で項目が増えたので中身から決める）
+const Map<int, String> _newestKeyIn = {2: 'salaryReceipts', 3: 'reserveAmount'};
+
 List<String> _missingKeys(Map<String, dynamic> raw) {
-  final newest = raw['version'] == 1
-      ? _laterKeys.lastIndexWhere((keys) => keys.any(raw.containsKey))
-      : _laterKeys.length - 1; // 形式 2 は salaryReceipts まで全部ある
+  final has = _newestKeyIn[raw['version']];
+  final newest = _laterKeys.lastIndexWhere((keys) => has == null ? keys.any(raw.containsKey) : keys.contains(has));
   return [
     for (final k in [..._firstKeys, for (final keys in _laterKeys.take(newest + 1)) ...keys])
       if (!raw.containsKey(k)) k,
@@ -261,6 +270,15 @@ _Check _mapOf(_Check item, {bool Function(String key)? key}) => (v) {
         final at = item(e.value);
         if (at != null) return '[$i]$at';
         i++;
+      }
+      return null;
+    };
+
+/// 順に確かめて、最初の問題を返す
+_Check _all(List<_Check> checks) => (v) {
+      for (final check in checks) {
+        final at = check(v);
+        if (at != null) return at;
       }
       return null;
     };
@@ -374,7 +392,15 @@ final _Check _installment = _item({
   'startDate': _orNull(_date),
 });
 
-final _Check _subscription = _item({
+final _Check _subscription = _all([_subscriptionFields, _endNotBeforeStart]);
+
+// ⚠️ 開始月より前の終了月は、どの月にも載らない（予想から黙って消える）。どの版の画面も作らないので断る
+final _Check _endNotBeforeStart = _is((v) {
+  final start = (v as Map)['startMonth'], end = v['endMonth'];
+  return start is! String || end is! String || end.compareTo(start) >= 0;
+});
+
+final _Check _subscriptionFields = _item({
   'id': _string,
   'title': _string,
   'amount': _int,
@@ -382,6 +408,7 @@ final _Check _subscription = _item({
   'method': _string,
 }, {
   'startMonth': _orNull(_month), // 項目が無い・null は「開始月なし」（以前のデータ）
+  'endMonth': _orNull(_month), // 項目が無い・null は「終了しない」
 });
 
 final _Check _loan = _item({
@@ -497,6 +524,7 @@ final Map<String, _Check> _schema = {
   'deletedDupKeys': _listOf(_string),
   'gmailFirstSyncDone': _bool,
   'goalAmount': _int,
+  'reserveAmount': _is((v) => v is int && v >= 0 && v <= 1e300),
   'goalDate': _dateOrNone,
   'budgets': _mapOf(_int),
 };

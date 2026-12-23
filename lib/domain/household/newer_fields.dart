@@ -11,7 +11,18 @@ const Map<int, Map<String, List<String>>> kRowFieldsAddedIn = {
     'workplaces': ['retiredOn'],
     'balanceHistory': ['paidSalaryKey', 'receivedPlannedKey', 'recordOnly', 'salaryBefore', 'salaryPayMonth'],
   },
+  3: {
+    'subscriptions': ['endMonth'],
+  },
 };
+
+// 控えを戻すと、行のほかの項目と食い違うか。
+// 💡 以前の版は、終了月を知らないまま開始月を変えられる。終了月より後に開始し直したのなら、前の終了月はもう当てはまらない
+//   （戻すと、どの月にも載らない定期になり、予想から黙って消える）
+bool _contradicts(String field, Object? value, Map row) {
+  final start = row['startMonth'];
+  return field == 'endMonth' && value is String && start is String && value.compareTo(start) < 0;
+}
 
 /// 控え: 一覧の名前 → 行の ID → 項目 → 値
 typedef RowFields = Map<String, Map<String, Map<String, Object?>>>;
@@ -40,7 +51,7 @@ bool restoreRowFields(String list, List<dynamic> rows, RowFields kept) {
   for (final row in rows) {
     if (row is! Map) continue;
     for (final MapEntry(:key, :value) in (fields[row['id']] ?? const <String, Object?>{}).entries) {
-      if (row[key] != null) continue;
+      if (row[key] != null || _contradicts(key, value, row)) continue;
       row[key] = value;
       changed = true;
     }

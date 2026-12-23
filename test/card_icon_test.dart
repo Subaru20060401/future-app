@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/old_app.dart';
 import 'support/household_harness.dart';
 import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:my_counter_app/ui/card_icon.dart';
@@ -84,10 +85,8 @@ void main() {
 
     test('アイコンの無い以前のバックアップも読める（すべて既定のマーク）', () async {
       final a = await fixedApp(day);
-      final data = jsonDecode(a.exportJson()) as Map<String, dynamic>
-        ..['version'] = 1 // アイコンの無いファイルは形式 1 だけ（形式 2 は全項目が必ずある）
-        ..remove('cardIcons')
-        ..remove('salaryReceipts');
+      // アイコンの無いファイルは形式 1 だけ（形式 2 からは全項目が必ずある）
+      final data = toVersion1(jsonDecode(a.exportJson()) as Map<String, dynamic>)..remove('cardIcons');
       a.cardIcons['カードA'] = iconA;
       await a.importJson(jsonEncode(data));
       expect(a.cardIcons, isEmpty);

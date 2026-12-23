@@ -16,6 +16,7 @@ import 'package:my_counter_app/domain/repositories/balance_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'save_paths_test.dart' show install;
+import 'support/old_app.dart';
 import 'support/failing_prefs.dart';
 import 'support/salary_targets.dart';
 
@@ -56,11 +57,8 @@ Map<String, Object> _oldDisk(HouseholdState s) => {
       'migrated_salary_paid_through_202608': true,
     };
 
-String _oldFile(HouseholdState s, {String exportedAt = '2027-11-04T09:00:00.000'}) => jsonEncode({
-      'version': 1,
-      'exportedAt': exportedAt,
-      ...HouseholdCodec.toExport(s.view())..remove('salaryReceipts'),
-    });
+String _oldFile(HouseholdState s, {String exportedAt = '2027-11-04T09:00:00.000'}) =>
+    jsonEncode(toVersion1(jsonDecode(jsonEncode({'exportedAt': exportedAt, ...HouseholdCodec.toExport(s.view())}))));
 
 Future<HouseholdSession> _boot({DateTime? now}) async {
   SharedPreferences.resetStatic();

@@ -70,6 +70,7 @@ class HouseholdCodec {
         'saved_goal_amount': s.goalAmount,
         'saved_goal_date': s.goalDate?.toIso8601String() ?? '',
         'saved_budgets': jsonEncode(s.budgets),
+        'saved_reserve_amount': s.reserveAmount,
         'saved_workplaces': jsonEncode(s.workplaces.map((e) => e.toJson()).toList()),
         'saved_events': jsonEncode(s.events),
         'saved_todos': jsonEncode(s.todos.map((k, v) => MapEntry(k, v.map((t) => t.toJson()).toList()))),
@@ -118,8 +119,13 @@ class HouseholdCodec {
   static final Map<String, List<Map<String, dynamic>> Function(HouseholdData)> _rowsOf = {
     'workplaces': (s) => [for (final w in s.workplaces) w.toJson()],
     'balanceHistory': (s) => [for (final e in s.balanceHistory) e.toJson()],
+    'subscriptions': (s) => [for (final e in s.subscriptions) e.toJson()],
   };
-  static const Map<String, String> _rowKeys = {'saved_workplaces': 'workplaces', 'saved_balance_history': 'balanceHistory'};
+  static const Map<String, String> _rowKeys = {
+    'saved_workplaces': 'workplaces',
+    'saved_balance_history': 'balanceHistory',
+    'saved_subscriptions': 'subscriptions',
+  };
 
   /// 家計データの保存キーの全部
   static List<String> get storageKeys => [updatedAtKey, ...toStorage(HouseholdState().view()).keys];
@@ -176,6 +182,7 @@ class HouseholdCodec {
     s.goalAmount = pv.getInt('saved_goal_amount') ?? 0;
     s.goalDate = _storedDate(pv, 'saved_goal_date');
     s.budgets.addAll(_storedMap<int>(pv, 'saved_budgets'));
+    s.reserveAmount = pv.getInt('saved_reserve_amount') ?? 0;
 
     final workplacesStr = pv.getString('saved_workplaces');
     if (workplacesStr != null) {
@@ -408,6 +415,7 @@ class HouseholdCodec {
         'goalDate': s.goalDate?.toIso8601String(),
         'budgets': s.budgets,
         'salaryReceipts': s.salaryReceipts.map((e) => e.toJson()).toList(),
+        'reserveAmount': s.reserveAmount,
       };
 
   /// 書き出した JSON で置き換える（マージしない。別の端末で消したものが復活するため）。
@@ -541,6 +549,7 @@ class HouseholdCodec {
 
     s.gmailFirstSyncDone = map['gmailFirstSyncDone'] ?? s.gmailFirstSyncDone;
     s.goalAmount = map['goalAmount'] ?? 0;
+    s.reserveAmount = map['reserveAmount'] ?? 0;
     final gd = map['goalDate'] as String?;
     s.goalDate = (gd != null && gd.isNotEmpty) ? DateTime.tryParse(gd) : null;
 

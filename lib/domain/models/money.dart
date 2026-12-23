@@ -463,6 +463,9 @@ class Subscription {
   //   カード払いで翌月に引き落とすなら、最初に口座から落ちるのは開始月の翌月。
   //   ⚠️ null＝未設定（以前の版のデータ）。従来どおり、どの月にも載せる（勝手に今月にしない）。
   final DateTime? startMonth;
+  // 💡 終了月＝最後の利用月（その月の 1 日。この月も含む）。解約した定期は、削除せずにこれを付ける
+  //   （削除すると、払っていた月の支出からも消える）。カード払いなら、最後に口座から落ちるのは終了月の翌月。null＝終了しない。
+  final DateTime? endMonth;
 
   Subscription({
     required this.id,
@@ -471,9 +474,18 @@ class Subscription {
     required this.payDay,
     this.method = '',
     DateTime? startMonth,
-  }) : startMonth = startMonth == null ? null : DateTime(startMonth.year, startMonth.month);
+    DateTime? endMonth,
+  })  : startMonth = startMonth == null ? null : DateTime(startMonth.year, startMonth.month),
+        endMonth = endMonth == null ? null : DateTime(endMonth.year, endMonth.month);
 
-  Subscription copyWith({String? title, int? amount, int? payDay, String? method, Object? startMonth = _keep}) =>
+  Subscription copyWith({
+    String? title,
+    int? amount,
+    int? payDay,
+    String? method,
+    Object? startMonth = _keep,
+    Object? endMonth = _keep,
+  }) =>
       Subscription(
         id: id,
         title: title ?? this.title,
@@ -481,12 +493,20 @@ class Subscription {
         payDay: payDay ?? this.payDay,
         method: method ?? this.method,
         startMonth: identical(startMonth, _keep) ? this.startMonth : startMonth as DateTime?,
+        endMonth: identical(endMonth, _keep) ? this.endMonth : endMonth as DateTime?,
       );
 
-  /// [month] の利用として載せるか（開始月が未設定なら常に載せる）
+  /// [month] の利用として載せるか（開始月・終了月が未設定なら、その側は区切らない）。⚠️ 支出・予想・確認待ちはすべてこれで決める
   bool isUsedIn(DateTime month) {
+    final m = DateTime(month.year, month.month);
     final s = startMonth;
-    return s == null || !DateTime(month.year, month.month).isBefore(s);
+    return (s == null || !m.isBefore(s)) && !hasEndedBy(m);
+  }
+
+  /// [month] には、もう使っていないか（終了月を過ぎた）
+  bool hasEndedBy(DateTime month) {
+    final e = endMonth;
+    return e != null && DateTime(month.year, month.month).isAfter(e);
   }
 
   // 口座振替（自動引き落とし）か
@@ -506,6 +526,7 @@ class Subscription {
         'method': method,
         // 未設定のときはキーを書かない（以前の版のデータと同じ形）
         if (startMonth != null) 'startMonth': monthKey(startMonth!),
+        if (endMonth != null) 'endMonth': monthKey(endMonth!),
       };
 
   factory Subscription.fromJson(Map<String, dynamic> json) => Subscription(
@@ -516,6 +537,7 @@ class Subscription {
         method: json['method'] ?? '',
         // ⚠️ 無い・null は「開始月なし」（以前のデータ）。読めない年月は例外（開始月なしにすると、開始前の月にも載る）
         startMonth: readMonthKey(json['startMonth']),
+        endMonth: readMonthKey(json['endMonth']),
       );
 }
 

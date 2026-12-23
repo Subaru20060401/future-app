@@ -1,5 +1,6 @@
 // 💡 支払い管理の「定期」タブの ViewModel（Phase 5-5b）。
-//   ・開始月（最初の利用月）と支払い方法から「最初に口座から落ちる月」を出す（BillingRules 1 か所）
+//   ・開始月・終了月（最初・最後の利用月）と支払い方法から「口座から落ちる月」を出す（BillingRules 1 か所）
+//   ・終了した定期は、消さずに「終了」として一覧の下に残す（払っていた月の支出の根拠）
 //   ・追加・設定の変更・削除は Repository の取引
 // ⚠️ 行はモデル（Subscription）を持たず値を写す。画面がモデルを書き換えないように。
 import 'package:flutter/foundation.dart' show immutable, listEquals;
@@ -30,6 +31,8 @@ class SubscriptionLine {
     required this.method,
     required this.methodLabel,
     required this.startMonth,
+    required this.endMonth,
+    required this.ended,
   });
 
   final String id;
@@ -44,6 +47,12 @@ class SubscriptionLine {
   /// 最初の利用月（null＝以前の版のデータ。どの月にも載せる）
   final DateTime? startMonth;
 
+  /// 最後の利用月（この月も含む。null＝終了しない）
+  final DateTime? endMonth;
+
+  /// 終了月を過ぎた
+  final bool ended;
+
   @override
   bool operator ==(Object other) =>
       other is SubscriptionLine &&
@@ -53,10 +62,12 @@ class SubscriptionLine {
       other.payDay == payDay &&
       other.method == method &&
       other.methodLabel == methodLabel &&
-      other.startMonth == startMonth;
+      other.startMonth == startMonth &&
+      other.endMonth == endMonth &&
+      other.ended == ended;
 
   @override
-  int get hashCode => Object.hash(id, title, amount, payDay, method, methodLabel, startMonth);
+  int get hashCode => Object.hash(id, title, amount, payDay, method, methodLabel, startMonth, endMonth, ended);
 }
 
 @immutable
@@ -89,27 +100,33 @@ class SubscriptionsViewModel extends Notifier<SubscriptionsState> {
   @override
   SubscriptionsState build() {
     final calc = ref.watch(householdCalcProvider);
+    final lines = [
+      for (final s in calc.subscriptions)
+        SubscriptionLine(
+          id: s.id,
+          title: s.title,
+          amount: s.amount,
+          payDay: s.payDay,
+          method: s.method,
+          methodLabel: s.methodLabel,
+          startMonth: s.startMonth,
+          endMonth: s.endMonth,
+          ended: s.hasEndedBy(calc.now),
+        ),
+    ];
     return SubscriptionsState(
-      lines: [
-        for (final s in calc.subscriptions)
-          SubscriptionLine(
-            id: s.id,
-            title: s.title,
-            amount: s.amount,
-            payDay: s.payDay,
-            method: s.method,
-            methodLabel: s.methodLabel,
-            startMonth: s.startMonth,
-          ),
-      ],
+      lines: [...lines.where((l) => !l.ended), ...lines.where((l) => l.ended)],
       cards: calc.billing.cardChoices,
       thisMonth: DateTime(calc.now.year, calc.now.month),
     );
   }
 
-  /// 最初に口座から落ちる月（開始月が未設定なら null）
-  DateTime? firstDrawMonthOf(String method, DateTime? startMonth) =>
-      ref.read(householdCalcProvider).billing.subscriptionFirstDrawMonth(method, startMonth);
+  /// [usedMonth] に使ったぶんが口座から落ちる月（月が未設定なら null）
+  DateTime? drawMonthOf(String method, DateTime? usedMonth) =>
+      ref.read(householdCalcProvider).billing.subscriptionDrawMonthOf(method, usedMonth);
+
+  static String? _periodProblem(DateTime? startMonth, DateTime? endMonth) =>
+      startMonth != null && endMonth != null && endMonth.isBefore(startMonth) ? '終了月は、開始月と同じか後の月にしてください' : null;
 
   /// 定期支払いを足す。入力に問題があれば理由を返す（保存しない）
   /// 💡 以前は名前・金額が空のまま、支払日 0 日や 40 日のままでも保存できた
@@ -119,6 +136,7 @@ class SubscriptionsViewModel extends Notifier<SubscriptionsState> {
     required String payDayText,
     required String method,
     required DateTime? startMonth,
+    DateTime? endMonth,
   }) {
     final amount = parseIntInput(amountText) ?? 0;
     final day = readDayInput(payDayText, label: '支払日');
@@ -127,19 +145,25 @@ class SubscriptionsViewModel extends Notifier<SubscriptionsState> {
     if (yenProblem(amount) case final problem?) return problem;
     final payDay = day.value;
     if (payDay == null) return day.problem;
+    if (_periodProblem(startMonth, endMonth) case final problem?) return problem;
     ref.read(commitmentRepositoryProvider).addSubscription(
           title: title.trim(),
           amount: amount,
           payDay: payDay,
           method: method,
           startMonth: startMonth,
+          endMonth: endMonth,
         );
     return null;
   }
 
-  /// 支払い方法・開始月を変える（null で未設定に戻す＝どの月にも載せる）
-  void edit(String id, {required String method, required DateTime? startMonth}) =>
-      ref.read(commitmentRepositoryProvider).editSubscription(id, method: method, startMonth: startMonth);
+  /// 支払い方法・開始月（null は未設定＝どの月にも載せる）・終了月（null は終了しない）を変える。
+  /// 入力に問題があれば理由を返す（保存しない）
+  String? edit(String id, {required String method, required DateTime? startMonth, required DateTime? endMonth}) {
+    if (_periodProblem(startMonth, endMonth) case final problem?) return problem;
+    ref.read(commitmentRepositoryProvider).editSubscription(id, method: method, startMonth: startMonth, endMonth: endMonth);
+    return null;
+  }
 
   void remove(String id) => ref.read(commitmentRepositoryProvider).removeSubscription(id);
 }

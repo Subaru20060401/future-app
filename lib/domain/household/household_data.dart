@@ -45,6 +45,7 @@ class HouseholdData {
     required Map<String, int> budgets,
     required this.goalAmount,
     required this.goalDate,
+    required this.reserveAmount,
     required Map<String, int> actualSalaries,
     required Map<String, int> actualSalariesByWp,
     required this.dataUpdatedAt,
@@ -147,6 +148,7 @@ class HouseholdData {
   final Map<String, int> budgets; // 支出の内訳のラベル → 月の予算
   final int goalAmount; // 0 = 未設定
   final DateTime? goalDate;
+  final int reserveAmount; // 口座に残しておきたい金額（0 = 決めていない）
 
   // ── 計算には使わない記録（書き出し・同期・取り込みが読む） ──
   final DateTime? dataUpdatedAt; // この端末のデータが最後に変わった時刻
@@ -224,4 +226,5 @@ mixin HouseholdView {
   Map<String, int> get budgets => data.budgets;
   int get goalAmount => data.goalAmount;
   DateTime? get goalDate => data.goalDate;
+  int get reserveAmount => data.reserveAmount;
 }

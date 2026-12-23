@@ -498,17 +498,20 @@ class HouseholdHarness extends ChangeNotifier {
     required int payDay,
     String method = '',
     DateTime? startMonth,
+    DateTime? endMonth,
   }) =>
       _commitmentRepo.addSubscription(
-          title: title, amount: amount, payDay: payDay, method: method, startMonth: startMonth);
+          title: title, amount: amount, payDay: payDay, method: method, startMonth: startMonth, endMonth: endMonth);
 
   // 定期支払いの開始月を変える（null で未設定に戻す＝どの月にも載せる）
-  void setSubscriptionStartMonth(String id, DateTime? startMonth) =>
-      editSubscription(id, method: subscriptions.firstWhere((e) => e.id == id).method, startMonth: startMonth);
+  void setSubscriptionStartMonth(String id, DateTime? startMonth) => editSubscription(id,
+      method: subscriptions.firstWhere((e) => e.id == id).method,
+      startMonth: startMonth,
+      endMonth: subscriptions.firstWhere((e) => e.id == id).endMonth);
 
-  // 定期支払いの編集画面の保存（支払い方法と開始月を 1 回で保存する）
-  void editSubscription(String id, {required String method, required DateTime? startMonth}) =>
-      _commitmentRepo.editSubscription(id, method: method, startMonth: startMonth);
+  // 定期支払いの編集画面の保存（支払い方法と開始月・終了月を 1 回で保存する）
+  void editSubscription(String id, {required String method, required DateTime? startMonth, required DateTime? endMonth}) =>
+      _commitmentRepo.editSubscription(id, method: method, startMonth: startMonth, endMonth: endMonth);
 
   // 定期支払いの支払い方法を変更（口座振替 / カード名）
   void setSubscriptionMethod(String id, String method) => _commitmentRepo.setSubscriptionMethod(id, method);
@@ -702,7 +705,7 @@ class HouseholdHarness extends ChangeNotifier {
   ({DateTime month, BillMonthStatus status}) billMonthOf(Payment p) => _calc.billing.billMonthOf(p);
   List<({DateTime month, DateTime expectedDate})> billMonthCandidatesOf(Payment p) => _calc.billing.billMonthCandidatesOf(p);
   List<Payment> get unresolvedBankBills => _calc.billing.unresolvedBankBills;
-  DateTime? subscriptionFirstDrawMonth(String method, DateTime? startMonth) => _calc.billing.subscriptionFirstDrawMonth(method, startMonth);
+  DateTime? subscriptionDrawMonthOf(String method, DateTime? usedMonth) => _calc.billing.subscriptionDrawMonthOf(method, usedMonth);
   DateTime cardDrawDateOf(String cardName, DateTime month) => _calc.billing.cardDrawDateOf(cardName, month);
   DateTime drawDateOf(String label, DateTime payMonth) => _calc.billing.drawDateOf(label, payMonth);
   DateTime? drawDateForUsage(String cardName, DateTime usageDate) => _calc.billing.drawDateForUsage(cardName, usageDate);
