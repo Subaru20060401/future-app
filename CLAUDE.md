@@ -76,8 +76,11 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - バックアップの取り込み（手動・復元・ドライブ）は `parseHouseholdBackup`（`lib/domain/household/backup_format.dart`）で形式・項目・型を
   確かめ、新しい入れ物に読んでから差し替える。⚠️ **書き出しに項目を足す・意味を変えるときは `kBackupVersion` を上げ、`_laterKeys` の最後と
   `_schema` に足す**。以前の版が書いた `test/fixtures/backups/` が取り込めることを確かめる
-  値の範囲（実在する日付・年月・1〜31 日・回数・金額）も `_schema` で見る。⚠️ 範囲を狭めるときは、以前の版が書けた値を断らないことを
-  git の履歴で確かめてから
+  値の範囲（実在する日付・年月・1〜31 日・整数か）も `_schema` で見る。⚠️ 範囲を狭めるときは、以前の版が書けた値を断らないことを
+  git の履歴で確かめてから。「計算が終わらない・無限大になる」を理由に断らない（端末にある値が戻せなくなる。計算の方を直す）
+- **入力の範囲は `lib/domain/rules/value_limits.dart` の 1 か所**（金額・年利・倍率・回数・休憩・日）。取り込みの範囲（`_schema`）は必ずこれより広い。
+  画面は `readYenInput` などで読み、読めない値は **黙って 0・既定値にせず理由を出す**。率を欄に出すときは `rateText`（丸めない）。
+  確認が漏れても、バックアップから戻せない値は Store の取引が断る（`unrestorableAt`）。境目は `test/input_round_trip_test.dart` に足す
 - 取り込みの入口は 2 つ。`importJson`（本人の復元・ファイル）は **この端末の変更**（変更時刻を新しくする）、`importFromDrive` は
   **同期済み**（時刻を付けない）。取り違えると、復元した中身が別の端末の内容で静かに上書きされるか、同期が終わらなくなる
 - 年月（`yyyy-MM`）の読み書きは `lib/domain/rules/date_keys.dart` の `monthKey`・`readMonthKey`（無い・null は null、不正は例外）だけ。
@@ -118,6 +121,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   入金の操作を足したら `test/double_receipt_test.dart` の表に足す
   あわせて **画面で見ていた内容（額・日付）のままか** も取引の中で見る（開いたままの画面の古い額で反映しない）。本人が打った実際の額は
   `actual` で別に渡す。操作を足したら `test/stale_screen_test.dart` の表にも足す
+- ⚠️ 給料日が休みで隣の月にずれる勤務先（月末払い＋翌営業日、月初払い＋前営業日）では、受け取り済みの印と実給料の月がずれる
+  既知の不具合がある（R4）。移行の設計 `docs/salary-month-design.md` は承認待ち。それまで `paidSalaryKeys` の形・意味を変えない
 - 給料の取り消しは、履歴の `paidSalaryKey` の月だけ外す。以前の行で月が決まらなければ外さずに知らせる（推測しない）
 - 分割払いの金利は、変換・追加・編集とも `installment_rules.dart` のカードの規則。「手数料なし」を選んだときだけ 0%
 - 入出金の履歴の「記録を追加」の行（`BalanceEntry.recordOnly`）は残高を動かしていない。取り消しても残高を動かさない
