@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'support/household_harness.dart';
 import 'support/test_app.dart' show testClock;
+import 'support/stored_values.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -73,8 +74,7 @@ void main() {
   test('失敗時は保存・通知・同期用の更新時刻を変更しない', () async {
     final app = await filled();
     await app.saveData();
-    final prefs = await SharedPreferences.getInstance();
-    final before = {for (final k in prefs.getKeys()) k: prefs.get(k)};
+    final before = await storedValues();
     final updatedAt = app.dataUpdatedAt;
     var notifications = 0;
     app.addListener(() => notifications++);
@@ -82,7 +82,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 30));
     expect(app.dataUpdatedAt, updatedAt);
     expect(notifications, 0);
-    expect({for (final k in prefs.getKeys()) k: prefs.get(k)}, before);
+    expect(await storedValues(), before);
   });
 
   // 💡 期待値を変えた（2026-12-23・GPT 再レビュー R1）: 以前は「更新時刻は変更しない」。利用者の復元で中身が変わったのに変更に

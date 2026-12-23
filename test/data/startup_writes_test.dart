@@ -7,6 +7,9 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_counter_app/app/event_log.dart';
+
+import '../support/stored_values.dart';
 import '../support/household_harness.dart';
 
 import '../support/failing_prefs.dart';
@@ -86,7 +89,7 @@ void main() {
       final a = HouseholdHarness(clock: () => now);
       await a.ready;
       expect(a.storageIssue, StorageIssue.saveFailed);
-      expect(await s.getAll(), isEmpty);
+      expect(await storedValues(), isEmpty);
       s.failFrom = null;
       final r = await restart();
       expect(r.storageIssue, isNull);
@@ -110,10 +113,12 @@ void main() {
       expect(b.salaryPaidThroughMonth, DateTime(2026, 10)); // 自分で進めた月を戻さない
       expect((await s2.getAll())['flutter.saved_salary_paid_through'], DateTime(2026, 10).toIso8601String());
 
-      final before = s2.keys.length;
+      // 動作の記録（起動した時刻）は別
+      int writes() => s2.keys.where((k) => k != 'flutter.${EventLog.kKey}').length;
+      final before = writes();
       final r = await restart();
       expect(r.salaryPaidThroughMonth, DateTime(2026, 10));
-      expect(s2.keys.length, before); // 済み印があり、既定のカードもある → 起動で書かない
+      expect(writes(), before); // 済み印があり、既定のカードもある → 起動で書かない
       expect(s.keys, isNotEmpty);
     });
   });

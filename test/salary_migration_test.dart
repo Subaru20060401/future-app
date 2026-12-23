@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/app/event_log.dart';
 import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/domain/forecast/forecast.dart' show ForecastKind;
 import 'package:my_counter_app/domain/household/backup_format.dart';
@@ -114,7 +115,7 @@ void main() {
       final again = await _boot();
       expect(_receipts(again), '11/1 別の月');
       await again.store.drain();
-      expect(disk.keys, isEmpty, reason: '2 回目は移すものが無い');
+      expect(disk.keys.where((k) => k != 'flutter.${EventLog.kKey}'), isEmpty, reason: '2 回目は移すものが無い');
     });
 
     test('保存に失敗しても、編集は続けられ、次の起動で同じ移行をやり直す', () async {

@@ -11,7 +11,7 @@ import 'package:my_counter_app/data/stores/household_store.dart';
 import 'package:my_counter_app/domain/household/household_codec.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import '../support/stored_values.dart';
 
 final _now = DateTime(2026, 12, 23, 10);
 
@@ -49,7 +49,7 @@ void main() {
   /// [run] が例外で終わり、そのあとメモリ・リビジョン・通知・端末が元のまま。次の操作にも紛れない
   Future<void> expectAtomic(HouseholdSession s, void Function() run, String name, {Matcher? error}) async {
     final before = contents(s), revision = s.store.revision, view = s.store.state;
-    final disk = await SharedPreferencesStorePlatform.instance.getAll();
+    final disk = await storedValues();
     var notified = 0;
     void count() => notified++;
     s.addListener(count);
@@ -59,7 +59,7 @@ void main() {
     expect(s.store.revision, revision, reason: '$name: リビジョン');
     expect(notified, 0, reason: '$name: 通知');
     await s.store.drain();
-    expect(await SharedPreferencesStorePlatform.instance.getAll(), disk, reason: '$name: 保存');
+    expect(await storedValues(), disk, reason: '$name: 保存');
     expect(jsonEncode(HouseholdCodec.toStorage(view)), before, reason: '$name: 先に受け取った見え方');
     // 次の、関係のない操作の保存に紛れない
     s.balanceRepository.updateWalletCash(s.store.state.walletCash + 1);

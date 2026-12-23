@@ -8,7 +8,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app/event_log.dart';
 import 'package:my_counter_app/app/drive_link.dart';
 import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/app/calendar_export.dart';
@@ -23,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
+import 'support/stored_values.dart';
 import 'support/fake_drive.dart';
 import 'gmail_sync_safety_test.dart' show FakeGmail;
 import 'save_paths_test.dart' show ProbeStore, install;
@@ -30,9 +30,6 @@ import 'support/fake_gmail_link.dart';
 
 final _now = DateTime(2026, 12, 23, 10);
 
-// 💡 動作の記録（種類・結果・時刻だけ）は、読めなかったときも残す。比べるのはそれ以外の全部
-Future<Map<String, Object>> _disk() async =>
-    {...await SharedPreferencesStorePlatform.instance.getAll()}..remove('flutter.${EventLog.kKey}');
 
 HouseholdSession _session({Directory? backups}) {
   SharedPreferences.resetStatic();
@@ -112,7 +109,7 @@ void main() {
   group('段階', () {
     test('読込中 → 正常。読込中は変更・保存・書き出しを断り、端末に何も書かない', () async {
       await _seed();
-      final before = await _disk();
+      final before = await storedValues();
       final s = _session();
       expect((s.phase, s.isLoaded, s.uploadsBlocked), (StartupPhase.loading, false, true));
       expect(() => s.balanceRepository.updateBalance(1), throwsA(isA<HouseholdNotReadyException>()));
@@ -120,7 +117,7 @@ void main() {
       await expectLater(s.saveData(), throwsA(isA<HouseholdNotReadyException>()));
       await expectLater(s.importJson('{}'), throwsA(isA<HouseholdNotReadyException>()));
       expect(await s.retryStorage(), isFalse);
-      expect(await _disk(), before);
+      expect(await storedValues(), before);
       await s.load();
       expect((s.phase, s.isLoaded, s.uploadsBlocked, s.loadError), (StartupPhase.ready, true, false, null));
       expect(s.store.state.currentBalance, 85000);
@@ -152,7 +149,7 @@ void main() {
 
     test('端末の保存を開けない（例外）ときも失敗になり、ready は終わる', () async {
       await _seed();
-      final values = await _disk();
+      final values = await storedValues();
       SharedPreferencesStorePlatform.instance = _UnopenableStore(values);
       final s = _session();
       await expectLater(s.load(), throwsA(anything));
@@ -217,12 +214,12 @@ void main() {
       for (final b in broken.entries) {
         await _seed();
         await _break(b.key, b.value);
-        final before = await _disk();
+        final before = await storedValues();
         final s = await _bootBroken();
         expect(s.phase, StartupPhase.failed, reason: b.key);
         expect(() => s.balanceRepository.updateBalance(1), throwsA(isA<HouseholdNotReadyException>()), reason: b.key);
         await s.store.drain();
-        expect(await _disk(), before, reason: b.key);
+        expect(await storedValues(), before, reason: b.key);
         final text = await s.startupDiagnosis();
         expect(text, contains('読めない項目:\n  ${b.key}（'), reason: b.key);
         expect('（'.allMatches(text).length, 1, reason: '${b.key} だけを挙げる');
@@ -242,11 +239,11 @@ void main() {
       ]) {
         await _seed();
         await _break(key, value);
-        final before = await _disk();
+        final before = await storedValues();
         final s = await _bootBroken();
         expect(s.phase, StartupPhase.failed, reason: value);
         await s.store.drain();
-        expect(await _disk(), before, reason: value);
+        expect(await storedValues(), before, reason: value);
       }
       for (final (key, value) in [
         ('saved_subscriptions', sub('')),
@@ -273,7 +270,7 @@ void main() {
     test('家計の編集（全部の Repository）', () async {
       await _seed();
       await _break('saved_payments', '[');
-      final before = await _disk();
+      final before = await storedValues();
       final s = await _bootBroken();
       final edits = <void Function()>[
         () => s.balanceRepository.updateBalance(1),
@@ -295,7 +292,7 @@ void main() {
       expect(await s.retryStorage(), isFalse, reason: '「保存をやり直す」で空の中身を書かない');
       await s.store.drain();
       expect(s.store.state.currentBalance, 0);
-      expect(await _disk(), before);
+      expect(await storedValues(), before);
     });
 
     test('ドライブ: 確認・自動の保存・手動の「この端末の内容で上書き」のどれも送らない', () async {
@@ -338,12 +335,12 @@ void main() {
     test('Gmail: メールを取りに行かず、反映もしない', () async {
       await _seed();
       await _break('saved_payments', '[');
-      final before = await _disk();
+      final before = await storedValues();
       final s = await _bootBroken();
       final gmail = FakeGmail();
       final r = await GmailSync(s, gmail).run();
       expect(r.error, '保存データを読み込めていません');
-      expect(await _disk(), before);
+      expect(await storedValues(), before);
     });
   });
 
@@ -394,7 +391,7 @@ void main() {
     test('復元の途中で保存に失敗したら、読めなかった値を元のまま端末に戻し、失敗のまま（もう一度復元できる）', () async {
       final json = await _seed();
       await _break('saved_payments', '[');
-      final before = await _disk();
+      final before = await storedValues();
       final s = await _bootBroken();
       final disk = await install();
       disk.falseOnSet = {'flutter.saved_payments'};
@@ -404,7 +401,7 @@ void main() {
       disk.heal();
       // 書き戻しも同じキーで失敗するので、復旧点が残る。次の起動で、読めなかった値のまま戻る
       final again = await _bootBroken();
-      final after = await _disk()
+      final after = await storedValues()
         ..remove('flutter.saved_restore_point')
         ..remove('flutter.saved_pending_write');
       expect(after, before);
@@ -415,7 +412,7 @@ void main() {
     test('復元の途中で終了したら、次の起動で読めなかった値に戻る（混ざった中身で起動しない）', () async {
       final json = await _seed();
       await _break('saved_payments', '[');
-      final before = await _disk();
+      final before = await storedValues();
       final s = await _bootBroken();
       final disk = await install();
       disk.crashOnSet = 'flutter.saved_events';
@@ -423,7 +420,7 @@ void main() {
       disk.heal();
       final again = await _bootBroken();
       expect(again.phase, StartupPhase.failed);
-      expect(await _disk(), before);
+      expect(await storedValues(), before);
     });
 
     test('ドライブから復元: 取り込めて、同期済みになる。その後の変更は「この端末の方が新しい」', () async {

@@ -15,9 +15,9 @@ import 'package:my_counter_app/domain/household/keys.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'domain/household_codec_test.dart' show fullState;
+import 'support/stored_values.dart';
 import 'support/old_app.dart';
 import 'support/fake_drive.dart';
 import 'support/random_household.dart';
@@ -31,7 +31,6 @@ Future<HouseholdSession> _boot() async {
   return s;
 }
 
-Future<Map<String, Object>> _disk() => SharedPreferencesStorePlatform.instance.getAll();
 
 /// 今の版の書き出し（全項目に値がある。番号と日時は HouseholdSession.exportJson が付けるものと同じ）
 Map<String, dynamic> _export() => jsonDecode(jsonEncode({
@@ -217,7 +216,7 @@ void main() {
     /// 取り込む [run] が断られ、メモリ・リビジョン・端末・同期の記録・取り込みの鍵が元のままか
     Future<void> expectUntouched(HouseholdSession s, Future<void> Function() run, String name) async {
       final before = jsonDecode(s.exportJson()) as Map..remove('exportedAt');
-      final disk = await _disk();
+      final disk = await storedValues();
       final revision = s.store.revision;
       final at = s.store.state.dataUpdatedAt;
       final synced = (s.driveSyncRecord.syncedAt, s.driveSyncRecord.knownRemoteAt);
@@ -225,7 +224,7 @@ void main() {
       expect((jsonDecode(s.exportJson()) as Map)..remove('exportedAt'), before, reason: name);
       expect(s.store.revision, revision, reason: name);
       expect(s.store.state.dataUpdatedAt, at, reason: name);
-      expect(await _disk(), disk, reason: '$name: 復旧点も書かない');
+      expect(await storedValues(), disk, reason: '$name: 復旧点も書かない');
       expect((s.driveSyncRecord.syncedAt, s.driveSyncRecord.knownRemoteAt), synced, reason: name);
       expect((s.dataLocked, s.store.storageIssue, s.phase), (false, null, StartupPhase.ready), reason: name);
       // 続けて編集できる
