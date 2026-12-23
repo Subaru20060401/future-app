@@ -476,7 +476,8 @@ class _CardPaymentsTabState extends ConsumerState<CardPaymentsTab> with Automati
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) {
           final count = int.tryParse(countCtrl.text) ?? 0;
-          final valid = count >= 2;
+          final problem = CardPaymentsViewModel.countProblemOf(count);
+          final valid = problem == null;
           return AlertDialog(
             title: const Text('分割に変換'),
             content: Column(
@@ -494,8 +495,8 @@ class _CardPaymentsTabState extends ConsumerState<CardPaymentsTab> with Automati
                   onChanged: (_) => setLocal(() {}),
                 ),
                 const SizedBox(height: 8),
-                if (!valid)
-                  const Text('2回以上を入力してください', style: TextStyle(color: Colors.red, fontSize: 12))
+                if (problem != null)
+                  Text(problem, style: const TextStyle(color: Colors.red, fontSize: 12))
                 else
                   InstallmentPlanPreview(
                       plan: vm.installmentPlanOf(p.cardName, p.amount, count), cardName: p.cardName, count: count),

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/models/money.dart';
 import '../../../../domain/rules/billing_rules.dart';
+import '../../../../domain/rules/installment_rules.dart' show kMaxPaymentCount;
 
 /// ローン 1 件（一覧に出す値と、編集の初期値）
 @immutable
@@ -281,6 +282,7 @@ class LoansViewModel extends Notifier<LoansState> {
     final v = _read(input);
     if (input.name.trim().isEmpty) return '名前を入力してください';
     if (v.count <= 0) return '返済回数を入力してください';
+    if (v.count > kMaxPaymentCount) return '返済回数は$kMaxPaymentCount回までで入力してください';
     final repo = ref.read(commitmentRepositoryProvider);
     final start = DateTime(input.startMonth.year, input.startMonth.month);
     if (id == null) {

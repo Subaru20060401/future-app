@@ -4,6 +4,7 @@ import '../household/household_data.dart';
 import '../household/keys.dart';
 import '../models/models.dart';
 import 'billing_dates.dart';
+import 'date_keys.dart';
 
 // 引き落としの請求の月の決まり方
 enum BillMonthStatus {
@@ -75,8 +76,8 @@ class BillingRules with HouseholdView {
     final dateMonth = DateTime(date.year, date.month);
     final chosen = key == null ? null : bankBillMonths[key];
     if (chosen != null) {
-      final m = DateTime.tryParse('$chosen-01');
-      if (m != null) return (month: DateTime(m.year, m.month), status: BillMonthStatus.userChosen);
+      final m = parseMonthKey(chosen);
+      if (m != null) return (month: m, status: BillMonthStatus.userChosen);
     }
     // 💡 引落日の設定が無いカード（ローンでもない）は、照らし合わせる手がかりが無い。
     //   日付の月として扱い、確認待ちには出さない（出すと設定していないカードの確定がすべて「要確認」になる）。

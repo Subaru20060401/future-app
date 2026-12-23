@@ -7,11 +7,14 @@
 //   ・知らない新しい形式ではない（新しい版が足した項目を、黙って捨てない）
 //   ・その版が必ず書いていた項目が全部ある（途中で欠けていない）
 //   ・全部の値の型と、1 件ずつの項目（ID・金額・日付など）が読める
+//   ・型は正しいが、ありえない値ではない（「2027-13」の年月・2/30・引落日 45 日など。下の「値の範囲」。GPT 再レビュー R3）
 //   ⚠️ ここは読むだけ。家計データには触らない（中身を作るのは HouseholdBackup.toState。新しい入れ物に作る）
 //   ⚠️ 理由の文に値を入れない（金額・店の名前などが画面・診断に出る）。どの項目かだけを書く
 import 'dart:convert';
 
 import '../models/models.dart';
+import '../rules/date_keys.dart';
+import '../rules/installment_rules.dart' show kMaxPaymentCount;
 import 'household_codec.dart';
 import 'household_state.dart';
 
@@ -150,13 +153,34 @@ typedef _Check = String? Function(Object? v);
 
 String? Function(Object?) _is(bool Function(Object? v) ok) => (v) => ok(v) ? null : '';
 
-bool _isDate(Object? v) => v is String && DateTime.tryParse(v) != null;
+// ════════════ 値の範囲 ════════════
+// 💡 断るのは「どの版の画面・処理も書かなかった値」だけ。以前の画面が書けた値は、変に見えても断らない
+//   （断ると、その人は自分のバックアップを二度と戻せない。各版の入力は git の履歴で確かめた）。断らないもの:
+//   ・定期支払いの支払日 0 や 45（以前の画面は確かめずに保存していた。計算は 1 日〜月末に丸める）
+//   ・分割の回数 0・1（以前の画面は確かめずに保存していた。0 回はどの月にも載らない）
+//   ・負の金額・0 円（返金の明細・マイナスの残高・以前の画面の入力）、日をまたぐシフト
+//   ⚠️ 範囲を狭めるときは、以前の版が書けないことを履歴で確かめ、test/domain/backup_values_test.dart の表に足す
+
+// 実際にある日時か。⚠️ DateTime.parse は 2026-13-45 や 2026-02-30 も繰り上げて読む（別の日の支払いとして取り込んでいた）
+bool _isDate(Object? v) => v is String && isStoredDate(v);
+bool _isMonth(Object? v) => v is String && parseMonthKey(v) != null;
 
 final _Check _string = _is((v) => v is String);
-final _Check _int = _is((v) => v is int);
-final _Check _number = _is((v) => v is num && v.isFinite);
+// 金額など。⚠️ Web の数は 2^53 を超えると 1 円単位で狂い、無限大になると計算が例外になって起動できない
+final _Check _int = _is((v) => v is int && v.abs() <= 9007199254740991);
+_Check _between(int min, int max) => _is((v) => v is int && v >= min && v <= max);
+final _Check _day = _between(1, 31); // どの版も 1〜31 に丸めて保存していた（31＝月末）
+// 年利。どの版の画面も数字なら何でも保存できたので、計算が無限大にならない範囲だけ確かめる
+final _Check _rate = _is((v) => v is num && v.isFinite && v.abs() <= 1000000);
+// 割増の倍率。どの版も 1.0（なし）以上で保存していた
+final _Check _multiplier = _is((v) => v is num && v.isFinite && v >= 1 && v <= 1000000);
 final _Check _bool = _is((v) => v is bool);
 final _Check _date = _is(_isDate);
+final _Check _month = _is(_isMonth); // 「2026-03」
+// 受け取り済み・払い済みの記録「ID|2026-03」。⚠️ 月が読めないと、済ませた支払い・給料が確認待ちと予想に戻る
+final _Check _idAndMonth = _is((v) => v is String && v.contains('|') && _isMonth(v.substring(v.lastIndexOf('|') + 1)));
+bool _isDay(String key) => isDayKey(key);
+bool _isMonthAndId(String key) => key.length > 8 && key[7] == '|' && _isMonth(key.substring(0, 7));
 _Check _index(int length) => _is((v) => v is int && v >= 0 && v < length);
 _Check _orNull(_Check check) => (v) => v == null ? null : check(v);
 // 日付が無いことを空の文字で書いた版がある
@@ -171,12 +195,13 @@ _Check _listOf(_Check item) => (v) {
       return null;
     };
 
-_Check _mapOf(_Check item) => (v) {
+_Check _mapOf(_Check item, {bool Function(String key)? key}) => (v) {
       if (v is! Map<String, dynamic>) return '';
       var i = 0;
-      for (final value in v.values) {
-        final at = item(value);
-        if (at != null) return '[$i]$at'; // ⚠️ キー（カード名など）は出さない
+      for (final e in v.entries) {
+        if (key != null && !key(e.key)) return '[$i] の日付'; // ⚠️ キー（カード名など）は出さない
+        final at = item(e.value);
+        if (at != null) return '[$i]$at';
         i++;
       }
       return null;
@@ -207,9 +232,9 @@ final _Check _shift = _item({
   'workplaceId': _orNull(_string),
   'transportPerDay': _int,
   'transportMonthlyCap': _int,
-  'nightMultiplier': _number,
-  'overtimeMultiplier': _number,
-  'holidayMultiplier': _number,
+  'nightMultiplier': _multiplier,
+  'overtimeMultiplier': _multiplier,
+  'holidayMultiplier': _multiplier,
   'calendarEventId': _orNull(_string),
 }, {
   'id': _orNull(_string),
@@ -221,18 +246,18 @@ final _Check _workplace = _item({
   'colorValue': _int,
   'genre': _string,
   'location': _string,
-  'closingDay': _int,
-  'paydayMonthOffset': _int,
-  'paydayDay': _int,
+  'closingDay': _day,
+  'paydayMonthOffset': _between(0, 2), // 当月・翌月・翌々月
+  'paydayDay': _day,
   'paydayAdjust': _index(PaydayAdjust.values.length),
   'wagePeriods': _listOf(_item({
     'effectiveFrom': _orNull(_date),
     'hourlyWage': _int,
     'transportPerDay': _int,
     'transportMonthlyCap': _int,
-    'holidayMultiplier': _number,
-    'nightMultiplier': _number,
-    'overtimeMultiplier': _number,
+    'holidayMultiplier': _multiplier,
+    'nightMultiplier': _multiplier,
+    'overtimeMultiplier': _multiplier,
   })),
 });
 
@@ -282,10 +307,10 @@ final _Check _installment = _item({
   'name': _string,
   'cardName': _string,
   'totalAmount': _int,
-  'installmentCount': _int,
-  'remainingMonths': _int,
+  'installmentCount': _between(0, kMaxPaymentCount), // ⚠️ 負の回数は、残り回数の計算が例外になる
+  'remainingMonths': _between(0, kMaxPaymentCount),
   'monthlyAmount': _int,
-  'interestRate': _number,
+  'interestRate': _rate,
   'startDate': _orNull(_date),
 });
 
@@ -296,17 +321,17 @@ final _Check _subscription = _item({
   'payDay': _int,
   'method': _string,
 }, {
-  'startMonth': _orNull(_string),
+  'startMonth': _orNull(_month), // 項目が無い・null は「開始月なし」（以前のデータ）
 });
 
 final _Check _loan = _item({
   'id': _string,
   'name': _string,
   'principal': _int,
-  'interestRate': _number,
-  'totalCount': _int,
+  'interestRate': _rate,
+  'totalCount': _between(1, kMaxPaymentCount), // どの版も 1 回以上で保存していた
   'startMonth': _date,
-  'payDay': _int,
+  'payDay': _day,
   'method': _string,
   'monthlyOverride': _int,
 }, {
@@ -331,34 +356,34 @@ final _Check _balanceEntry = _item({
   'sourceKey': _orNull(_string),
 }, {
   'recordOnly': _bool,
-  'paidSalaryKey': _orNull(_string),
-  'receivedPlannedKey': _orNull(_string),
+  'paidSalaryKey': _orNull(_idAndMonth),
+  'receivedPlannedKey': _orNull(_idAndMonth),
 });
 
 final Map<String, _Check> _schema = {
-  'shifts': _mapOf(_listOf(_shift)),
+  'shifts': _mapOf(_listOf(_shift), key: _isDay),
   'workplaces': _listOf(_workplace),
-  'actualSalaries': _mapOf(_int),
-  'actualSalariesByWp': _mapOf(_int),
+  'actualSalaries': _mapOf(_int, key: _isMonth),
+  'actualSalariesByWp': _mapOf(_int, key: _isMonthAndId),
   'balanceUpdatedAt': _dateOrNone,
   'balanceEnteredAt': _dateOrNone,
   'paymentNotes': _mapOf(_string),
   'amazonCardOverrides': _mapOf(_string),
   'cardAliases': _mapOf(_string),
-  'bankBillMonths': _mapOf(_string),
+  'bankBillMonths': _mapOf(_month),
   'specialCalendarIds': _mapOf(_string),
   'specialCalendarSigs': _mapOf(_string),
-  'cardPaymentDays': _mapOf(_int),
-  'cardClosingDays': _mapOf(_int),
+  'cardPaymentDays': _mapOf(_day),
+  'cardClosingDays': _mapOf(_day),
   'cardIcons': _mapOf(_string),
-  'events': _mapOf(_listOf(_event)),
-  'todos': _mapOf(_listOf(_todo)),
+  'events': _mapOf(_listOf(_event), key: _isDay),
+  'todos': _mapOf(_listOf(_todo), key: _isDay),
   'payments': _listOf(_payment),
   'installments': _listOf(_installment),
   'subscriptions': _listOf(_subscription),
   'loans': _listOf(_loan),
   'plannedExpenses': _listOf(_planned),
-  'paidPlannedExpenseKeys': _listOf(_string),
+  'paidPlannedExpenseKeys': _listOf(_idAndMonth),
   'withdrawals': _listOf(_item({'id': _string, 'date': _date, 'amount': _int, 'memo': _string}, {'movedToWallet': _bool})),
   'currentBalance': _int,
   'walletCash': _int,
@@ -369,11 +394,11 @@ final Map<String, _Check> _schema = {
   'handledDepositIds': _listOf(_string),
   'handledDrawIds': _listOf(_string),
   'balanceHistory': _listOf(_balanceEntry),
-  'paidSalaryKeys': _listOf(_string),
+  'paidSalaryKeys': _listOf(_idAndMonth),
   'plannedIncomes': _listOf(_planned),
-  'receivedPlannedKeys': _listOf(_string),
+  'receivedPlannedKeys': _listOf(_idAndMonth),
   'salaryPaidThroughMonth': _dateOrNone,
-  'cardInterestRates': _mapOf(_number),
+  'cardInterestRates': _mapOf(_rate),
   'convertedPaymentKeys': _listOf(_string),
   'foldedDebitKeys': _listOf(_string),
   'convertedSourceIds': _listOf(_string),

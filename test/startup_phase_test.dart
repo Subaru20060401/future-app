@@ -225,6 +225,37 @@ void main() {
       }
     });
 
+    // 💡 以前は「無い」として読んでいた: 開始月なし＝始まる前の月にも載る。頭金の日なし＝頭金の支払いが予想から消える（GPT 再レビュー R3）
+    test('定期の開始月・頭金の日が読めなければ失敗（「無い」にしない）。無い・null はそのまま開ける', () async {
+      String sub(String month) => '[{"id":"s","title":"動画","amount":990,"payDay":5,"method":""$month}]';
+      String loan(String date) => '[{"id":"l","name":"車","totalCount":3,"startMonth":"2026-12-01T00:00:00.000","downPayment":1000$date}]';
+      for (final (key, value) in [
+        ('saved_subscriptions', sub(',"startMonth":"2027-13"')),
+        ('saved_subscriptions', sub(',"startMonth":""')),
+        ('saved_loans', loan(',"downPaymentDate":"きのう"')),
+      ]) {
+        await _seed();
+        await _break(key, value);
+        final before = await _disk();
+        final s = await _bootBroken();
+        expect(s.phase, StartupPhase.failed, reason: value);
+        await s.store.drain();
+        expect(await _disk(), before, reason: value);
+      }
+      for (final (key, value) in [
+        ('saved_subscriptions', sub('')),
+        ('saved_subscriptions', sub(',"startMonth":null')),
+        ('saved_loans', loan('')),
+        ('saved_loans', loan(',"downPaymentDate":null')),
+      ]) {
+        await _seed();
+        await _break(key, value);
+        final s = _session();
+        await s.load();
+        expect(s.phase, StartupPhase.ready, reason: value);
+      }
+    });
+
     test('文字の項目が別の型（真偽値）になっていても失敗にする', () async {
       await _seed();
       await _break('saved_balance', true);

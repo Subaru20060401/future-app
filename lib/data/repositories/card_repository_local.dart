@@ -188,7 +188,7 @@ class CardRepositoryLocal implements CardRepository {
 
   @override
   void setCardPaymentDay(String cardName, int day) =>
-      _store.transact('引落日', (tx) => tx.data.cardPaymentDays[cardName] = day);
+      _store.transact('引落日', (tx) => tx.data.cardPaymentDays[cardName] = day.clamp(1, 31));
 
   @override
   void setCardClosingDay(String cardName, int day) =>

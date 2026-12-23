@@ -83,7 +83,8 @@ class _EditInstallmentDialogState extends ConsumerState<_EditInstallmentDialog> 
     final line = widget.line;
     final card = _card;
     final count = int.tryParse(_count.text) ?? 0;
-    final valid = count >= 2 && card != null;
+    final problem = InstallmentsViewModel.countProblemOf(count);
+    final valid = problem == null && card != null;
     return AlertDialog(
       title: const Text('分割払いを編集'),
       content: Column(
@@ -109,9 +110,9 @@ class _EditInstallmentDialogState extends ConsumerState<_EditInstallmentDialog> 
             onChanged: (_) => setState(() {}),
           ),
           _InterestFreeSwitch(value: _free, onChanged: (v) => setState(() => _free = v)),
-          if (!valid)
-            const Text('2回以上を入力してください', style: TextStyle(color: Colors.red, fontSize: 12))
-          else
+          if (problem != null)
+            Text(problem, style: const TextStyle(color: Colors.red, fontSize: 12))
+          else if (card != null)
             // 💡 選び直したカードで見込みを出す。保存も同じカードで計算する
             InstallmentPlanPreview(
                 plan: vm.planOf(card, line.totalAmount, count, interestFree: _free),

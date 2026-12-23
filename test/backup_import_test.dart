@@ -200,6 +200,12 @@ void main() {
       '項目が欠けた': jsonEncode(_export()..remove('payments')),
       '新しい形式': jsonEncode({..._export(), 'version': kBackupVersion + 1}),
       '金額が文字': jsonEncode(_export()..['currentBalance'] = '85000'),
+      // 型は正しいがありえない値（値ごとの表は test/domain/backup_values_test.dart）
+      '開始月が 2027-13': jsonEncode(_export()
+        ..['subscriptions'] = [
+          {'id': 's1', 'title': '動画', 'amount': 990, 'payDay': 5, 'method': '', 'startMonth': '2027-13'},
+        ]),
+      '残高の基準日が 2/30': jsonEncode(_export()..['balanceUpdatedAt'] = '2026-02-30T00:00:00.000'),
     };
 
     /// 取り込む [run] が断られ、メモリ・リビジョン・端末・同期の記録・取り込みの鍵が元のままか
@@ -266,14 +272,18 @@ void main() {
   });
 
   group('取り込めたとき', () {
-    test('確かめた中身に丸ごと置き換わり、再起動しても同じ。変更時刻・カレンダーへの自動書き出しは端末のまま', () async {
+    test('確かめた中身に丸ごと置き換わり、再起動しても同じ。カレンダーへの自動書き出しは端末のまま', () async {
       final s = await _boot();
       s.balanceRepository.updateBalance(1);
       final at = s.store.state.dataUpdatedAt;
       await s.importJson(jsonEncode(_export()));
+      // 💡 期待値を変えた（2026-12-23・GPT 再レビュー R1）: 以前は変更時刻も端末のままだった。利用者の取り込みは「この端末での変更」
+      //   なので新しくする（変えないと同期済みに見え、別の端末の内容で上書きされる。ドライブからの取り込みは変えない＝save_retry_stamp_test）
+      final restoredAt = s.store.state.dataUpdatedAt!;
+      expect(restoredAt.isAfter(at!), isTrue);
       for (final x in [s, await _boot()]) {
         expect(x.store.state.currentBalance, fullState().currentBalance);
-        expect(x.store.state.dataUpdatedAt, at);
+        expect(x.store.state.dataUpdatedAt, restoredAt);
         expect(x.store.state.calendarAutoSync, isFalse);
         expect((jsonDecode(x.exportJson()) as Map)..remove('exportedAt'), _export()..remove('exportedAt'));
       }

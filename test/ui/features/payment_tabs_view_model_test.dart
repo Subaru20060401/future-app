@@ -79,6 +79,9 @@ void main() {
       expect(vm.add(name: '自転車', totalText: '0', countText: '4', card: '楽天カード'), '総額を入力してください');
       expect(vm.add(name: '自転車', totalText: '48000', countText: '1', card: '楽天カード'), '回数は2回以上を入力してください');
       expect(vm.add(name: '自転車', totalText: '48000', countText: '', card: '楽天カード'), '回数は2回以上を入力してください');
+      // 桁を間違えた回数（残り回数の計算が終わらず、アプリが開けなくなる。バックアップの取り込みも同じ上限で断る）
+      expect(vm.add(name: '自転車', totalText: '48000', countText: '48000', card: '楽天カード'), '回数は1200回までで入力してください');
+      expect(vm.planOfInput('楽天カード', '48000', '48000', interestFree: false), isNull);
       expect(vm.add(name: '自転車', totalText: '48000', countText: '4', card: null), 'カードを選んでください');
       expect(app.installments.length, 2);
       expect(c.read(householdRevisionProvider), rev, reason: '断ったときは保存しない');
@@ -110,6 +113,7 @@ void main() {
     test('編集: 1 回・カード未選択は断る。開いている間に消えていたら何も変えずに知らせる', () async {
       final (app, c, vm) = await open();
       expect(vm.edit('i1', count: 1, card: '楽天カード'), '2回以上を入力してください');
+      expect(vm.edit('i1', count: 1201, card: '楽天カード'), '1200回までで入力してください');
       expect(vm.edit('i1', count: 6, card: null), 'カードを選んでください');
       vm.remove('i1');
       final rev = c.read(householdRevisionProvider);
@@ -252,6 +256,7 @@ void main() {
       final (app, c, vm) = await open();
       expect(vm.save(null, LoanInput(name: '', countText: '3', startMonth: DateTime(2027, 1))), '名前を入力してください');
       expect(vm.save(null, LoanInput(name: 'x', countText: '0', startMonth: DateTime(2027, 1))), '返済回数を入力してください');
+      expect(vm.save(null, LoanInput(name: 'x', countText: '1201', startMonth: DateTime(2027, 1))), '返済回数は1200回までで入力してください');
       expect(app.loans.length, 2);
 
       // 頭金の額だけ（日付なし）→ 頭金なしで足す

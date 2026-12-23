@@ -236,9 +236,12 @@ class CardPaymentsViewModel extends Notifier<CardPaymentsState> {
   /// 分割にできる最低の金額（カードの規則）
   int minInstallmentAmountOf(String card) => installment_rules.minInstallmentAmount(card);
 
+  /// 分割の回数の入力に問題があれば理由（分割の規則）
+  static String? countProblemOf(int count) => installment_rules.installmentCountProblem(count);
+
   /// 明細を分割払いへ変える（2 回以上。明細はカードの請求から外し、分割としてカードの請求に足す）
   void convertToInstallment(String id, int count) {
-    if (count < 2) return;
+    if (countProblemOf(count) != null) return;
     ref.read(commitmentRepositoryProvider).convertPaymentToInstallment(id, count);
   }
 

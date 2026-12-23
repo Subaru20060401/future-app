@@ -118,10 +118,13 @@ class InstallmentsViewModel extends Notifier<InstallmentsState> {
       installment_rules.installmentPlanOf(ref.read(householdCalcProvider).cardInterestRates, card, principal, count,
           interestFree: interestFree);
 
+  /// 回数の入力に問題があれば理由（分割の規則。バックアップの取り込みも同じ上限）
+  static String? countProblemOf(int count) => installment_rules.installmentCountProblem(count);
+
   /// 追加の入力の見込み（総額・回数が読めないうちは null）
   InstallmentPlan? planOfInput(String card, String totalText, String countText, {required bool interestFree}) {
     final total = _parseYen(totalText), count = int.tryParse(countText.trim()) ?? 0;
-    return total <= 0 || count < 2 ? null : planOf(card, total, count, interestFree: interestFree);
+    return total <= 0 || countProblemOf(count) != null ? null : planOf(card, total, count, interestFree: interestFree);
   }
 
   /// 編集の最初に「手数料なし」を選んでおくか: カードの規則では金利が付くのに 0% で登録してあるもの。
@@ -143,7 +146,7 @@ class InstallmentsViewModel extends Notifier<InstallmentsState> {
     final count = int.tryParse(countText.trim()) ?? 0;
     if (name.trim().isEmpty) return '品名を入力してください';
     if (total <= 0) return '総額を入力してください';
-    if (count < 2) return '回数は2回以上を入力してください';
+    if (countProblemOf(count) case final problem?) return '回数は$problem';
     if (card == null) return 'カードを選んでください';
     // 💡 金利はカードの設定から（編集・明細からの変換と同じ規則。Amazon の 2・3 回は 0%、設定で 0% にしたカードも 0%）。
     //   ⚠️ 以前は渡していなくて、手で足した分割だけが金利 0% になり、月額が画面の見込みより少なかった
@@ -160,7 +163,7 @@ class InstallmentsViewModel extends Notifier<InstallmentsState> {
 
   /// 回数・カードを変える（金利と月額は新しいカードの規則で計算し直す）。入力に問題があれば理由を返す
   String? edit(String id, {required int count, required String? card, bool interestFree = false}) {
-    if (count < 2) return '2回以上を入力してください';
+    if (countProblemOf(count) case final problem?) return problem;
     if (card == null) return 'カードを選んでください';
     // ⚠️ 開いている間に消えていたら（ほかの端末の同期・取り込みなど）、何も変えずに知らせる
     if (!ref.read(householdCalcProvider).installments.any((e) => e.id == id)) {

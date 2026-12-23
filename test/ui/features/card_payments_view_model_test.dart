@@ -163,6 +163,7 @@ void main() {
     vm(c).togglePaid('c');
 
     vm(c).convertToInstallment('a', 1); // 2 回未満は何もしない
+    vm(c).convertToInstallment('a', 30000); // 桁を間違えた回数も何もしない
     expect(ids(c), contains('a'));
     vm(c).convertToInstallment('a', 3);
     expect(ids(c), ['b', 'd']);

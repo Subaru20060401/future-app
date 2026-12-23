@@ -11,6 +11,14 @@ int minInstallmentAmount(String name) {
   return 3000; // 楽天・PayPay・メル・その他
 }
 
+/// 分割・ローンの回数の上限（100 年ぶん）。残り回数・残債は 1 回ずつ数えるので、桁を間違えた回数（1 億回など）を入れると
+/// 計算が終わらず、アプリが開けなくなる。入力の画面と、バックアップの取り込みの両方で確かめる
+const int kMaxPaymentCount = 1200;
+
+/// 分割の回数の入力に問題があれば理由
+String? installmentCountProblem(int count) =>
+    count < 2 ? '2回以上を入力してください' : (count > kMaxPaymentCount ? '$kMaxPaymentCount回までで入力してください' : null);
+
 // この金額で分割可能か
 bool canInstallment(String name, int amount) => amount >= minInstallmentAmount(name);
 

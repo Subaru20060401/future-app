@@ -5,6 +5,8 @@
 //     リストの中身と差し替える。以前は書き換えられるクラスで、計算の入口から読んだ 1 件を書き換えると、取引を通らずに
 //     正本が変わり、次の保存で端末に残った（GPT 第 2 回レビュー。test/architecture_test.dart で final でない項目を禁じる）。
 
+import '../rules/date_keys.dart';
+
 // copyWith で「渡さなかった」と「null にする」を区別する印
 const Object _keep = Object();
 
@@ -381,9 +383,8 @@ class Loan {
         monthlyOverride: json['monthlyOverride'] ?? 0,
         firstPaymentAmount: json['firstPaymentAmount'] ?? 0,
         downPayment: json['downPayment'] ?? 0,
-        downPaymentDate: (json['downPaymentDate'] as String?) == null
-            ? null
-            : DateTime.tryParse(json['downPaymentDate']),
+        // ⚠️ 読めない日付を null にしない（頭金の支払いが予想から黙って消える）
+        downPaymentDate: json['downPaymentDate'] == null ? null : DateTime.parse(json['downPaymentDate']),
         downPaymentMethod: json['downPaymentMethod'] ?? '',
         bankBillingNames: (json['bankBillingNames'] as List? ?? [])
             .map((e) => e.toString()).toList(),
@@ -506,8 +507,7 @@ class Subscription {
         'payDay': payDay,
         'method': method,
         // 未設定のときはキーを書かない（以前の版のデータと同じ形）
-        if (startMonth != null)
-          'startMonth': '${startMonth!.year.toString().padLeft(4, '0')}-${startMonth!.month.toString().padLeft(2, '0')}',
+        if (startMonth != null) 'startMonth': monthKey(startMonth!),
       };
 
   factory Subscription.fromJson(Map<String, dynamic> json) => Subscription(
@@ -516,18 +516,9 @@ class Subscription {
         amount: json['amount'],
         payDay: json['payDay'],
         method: json['method'] ?? '',
-        startMonth: _parseYearMonth(json['startMonth']),
+        // ⚠️ 無い・null は「開始月なし」（以前のデータ）。読めない年月は例外（開始月なしにすると、開始前の月にも載る）
+        startMonth: readMonthKey(json['startMonth']),
       );
-
-  // "2026-12" を 2026-12-01 に。読めなければ未設定（null）として扱う
-  static DateTime? _parseYearMonth(Object? v) {
-    if (v is! String) return null;
-    final m = RegExp(r'^(\d{4})-(\d{1,2})').firstMatch(v);
-    if (m == null) return null;
-    final month = int.parse(m.group(2)!);
-    if (month < 1 || month > 12) return null;
-    return DateTime(int.parse(m.group(1)!), month);
-  }
 }
 
 // ───────────────────────── ATM引き出し ─────────────────────────
