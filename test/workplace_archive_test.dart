@@ -48,19 +48,24 @@ void main() {
     // 💡 1 つのテストに 24 件まとめると、CI の遅い機械で 30 秒を超える。6 件ずつに分ける（件数は同じ）
     for (var part = 0; part < 4; part++) {
       test('乱数の家計データで、全部の勤務先を退職済みにしても、予想・確認待ち・推移・カレンダーが同じ（${part * 6}〜${part * 6 + 5} 件目）', () async {
-        var retired = 0;
         for (var seed = part * 6; seed < part * 6 + 6; seed++) {
           final app = await randomHousehold(seed);
           final before = _money(app);
           for (final w in app.workplaces.toList()) {
             expect(app.retireWorkplace(w.id, app.clockNow()), isTrue);
-            retired++;
           }
           expect(_money(app), before, reason: 'seed $seed');
         }
-        expect(retired, greaterThan(6)); // 見落としの確認（勤務先の無いデータばかりではない）
       });
     }
+
+    test('上の 24 件は、勤務先の無いデータばかりではない（見落としの確認）', () async {
+      var workplaces = 0;
+      for (var seed = 0; seed < 24; seed++) {
+        workplaces += (await randomHousehold(seed)).workplaces.length;
+      }
+      expect(workplaces, greaterThan(24));
+    });
 
     test('退職した後も、最後の給料は給料日まで予想に入り、過ぎたら確認待ちに出て、受け取れる', () async {
       var now = DateTime(2026, 12, 10, 9);
