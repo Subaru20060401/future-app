@@ -71,28 +71,30 @@ class MonthForecast {
   }
 }
 
-/// 日付順の行（同じ日の順は作った順のまま）。
+/// 日付順の行。同じ日は出金を先、入金を後に並べる（その中は作った順のまま）。
+/// ⚠️ 銀行が同じ日のどちらを先に処理するかは分からない。入金を先と決めつけると、「給料日と引き落としが同じ日で、
+///   引き落としが先に来て足りなかった」を見落とす。慎重な側（出金が先）にそろえる（設計 §15 A5）
 List<ForecastLine> linesByDate(Iterable<MonthForecast> months) {
   final all = [for (final m in months) ...m.lines];
-  // ⚠️ List.sort は安定ソートではない。同じ日の並びが変わらないよう、元の順番を第2キーにする
+  // ⚠️ List.sort は安定ソートではない。同じ日の並びが変わらないよう、元の順番を最後のキーにする
   final indexed = [for (var i = 0; i < all.length; i++) (i, all[i])];
   indexed.sort((a, b) {
     final c = a.$2.date.compareTo(b.$2.date);
-    return c != 0 ? c : a.$1.compareTo(b.$1);
+    if (c != 0) return c;
+    final sameDay = (a.$2.amount < 0 ? 0 : 1).compareTo(b.$2.amount < 0 ? 0 : 1);
+    return sameDay != 0 ? sameDay : a.$1.compareTo(b.$1);
   });
   return [for (final e in indexed) e.$2];
 }
 
-/// 今日から先で、残高がいちばん少なくなる日とそのときの残高。
-///   同じ日の入金と引き落としは相殺してから見る。今日より前の日付の行（残高の基準日より後で、
-///   まだ反映していないもの）は今の残高に織り込むが、谷の候補にはしない。
-///   今この時点の残高も候補にする（入金が先に来るとき、入金後の額を最低と出さないため）。
-({DateTime date, int balance})? lowestBalance({
+/// 日ごとの、いちばん少なくなる瞬間（出金を全部引いた後・入金の前）の残高。
+///   今日より前の日付の行（残高の基準日より後で、まだ反映していないもの）は、いまの残高に織り込むだけで日としては返さない。
+///   [now] は織り込んだ後の、いまの残高。[events] は日付順（同じ日の並びは問わない）
+({int now, List<({DateTime date, int balance, List<String> draws})> days}) _dailyLows({
   required int start,
   required List<ForecastLine> events,
   required DateTime today,
 }) {
-  if (events.isEmpty) return null;
   final day = DateTime(today.year, today.month, today.day);
   var running = start;
   var i = 0;
@@ -100,45 +102,106 @@ List<ForecastLine> linesByDate(Iterable<MonthForecast> months) {
     running += events[i].amount;
     i++;
   }
-  var low = running;
-  var lowDate = day;
+  final now = running;
+  final days = <({DateTime date, int balance, List<String> draws})>[];
   while (i < events.length) {
     final date = events[i].date;
+    var income = 0;
+    final draws = <String>[];
     while (i < events.length && events[i].date == date) {
-      running += events[i].amount;
+      final l = events[i];
+      if (l.amount < 0) {
+        running += l.amount;
+        draws.add(l.label);
+      } else {
+        income += l.amount;
+      }
       i++;
     }
-    if (running < low) {
-      low = running;
-      lowDate = date;
-    }
+    days.add((date: date, balance: running, draws: draws));
+    running += income;
   }
-  return (date: lowDate, balance: low);
+  return (now: now, days: days);
 }
 
-/// 残高が足りなくなる日と、その日の引き落とし。
+/// 今日から先で、残高がいちばん少なくなる日とそのときの残高（同じ日は出金が先）。
+///   今この時点の残高も候補にする（入金が先に来るとき、入金後の額を最低と出さないため）。行が無ければ、いまの残高
+({DateTime date, int balance}) lowestBalance({
+  required int start,
+  required List<ForecastLine> events,
+  required DateTime today,
+}) {
+  final r = _dailyLows(start: start, events: events, today: today);
+  var low = (date: DateTime(today.year, today.month, today.day), balance: r.now);
+  for (final d in r.days) {
+    if (d.balance < low.balance) low = (date: d.date, balance: d.balance);
+  }
+  return low;
+}
+
+/// 残高が足りなくなる日と、その日の引き落とし（同じ日は出金が先）。
 ///   ⚠️ 引き落としがある日だけ。入金だけの日は「引き落としに足りない日」ではない。
 List<({DateTime date, int balance, List<String> labels})> shortfallDays({
   required int start,
   required List<ForecastLine> events,
   required DateTime today,
+}) =>
+    [
+      for (final d in _dailyLows(start: start, events: events, today: today).days)
+        if (d.balance < 0 && d.draws.isNotEmpty) (date: d.date, balance: d.balance, labels: d.draws),
+    ];
+
+/// 自由に使える金額（設計 §9.2・§15 A5）。いまから期間の終わりまでに、いちばん少なくなる残高から、確保しておきたい金額を引く。
+///   月末だけでなく途中の日も見る（給料日の前にカードが落ちると、月末は足りていても途中で足りない）
+class FreeToSpend {
+  const FreeToSpend({
+    required this.low,
+    required this.reserve,
+    required this.lowWithoutExpectedIncome,
+    required this.hasExpected,
+    required this.needsReview,
+  });
+
+  /// いちばん少なくなる日と、そのときの残高
+  final ({DateTime date, int balance}) low;
+
+  /// 確保しておきたい金額（家計の設定）
+  final int reserve;
+
+  /// まだ確かでない入金（シフトからの給料・予定入金など、確定していないもの）が 1 円も入らないときの、いちばん少ない残高
+  final int lowWithoutExpectedIncome;
+
+  /// 確定していない行（見込み・予定）が入っているか
+  final bool hasExpected;
+
+  /// 請求の月を判定できない引き落としがある（金額が二重・抜けの可能性）
+  final bool needsReview;
+
+  /// 使っても、期間中ずっと確保額を割らない金額
+  int get free => _over(low.balance);
+
+  /// 確保額に足りない分（足りていれば 0）
+  int get shortage => low.balance < reserve ? reserve - low.balance : 0;
+
+  /// 確かでない入金を除いて数えたとき
+  int get freeWithoutExpectedIncome => _over(lowWithoutExpectedIncome);
+
+  int _over(int balance) => balance > reserve ? balance - reserve : 0;
+}
+
+FreeToSpend freeToSpend({
+  required int start,
+  required List<ForecastLine> events,
+  required DateTime today,
+  required int reserve,
 }) {
-  final day = DateTime(today.year, today.month, today.day);
-  var running = start;
-  final out = <({DateTime date, int balance, List<String> labels})>[];
-  var i = 0;
-  while (i < events.length) {
-    final date = events[i].date;
-    final draws = <String>[];
-    while (i < events.length && events[i].date == date) {
-      running += events[i].amount;
-      if (events[i].amount < 0) draws.add(events[i].label);
-      i++;
-    }
-    if (date.isBefore(day)) continue; // 今の残高に織り込み済み
-    if (running < 0 && draws.isNotEmpty) {
-      out.add((date: date, balance: running, labels: draws));
-    }
-  }
-  return out;
+  int lowOf(List<ForecastLine> lines) => lowestBalance(start: start, events: lines, today: today).balance;
+  return FreeToSpend(
+    low: lowestBalance(start: start, events: events, today: today),
+    reserve: reserve,
+    lowWithoutExpectedIncome:
+        lowOf([for (final l in events) if (l.amount <= 0 || l.certainty == Certainty.confirmed) l]),
+    hasExpected: events.any((l) => l.certainty != Certainty.confirmed),
+    needsReview: events.any((l) => l.needsReview),
+  );
 }

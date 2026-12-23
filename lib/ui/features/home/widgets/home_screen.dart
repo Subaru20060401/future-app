@@ -19,6 +19,7 @@ import '../../shifts/widgets/shift_sheets.dart';
 import '../../../core/routes.dart';
 import '../view_models/home_guides_view_model.dart';
 import '../view_models/home_view_model.dart';
+import 'free_to_spend_card.dart';
 import 'home_cards.dart';
 import 'home_sections.dart';
 
@@ -50,6 +51,7 @@ class HomeScreen extends ConsumerWidget {
     final primary = <Widget>[
       BalanceCard(onEditBalance: editBalance, onEditWallet: editWallet),
       ForecastCard(onShowLowPoint: () => showLowPointDetail(context)),
+      if (!frame.isEmpty) FreeToSpendCard(onShowLowPoint: () => showLowPointDetail(context)),
       // 💡 収支の内訳は月末の見込みと同じ行から作る（合計と内訳が食い違わない）
       const MonthFlowCard(),
     ];

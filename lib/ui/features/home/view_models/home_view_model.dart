@@ -20,6 +20,9 @@ typedef ForecastRow = ({String label, int amount, DateTime date, Certainty certa
 ForecastRow _rowOf(ForecastLine l) =>
     (label: l.label, amount: l.amount, date: l.date, certainty: l.certainty, needsReview: l.needsReview);
 
+/// 残高を入力してからこの日数たったら、古いと知らせる（自由に使える金額は「参考」にする）
+const kStaleBalanceDays = 14;
+
 // ───── 画面の枠 ─────
 
 @immutable
@@ -93,7 +96,7 @@ class BalanceCardState {
   final int? daysSinceUpdate;
 
   /// 残高を 2 週間以上書き直していない（予想もずれるので知らせる）
-  bool get stale => daysSinceUpdate != null && daysSinceUpdate! >= 14;
+  bool get stale => daysSinceUpdate != null && daysSinceUpdate! >= kStaleBalanceDays;
 
   @override
   bool operator ==(Object other) =>
@@ -234,7 +237,7 @@ final forecastDetailProvider = Provider.autoDispose.family<ForecastDetailState, 
   final calc = ref.watch(householdCalcProvider);
   final months = calc.forecast.forecastMonths(count: offset + 1);
   final f = months[offset];
-  // 💡 日付順は linesByDate（同じ日は作った順のまま。以前は List.sort で同じ日の順が決まらなかった）
+  // 💡 日付順は linesByDate（同じ日は出金が先、その中は作った順。以前は List.sort で同じ日の順が決まらなかった）
   final lines = linesByDate([f]);
   return ForecastDetailState(
     month: f.month,
@@ -365,7 +368,8 @@ class LowPointDetailState {
   /// いまの口座の残高
   final int start;
 
-  /// 今日からいちばん少なくなる日までの入出金（日付順）
+  /// 今日からいちばん少なくなる日までの入出金（日付順。同じ日は出金が先）。その日の入金は、少なくなった後に入るので含めない
+  /// （[start] に全部足すと [low] の残高になる）
   final List<({DateTime date, String label, int amount})> events;
 
   @override
@@ -386,7 +390,7 @@ final lowPointDetailProvider = Provider.autoDispose<LowPointDetailState?>((ref) 
     start: calc.forecast.effectiveBalance,
     events: [
       for (final e in calc.forecast.cashEventsAhead())
-        if (!e.date.isAfter(low.date)) (date: e.date, label: e.label, amount: e.amount),
+        if (e.date.isBefore(low.date) || (e.date == low.date && e.amount < 0)) (date: e.date, label: e.label, amount: e.amount),
     ],
   );
 });

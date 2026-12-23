@@ -181,7 +181,9 @@ void main() {
       expect(app.lowestBalanceAhead()!.balance, greaterThan(0));
     });
 
-    test('同じ日に入金があるぶんは相殺して見る（一瞬のヘコみで騒がない）', () {
+    // ⚠️ 2026-12-23 に規則を変えた（設計 §15 A5）。以前は同じ日の入金と引き落としを相殺していたが、銀行がどちらを先に処理するかは
+    //   分からない。引き落としが先に来ると残高不足になるので、出金を先に引いて見る
+    test('同じ日に入金と引き落としがあるときは、引き落としが先として見る', () {
       final app = build();
       // 26日引き落としと同じ日に、同額の入金がある
       app.payments.add(usage('三井OLIVE', 30000, DateTime(now.year, now.month - 1, 5)));
@@ -193,7 +195,12 @@ void main() {
         monthly: false,
       ));
       final low = app.lowestBalanceAhead()!;
-      expect(low.balance, 50000); // 減らない
+      expect(low.balance, 20000); // 5万 − 3万（入金の 3万 はその後）
+      expect(low.date, app.cardDrawDateOf('三井OLIVE', thisMonth));
+      expect(app.thisMonthBalance, 50000); // 月末は変わらない
+      expect(app.shortfallDaysAhead(), isEmpty);
+      app.currentBalance = 10000; // 1万 − 3万 ＝ 2万足りない（相殺していると気づけなかった）
+      expect(app.shortfallDaysAhead().single.balance, -20000);
     });
   });
 }

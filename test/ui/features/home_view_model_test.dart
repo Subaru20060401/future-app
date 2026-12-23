@@ -209,6 +209,17 @@ void main() {
       expect(d.events, hasLength(5));
     });
 
+    test('最低残高までの内訳: 底の日の入金は、引き落としの後に入るので入れない（足すと底の残高になる）', () async {
+      final (_, c) = await setup(with_: (a) {
+        seed(a);
+        a.plannedIncomes.add(PlannedIncome(id: 'pi', title: '返金', amount: 7000, date: DateTime(2026, 12, 28)));
+      });
+      final d = watch(c, lowPointDetailProvider)!;
+      expect(d.low, (date: DateTime(2026, 12, 28), balance: 115500));
+      expect(d.events.map((e) => e.label), isNot(contains('返金')));
+      expect(d.start + d.events.fold<int>(0, (s, e) => s + e.amount), d.low.balance);
+    });
+
     test('残高 40,000 なら、旅行（12/5）とカード（12/28）の日に足りなくなる', () async {
       final (_, c) = await setup(with_: (a) => seed(a, balance: 40000));
       // 起点 40,000 − 1,500 = 38,500

@@ -516,12 +516,15 @@ class ForecastEngine with HouseholdView {
         .inDays;
   }
 
-  // 💡 今日から先で、残高がいちばん少なくなる日とそのときの残高。
-  ({DateTime date, int balance})? lowestBalanceAhead({int monthsAhead = 2}) => lowestBalance(
-        start: forecastStart,
-        events: forecastLinesAhead(monthsAhead: monthsAhead),
-        today: now,
-      );
+  // 💡 今日から先で、残高がいちばん少なくなる日とそのときの残高。先に入出金が無ければ null
+  ({DateTime date, int balance})? lowestBalanceAhead({int monthsAhead = 2}) {
+    final events = forecastLinesAhead(monthsAhead: monthsAhead);
+    return events.isEmpty ? null : lowestBalance(start: forecastStart, events: events, today: now);
+  }
+
+  // 💡 自由に使える金額（今日から翌々月末まで。財布の現金は入れない）
+  FreeToSpend freeToSpendAhead() =>
+      freeToSpend(start: forecastStart, events: forecastLinesAhead(), today: now, reserve: data.reserveAmount);
 
   // 💡 残高が足りなくなる日と、その日の引き落とし。
   //   最低残高（＝いちばん低い1日）だけだと「どの引き落としで割ったか」が分からず、

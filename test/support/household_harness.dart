@@ -807,6 +807,7 @@ class HouseholdHarness extends ChangeNotifier {
   int get nextMonthBalance => _calc.forecast.nextMonthBalance;
   int get monthAfterNextBalance => _calc.forecast.monthAfterNextBalance;
   List<CashEvent> cashEventsAhead({int monthsAhead = 2}) => _calc.forecast.cashEventsAhead(monthsAhead: monthsAhead);
+  FreeToSpend freeToSpendAhead() => _calc.forecast.freeToSpendAhead();
   List<ForecastLine> forecastLinesAhead({int monthsAhead = 2}) => _calc.forecast.forecastLinesAhead(monthsAhead: monthsAhead);
   List<ForecastLine> upcomingOutflows({int days = 30}) => _calc.forecast.upcomingOutflows(days: days);
   int? get daysSinceBalanceUpdate => _calc.forecast.daysSinceBalanceUpdate;
