@@ -1,7 +1,7 @@
 // 💡 設定の画面（Phase 5-6c で ViewModel へ移した。以前は lib/screens/settings_screen.dart で AppState を直接見ていた）。
 //   状態は settingsProvider、操作は settingsActionsProvider（Gmail・ドライブ・通知・カレンダーの窓口を通す）。
-//   ⚠️ 移行中: Google アカウントの行（GoogleAccountTile）・競合を選ばせる同期（runDriveSyncFrom）・パスコード・
-//     Gemini のキーのシートは lib/widgets のまま（5-7 で端末の設定・同期の状態と一緒に移す）
+//   Google アカウントの行（GoogleAccountTile）・競合を選ばせる同期（runDriveSyncFrom）・パスコード・Gemini のキーのシートは、
+//     ほかの画面と共用なので lib/widgets にある
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

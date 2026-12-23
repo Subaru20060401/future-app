@@ -5,7 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/ui/features/shifts/widgets/shift_sheets.dart';
 
 import 'support/recording_calendar_actions.dart';
@@ -14,7 +14,7 @@ import 'support/test_app.dart';
 void main() {
   final day = DateTime(2026, 11, 5);
 
-  Future<(AppState, RecordingCalendarActions)> open(WidgetTester t, {ShiftData? initial}) async {
+  Future<(HouseholdHarness, RecordingCalendarActions)> open(WidgetTester t, {ShiftData? initial}) async {
     final app = await fixedApp(kTestNow);
     app.workplaces.addAll([
       Workplace(id: 'w1', name: 'カフェ', wagePeriods: [WagePeriod(hourlyWage: 1100)]),

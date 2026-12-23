@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/gmail_sync.dart';
 import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
 import 'package:my_counter_app/widgets/sync_status.dart';
@@ -16,12 +16,12 @@ void main() {
   const longCredit = 'とても長い名前のテスト用クレジットカード';
   const longDebit = 'とても長い名前のテスト用クレジットカード（デビット）';
 
-  Future<AppState> pumpScreen(WidgetTester t, {double width = 320}) async {
+  Future<HouseholdHarness> pumpScreen(WidgetTester t, {double width = 320}) async {
     t.view.physicalSize = Size(width, 900);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState(clock: testClock);
+    final app = HouseholdHarness(clock: testClock);
     await app.ready;
     final now = testClock();
     app.payments.addAll([
@@ -109,7 +109,7 @@ void main() {
     });
 
     testWidgets('失敗のときはホームの一行に再試行が出る（消える通知だけにしない）', (t) async {
-      final app = AppState(clock: testClock);
+      final app = HouseholdHarness(clock: testClock);
       await app.ready;
       lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: GmailSyncResult(missed: 2));
       addTearDown(() => lastGmailSync.value = null);
@@ -121,7 +121,7 @@ void main() {
     });
 
     testWidgets('一度も連携していない人には「期限切れ」も「未連携」も出さない', (t) async {
-      final app = AppState(clock: testClock);
+      final app = HouseholdHarness(clock: testClock);
       await app.ready;
       addTearDown(() => lastGmailSync.value = null);
       for (final r in [
@@ -136,7 +136,7 @@ void main() {
     });
 
     testWidgets('成功のときは再試行を出さない', (t) async {
-      final app = AppState(clock: testClock);
+      final app = HouseholdHarness(clock: testClock);
       await app.ready;
       lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: GmailSyncResult(fetched: 3));
       addTearDown(() => lastGmailSync.value = null);

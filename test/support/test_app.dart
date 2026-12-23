@@ -5,10 +5,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'household_harness.dart';
 
 /// 💡 「今」を特に決めていないテストの既定の時刻（2026-12-18 10:00）。
 ///   ⚠️ 時計を渡さずに AppState を作ると実行した日で結果が変わる（2026-12-18 に payday_calendar_test が落ちた）。
@@ -17,9 +16,9 @@ final DateTime kTestNow = DateTime(2026, 12, 18, 10);
 DateTime testClock() => kTestNow;
 
 /// 時刻を固定した空の AppState。[prefs] を渡すとその保存データから読み込む。
-Future<AppState> fixedApp(DateTime now, {Map<String, Object>? prefs}) async {
+Future<HouseholdHarness> fixedApp(DateTime now, {Map<String, Object>? prefs}) async {
   SharedPreferences.setMockInitialValues(prefs ?? {});
-  final app = AppState(clock: () => now);
+  final app = HouseholdHarness(clock: () => now);
   await app.ready;
   // 💡 初回起動の種（既定のカード）を外し、テストに出てくるカードだけにする
   if (prefs == null) app.cardPaymentDays.clear();
@@ -27,8 +26,8 @@ Future<AppState> fixedApp(DateTime now, {Map<String, Object>? prefs}) async {
 }
 
 /// 同じ保存データ（モック）から、新しい AppState を作り直す（再起動の再現）。
-Future<AppState> reloadApp(DateTime now) async {
-  final app = AppState(clock: () => now);
+Future<HouseholdHarness> reloadApp(DateTime now) async {
+  final app = HouseholdHarness(clock: () => now);
   await app.ready;
   return app;
 }
@@ -66,35 +65,35 @@ ShiftData shiftAt(Workplace w, DateTime start, DateTime end, {int wage = 1000}) 
       end: end,
     );
 
-void addShift(AppState app, ShiftData s) {
+void addShift(HouseholdHarness app, ShiftData s) {
   final key = dateKey(s.start);
   (app.shifts[key] ??= []).add(s);
 }
 
 /// 時計を関数で渡す版（テストの途中で時刻を進めたいとき）
-Future<AppState> clockApp(DateTime Function() clock, {Map<String, Object>? prefs}) async {
+Future<HouseholdHarness> clockApp(DateTime Function() clock, {Map<String, Object>? prefs}) async {
   SharedPreferences.setMockInitialValues(prefs ?? {});
-  final app = AppState(clock: clock);
+  final app = HouseholdHarness(clock: clock);
   await app.ready;
   if (prefs == null) app.cardPaymentDays.clear();
   return app;
 }
 
 /// 書き出しの比較用（書き出した時刻の行だけ除く）
-String exportWithoutStamp(AppState app) =>
+String exportWithoutStamp(HouseholdHarness app) =>
     app.exportJson().replaceAll(RegExp(r'"exportedAt": "[^"]*",?\n'), '');
 
 /// 💡 画面のテストの入口（Phase 5）。main.dart と同じ形で包む: Riverpod の根（AppState を渡す・自動の再試行なし）と、
 ///   まだ移していない画面のための provider パッケージ。⚠️ 画面のテストは必ずこれで包む（どちらの形の画面も動く）
-Widget hostApp(AppState app, Widget child, {List<Override> overrides = const []}) => ProviderScope(
+Widget hostApp(HouseholdHarness app, Widget child, {List<Override> overrides = const []}) => ProviderScope(
       retry: noAutomaticRetry,
-      overrides: [appStateProvider.overrideWithValue(app), ...overrides],
-      child: ChangeNotifierProvider<AppState>.value(value: app, child: child),
+      overrides: [householdSessionProvider.overrideWithValue(app.session), ...overrides],
+      child: child,
     );
 
 /// 💡 ViewModel・Provider のテストの入口（画面を作らずに Riverpod だけで読む）。main.dart と同じく自動の再試行なし。
 ///   ⚠️ 使い終わったら dispose する（`addTearDown(c.dispose)`）。Store の通知が残る
-ProviderContainer containerFor(AppState app) => ProviderContainer(
+ProviderContainer containerFor(HouseholdHarness app) => ProviderContainer(
       retry: noAutomaticRetry,
-      overrides: [appStateProvider.overrideWithValue(app)],
+      overrides: [householdSessionProvider.overrideWithValue(app.session)],
     );

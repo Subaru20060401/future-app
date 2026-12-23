@@ -4,7 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
 import 'support/test_app.dart' show hostApp, testClock;
 
@@ -17,7 +17,7 @@ void main() {
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState(clock: testClock);
+    final app = HouseholdHarness(clock: testClock);
     await app.ready;
     await t.pumpWidget(hostApp(app, const MaterialApp(home: PaymentScreen()),
     ));
@@ -71,7 +71,7 @@ void main() {
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState(clock: testClock);
+    final app = HouseholdHarness(clock: testClock);
     await app.ready;
     await t.pumpWidget(hostApp(app, const MaterialApp(home: PaymentScreen())));
     await t.pumpAndSettle();
@@ -92,12 +92,12 @@ void main() {
 
   // ───── Phase 5-5b: 分割・定期・ローン・ATM のダイアログ ─────
   // 💡 以前は空欄のまま保存でき、0 円の分割・定期・引き出しが残った。理由を出して保存しないことを固定する
-  Future<AppState> pumpWith(WidgetTester t, String tab, [void Function(AppState app)? seed]) async {
+  Future<HouseholdHarness> pumpWith(WidgetTester t, String tab, [void Function(HouseholdHarness app)? seed]) async {
     t.view.physicalSize = const Size(430, 1200);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState(clock: testClock);
+    final app = HouseholdHarness(clock: testClock);
     await app.ready;
     seed?.call(app);
     await t.pumpWidget(hostApp(app, const MaterialApp(home: PaymentScreen())));

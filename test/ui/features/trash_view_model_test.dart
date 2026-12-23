@@ -2,13 +2,13 @@
 //   戻す＝墓石も外す（また取り込みの対象）／完全に削除・空にする＝墓石は残す（次の取り込みでも復活しない）
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/trash/view_models/trash_view_model.dart';
 
 import '../../support/test_app.dart';
 
 void main() {
-  Future<AppState> build() async {
+  Future<HouseholdHarness> build() async {
     final app = await fixedApp(kTestNow);
     app.cardPaymentDays['A'] = 26;
     app.payments.addAll([

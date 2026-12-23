@@ -2,7 +2,7 @@
 //   画面は hostApp（main.dart と同じ包み方）で作る。今日＝2026-12-18
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/budget/widgets/budget_screen.dart';
 import 'package:my_counter_app/ui/features/cards/widgets/card_settings_screen.dart';
 import 'package:my_counter_app/ui/features/history/widgets/history_screen.dart';
@@ -15,7 +15,7 @@ import '../../support/test_app.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<AppState> data() async {
+  Future<HouseholdHarness> data() async {
     final app = await fixedApp(kTestNow);
     app.cardPaymentDays['A'] = 26;
     app.payments.addAll([
@@ -25,7 +25,7 @@ void main() {
     return app;
   }
 
-  Future<void> pump(WidgetTester t, AppState app, Widget screen) async {
+  Future<void> pump(WidgetTester t, HouseholdHarness app, Widget screen) async {
     t.view.physicalSize = const Size(390, 900);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);

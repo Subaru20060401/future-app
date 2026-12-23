@@ -1,14 +1,14 @@
 // 💡 推移（6 か月）と収支の履歴（24 か月）の ViewModel（Phase 5-2）。期待値は手で計算した額。
 //   支出は利用月の支出（残高の予想のゲートは使わない）。今日＝2026-12-18
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/history/view_models/history_view_model.dart';
 import 'package:my_counter_app/ui/features/history/view_models/trend_view_model.dart';
 
 import '../../support/test_app.dart';
 
 void main() {
-  Future<AppState> build() async {
+  Future<HouseholdHarness> build() async {
     final app = await fixedApp(kTestNow);
     app.cardPaymentDays.addAll({'A': 26, 'B': 27});
     app.payments.addAll([

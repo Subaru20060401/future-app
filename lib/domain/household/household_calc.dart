@@ -1,5 +1,5 @@
 // 💡 家計データ（HouseholdData）と「今」から、計算のクラスを組み立てる入口。
-//   AppState（Phase 5 からは ViewModel）はこれを通して計算を呼ぶ。中の計算は必要になったときに 1 回だけ作る。
+//   ViewModel（householdCalcProvider）はこれを通して計算を呼ぶ。中の計算は必要になったときに 1 回だけ作る。
 import '../expense/expense.dart';
 import '../forecast/forecast_engine.dart';
 import '../income/income.dart';

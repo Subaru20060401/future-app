@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/calendar_linked_actions.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/events/view_models/event_edit_view_model.dart';
 import 'package:my_counter_app/ui/features/todo/view_models/todo_view_model.dart';
 import 'package:my_counter_app/ui/features/workplaces/view_models/workplace_edit_view_model.dart';
@@ -40,9 +40,9 @@ class _FakeCalendar implements CalendarSyncHook {
       null;
 }
 
-ProviderContainer _withActions(AppState app, CalendarLinkedActions actions) => ProviderContainer(
+ProviderContainer _withActions(HouseholdHarness app, CalendarLinkedActions actions) => ProviderContainer(
       retry: noAutomaticRetry,
-      overrides: [appStateProvider.overrideWithValue(app), calendarLinkedActionsProvider.overrideWithValue(actions)],
+      overrides: [householdSessionProvider.overrideWithValue(app.session), calendarLinkedActionsProvider.overrideWithValue(actions)],
     );
 
 void main() {
@@ -188,7 +188,7 @@ void main() {
       app.events['2026-12-24'] = [
         EventData(id: 'ev-1', title: '面接', start: DateTime(2026, 12, 24, 13), calendarEventId: 'cal-1'),
       ];
-      final c = containerFor(app); // 💡 実際の段取り（AppState）を通す
+      final c = containerFor(app); // 💡 実際の段取り（HouseholdHarness）を通す
       addTearDown(c.dispose);
       final args = (eventId: 'ev-1', day: DateTime(2026, 12, 24));
       final s = c.read(eventEditViewModelProvider(args));
@@ -213,7 +213,7 @@ void main() {
   });
 
   group('やること', () {
-    Future<AppState> build() async {
+    Future<HouseholdHarness> build() async {
       final app = await fixedApp(kTestNow);
       final repo = app.calendarItemRepository;
       repo.addTodo(TodoData(id: 't1', title: '振込', deadline: DateTime(2026, 12, 25), label: 'バイト'));

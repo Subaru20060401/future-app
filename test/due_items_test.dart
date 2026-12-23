@@ -8,7 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/ui/features/balance/widgets/balance_dialogs.dart';
 
 import 'support/test_app.dart';
@@ -22,7 +22,7 @@ void main() {
   //   口座払いのローン PC 120,000円・12回（月 10,000円）・返済日 23日・10月から
   //     → 11月の返済は 11/23（祝日）→ 11/24（火）
   //   勤務先 カフェ（翌月25日払い）: 10/6 に 10:00〜15:00 時給 1,000円 → 5,000円 を 11/25 に受け取る
-  Future<AppState> build() async {
+  Future<HouseholdHarness> build() async {
     final a = await fixedApp(today);
     a.currentBalance = 200000;
     a.balanceUpdatedAt = DateTime(2026, 11, 20, 9);
@@ -36,7 +36,7 @@ void main() {
     return a;
   }
 
-  ({String id, String label, int amount, DateTime date}) draw(AppState a, String label) =>
+  ({String id, String label, int amount, DateTime date}) draw(HouseholdHarness a, String label) =>
       a.pendingDraws.singleWhere((d) => d.label == label);
 
   test('日付が過ぎた予定支出・ローンの返済・給料が確認待ちに出る', () async {
@@ -188,9 +188,9 @@ void main() {
     expect(labels, contains('ジャックス'));
   });
 
-  Future<AppState> pumpSalary(WidgetTester t) async {
+  Future<HouseholdHarness> pumpSalary(WidgetTester t) async {
     await initializeDateFormatting('ja_JP', null);
-    late AppState a;
+    late HouseholdHarness a;
     await t.runAsync(() async {
       a = await build();
       // 引き落としは先に処理しておく（受け取りの前の確認を出さないため）

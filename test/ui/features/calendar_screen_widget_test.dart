@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/calendar/widgets/calendar_screen.dart';
 
 import '../../support/test_app.dart';
@@ -15,7 +15,7 @@ void main() {
 
   final cafe = Workplace(id: 'w1', name: 'カフェ', wagePeriods: [WagePeriod(hourlyWage: 1000)]);
 
-  Future<AppState> data() async {
+  Future<HouseholdHarness> data() async {
     final app = await fixedApp(kTestNow);
     app.shiftRepository.addWorkplace(cafe);
     addShift(app, shiftAt(cafe, DateTime(2026, 12, 3, 10), DateTime(2026, 12, 3, 15)));
@@ -31,7 +31,7 @@ void main() {
     return app;
   }
 
-  Future<void> pump(WidgetTester t, AppState app) async {
+  Future<void> pump(WidgetTester t, HouseholdHarness app) async {
     t.view.physicalSize = const Size(430, 1400);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);

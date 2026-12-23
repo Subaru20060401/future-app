@@ -3,7 +3,7 @@
 //   給料日を変えたら、まだ来ていない給料日は新しい日へ移し、もう来た給料日は動かさない。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 
 // カレンダーに何を書いたかを記録するだけの偽物
 class FakeCalendar implements CalendarSyncHook {
@@ -45,7 +45,7 @@ void main() {
 
   // 「今」は 2026/10/15。10月に働いたぶんが翌月25日（11/25・水）に入る勤務先
   final now = DateTime(2026, 10, 15, 12);
-  late AppState app;
+  late HouseholdHarness app;
   late FakeCalendar cal;
 
   Workplace cafe({int day = 25}) => Workplace(
@@ -58,7 +58,7 @@ void main() {
 
   setUp(() async {
     // 💡 時計を固定する（実際の日付が 11/25 を過ぎると「過去の給料日」扱いになりテストが落ちていた）
-    app = AppState(clock: () => now);
+    app = HouseholdHarness(clock: () => now);
     // ⚠️ 読み込み（loadData）が終わる前に足すと、途中で保存データに上書きされる
     await app.ready;
     cal = FakeCalendar();
@@ -137,7 +137,7 @@ void main() {
   test('作ったイベントの記録は保存・同期で保たれる（開き直しても重複しない）', () async {
     app.calendarAutoSync = true;
     await app.syncPaydaysToCalendar(now: now);
-    final restored = AppState(clock: () => now)..importJson(app.exportJson());
+    final restored = HouseholdHarness(clock: () => now)..importJson(app.exportJson());
     expect(restored.specialCalendarIds, app.specialCalendarIds);
     expect(restored.specialCalendarSigs, app.specialCalendarSigs);
   });

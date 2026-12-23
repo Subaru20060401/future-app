@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/device_settings.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/home/view_models/home_guides_view_model.dart';
 import 'package:my_counter_app/ui/features/home/view_models/home_notices_view_model.dart';
 import 'package:my_counter_app/ui/features/home/view_models/home_view_model.dart';
@@ -26,7 +26,7 @@ void main() {
   //   予定支出「旅行」12/5 に 50,000
   //   給料: カフェ（翌月 25 日払い）10/6 10:00〜15:00 時給 1,000 → 5,000 を 11/25、
   //         11/2 10:00〜14:00 → 4,000 を 12/25
-  void seed(AppState a, {int balance = 200000}) {
+  void seed(HouseholdHarness a, {int balance = 200000}) {
     a.cardPaymentDays['テストカード'] = 27;
     a.currentBalance = balance;
     a.balanceUpdatedAt = DateTime(2026, 11, 5, 9);
@@ -44,7 +44,7 @@ void main() {
     addShift(a, shiftAt(w, DateTime(2026, 11, 2, 10), DateTime(2026, 11, 2, 14)));
   }
 
-  Future<(AppState, ProviderContainer)> setup({void Function(AppState a)? with_, DateTime? now}) async {
+  Future<(HouseholdHarness, ProviderContainer)> setup({void Function(HouseholdHarness a)? with_, DateTime? now}) async {
     final app = await fixedApp(now ?? today);
     (with_ ?? seed)(app);
     final c = containerFor(app);
@@ -432,13 +432,13 @@ void main() {
   });
 
   group('ダイアログ', () {
-    Future<(AppState, ProviderContainer)> pumpButton(
+    Future<(HouseholdHarness, ProviderContainer)> pumpButton(
       WidgetTester tester,
       void Function(BuildContext context, ProviderContainer c) onTap, {
-      void Function(AppState a)? with_,
+      void Function(HouseholdHarness a)? with_,
       DateTime? now,
     }) async {
-      late AppState app;
+      late HouseholdHarness app;
       await tester.runAsync(() async => app = await fixedApp(now ?? today));
       (with_ ?? seed)(app);
       final c = containerFor(app);
@@ -516,7 +516,7 @@ void main() {
     });
 
     testWidgets('請求の月: 選んだ月を記録する。「あとで」なら何も記録しない', (tester) async {
-      void addBank(AppState a) {
+      void addBank(HouseholdHarness a) {
         a.cardPaymentDays['B'] = 27;
         a.payments.add(bank('B', 6000, DateTime(2026, 11, 2)));
       }

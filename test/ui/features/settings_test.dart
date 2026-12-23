@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/device_notifications.dart';
 import 'package:my_counter_app/app/drive_link.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/data/services/google/google_auth_recovery.dart';
 import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/ui/features/settings/view_models/settings_view_model.dart';
@@ -152,10 +152,10 @@ void main() {
         driveSyncProvider.overrideWithValue(DriveSync.withStore(driveStore)),
       ];
 
-  Future<(AppState, ProviderContainer)> setup({void Function(AppState a)? seed}) async {
+  Future<(HouseholdHarness, ProviderContainer)> setup({void Function(HouseholdHarness a)? seed}) async {
     final app = await fixedApp(now);
     seed?.call(app);
-    final c = ProviderContainer(retry: noAutomaticRetry, overrides: [appStateProvider.overrideWithValue(app), ...fakes()]);
+    final c = ProviderContainer(retry: noAutomaticRetry, overrides: [householdSessionProvider.overrideWithValue(app.session), ...fakes()]);
     addTearDown(c.dispose);
     return (app, c);
   }
@@ -261,7 +261,7 @@ void main() {
       return DriveSnapshot(updatedAt: DateTime(2026, 12, 18, 9, 30), device: '別の端末', json: other.exportJson());
     }
 
-    Future<AppState> local() async {
+    Future<HouseholdHarness> local() async {
       final a = await fixedApp(now);
       a.currentBalance = 1000;
       await a.saveData();
@@ -308,7 +308,7 @@ void main() {
   });
 
   group('競合を選ばせる同期（runDriveSync）', () {
-    Future<bool?> run(WidgetTester tester, AppState a, _Store store) async {
+    Future<bool?> run(WidgetTester tester, HouseholdHarness a, _Store store) async {
       bool? result;
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -325,7 +325,7 @@ void main() {
       return result;
     }
 
-    Future<AppState> local() async {
+    Future<HouseholdHarness> local() async {
       final a = await fixedApp(now);
       a.currentBalance = 1000;
       await a.saveData();
@@ -334,7 +334,7 @@ void main() {
 
     // ⚠️ 以前は保存の途中で連携が切れても「ドライブへ保存しました」と出て、同期できたこと（true）にしていた
     testWidgets('ドライブにまだ無く、上げるときに連携が切れていたら、上がっていないと知らせる', (tester) async {
-      late AppState a;
+      late HouseholdHarness a;
       await tester.runAsync(() async => a = await local());
       final store = _Store()..rejectWrites = true;
       final result = await run(tester, a, store);
@@ -344,7 +344,7 @@ void main() {
     });
 
     testWidgets('両方変わっていて「この端末を残す」を選び、上げるときに連携が切れていたら、そう知らせる', (tester) async {
-      late AppState a;
+      late HouseholdHarness a;
       late DriveSnapshot remote;
       await tester.runAsync(() async {
         final other = await fixedApp(now);
@@ -377,7 +377,7 @@ void main() {
     });
 
     testWidgets('両方変わっていて「ドライブを残す」を選んだら、ドライブの内容にする', (tester) async {
-      late AppState a;
+      late HouseholdHarness a;
       late DriveSnapshot remote;
       await tester.runAsync(() async {
         final other = await fixedApp(now);
@@ -516,8 +516,8 @@ void main() {
   });
 
   group('画面', () {
-    Future<AppState> pump(WidgetTester tester, {void Function(AppState a)? seed}) async {
-      late AppState app;
+    Future<HouseholdHarness> pump(WidgetTester tester, {void Function(HouseholdHarness a)? seed}) async {
+      late HouseholdHarness app;
       await tester.runAsync(() async => app = await fixedApp(now));
       seed?.call(app);
       await tester.pumpWidget(hostApp(app, const MaterialApp(home: SettingsScreen()), overrides: fakes()));

@@ -3,7 +3,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/calendar/view_models/calendar_view_model.dart';
 import 'package:my_counter_app/ui/features/shifts/view_models/recurring_shift_view_model.dart';
 import 'package:my_counter_app/ui/features/shifts/view_models/shift_form_view_model.dart';
@@ -24,7 +24,7 @@ final book = Workplace(
 );
 
 /// 架空の家計データ（今日＝2026-12-18）
-Future<AppState> data() async {
+Future<HouseholdHarness> data() async {
   final app = await fixedApp(kTestNow);
   app.shiftRepository.addWorkplace(cafe);
   app.shiftRepository.addWorkplace(book);
@@ -46,10 +46,10 @@ Future<AppState> data() async {
   return app;
 }
 
-ProviderContainer withActions(AppState app, RecordingCalendarActions actions) {
+ProviderContainer withActions(HouseholdHarness app, RecordingCalendarActions actions) {
   final c = ProviderContainer(
     retry: noAutomaticRetry,
-    overrides: [appStateProvider.overrideWithValue(app), calendarLinkedActionsProvider.overrideWithValue(actions)],
+    overrides: [householdSessionProvider.overrideWithValue(app.session), calendarLinkedActionsProvider.overrideWithValue(actions)],
   );
   addTearDown(c.dispose);
   return c;

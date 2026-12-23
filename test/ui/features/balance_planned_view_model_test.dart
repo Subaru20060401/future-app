@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/balance/view_models/balance_actions_view_model.dart';
 import 'package:my_counter_app/ui/features/balance/widgets/balance_dialogs.dart';
 import 'package:my_counter_app/ui/features/planned/view_models/planned_expenses_view_model.dart';
@@ -19,7 +19,7 @@ import '../../support/test_app.dart';
 void main() {
   final today = DateTime(2026, 11, 25, 2, 45);
 
-  Future<(AppState, ProviderContainer)> setup(void Function(AppState app) seed) async {
+  Future<(HouseholdHarness, ProviderContainer)> setup(void Function(HouseholdHarness app) seed) async {
     final app = await fixedApp(today);
     app.currentBalance = 200000;
     // 残高を入力したのは 11/20 9:00（引き落としが「含まれているか」の推定の基準）
@@ -37,7 +37,7 @@ void main() {
   //   I Phone   83,000（11/24）… 入力した日より後 → まだ入っていない見込み
   //   PCローン  10,000（11/23 祝日 → 11/24）… 同上
   // 給料: カフェ（翌月 25 日払い）10/6 10:00〜15:00 時給 1,000 → 5,000 を 11/25 に受け取る
-  void seedBalance(AppState a) {
+  void seedBalance(HouseholdHarness a) {
     a.plannedExpenses.addAll([
       PlannedExpense(id: 'old', title: '古い買い物', amount: 3000, date: DateTime(2026, 11, 18)),
       PlannedExpense(id: 'same', title: '同じ日', amount: 2000, date: DateTime(2026, 11, 20)),
@@ -213,7 +213,7 @@ void main() {
   });
 
   group('給料', () {
-    SalaryDue dueOf(AppState a) {
+    SalaryDue dueOf(HouseholdHarness a) {
       final s = a.dueSalaries.single;
       return (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payDate: s.payDate, amount: s.amount);
     }
@@ -246,13 +246,13 @@ void main() {
     // past: 一度きり 1,000（11/10）… 日付が過ぎた → 次の回は無い（払い済みではない）
     // gym : 毎月 5,000・12/10 から → 次回 12/10
     // car : 一度きり 80,000（12/20）→ 次回 12/20
-    void seed(AppState a) => a.plannedExpenses.addAll([
+    void seed(HouseholdHarness a) => a.plannedExpenses.addAll([
           PlannedExpense(id: 'car', title: '車検', amount: 80000, date: DateTime(2026, 12, 20)),
           PlannedExpense(id: 'gym', title: 'ジム', amount: 5000, date: DateTime(2026, 12, 10), monthly: true),
           PlannedExpense(id: 'past', title: '過去', amount: 1000, date: DateTime(2026, 11, 10)),
         ]);
 
-    Future<(AppState, ProviderContainer, PlannedExpensesViewModel)> open() async {
+    Future<(HouseholdHarness, ProviderContainer, PlannedExpensesViewModel)> open() async {
       final (a, c) = await setup(seed);
       c.listen(plannedExpensesViewModelProvider, (_, _) {});
       return (a, c, c.read(plannedExpensesViewModelProvider.notifier));
@@ -316,12 +316,12 @@ void main() {
   group('予定入金', () {
     // ticket: 一度きり 11,000（11/25）… 今日 → 受け取り待ち
     // home  : 毎月 30,000・12/1 から → まだ来ていない
-    void seed(AppState a) => a.plannedIncomes.addAll([
+    void seed(HouseholdHarness a) => a.plannedIncomes.addAll([
           PlannedIncome(id: 'home', title: '仕送り', amount: 30000, date: DateTime(2026, 12, 1), monthly: true),
           PlannedIncome(id: 'ticket', title: 'チケット', amount: 11000, date: DateTime(2026, 11, 25)),
         ]);
 
-    Future<(AppState, ProviderContainer, PlannedIncomesViewModel)> open() async {
+    Future<(HouseholdHarness, ProviderContainer, PlannedIncomesViewModel)> open() async {
       final (a, c) = await setup(seed);
       c.listen(plannedIncomesViewModelProvider, (_, _) {});
       return (a, c, c.read(plannedIncomesViewModelProvider.notifier));
@@ -362,7 +362,7 @@ void main() {
   });
 
   group('画面', () {
-    Future<void> pumpOpener(WidgetTester t, AppState a, void Function(BuildContext) open) async {
+    Future<void> pumpOpener(WidgetTester t, HouseholdHarness a, void Function(BuildContext) open) async {
       await initializeDateFormatting('ja_JP', null);
       await t.pumpWidget(hostApp(
         a,
@@ -379,7 +379,7 @@ void main() {
     }
 
     testWidgets('引き落としの確認: 負の額は受け付けず、ダイアログに理由を出す（残高は変えない）', (t) async {
-      late AppState a;
+      late HouseholdHarness a;
       await t.runAsync(() async => (a, _) = await setup(seedBalance));
       final d = a.pendingDraws.singleWhere((d) => d.label == 'I Phone（予定支出）');
       await pumpOpener(t, a, (context) => showDrawDialog(context, d));
@@ -400,7 +400,7 @@ void main() {
     });
 
     testWidgets('給料の確認: 金額が空のまま「受け取った」は受け付けない（給料は確認待ちに残る）', (t) async {
-      late AppState a;
+      late HouseholdHarness a;
       await t.runAsync(() async {
         (a, _) = await setup(seedBalance);
         // 受け取りの前の確認（引き落とし）を出さないため、先に処理しておく
@@ -422,7 +422,7 @@ void main() {
 
     // 💡 入金で基準日が進むと、未処理の引き落としが予想から外れる。入金の前に 1 件ずつ確かめ、「あとで」ならそこで止める
     testWidgets('入金の前の確認: 「あとで」で閉じたら入金に進まない。全部確かめたら入金の画面へ', (t) async {
-      late AppState a;
+      late HouseholdHarness a;
       await t.runAsync(() async => (a, _) = await setup(seedBalance));
       await pumpOpener(t, a, (context) => showManualDepositDialog(context));
       expect(find.text('先に引き落としを確認してください'), findsOneWidget);
@@ -449,7 +449,7 @@ void main() {
     });
 
     testWidgets('予定支出の追加: 空のまま保存すると理由を出す（以前は何も起きなかった）', (t) async {
-      late AppState a;
+      late HouseholdHarness a;
       await t.runAsync(() async => (a, _) = await setup((_) {}));
       await pumpOpener(t, a, (context) => showPlannedExpenseSheet(context));
       await t.tap(find.text('追加'));

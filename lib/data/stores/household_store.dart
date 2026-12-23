@@ -5,7 +5,7 @@
 //   ・ImportGate（import_gate.dart）: 取り込みの鍵と世代（取り込み中は変更を断る・自動の処理は待つ）
 //   ここは家計データの正本（state。Phase 4-6a）・リビジョン・保存の状態（storageIssue）・変更時刻（issueStamp）を持ち、部品をつなぐ。
 //   💡 家計データを変える入口は transact（取り込み中は断る → 変える → リビジョンを上げて保存の列に並べる → 通知）。
-//     AppState の保存する公開メソッドは、4-6 の Repository へ移るまで saveData（＝commit）を使う。
+//     読込・取り込み・保存のやり直しの手順（HouseholdSession）だけが saveData（＝commit）を使う。
 import 'dart:async';
 
 import '../../domain/household/household_codec.dart';
@@ -58,7 +58,7 @@ class HouseholdStore {
   int _revision = 0;
   int get revision => _revision;
 
-  /// 家計データが変わった（取引の外で変えたとき: 読込・取り込み・AppState の saveData）
+  /// 家計データが変わった（取引の外で変えたとき: 読込・取り込み・HouseholdSession の saveData）
   void bumpRevision() => _bumpRevision();
 
   // 💡 リビジョンが上がったことを知りたいもの（Phase 5: Riverpod の householdRevisionProvider）。
@@ -79,7 +79,7 @@ class HouseholdStore {
   Map<String, Object> persistedValues({required bool includeUpdatedAt}) =>
       HouseholdCodec.toStorage(state, includeUpdatedAt: includeUpdatedAt);
 
-  /// commit の保存が成功したあとに呼ぶ（AppState: 1 日 1 回の自動バックアップの予約）。
+  /// commit の保存が成功したあとに呼ぶ（HouseholdSession: 1 日 1 回の自動バックアップの予約）。
   /// 💡 初回の書き込み・取り込みの復旧点などの直接の write では呼ばない（以前の saveData と同じ）
   void Function()? afterCommitSucceeded;
 
@@ -167,7 +167,7 @@ class HouseholdStore {
 
   // ───── 保存 ─────
 
-  /// 家計データの全キー（[values]）を保存の列に並べる。⚠️ 呼ぶのは commit と AppState の読込・取り込みだけ
+  /// 家計データの全キー（[values]）を保存の列に並べる。⚠️ 呼ぶのは commit と HouseholdSession の読込・取り込みだけ
   Future<void> write(Map<String, Object> values) => _engine.write(values);
 
   /// 走っている保存・並んでいる保存が全部終わるまで待つ（取り込みの鍵を持っている間に呼ぶ）

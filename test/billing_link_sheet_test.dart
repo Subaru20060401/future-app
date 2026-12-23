@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/ui/features/payments/widgets/billing_link_sheet.dart';
 import 'support/test_app.dart' show hostApp, testClock;
 
@@ -12,7 +12,7 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState(clock: testClock);
+    final app = HouseholdHarness(clock: testClock);
     await app.loadData();
     app.loans.add(
       Loan(

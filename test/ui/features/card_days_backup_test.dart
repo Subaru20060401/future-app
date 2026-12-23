@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/data_transfer.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/backup/view_models/backup_view_model.dart';
 import 'package:my_counter_app/ui/features/backup/widgets/backup_sheets.dart';
 import 'package:my_counter_app/ui/features/cards/view_models/card_days_view_model.dart';
@@ -44,7 +44,7 @@ void main() {
 
   // カード: Aカード（月末締め・27 日引落）、Bカード（15 日締め・10 日引落）。
   // 登録していない請求名「ギンコウヒョウキ」の明細が 2 件
-  void seed(AppState a) {
+  void seed(HouseholdHarness a) {
     a.cardPaymentDays['Aカード'] = 27;
     a.cardPaymentDays['Bカード'] = 10;
     a.cardClosingDays['Bカード'] = 15;
@@ -56,7 +56,7 @@ void main() {
     ]);
   }
 
-  Future<(AppState, ProviderContainer)> setup() async {
+  Future<(HouseholdHarness, ProviderContainer)> setup() async {
     final app = await fixedApp(today);
     seed(app);
     final c = containerFor(app);
@@ -183,9 +183,9 @@ void main() {
   });
 
   group('画面', () {
-    Future<AppState> pumpButton(WidgetTester tester, void Function(BuildContext context) onTap,
+    Future<HouseholdHarness> pumpButton(WidgetTester tester, void Function(BuildContext context) onTap,
         {List<Override> overrides = const []}) async {
-      late AppState app;
+      late HouseholdHarness app;
       await tester.runAsync(() async => app = await fixedApp(today));
       seed(app);
       await tester.pumpWidget(hostApp(

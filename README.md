@@ -71,12 +71,13 @@
 
 ```
 lib/
-  app_state.dart        データと計算の窓口（画面は計算しない）
-  finance/              残高予測・引き落とし日の計算（画面や外部に依存しない）
-  models/               データの型
+  domain/               データの型・残高予測・引き落とし日などの計算（画面や外部に依存しない）
+  data/                 保存・家計データを変える窓口・Google の API の呼び出し
+  app/                  部品の組み立てと Riverpod の結線
+  ui/features/          機能ごとの画面と ViewModel（画面は計算しない）
   gmail_service.dart    Gmail・Google 連携とメールの読み取り
   drive_sync.dart       Google ドライブ同期
-  screens/              各画面
+  screens/              画面ロックとログイン
   widgets/, ui/         共通の部品・見た目の決まり
 test/                   自動テスト（regression/ は回帰テスト）
 .github/workflows/      Web 版の自動デプロイ

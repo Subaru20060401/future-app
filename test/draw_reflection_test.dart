@@ -7,14 +7,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/ui/features/balance/widgets/balance_dialogs.dart';
 
 import 'support/test_app.dart';
 
 void main() {
   late DateTime now;
-  Future<AppState> app() async {
+  Future<HouseholdHarness> app() async {
     now = DateTime(2026, 11, 27, 10);
     final a = await clockApp(() => now);
     a.currentBalance = 100000;
@@ -67,7 +67,7 @@ void main() {
     });
   });
 
-  group('一度だけ反映する（AppState 側の判定）', () {
+  group('一度だけ反映する（HouseholdHarness 側の判定）', () {
     test('引落後に残高を入力 → 基本の「残高はそのまま確認」なら残高は変わらない', () async {
       final a = await app();
       a.updateBalance(90000);
@@ -146,7 +146,7 @@ void main() {
   });
 
   group('画面: 引き落としの確認', () {
-    Future<void> open(WidgetTester tester, AppState a, ({String id, String label, int amount, DateTime date}) d) async {
+    Future<void> open(WidgetTester tester, HouseholdHarness a, ({String id, String label, int amount, DateTime date}) d) async {
       await initializeDateFormatting('ja_JP');
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -173,7 +173,7 @@ void main() {
     }
 
     testWidgets('含まれている可能性があるとき: 基本は「残高はそのまま」、引く前に対象・金額・変更後の残高', (tester) async {
-      late AppState a;
+      late HouseholdHarness a;
       await tester.runAsync(() async {
         a = await app();
         a.updateBalance(90000);

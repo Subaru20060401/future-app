@@ -9,7 +9,7 @@ import '../../domain/rules/date_keys.dart';
 import '../stores/household_store.dart';
 
 class CardRepositoryLocal implements CardRepository {
-  /// [_newId]: 明細の ID の採番（AppState の _id。時計と無関係に一意）
+  /// [_newId]: 明細の ID の採番（HouseholdSession.newId。時計と無関係に一意）
   CardRepositoryLocal(this._store, this._newId);
 
   final HouseholdStore _store;

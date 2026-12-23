@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/drive_sync.dart';
 
 import 'drive_push_pull_test.dart' show FakeDriveStore;
@@ -61,9 +61,9 @@ Future<ProbeStore> install() async {
 }
 
 final day = DateTime(2026, 11, 20, 10);
-Future<AppState> restart() async {
+Future<HouseholdHarness> restart() async {
   SharedPreferences.resetStatic();
-  final a = AppState(clock: () => day);
+  final a = HouseholdHarness(clock: () => day);
   await a.ready;
   return a;
 }
@@ -72,7 +72,7 @@ String f(String k) => 'flutter.$k';
 
 void main() {
   group('カード設定の保存も列を通る（保存の途中の変更が古い値で上書きされない）', () {
-    final edits = <String, void Function(AppState)>{
+    final edits = <String, void Function(HouseholdHarness)>{
       '引落日を変える': (a) => a.setCardPaymentDay('A', 26),
       '締め日を変える': (a) => a.setCardClosingDay('A', 15),
       'カードを外す': (a) => a.removeCard('A'),
@@ -96,7 +96,7 @@ void main() {
         expect(b.cardPaymentDays, wantDays);
         expect(b.cardClosingDays, wantClosing);
         final all = await s.getAll();
-        expect(all.containsKey(f(AppState.kPendingWriteKey)), isFalse);
+        expect(all.containsKey(f(HouseholdHarness.kPendingWriteKey)), isFalse);
       });
     }
 
@@ -121,7 +121,7 @@ void main() {
   });
 
   group('Drive の取り込みと、その間の編集', () {
-    Future<(AppState, DriveSnapshot, void Function())> setUp() async {
+    Future<(HouseholdHarness, DriveSnapshot, void Function())> setUp() async {
       var t = DateTime(2026, 11, 20, 10);
       final a = await clockApp(() => t);
       a.currentBalance = 1000;
@@ -143,7 +143,7 @@ void main() {
       data['currentBalance'] = 2000;
       final remote = DriveSnapshot(updatedAt: day, device: 'test', json: jsonEncode(data));
       final s = await install();
-      s.blockKey = f(AppState.kPendingWriteKey);
+      s.blockKey = f(HouseholdHarness.kPendingWriteKey);
       final pulling = DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session, snapshot: remote);
       await s.entered.future;
       expect(a.dataLocked, isTrue);
@@ -184,7 +184,7 @@ void main() {
   });
 
   group('保存先が false を返したら失敗として扱う（段階ごと）', () {
-    Future<(AppState, ProbeStore, String, String)> setUp() async {
+    Future<(HouseholdHarness, ProbeStore, String, String)> setUp() async {
       final a = await fixedApp(day);
       a.currentBalance = 1000;
       await a.saveData();
@@ -197,7 +197,7 @@ void main() {
 
     test('復旧点: 上書きを始めない', () async {
       final (a, s, before, json) = await setUp();
-      s.falseOnSet = {f(AppState.kRestorePointKey)};
+      s.falseOnSet = {f(HouseholdHarness.kRestorePointKey)};
       await expectLater(a.importJson(json), throwsA(isA<StorageWriteFailure>()));
       expect(exportWithoutStamp(a), before);
       expect((await s.getAll())[f('saved_balance')], 1000);
@@ -205,7 +205,7 @@ void main() {
 
     test('一時記録: 既存のキーを書き換えない', () async {
       final (a, s, before, _) = await setUp();
-      s.falseOnSet = {f(AppState.kPendingWriteKey)};
+      s.falseOnSet = {f(HouseholdHarness.kPendingWriteKey)};
       a.currentBalance = 5000;
       await expectLater(a.saveData(), throwsA(isA<StorageWriteFailure>()));
       expect(a.storageIssue, StorageIssue.saveFailed);
@@ -228,7 +228,7 @@ void main() {
 
     test('記録の削除: 成功扱いにせず、次の起動で整った状態（同じ値）になる', () async {
       final (a, s, _, _) = await setUp();
-      s.falseOnRemove = {f(AppState.kPendingWriteKey)};
+      s.falseOnRemove = {f(HouseholdHarness.kPendingWriteKey)};
       a.currentBalance = 5000;
       final want = exportWithoutStamp(a);
       await expectLater(a.saveData(), throwsA(isA<StorageWriteFailure>()));
@@ -236,7 +236,7 @@ void main() {
       s.heal();
       final b = await restart();
       expect(exportWithoutStamp(b), want);
-      expect((await s.getAll()).containsKey(f(AppState.kPendingWriteKey)), isFalse);
+      expect((await s.getAll()).containsKey(f(HouseholdHarness.kPendingWriteKey)), isFalse);
     });
 
     test('起動時の書き戻しで false → 回復待ち（記録の値で読む）', () async {

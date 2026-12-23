@@ -1,6 +1,6 @@
 // 💡 お金のデータ型（明細・分割・ローン・定期・予定の入出金・残高の記録）。
 //   保存の JSON の形を変えないこと（既存データとドライブ同期の互換）。
-//   ⚠️ ここから AppState を参照しない（依存は AppState → models の一方向）。
+//   ⚠️ ここから Store・画面を参照しない（依存はそれら → models の一方向）。
 
 // 支払いの出所: 手動 / 利用通知 / カード請求予定 / 銀行引落確定
 enum PaymentSource { manual, usage, billing, bank }

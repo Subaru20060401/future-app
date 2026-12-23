@@ -79,7 +79,7 @@ void main() {
       await settle();
     });
 
-    test('計算の答えは AppState の答えと同じ（同じ家計データ・同じ時計）', () async {
+    test('計算の答えは HouseholdHarness の答えと同じ（同じ家計データ・同じ時計）', () async {
       final app = await fixedApp(kTestNow);
       app.updateBalance(120000);
       app.addPayment(cardName: '楽天カード', amount: 30000, date: DateTime(2026, 11, 20));

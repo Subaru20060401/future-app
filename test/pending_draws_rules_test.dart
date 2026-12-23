@@ -3,7 +3,7 @@
 //   消えるのは「引いた」「スキップした」と処理したときだけ。
 //   暦: 2026-11-10 火 / 11-30 月 / 10-31 土 → 11-02 月 / 12-27 日 → 12-28 月
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 
 import 'support/test_app.dart';
 
@@ -65,7 +65,7 @@ void main() {
   });
 
   group('休みで翌月にずれた引落（31日払い: 10/31土 → 11/2月）', () {
-    Future<AppState> app() async {
+    Future<HouseholdHarness> app() async {
       final a = await fixedApp(DateTime(2026, 12, 1, 9));
       a.cardPaymentDays['B'] = 31;
       a.payments.addAll([

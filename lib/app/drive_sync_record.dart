@@ -3,7 +3,7 @@
 //   ・「こちらだけ変わった／向こうだけ変わった／両方変わった」の判定（decideSyncState）は、この記録と家計データの変更時刻を比べる
 //   ⚠️ 保存できなければ例外（false も失敗）。同期済みの記録を残せなかったのに「最新」と見せない
 //     （ドライブの保存・取り込みは失敗として返る）。読み方・キー・失敗の扱いは以前の AppState と同じ
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
 
 import '../domain/household/household_codec.dart' show StoredValues;
 
@@ -50,8 +50,8 @@ class DriveSyncRecord extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// テストの準備（保存しない）。⚠️ 移行中は AppState のテスト用の setter から呼ぶので印（@visibleForTesting）を付けていない。
-  ///   画面・ViewModel からは呼ばない（5-8 で AppState を外したら印を付ける）
+  /// テストの準備（保存しない）
+  @visibleForTesting
   void debugSet({bool? enabled, bool? requireGoogleLogin}) {
     if (enabled != null) _enabled = enabled;
     if (requireGoogleLogin != null) _requireGoogleLogin = requireGoogleLogin;

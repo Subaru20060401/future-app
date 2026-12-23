@@ -30,46 +30,46 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - データは `SharedPreferences`（Web では localStorage、キーは `flutter.saved_*`）。
   **端末×ブラウザごとに完全に独立**している
 - 端末間は Google ドライブの `appDataFolder` で同期する（`lib/drive_sync.dart`）
-- 画面から使うデータ・計算の窓口は `lib/app_state.dart` の `AppState`。**画面は計算しない**
-- 状態管理は **Riverpod 3（コード生成なし）へ移行中**（Phase 5。`docs/migration-progress.md`）。結線は `lib/app/providers.dart`。
-  移行中は根の `ProviderScope` で AppState を渡し（`appStateProvider`）、同じ Store・Repository を使う。
+- 状態管理は **Riverpod 3（コード生成なし）**。結線は `lib/app/providers.dart`。画面は ViewModel の状態を出すだけで **計算しない**
   家計の部品（Store・Repository・カレンダーへの書き出し・端末の設定・ドライブ同期の記録・自動バックアップ）と読込・取り込み・
-  取り込みの鍵・保存の手順は `lib/app/household_session.dart` の `HouseholdSession`（Phase 5-7b。Provider は `householdSessionProvider` から取る。
-  AppState は同じ名前でここを呼ぶだけ）。
+  取り込みの鍵・保存の手順は `lib/app/household_session.dart` の `HouseholdSession`。`main.dart` が **1 つだけ** 作り、
+  根の `ProviderScope` で `householdSessionProvider` に渡す（2 つ作ると保存の列と鍵が分かれる）。
+  以前の全部入りの `AppState` と provider パッケージは 2026-12 に外した（戻さない。`architecture_test`）
   計算は `householdCalcProvider`（リビジョンか今（分）が変わったときだけ作り直して共有。取引の外で持ち続けない）。
   ⚠️ Riverpod の自動の再試行は使わない（`noAutomaticRetry`）。`lib/domain`・`lib/data` は Riverpod を import しない。
+  テストの入口は `HouseholdHarness`（`test/support/household_harness.dart`。本番の部品への転送だけ。計算・判定を書かない）。
   画面のテストは `hostApp(app, 画面)`（`test/support/test_app.dart`）で包む。
-  移した画面は `lib/ui/features/<機能>/view_models`（不変の状態・操作は Repository へ）と `widgets`（`ConsumerWidget`）。
-  形は `docs/migration-progress.md` の「5-2 の記録」「5-3a の記録」（フォーム）「5-3b の記録」（通信の操作）。View は AppState を、ViewModel は material を import しない（`architecture_test`）。
+  画面は `lib/ui/features/<機能>/view_models`（不変の状態・操作は Repository へ）と `widgets`（`ConsumerWidget`）。
+  形は `docs/migration-progress.md` の「5-2 の記録」「5-3a の記録」（フォーム）「5-3b の記録」（通信の操作）。View は `lib/app` を、ViewModel は material を import しない（`architecture_test`）。
   通信の操作の状態（実行中・失敗・完了）は `CommandState`（`lib/ui/core/command.dart`）。Gmail 連携の画面の操作は `gmailLinkProvider`（`lib/app/gmail_link.dart`）
   カレンダーへの書き出しを伴う操作（勤務先・予定の保存など）は `calendarLinkedActionsProvider` を通す（Repository は外部への副作用をしない）。
   書き出しの段取り（取り込み中は待つ・世代を比べてやり直す・同時に 2 回走らせない）は `lib/app/calendar_export.dart` の `CalendarExport`
   （どちらの画面も、合計・規則の判定は domain の計算に置き、画面は受け取った値を出すだけ）
-- 純粋な部品は AppState の外に置き、AppState から呼ぶ（画面からは直接呼ばない）:
-  - `lib/domain/models/`: データ型と JSON（`app_state.dart` から再 export。既存の import のままで使える）
+- 層と置き場所:
+  - `lib/domain/models/`: データ型と JSON
   - `lib/domain/rules/`: 日付の規則（`billing_dates.dart`・`japanese_holidays.dart`・`date_keys.dart`）と請求の規則（`billing_rules.dart`）・分割の規則（`installment_rules.dart`）、
     `lib/domain/forecast/`: 予想の行と月（`forecast.dart`）と予想の計算（`forecast_engine.dart`）
   - 計算は `lib/domain` の計算のクラス（`HouseholdCalc` が組み立てる: `BillingRules`・`IncomeCalc`・`ExpenseCalc`・
-    `ForecastEngine`・`PendingQueue`）。AppState は家計データの読み取り専用の見え方（`HouseholdData`）を作って呼ぶだけ。
-    **計算を変えるときは lib/domain の側を変える**（AppState に計算を書き足さない）
-  - ⚠️ `lib/domain` は `dart:*` と `lib/domain` だけを import する（AppState・画面・外部サービス・Flutter は不可）。
+    `ForecastEngine`・`PendingQueue`）。家計データは読み取り専用の見え方（`HouseholdData`）で渡す。
+    **計算を変えるときは lib/domain の側を変える**（画面・ViewModel・`lib/app` に計算を書き足さない）
+  - ⚠️ `lib/domain` は `dart:*` と `lib/domain` だけを import する（保存・画面・外部サービス・Flutter は不可）。
     `DateTime.now()` も読まない。ID は `lib/domain/ids.dart`（`test/architecture_test.dart` で固定）
   - 保存の仕組みは `lib/data/stores/`（`HouseholdStore` が窓口: 保存の列・一時保存・復旧点＝`persistence_engine.dart`、
     起動時の回復＝`startup_recovery.dart`、取り込みの鍵と世代＝`import_gate.dart`、変更時刻）。端末の保存は
     `lib/data/services/key_value_store.dart` だけを通る（false も失敗。失敗しても困らないキャッシュ・トークンの写しは `tryPut`。
     端末ごとの設定・ドライブ同期の記録も通る。例外は画面ロック・Gemini の API キー・シフト表の読み取りの名前で、Phase 5 で寄せる）。
-    家計データの正本は Store の `HouseholdState`（`lib/domain/household/household_state.dart`。AppState の同じ名前の項目はここを指す）。
+    家計データの正本は Store の `HouseholdState`（`lib/domain/household/household_state.dart`）。
     保存キー・読込・書き出しの形は `HouseholdCodec`（`household_codec.dart`）。家計データを変える入口は Store の `transact`
-    （取り込み中は断る・保存の列・`revision` を上げる）と `HouseholdSession.saveData`（AppState の `saveData` も同じもの）
+    （取り込み中は断る・保存の列・`revision` を上げる）と `HouseholdSession.saveData`
   - 家計データを変える窓口は Repository（抽象＝`lib/domain/repositories`、実装＝`lib/data/repositories`。Phase 4-6 で移した）。
     Repository は Store の `transact` だけで変える（`commit`・`saveData` を直接呼ばない。`architecture_test` で検査）。
     `saveData` を直接呼ぶのは `HouseholdSession` の読込・取り込み・保存のやり直しだけ（これも `architecture_test` で検査）。
-    カレンダーへの書き出しなど外部への副作用は Repository でしない（戻り値を見て AppState が行う）
+    カレンダーへの書き出しなど外部への副作用は Repository でしない（戻り値を見て `CalendarExport` が行う）
   - Gmail の作り直しの照合は `lib/domain/gmail/reconcile.dart`、シフトの CSV は `lib/domain/shifts/shift_csv.dart`（反映はそれぞれの Repository）
   - ⚠️ モデル（`Payment` など）は変更できるクラスのまま（Phase 4-7 で不変にしないと決めた）。だから:
     画面はモデルの中身を直接書き換えない（書き換えは `updateLoan(id, (l) => ...)` のように Repository に渡し、取引の中で当てる）。
     計算は家計データを書き換えない（`test/regression/parity_test.dart` で確かめる）。派生の値は `revision` ごとに作り直す
-- 「今日」は `AppState.clockNow()`。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
+- 「今日」は注入した時計（`HouseholdSession.clock`。画面は `todayProvider`・`nowProvider`）。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
 - カードのアイコンは `lib/ui/card_icon.dart` の `CardIcon` 1 つ（自分の画像 `cardIcons`＝`saved_card_icons`、無ければ既定のマーク）。
   画像は端末で 96×96 の PNG に縮小して保存（`card_icon_image.dart`）。⚠️ 公式ロゴは同梱しない（配布できる条件の素材が無い）
 - 見た目の決まりと共通部品は `lib/ui/`（`tokens.dart`・`components.dart`）。色だけで区別しない
@@ -144,7 +144,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   （足し忘れると `test/domain/household_codec_test.dart` が落ちる）
 - 保存が整っていない間（`uploadsBlocked`）は、ドライブへの保存・自動バックアップをしない。取り込みと診断は使える
 - **取り込み中（`dataLocked`）は家計データの変更を受け付けない**（受け付けてから失敗の巻き戻しで消すと、入力が黙って消える）。
-  保存する公開メソッドは先頭で `_ensureEditable()`（`HouseholdSession` では `ensureEditable()`。付け忘れると `architecture_test` が落ちる）。自動の処理は `runWhenEditable` で
+  `HouseholdSession` の保存する公開メソッドは先頭で `ensureEditable()`（付け忘れると `architecture_test` が落ちる。Repository は取引が断る）。自動の処理は `runWhenEditable` で
   終わるまで待つ。待つ前に求めた判定は、取り込みで中身が変わったら使わない（`_dataGeneration` を比べてやり直す）。
   待っている間に外へ作ったもの（カレンダーの予定）は、取り込んだ中身でも要るかを判定してから記録し、要らなければ消す
   画面は `DataLockOverlay` が覆い、背後からフォーカスも外す（タップだけ止めると Enter で押せる）。

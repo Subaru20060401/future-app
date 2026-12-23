@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/gmail_service.dart';
 
@@ -62,7 +62,7 @@ class _Rejected implements Exception {}
 
 void main() {
   late DateTime t;
-  Future<AppState> app() async {
+  Future<HouseholdHarness> app() async {
     t = DateTime(2026, 11, 19, 10);
     final a = await clockApp(() => t);
     a.currentBalance = 1000;
@@ -72,7 +72,7 @@ void main() {
 
   void tick() => t = t.add(const Duration(seconds: 1));
 
-  DriveSyncState localState(AppState a, FakeDriveStore s) => decideSyncState(
+  DriveSyncState localState(HouseholdHarness a, FakeDriveStore s) => decideSyncState(
         remoteUpdatedAt: s.remote!.updatedAt,
         knownRemoteAt: a.driveKnownRemoteAt,
         dataUpdatedAt: a.dataUpdatedAt,
@@ -149,7 +149,7 @@ void main() {
   });
 
   test('再試行の間の変更は未同期のまま残る', () async {
-    late AppState a;
+    late HouseholdHarness a;
     final s = FakeDriveStore(onRetry: () {
       tick();
       a.updateWalletCash(700);

@@ -1,7 +1,7 @@
 // 💡 シフトと勤務先の Repository の抽象（設計 §1・§15 A2。実装は lib/data/repositories）。
-//   画面（Phase 5 の ViewModel）と AppState はこれを通して家計データを変える。保存・取り込み中の断り・通知は Store の取引が行う。
+//   画面（ViewModel）はこれを通して家計データを変える。保存・取り込み中の断り・通知は Store の取引が行う。
 //   ⚠️ カレンダーへの書き出し・給料日の予定の作り直し（外部への副作用）はここでしない。戻り値で、呼び出し側が何をすべきか分かるようにする
-//     （今は AppState が行う。Phase 6 でカレンダーの同期の Repository へ）。
+//     （lib/app の CalendarExport がする）。
 import '../models/models.dart';
 import '../shifts/shift_csv.dart';
 

@@ -1,7 +1,7 @@
 // 💡 勤務先の一覧の ViewModel（Phase 5-2）。並びは登録した順。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/workplaces/view_models/workplace_list_view_model.dart';
 
 import '../../support/test_app.dart';

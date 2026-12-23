@@ -89,7 +89,7 @@ void main() {
       expect(store.state.shifts.containsKey('2026-12-20'), isFalse);
     });
 
-    test('シフトの無い日を消しても保存する（以前の AppState と同じ）', () {
+    test('シフトの無い日を消しても保存する（以前の HouseholdHarness と同じ）', () {
       final repo = _shiftRepo(store);
       expect(repo.removeShift('2026-12-25', 0), isNull);
       expect(store.revision, 1);

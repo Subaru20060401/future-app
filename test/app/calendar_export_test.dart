@@ -74,7 +74,7 @@ void main() {
     items.setCalendarAutoSync(true);
   });
 
-  test('勤務先を足すと給料日の予定を書き出し、ID を記録する（AppState なしで動く）', () async {
+  test('勤務先を足すと給料日の予定を書き出し、ID を記録する（HouseholdHarness なしで動く）', () async {
     final w = Workplace(id: 'w1', name: 'カフェ', paydayDay: 25, paydayMonthOffset: 1, paydayAdjust: PaydayAdjust.none);
     store.state.shifts['2026-10-05'] = [
       ShiftData(workplace: 'カフェ', workplaceId: 'w1', hourlyWage: 1100, start: DateTime(2026, 10, 5, 9), end: DateTime(2026, 10, 5, 17)),
@@ -115,7 +115,7 @@ void main() {
     reminder = ShiftReminder.calendarDefault;
   });
 
-  test('画面の Provider と AppState は同じ段取りを使う（走っている印を共有する）', () async {
+  test('画面の Provider と HouseholdHarness は同じ段取りを使う（走っている印を共有する）', () async {
     final app = await fixedApp(kTestNow);
     final c = containerFor(app);
     addTearDown(c.dispose);

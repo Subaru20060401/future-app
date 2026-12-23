@@ -16,7 +16,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../support/household_harness.dart';
 import 'package:my_counter_app/background_themes.dart';
 import 'package:my_counter_app/ui/features/balance_history/widgets/balance_history_screen.dart';
 import 'package:my_counter_app/ui/features/budget/widgets/budget_screen.dart';
@@ -90,7 +90,7 @@ ThemeData appTheme() {
   );
 }
 
-Widget host(AppState app, Widget screen, {double textScale = 1.0}) =>
+Widget host(HouseholdHarness app, Widget screen, {double textScale = 1.0}) =>
     hostApp(app, MaterialApp(
         debugShowCheckedModeBanner: false,
         locale: const Locale('ja'),
@@ -120,7 +120,7 @@ Widget host(AppState app, Widget screen, {double textScale = 1.0}) =>
     );
 
 // 架空の家計データ（回帰テストと同じもの＋予定・やること）
-Future<AppState> richData() async {
+Future<HouseholdHarness> richData() async {
   final app = await richApp(now);
   app.events['2026-11-22'] = [
     EventData(id: 'e1', title: '歯医者', start: DateTime(2026, 11, 22, 15), end: DateTime(2026, 11, 22, 16)),
@@ -134,7 +134,7 @@ Future<AppState> richData() async {
 }
 
 // 大量のデータ（明細 2,000 件・シフト 400 件）
-Future<AppState> bigData() async {
+Future<HouseholdHarness> bigData() async {
   final app = await richData();
   final cards = ['三井OLIVE', '楽天カード', '三菱カード', 'Amazonマスター'];
   for (var i = 0; i < 2000; i++) {
@@ -149,17 +149,17 @@ Future<AppState> bigData() async {
   return app;
 }
 
-Future<AppState> emptyData() => fixedApp(now);
+Future<HouseholdHarness> emptyData() => fixedApp(now);
 
 // マイナス残高・大きな金額
-Future<AppState> negativeData() async {
+Future<HouseholdHarness> negativeData() async {
   final app = await richData();
   app.currentBalance = -1234567;
   app.payments.add(usage('三井OLIVE', 9876543, DateTime(2026, 10, 15, 12), id: 'huge'));
   return app;
 }
 
-typedef Shot = ({String name, Widget Function() screen, Future<AppState> Function() data});
+typedef Shot = ({String name, Widget Function() screen, Future<HouseholdHarness> Function() data});
 
 final allScreens = <Shot>[
   (name: 'home', screen: () => const HomeScreen(), data: richData),
@@ -198,12 +198,12 @@ void main() {
   });
 
   Future<void> shoot(WidgetTester t, String file, Shot s, Size size,
-      {double textScale = 1.0, Future<AppState> Function()? data}) async {
+      {double textScale = 1.0, Future<HouseholdHarness> Function()? data}) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    late AppState app;
+    late HouseholdHarness app;
     await t.runAsync(() async {
       SharedPreferences.setMockInitialValues({});
       app = await (data ?? s.data)();
@@ -246,7 +246,7 @@ void main() {
       t.view.physicalSize = sizes['w390']!;
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
-      late AppState app;
+      late HouseholdHarness app;
       await t.runAsync(() async {
         SharedPreferences.setMockInitialValues({});
         app = await richData();

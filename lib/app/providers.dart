@@ -1,13 +1,11 @@
 // 💡 Riverpod の結線（設計 §2・§3・§4.3・§4.4。Phase 5）。Service・Store・Repository・計算・時計の Provider をここに置く。
 //   ・コード生成は使わない（Q1）。Provider は手で書く
-//   ・移行中（Phase 5 の途中）は今の AppState を根で渡し（appStateProvider の overrideWithValue）、同じ Store・Repository を使う。
-//     Phase 5 の最後に、ここで Store・Repository を作る形に変えて AppState を外す
+//   ・Store・Repository を作るのは HouseholdSession。main.dart が 1 つ作り、根の ProviderScope で渡す
 //   ⚠️ lib/domain・lib/data は Riverpod を import しない（architecture_test で検査）。Provider はここと画面（ViewModel）だけ
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app_state.dart';
 import 'calendar_export.dart';
 import 'calendar_linked_actions.dart';
 import 'gmail_link.dart';
@@ -26,19 +24,14 @@ import '../domain/repositories/shift_repository.dart';
 ///   再試行は同期の仕組み（Phase 6）のバックオフ 1 つに寄せ、二重に再試行しない。ProviderScope・ProviderContainer の retry に渡す
 Duration? noAutomaticRetry(int retryCount, Object error) => null;
 
-// ───── 移行中の橋渡し（Phase 5 の最後に消す） ─────
+// ───── 家計の部品をまとめる側 ─────
 
-/// 今の AppState（main.dart・テストの入口で overrideWithValue する）。
-/// ⚠️ ViewModel は AppState のメソッドを呼ばず、下の Repository・計算の Provider を使う。
-///   カレンダーの書き出しのような外部への副作用が要る操作だけ、副作用の置き場所ができるまで AppState を通す
-final appStateProvider = Provider<AppState>(
-  (ref) => throw UnimplementedError('appStateProvider は根の ProviderScope で渡す（main.dart・テストの hostApp）'),
-);
-
-/// 家計の部品をまとめる側（lib/app/household_session.dart。Phase 5-7b）。Store・Repository・カレンダーへの書き出し・
+/// 家計の部品をまとめる側（lib/app/household_session.dart）。Store・Repository・カレンダーへの書き出し・
 /// 端末の設定・ドライブ同期の記録・読込・取り込みはここから取る。
-/// ⚠️ 移行中は AppState が作ったもの（AppState と同じ部品を共有する）。5-8 で根の ProviderScope で渡す形にする
-final householdSessionProvider = Provider<HouseholdSession>((ref) => ref.watch(appStateProvider).session);
+/// ⚠️ 根の ProviderScope で必ず渡す（1 つだけ作る。2 つ作ると保存の列と取り込みの鍵が分かれる）
+final householdSessionProvider = Provider<HouseholdSession>(
+  (ref) => throw UnimplementedError('householdSessionProvider は根の ProviderScope で渡す（main.dart・テストの hostApp）'),
+);
 
 // ───── 時計 ─────
 
@@ -131,7 +124,7 @@ final budgetRepositoryProvider = Provider<BudgetRepository>((ref) => ref.watch(h
 // ───── 外部への副作用を伴う操作 ─────
 
 /// カレンダーへの書き出しの段取り（lib/app/calendar_export.dart。5-4a で AppState から移した）。
-/// 💡 家計の部品をまとめる側が作ったもの（AppState の同じ名前のメソッドもここを呼ぶ＝同じ「走っている」の記録を共有する）
+/// 💡 家計の部品をまとめる側が作ったもの（1 つだけ。「走っている」の記録を分けない）
 final calendarExportProvider = Provider<CalendarExport>((ref) => ref.watch(householdSessionProvider).calendarExport);
 
 /// カレンダーへの書き出しを伴う操作（lib/app/calendar_linked_actions.dart）。実装は CalendarExport

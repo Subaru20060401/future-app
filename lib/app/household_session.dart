@@ -2,14 +2,14 @@
 //   家計データの正本と保存の仕組み（Store）・家計データを変える窓口（Repository）・カレンダーへの書き出し・
 //   端末ごとの設定・ドライブ同期の記録・自動バックアップを 1 つずつ作り、起動時の読込・書き出しと取り込み・
 //   取り込みの鍵・保存のやり直しの手順を持つ。中身（いつ保存するか・鍵・復旧点・自己修復）は以前の AppState と同じ。
-//   ⚠️ 移行中は AppState がこれを作り、同じ名前のメソッドはここを呼ぶ（まだ移していない画面・テストのため）。
-//     Riverpod の Provider（lib/app/providers.dart）もここから Store・Repository を取る。5-8 で AppState を外す
+//   main.dart が 1 つ作って根の ProviderScope で渡し、Provider（lib/app/providers.dart）はここから Store・Repository を取る。
+//     ⚠️ 2 つ作らない（保存の列・取り込みの鍵が分かれて、後の保存が前の保存を古い値で上書きする）
 //   ⚠️ 計算はしない（lib/domain の HouseholdCalc）。外への副作用（カレンダー）は CalendarExport の段取りを通す
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Directory, File, Platform;
 
-import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb;
+import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb, visibleForTesting;
 
 import '../data/repositories/balance_repository_local.dart';
 import '../data/repositories/budget_repository_local.dart';
@@ -415,7 +415,7 @@ class HouseholdSession extends ChangeNotifier {
   //   ・何度走らせても結果が同じ（2回目は何も変えず false を返す）
   //   ・失った情報を推測で作らない（例: 消えた予定のIDは戻さない）
   //   戻り値: 何か直したら true（呼び出し側が保存する）
-  //   ⚠️ テストからも呼ぶ。移行中は AppState のテスト用の入口から呼ぶので印（@visibleForTesting）を付けていない（5-8 で付ける）
+  @visibleForTesting // このクラスの外から呼ぶのはテストだけ
   bool repairData() {
     final h = store.state;
     return repair.repairHousehold(

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/drive_sync.dart';
 import 'drive_push_pull_test.dart' show FakeDriveStore;
 import 'support/test_app.dart';
@@ -83,7 +83,7 @@ void main() {
     s.release.complete();
     await saving;
     SharedPreferences.resetStatic();
-    final b = AppState(clock: () => DateTime(2026, 11, 20));
+    final b = HouseholdHarness(clock: () => DateTime(2026, 11, 20));
     await b.ready;
     expect(b.cardPaymentDays['A'], 26);
   });

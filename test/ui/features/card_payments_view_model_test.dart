@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/payments/view_models/card_payments_view_model.dart';
 import 'package:my_counter_app/ui/features/payments/view_models/card_usage_form_view_model.dart';
 
@@ -23,8 +23,8 @@ void main() {
   //   z Amazonマスター（Amazon の明細）は 11 月
   // 11 月: f 三井OLIVE 7,000 11/20 利用
   // 分割: 楽天カードで 12 月から月 3,000（12 回）
-  Future<(AppState, ProviderContainer)> setup() async {
-    final app = AppState(clock: testClock);
+  Future<(HouseholdHarness, ProviderContainer)> setup() async {
+    final app = HouseholdHarness(clock: testClock);
     await app.ready;
     app.payments.addAll([
       Payment(id: 'a', cardName: '楽天カード', amount: 5000, paymentDate: DateTime(2026, 12, 3), source: PaymentSource.usage, note: 'スーパー'),

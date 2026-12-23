@@ -67,7 +67,7 @@ Payment usage(String card, int amount, DateTime date) =>
 void main() {
   final now = DateTime(2026, 12, 18, 10);
 
-  group('HouseholdCalc（AppState を通さない）', () {
+  group('HouseholdCalc（HouseholdHarness を通さない）', () {
     test('カードの引き落としの予想を手計算どおりに出す（n 月の引き落とし＝n-1 月の利用・休みは翌営業日・ゲート）', () {
       // 残高 100,000 円（12/10 に書いた）。楽天カードは 27 日払い。
       //   11 月の利用 30,000 円 → 12 月の引き落とし。12/27 は日曜 → 12/28（月）。12/28 は 12/10 より後なので予想に入る
@@ -140,7 +140,7 @@ void main() {
     });
   });
 
-  group('AppState から移した表示用の計算（Phase 4-8）', () {
+  group('HouseholdHarness から移した表示用の計算（Phase 4-8）', () {
     test('入出金の一覧: 履歴とデビットの明細を新しい順に並べる（記録のみ・クレジットは出さない）', () {
       final calc = HouseholdCalc(
         household(

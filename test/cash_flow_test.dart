@@ -5,7 +5,7 @@
 //   ここがズレると、同じデータなのに画面ごとに違う金額が出る。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'support/test_app.dart' show testClock;
 
 void main() {
@@ -26,8 +26,8 @@ void main() {
       );
 
   // 月末締め・10日引き落としのカード（三菱関連）と、月末寄りのカード。
-  AppState build() {
-    final app = AppState(clock: testClock);
+  HouseholdHarness build() {
+    final app = HouseholdHarness(clock: testClock);
     app.currentBalance = 50000; // 編集日は付けない＝ゲート無しで全部予想に入る
     app.cardPaymentDays['三菱カード'] = 10;
     app.cardPaymentDays['三井OLIVE'] = 26;
@@ -35,7 +35,7 @@ void main() {
   }
 
   // 指定日までの累計残高（日次の積み上げ）
-  int balanceAt(AppState app, DateTime until) {
+  int balanceAt(HouseholdHarness app, DateTime until) {
     var running = app.effectiveBalance + app.effectiveWalletCash;
     for (final e in app.cashEventsAhead()) {
       if (e.date.isAfter(until)) continue;
@@ -77,7 +77,7 @@ void main() {
 
   group('谷（最低残高）', () {
     // 今月の利用が来月10日に落ちる。給料は25日なので、10日〜25日が谷になる。
-    AppState dipCase() {
+    HouseholdHarness dipCase() {
       final app = build();
       app.payments.add(usage('三菱カード', 90000, DateTime(now.year, now.month, 5)));
       app.plannedIncomes.add(PlannedIncome(

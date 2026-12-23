@@ -4,7 +4,7 @@
 //   StatusBanner … 状態（情報・注意・失敗）と、次に押すボタン
 //   SectionCard … 見出しつきのカード
 //   FormErrorLine … ダイアログの入力の誤り（印と文字）
-//   ⚠️ どれも計算しない。金額や状態は AppState から受け取ったものをそのまま出す。
+//   ⚠️ どれも計算しない。金額や状態は画面（ViewModel の状態）から受け取ったものをそのまま出す。
 import 'package:flutter/material.dart';
 
 import '../domain/forecast/forecast.dart' show Certainty, CertaintyLabel;

@@ -5,7 +5,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/gmail_service.dart';
 
@@ -57,15 +57,15 @@ class DiskStore extends InMemorySharedPreferencesStore {
 final now = DateTime(2026, 11, 19, 10);
 
 /// 今のストアを保ったまま「アプリを終了して起動し直す」
-Future<AppState> restart() async {
+Future<HouseholdHarness> restart() async {
   SharedPreferences.resetStatic();
-  final app = AppState(clock: () => now);
+  final app = HouseholdHarness(clock: () => now);
   await app.ready;
   return app;
 }
 
 /// 小さな家計データ（残高 1,234・明細 1 件）を保存したストアを用意する
-Future<(AppState, DiskStore, String)> setUpSmall() async {
+Future<(HouseholdHarness, DiskStore, String)> setUpSmall() async {
   final a = await fixedApp(now);
   a.currentBalance = 1234;
   a.payments.add(usage('A', 500, DateTime(2026, 11, 1, 12)));
@@ -88,7 +88,7 @@ void main() {
       a.currentBalance = 2000;
       await a.saveData();
       final all = await store.getAll();
-      expect(all.containsKey('flutter.${AppState.kPendingWriteKey}'), isFalse);
+      expect(all.containsKey('flutter.${HouseholdHarness.kPendingWriteKey}'), isFalse);
       expect(a.storageIssue, isNull);
     });
 
@@ -116,7 +116,7 @@ void main() {
         final r = await restart();
         expect(exportWithoutStamp(r), want);
         expect(r.recoveredOnStartup, isTrue);
-        expect((await store.getAll()).containsKey('flutter.${AppState.kPendingWriteKey}'), isFalse);
+        expect((await store.getAll()).containsKey('flutter.${HouseholdHarness.kPendingWriteKey}'), isFalse);
       });
     }
 
@@ -147,7 +147,7 @@ void main() {
 
     test('一時保存が壊れている → 回復不能。ふつうの保存では解消せず、取り込み直しで解消する', () async {
       final (_, store, _) = await setUpSmall();
-      await store.setValue('String', 'flutter.${AppState.kPendingWriteKey}', '{壊れた');
+      await store.setValue('String', 'flutter.${HouseholdHarness.kPendingWriteKey}', '{壊れた');
       final r = await restart();
       expect(r.storageIssue, StorageIssue.unrecoverable);
       expect(r.uploadsBlocked, isTrue);
@@ -206,8 +206,8 @@ void main() {
         expect(exportWithoutStamp(r), before); // 端末も取り込む前の状態（混ざっていない）
         expect(r.storageIssue, isNull);
         final all = await store.getAll();
-        expect(all.containsKey('flutter.${AppState.kRestorePointKey}'), isFalse);
-        expect(all.containsKey('flutter.${AppState.kPendingWriteKey}'), isFalse);
+        expect(all.containsKey('flutter.${HouseholdHarness.kRestorePointKey}'), isFalse);
+        expect(all.containsKey('flutter.${HouseholdHarness.kPendingWriteKey}'), isFalse);
       });
     }
 
@@ -228,17 +228,17 @@ void main() {
       final json = await richJson();
       SharedPreferencesStorePlatform.instance = store;
       SharedPreferences.resetStatic();
-      store.crashOnRemove = {'flutter.${AppState.kRestorePointKey}'};
+      store.crashOnRemove = {'flutter.${HouseholdHarness.kRestorePointKey}'};
       await expectLater(a.importJson(json), throwsA(anything));
       store.heal();
       final all = await store.getAll();
-      expect(all.containsKey('flutter.${AppState.kRestorePointKey}'), isTrue);
-      expect(all.containsKey('flutter.${AppState.kPendingWriteKey}'), isFalse);
+      expect(all.containsKey('flutter.${HouseholdHarness.kRestorePointKey}'), isTrue);
+      expect(all.containsKey('flutter.${HouseholdHarness.kPendingWriteKey}'), isFalse);
       final r = await restart();
       // 💡 端末の各キーが取り込み後の状態と一致する（指紋が同じ）ので、戻さずに記録だけ消す
       expect(r.currentBalance, 150000);
       expect(r.storageIssue, isNull);
-      expect((await store.getAll()).containsKey('flutter.${AppState.kRestorePointKey}'), isFalse);
+      expect((await store.getAll()).containsKey('flutter.${HouseholdHarness.kRestorePointKey}'), isFalse);
     });
 
     test('取り込みの途中で削除に失敗し続けた → 次の起動で取り込む前に戻る（混ざらない）', () async {
@@ -260,8 +260,8 @@ void main() {
       SharedPreferences.resetStatic();
       await a.importJson(json);
       final all = await store.getAll();
-      expect(all.containsKey('flutter.${AppState.kRestorePointKey}'), isFalse);
-      expect(all.containsKey('flutter.${AppState.kPendingWriteKey}'), isFalse);
+      expect(all.containsKey('flutter.${HouseholdHarness.kRestorePointKey}'), isFalse);
+      expect(all.containsKey('flutter.${HouseholdHarness.kPendingWriteKey}'), isFalse);
       final r = await restart();
       expect(r.currentBalance, 150000);
       expect(r.storageIssue, isNull);

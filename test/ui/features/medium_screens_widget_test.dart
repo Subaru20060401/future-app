@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/providers.dart' show gmailLinkProvider;
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/domain/gmail/mail_models.dart' show MailKind;
 import 'package:my_counter_app/ui/features/balance_history/widgets/balance_history_screen.dart';
 import 'package:my_counter_app/ui/features/breakdown/view_models/breakdown_view_model.dart';
@@ -18,7 +18,7 @@ void main() {
 
   final cafe = Workplace(id: 'w1', name: 'カフェ', colorValue: 0xFF42A5F5);
 
-  Future<AppState> data() async {
+  Future<HouseholdHarness> data() async {
     final app = await fixedApp(kTestNow);
     app.shiftRepository.addWorkplace(cafe);
     addShift(app, shiftAt(cafe, DateTime(2026, 12, 3, 10), DateTime(2026, 12, 3, 15)));
@@ -38,7 +38,7 @@ void main() {
     return app;
   }
 
-  Future<void> pump(WidgetTester t, AppState app, Widget screen) async {
+  Future<void> pump(WidgetTester t, HouseholdHarness app, Widget screen) async {
     t.view.physicalSize = const Size(390, 1400);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -91,7 +91,7 @@ void main() {
   });
 
   group('入出金の履歴', () {
-    Future<AppState> ledger() async {
+    Future<HouseholdHarness> ledger() async {
       final app = await fixedApp(kTestNow);
       app.updateBalance(100000);
       app.balanceRepository.addDeposit(30000, label: 'お祝い');

@@ -1,5 +1,5 @@
 // 💡 自己修復（古いデータの形をいまの形にそろえる）。Phase 4-4 で AppState から移した（中身は以前のまま）。
-//   起動時の読込と、取り込み（ドライブ・バックアップ）の両方で AppState.repairData からここを通す。
+//   起動時の読込と、取り込み（ドライブ・バックアップ）の両方で HouseholdSession.repairData からここを通す。
 //   ⚠️ 以前は取り込み時にローンの紐づけしか直しておらず、古い端末が上げたデータは次の起動まで直らないまま計算されていた（B8）。
 //   ・何度走らせても結果が同じ（2回目は何も変えず false を返す）
 //   ・失った情報を推測で作らない（例: 消えた予定のIDは戻さない）
@@ -13,7 +13,7 @@ import '../rules/billing_rules.dart';
 import '../rules/date_keys.dart';
 import '../rules/japanese_holidays.dart';
 
-/// 自己修復で書き換える家計データ（AppState が持っている実物を渡す）
+/// 自己修復で書き換える家計データ（Store が持っている実物を渡す）
 class RepairTarget {
   RepairTarget({
     required this.shifts,

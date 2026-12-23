@@ -4,7 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/ui/features/todo/widgets/todo_screen.dart';
 import 'support/test_app.dart' show hostApp, testClock;
 
@@ -12,12 +12,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  Future<(AppState, TodoData)> open(WidgetTester t) async {
+  Future<(HouseholdHarness, TodoData)> open(WidgetTester t) async {
     t.view.physicalSize = const Size(430, 1400);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState(clock: testClock);
+    final app = HouseholdHarness(clock: testClock);
     await app.ready;
     final today = testClock();
     // 💡 通知なし（保存の前の通知の許可の確認を通らない）

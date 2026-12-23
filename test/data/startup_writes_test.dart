@@ -7,16 +7,16 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../support/household_harness.dart';
 
 import '../support/failing_prefs.dart';
 import '../support/test_app.dart';
 
 final now = DateTime(2026, 11, 19, 10);
 
-Future<AppState> restart() async {
+Future<HouseholdHarness> restart() async {
   SharedPreferences.resetStatic();
-  final app = AppState(clock: () => now);
+  final app = HouseholdHarness(clock: () => now);
   await app.ready;
   await settle();
   return app;
@@ -43,7 +43,7 @@ void main() {
       'flutter.saved_card_payment_days': jsonEncode({'A': 27}),
       'flutter.migrated_salary_paid_through_202608': true,
     });
-    final a = AppState(clock: () => now);
+    final a = HouseholdHarness(clock: () => now);
     await a.ready;
     await settle();
     expect(a.payments.map((p) => p.id).toSet(), hasLength(2)); // 振り直した
@@ -59,10 +59,10 @@ void main() {
   group('初回の書き込みと一度きりの移行は保存の列で書く', () {
     test('初回起動: 既定のカードと移行は一時保存 → 全キーで書き、済み印は保存の後。変更時刻は付けない', () async {
       final s = await useCountingStore();
-      final a = AppState(clock: () => now);
+      final a = HouseholdHarness(clock: () => now);
       await a.ready; // 💡 初回の書き込みは読み終える前に済ませる（以前の直接の書き込みと同じ）
       expect(a.cardPaymentDays, isNotEmpty);
-      final pending = 'flutter.${AppState.kPendingWriteKey}';
+      final pending = 'flutter.${HouseholdHarness.kPendingWriteKey}';
       expect(s.keys.first, pending); // 一時保存から始める
       final iSeed = s.keys.indexOf('flutter.saved_card_payment_days');
       final iSalary = s.keys.indexOf('flutter.saved_salary_paid_through');
@@ -83,7 +83,7 @@ void main() {
     test('初回の保存が書けなければ、既存のキーも済み印も書かない。次の起動でもう一度行う', () async {
       final s = await useCountingStore();
       s.failFrom = 0;
-      final a = AppState(clock: () => now);
+      final a = HouseholdHarness(clock: () => now);
       await a.ready;
       expect(a.storageIssue, StorageIssue.saveFailed);
       expect(await s.getAll(), isEmpty);
@@ -96,7 +96,7 @@ void main() {
 
     test('移行の前からいる人: 受け取り済みの月が無ければ 2026-08、あればそのまま。2 回目の起動では何も書かない', () async {
       final s = await useCountingStore({'saved_card_payment_days': jsonEncode({'A': 27})});
-      final a = AppState(clock: () => now);
+      final a = HouseholdHarness(clock: () => now);
       await a.ready;
       expect(a.salaryPaidThroughMonth, DateTime(2026, 8));
       expect(a.cardPaymentDays, {'A': 27});
@@ -105,7 +105,7 @@ void main() {
         'saved_card_payment_days': jsonEncode({'A': 27}),
         'saved_salary_paid_through': DateTime(2026, 10).toIso8601String(),
       });
-      final b = AppState(clock: () => now);
+      final b = HouseholdHarness(clock: () => now);
       await b.ready;
       expect(b.salaryPaidThroughMonth, DateTime(2026, 10)); // 自分で進めた月を戻さない
       expect((await s2.getAll())['flutter.saved_salary_paid_through'], DateTime(2026, 10).toIso8601String());

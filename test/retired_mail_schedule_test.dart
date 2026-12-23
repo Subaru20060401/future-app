@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'support/test_app.dart';
 
 /// 書き込み・削除したキーを記録するストア
@@ -55,7 +55,7 @@ void main() {
   /// 以前の版で「提案を承認して登録した予定」があり、提案の記録も残っている端末
   Future<RecordingStore> legacyDevice() async {
     SharedPreferences.setMockInitialValues({});
-    final before = AppState(clock: testClock);
+    final before = HouseholdHarness(clock: testClock);
     await before.ready;
     before.upsertEvent(event);
     await before.saveData();
@@ -71,8 +71,8 @@ void main() {
   }
 
   test('廃止したキーの一覧は保存のキーと重ならない', () {
-    expect(AppState.kRetiredKeys, hasLength(4));
-    expect(legacy.keys, [for (final k in AppState.kRetiredKeys) 'flutter.$k']);
+    expect(HouseholdHarness.kRetiredKeys, hasLength(4));
+    expect(legacy.keys, [for (final k in HouseholdHarness.kRetiredKeys) 'flutter.$k']);
   });
 
   test('起動・保存では廃止したキーを書かず・消さず、値はそのまま残る', () async {

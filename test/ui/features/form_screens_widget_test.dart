@@ -1,7 +1,7 @@
 // 💡 Phase 5-3 で ViewModel に移したフォームの画面（勤務先の編集・予定の編集）。入力して保存すると家計データに届く。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/events/widgets/event_edit_screen.dart';
 import 'package:my_counter_app/ui/features/workplaces/widgets/workplace_edit_screen.dart';
 import 'package:my_counter_app/ui/features/workplaces/widgets/workplace_list_screen.dart';
@@ -11,7 +11,7 @@ import '../../support/test_app.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<void> pump(WidgetTester t, AppState app, Widget screen) async {
+  Future<void> pump(WidgetTester t, HouseholdHarness app, Widget screen) async {
     t.view.physicalSize = const Size(430, 1400);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);

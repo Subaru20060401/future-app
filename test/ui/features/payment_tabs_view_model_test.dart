@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/payments/view_models/billing_link_view_model.dart';
 import 'package:my_counter_app/ui/features/payments/view_models/installments_view_model.dart';
 import 'package:my_counter_app/ui/features/payments/view_models/loans_view_model.dart';
@@ -19,8 +19,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  Future<(AppState, ProviderContainer)> setup(void Function(AppState app) seed) async {
-    final app = AppState(clock: testClock);
+  Future<(HouseholdHarness, ProviderContainer)> setup(void Function(HouseholdHarness app) seed) async {
+    final app = HouseholdHarness(clock: testClock);
     await app.ready;
     // 💡 カードは架空の 2 枚だけにする（初回の既定のカードを消す）
     app.cardPaymentDays
@@ -37,7 +37,7 @@ void main() {
     // i1: PC   楽天カード   元金 36,000・12 回・金利 0・2026-12 から（最初の引落は 2027-01 → まだ 1 回も落ちていない）
     // i2: カメラ テストカード 元金 60,000・6 回・金利 12%・2025-01 から（2025 年中に全部落ちた → 完済）
     //     月額＝(60,000＋60,000×0.12×6/12＝3,600)÷6＝10,600。手数料＝10,600×6−60,000＝3,600
-    void seed(AppState app) => app.installments.addAll([
+    void seed(HouseholdHarness app) => app.installments.addAll([
           Installment(id: 'i1', name: 'PC', cardName: '楽天カード', totalAmount: 36000,
               installmentCount: 12, remainingMonths: 12, monthlyAmount: 3000, startDate: DateTime(2026, 12)),
           Installment(id: 'i2', name: 'カメラ', cardName: 'テストカード', totalAmount: 60000,
@@ -45,7 +45,7 @@ void main() {
               startDate: DateTime(2025, 1, 10)),
         ]);
 
-    Future<(AppState, ProviderContainer, InstallmentsViewModel)> open() async {
+    Future<(HouseholdHarness, ProviderContainer, InstallmentsViewModel)> open() async {
       final (app, c) = await setup(seed);
       c.listen(installmentsViewModelProvider, (_, _) {});
       return (app, c, c.read(installmentsViewModelProvider.notifier));
@@ -117,12 +117,12 @@ void main() {
 
   group('定期', () {
     // s1: 動画 990 円・毎月 10 日・口座振替・2026-12 から。s2: 音楽 1,080 円・25 日・テストカード・開始月なし（以前の版）
-    void seed(AppState app) => app.subscriptions.addAll([
+    void seed(HouseholdHarness app) => app.subscriptions.addAll([
           Subscription(id: 's1', title: '動画', amount: 990, payDay: 10, startMonth: DateTime(2026, 12)),
           Subscription(id: 's2', title: '音楽', amount: 1080, payDay: 25, method: 'テストカード'),
         ]);
 
-    Future<(AppState, ProviderContainer, SubscriptionsViewModel)> open() async {
+    Future<(HouseholdHarness, ProviderContainer, SubscriptionsViewModel)> open() async {
       final (app, c) = await setup(seed);
       c.listen(subscriptionsViewModelProvider, (_, _) {});
       return (app, c, c.read(subscriptionsViewModelProvider.notifier));
@@ -179,13 +179,13 @@ void main() {
     // l2: 車 元金 600,000・60 回・2026-01 から・毎月 5 日・テストカード。頭金 100,000（2025-12-20）
     //     月額 600,000÷60＝10,000。今月（2026-12）は 12 回目＝10,000。残り＝60−11＝49 回、残債＝49×10,000＝490,000
     //     完済予定＝2026-01 の 59 か月後＝2030-12
-    void seed(AppState app) => app.loans.addAll([
+    void seed(HouseholdHarness app) => app.loans.addAll([
           Loan(id: 'l1', name: '奨学金', principal: 1200000, totalCount: 240, startMonth: DateTime(2027, 4)),
           Loan(id: 'l2', name: '車', principal: 600000, totalCount: 60, startMonth: DateTime(2026, 1), payDay: 5,
               method: 'テストカード', downPayment: 100000, downPaymentDate: DateTime(2025, 12, 20)),
         ]);
 
-    Future<(AppState, ProviderContainer, LoansViewModel)> open() async {
+    Future<(HouseholdHarness, ProviderContainer, LoansViewModel)> open() async {
       final (app, c) = await setup(seed);
       c.listen(loansViewModelProvider, (_, _) {});
       return (app, c, c.read(loansViewModelProvider.notifier));
@@ -298,7 +298,7 @@ void main() {
   });
 
   group('ATM', () {
-    void seed(AppState app) {
+    void seed(HouseholdHarness app) {
       app.currentBalance = 100000;
       app.withdrawals.addAll([
         Withdrawal(id: 'w1', date: DateTime(2026, 12, 1), amount: 10000, memo: '旅行'),
@@ -333,7 +333,7 @@ void main() {
   group('上のバーの印・請求名の対応づけ', () {
     // 請求会社: 銀行の引落確定 1 件（カードに無い名前）。ナゾカード: 利用 2 件（カードに無い名前）
     // PCのローン: 口座から落ちるローン（請求会社を対応づけられる）
-    void seed(AppState app) {
+    void seed(HouseholdHarness app) {
       app.loans.add(Loan(id: 'pc', name: 'PCのローン', principal: 192000, totalCount: 24,
           startMonth: DateTime(2026, 9), monthlyOverride: 8000));
       app.payments.addAll([

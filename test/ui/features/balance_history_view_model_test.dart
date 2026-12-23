@@ -2,13 +2,13 @@
 //   ・残高 100,000 を入力 → 入金 30,000（残高 130,000）→ 過去の引き落とし 8,000 を記録だけ追加（残高はそのまま）
 //   ・デビットの利用 1,200（12/2。残高を入力する前なので、残高に含まれている）は明細から作る行
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/balance_history/view_models/balance_history_view_model.dart';
 
 import '../../support/test_app.dart';
 
 void main() {
-  Future<AppState> build() async {
+  Future<HouseholdHarness> build() async {
     final app = await fixedApp(kTestNow);
     app.payments.add(usage('Aデビット', 1200, DateTime(2026, 12, 2, 12), note: 'パン'));
     app.updateBalance(100000);

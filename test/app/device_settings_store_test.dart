@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/device_settings.dart';
 import 'package:my_counter_app/app/drive_link.dart';
 import 'package:my_counter_app/app/drive_sync_record.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../support/household_harness.dart';
 import 'package:my_counter_app/domain/household/household_codec.dart' show StoredValues;
 
 import '../support/test_app.dart';
@@ -94,7 +94,7 @@ void main() {
       expect(notified, 1);
     });
 
-    test('AppState を通して変えた設定は、作り直した（再起動した）端末でも同じ', () async {
+    test('HouseholdHarness を通して変えた設定は、作り直した（再起動した）端末でも同じ', () async {
       final a = await fixedApp(now);
       await a.setShowWalletCash(false);
       await a.setBackgroundTheme('lemon');
@@ -164,7 +164,7 @@ void main() {
     });
 
     // 💡 まだ移していない画面（Provider で AppState を見ている）が古い表示のまま残らないように
-    test('記録・端末の設定が変わったら AppState の見張りにも知らせる（移行中の画面のため）', () async {
+    test('記録・端末の設定が変わったら HouseholdHarness の見張りにも知らせる（移行中の画面のため）', () async {
       final a = await fixedApp(now);
       var notified = 0;
       a.addListener(() => notified++);
@@ -181,7 +181,7 @@ void main() {
       expect(notified, greaterThan(0));
     });
 
-    test('AppState を通して変えた記録は、再起動した端末でも同じ。Riverpod の記録も写す', () async {
+    test('HouseholdHarness を通して変えた記録は、再起動した端末でも同じ。Riverpod の記録も写す', () async {
       final a = await fixedApp(now);
       await a.setDriveSyncEnabled(true);
       await a.markDriveSynced(localAt: DateTime(2026, 12, 18, 9), remoteAt: DateTime(2026, 12, 18, 9, 1));

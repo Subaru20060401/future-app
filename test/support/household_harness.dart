@@ -1,66 +1,73 @@
+// 💡 テスト用の入口（Phase 5-8）。本番の部品（HouseholdSession＝Store・Repository・計算・取り込みの手順）を 1 つ組み立て、
+//   項目・操作を短い名前で呼べるようにしただけのもの。90 のテストのファイルが使う。
+//   ・以前の本番の AppState から、本番に要らなくなった転送の部分を移した（期待値を変えずに同じテストを使い続けるため）
+//   ⚠️ ここに計算・判定・保存の手順を書かない。書くと、テストがアプリでなくこのファイルを確かめることになる
+//     （`test/architecture_test.dart` で、1 行の転送だけであることを確かめる）
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'card_styles.dart';
-import 'domain/forecast/forecast.dart';
-import 'domain/models/calendar_items.dart';
-import 'domain/models/money.dart';
-import 'domain/models/shift.dart';
-import 'domain/models/workplace.dart';
-import 'domain/expense/expense.dart';
-import 'domain/forecast/forecast_engine.dart';
-import 'domain/gmail/reconcile.dart';
-import 'domain/household/household_calc.dart';
-import 'domain/household/household_codec.dart';
-import 'domain/household/keys.dart';
-import 'domain/pending/pending.dart';
-import 'domain/rules/billing_rules.dart';
-import 'domain/shifts/shift_csv.dart';
-import 'domain/rules/installment_rules.dart' as installment;
-import 'domain/household/repair.dart' as repair;
-import 'data/stores/household_store.dart';
-import 'app/calendar_export.dart';
-import 'app/household_session.dart';
-import 'app/device_settings.dart';
-import 'app/drive_sync_record.dart';
-import 'domain/rules/calendar_reminders.dart';
-import 'domain/repositories/balance_repository.dart';
-import 'domain/repositories/budget_repository.dart';
-import 'domain/repositories/calendar_item_repository.dart';
-import 'domain/repositories/card_repository.dart';
-import 'domain/repositories/commitment_repository.dart';
-import 'domain/repositories/shift_repository.dart';
+import 'package:my_counter_app/card_styles.dart';
+import 'package:my_counter_app/domain/forecast/forecast.dart';
+import 'package:my_counter_app/domain/models/calendar_items.dart';
+import 'package:my_counter_app/domain/models/money.dart';
+import 'package:my_counter_app/domain/models/shift.dart';
+import 'package:my_counter_app/domain/models/workplace.dart';
+import 'package:my_counter_app/domain/expense/expense.dart';
+import 'package:my_counter_app/domain/forecast/forecast_engine.dart';
+import 'package:my_counter_app/domain/gmail/reconcile.dart';
+import 'package:my_counter_app/domain/household/household_calc.dart';
+import 'package:my_counter_app/domain/household/household_codec.dart';
+import 'package:my_counter_app/domain/household/keys.dart';
+import 'package:my_counter_app/domain/pending/pending.dart';
+import 'package:my_counter_app/domain/rules/billing_rules.dart';
+import 'package:my_counter_app/domain/shifts/shift_csv.dart';
+import 'package:my_counter_app/domain/rules/installment_rules.dart' as installment;
+import 'package:my_counter_app/domain/household/repair.dart' as repair;
+import 'package:my_counter_app/data/stores/household_store.dart';
+import 'package:my_counter_app/app/calendar_export.dart';
+import 'package:my_counter_app/app/household_session.dart';
+import 'package:my_counter_app/app/providers.dart';
+import 'package:my_counter_app/ui/features/balance/view_models/balance_actions_view_model.dart';
+import 'package:my_counter_app/app/device_settings.dart';
+import 'package:my_counter_app/app/drive_sync_record.dart';
+import 'package:my_counter_app/domain/rules/calendar_reminders.dart';
+import 'package:my_counter_app/domain/repositories/balance_repository.dart';
+import 'package:my_counter_app/domain/repositories/budget_repository.dart';
+import 'package:my_counter_app/domain/repositories/calendar_item_repository.dart';
+import 'package:my_counter_app/domain/repositories/card_repository.dart';
+import 'package:my_counter_app/domain/repositories/commitment_repository.dart';
+import 'package:my_counter_app/domain/repositories/shift_repository.dart';
 // 💡 データ型と計算の結果の型は lib/domain/ にある。今までどおり app_state.dart だけを import すれば使えるよう再 export する。
-export 'domain/models/calendar_items.dart';
-export 'domain/models/money.dart';
-export 'domain/models/shift.dart';
-export 'domain/models/workplace.dart';
-export 'domain/forecast/forecast.dart' show ForecastLine, MonthForecast, Certainty, CertaintyLabel, ForecastKind;
-export 'domain/expense/expense.dart' show ExpenseKind;
-export 'domain/forecast/forecast_engine.dart' show CashEvent;
-export 'domain/pending/pending.dart' show HomeNotice, HomeNoticeKind, DrawReflection;
-export 'domain/rules/billing_rules.dart' show BillMonthStatus;
-export 'domain/gmail/reconcile.dart' show MailPayment;
-export 'domain/shifts/shift_csv.dart' show CsvImportResult;
-// 💡 保存の状態・取り込みの鍵は lib/data/stores（Phase 4-4）。画面からは今までどおり app_state.dart で使える。
-export 'data/stores/household_store.dart' show StorageIssue, StorageWriteFailure, DataLock, DataLockedException;
+export 'package:my_counter_app/domain/models/calendar_items.dart';
+export 'package:my_counter_app/domain/models/money.dart';
+export 'package:my_counter_app/domain/models/shift.dart';
+export 'package:my_counter_app/domain/models/workplace.dart';
+export 'package:my_counter_app/domain/forecast/forecast.dart' show ForecastLine, MonthForecast, Certainty, CertaintyLabel, ForecastKind;
+export 'package:my_counter_app/domain/expense/expense.dart' show ExpenseKind;
+export 'package:my_counter_app/domain/forecast/forecast_engine.dart' show CashEvent;
+export 'package:my_counter_app/domain/pending/pending.dart' show HomeNotice, HomeNoticeKind, DrawReflection;
+export 'package:my_counter_app/domain/rules/billing_rules.dart' show BillMonthStatus;
+export 'package:my_counter_app/domain/gmail/reconcile.dart' show MailPayment;
+export 'package:my_counter_app/domain/shifts/shift_csv.dart' show CsvImportResult;
+// 💡 保存の状態・取り込みの鍵は lib/data/stores（Phase 4-4）。
+export 'package:my_counter_app/data/stores/household_store.dart' show StorageIssue, StorageWriteFailure, DataLock, DataLockedException;
 // 💡 カレンダーへの書き出しの段取りとフック（Phase 5-4a で lib/app/calendar_export.dart へ移した）、通知の決まり（lib/domain/rules）
-export 'app/calendar_export.dart' show CalendarSyncHook;
-export 'domain/rules/calendar_reminders.dart';
+export 'package:my_counter_app/app/calendar_export.dart' show CalendarSyncHook;
+export 'package:my_counter_app/domain/rules/calendar_reminders.dart';
 
 // 💡 シフト・予定・やることを日ごとに入れる箱のキー（"2026-10-22"）。
 //   画面ごとに作ると書式がずれたときに別の日の箱を見てしまうので、ここ1か所で作る。
 String dateKey(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
-class AppState extends ChangeNotifier {
+class HouseholdHarness extends ChangeNotifier {
   Map<String, List<ShiftData>> get shifts => _h.shifts;
   List<Workplace> get workplaces => _h.workplaces;
   Map<String, List<EventData>> get events => _h.events;
 
   // カレンダー自動連携（ON/OFF）。フックと書き出しの段取りは下の calendarExport
   bool get calendarAutoSync => _h.calendarAutoSync;
-  @visibleForTesting
   set calendarAutoSync(bool v) => _h.calendarAutoSync = v;
   // 給料日・引き落とし日のカレンダーイベントID（key="payday_WPID_YYYYMM" or "payment_CARDNAME_YYYYMM"）
   Map<String, String> get specialCalendarIds => _h.specialCalendarIds;
@@ -79,7 +86,6 @@ class AppState extends ChangeNotifier {
 
   // 財布の現金機能を表示するか（設定でON/OFF）
   bool get showWalletCash => _ds.showWalletCash;
-  @visibleForTesting
   set showWalletCash(bool v) => deviceSettings.debugReplace(_ds.copyWith(showWalletCash: v));
 
   // アプリの背景テーマ（グラデーションのキー）。既定はピンク。
@@ -90,7 +96,6 @@ class AppState extends ChangeNotifier {
   //   (2)別端末で消したカードが同期のたびに復活する、という不具合になる。
   //   代わりに、初回起動時だけ下の種をデータとして書き込む。
   Map<String, int> get cardPaymentDays => _h.cardPaymentDays;
-  @visibleForTesting
   set cardPaymentDays(Map<String, int> v) => _h.cardPaymentDays = v;
 
   // 初回起動時にだけ配る初期カード（以後はただのデータ。削除も同期もできる）
@@ -104,14 +109,12 @@ class AppState extends ChangeNotifier {
   //   記録の持ち主は lib/app/drive_sync_record.dart の DriveSyncRecord（Phase 5-7a で移した。読み方・保存・失敗の扱いは同じ）
   DriveSyncRecord get driveSyncRecord => session.driveSyncRecord;
   bool get driveSyncEnabled => driveSyncRecord.enabled;
-  @visibleForTesting
   set driveSyncEnabled(bool v) => driveSyncRecord.debugSet(enabled: v);
   // 💡 起動時にGoogleログインを求めるか（ONだとログイン後にドライブから復元される）。
   //   ⚠️ 他人からデータを守る仕組みではない（データはこの端末の中にある）。
   //     端末を他人が触るのを防ぎたいときはパスコードロック（LockService）を使う。
   bool get requireGoogleLogin => driveSyncRecord.requireGoogleLogin;
   DateTime? get dataUpdatedAt => _h.dataUpdatedAt; // この端末のデータが最後に変わった時刻
-  @visibleForTesting
   set dataUpdatedAt(DateTime? v) => _h.dataUpdatedAt = v;
   DateTime? get driveSyncedAt => driveSyncRecord.syncedAt; // 最後にドライブとそろえた時刻
   DateTime? get driveKnownRemoteAt => driveSyncRecord.knownRemoteAt; // そのときのドライブ側の更新時刻
@@ -131,46 +134,35 @@ class AppState extends ChangeNotifier {
   //   締め日を月末以外にすると、その月の引き落としは
   //   「前々月の締め日の翌日 〜 前月の締め日」の利用ぶんになる。
   Map<String, int> get cardClosingDays => _h.cardClosingDays;
-  @visibleForTesting
   set cardClosingDays(Map<String, int> v) => _h.cardClosingDays = v;
   // 💡 カードごとの自分の画像（アイコン用に縮小した PNG を base64 で）。無いカードは既定のマーク。
   //   キーはカード名（名前を変える・まとめると付け替わる）。書き出し・ドライブ同期にも入る。
   Map<String, String> get cardIcons => _h.cardIcons;
-  @visibleForTesting
   set cardIcons(Map<String, String> v) => _h.cardIcons = v;
 
   Map<String, List<TodoData>> get todos => _h.todos;
   List<Payment> get payments => _h.payments;
-  @visibleForTesting
   set payments(List<Payment> v) => _h.payments = v;
   List<Installment> get installments => _h.installments;
-  @visibleForTesting
   set installments(List<Installment> v) => _h.installments = v;
   List<Subscription> get subscriptions => _h.subscriptions;
-  @visibleForTesting
   set subscriptions(List<Subscription> v) => _h.subscriptions = v;
   List<Loan> get loans => _h.loans;
-  @visibleForTesting
   set loans(List<Loan> v) => _h.loans = v;
   List<PlannedExpense> get plannedExpenses => _h.plannedExpenses;
-  @visibleForTesting
   set plannedExpenses(List<PlannedExpense> v) => _h.plannedExpenses = v;
   Set<String> get paidPlannedExpenseKeys => _h.paidPlannedExpenseKeys;
   List<Withdrawal> get withdrawals => _h.withdrawals;
-  @visibleForTesting
   set withdrawals(List<Withdrawal> v) => _h.withdrawals = v;
 
   int get currentBalance => _h.currentBalance;
-  @visibleForTesting
   set currentBalance(int v) => _h.currentBalance = v;
   // 財布の中の現金（手動編集）。口座残高とは別に保持し、予想残高の起点に加える。
   int get walletCash => _h.walletCash;
-  @visibleForTesting
   set walletCash(int v) => _h.walletCash = v;
   // #6 残高を最後に編集した日時。これより後のイベント（デビット/引き落とし/給料）だけ
   //    予測に反映する（編集時点の残高には過去分が既に含まれているため二重計上を防ぐ）。
   DateTime? get balanceUpdatedAt => _h.balanceUpdatedAt;
-  @visibleForTesting
   set balanceUpdatedAt(DateTime? v) => _h.balanceUpdatedAt = v;
   // 💡 利用者が通帳・アプリの残高を見て「残高そのもの」を入力した時刻。
   //   balanceUpdatedAt（予想のゲート）は入金・引き落としの反映でも進むので、
@@ -178,7 +170,6 @@ class AppState extends ChangeNotifier {
   //   （1件引いただけで、他の引き落としまで含まれているように見えてしまう）。
   //   旧データには無い（null＝判断できない）。
   DateTime? get balanceEnteredAt => _h.balanceEnteredAt;
-  @visibleForTesting
   set balanceEnteredAt(DateTime? v) => _h.balanceEnteredAt = v;
 
   // カードごとの分割金利（年率%）
@@ -188,7 +179,6 @@ class AppState extends ChangeNotifier {
 
   // 初回の全期間取得が済んだか（2回目以降は先月+今月だけ取得）
   bool get gmailFirstSyncDone => _h.gmailFirstSyncDone;
-  @visibleForTesting
   set gmailFirstSyncDone(bool v) => _h.gmailFirstSyncDone = v;
   void markGmailSynced() => _cardRepo.markGmailSynced();
 
@@ -208,22 +198,16 @@ class AppState extends ChangeNotifier {
   // ───── ゴミ箱（削除した支払い）と墓石（更新で復活させない）─────
   // 削除した支払いを退避するフォルダ（PCのゴミ箱と同じ。復元可能）。
   List<Payment> get trashedPayments => _h.trashedPayments;
-  @visibleForTesting
   set trashedPayments(List<Payment> v) => _h.trashedPayments = v;
   // 更新(Gmail取込)で再追加させないための墓石。
   //   sourceId（メール由来の一意キー）と dupKey（カード|金額|日時|種別）の両方で照合。
   Set<String> get deletedSourceIds => _h.deletedSourceIds;
   Set<String> get deletedDupKeys => _h.deletedDupKeys;
 
-  // 💡 時計を差し替えられるようにする（テストで「今日」を固定するため）。
-  //   ⚠️ 計算・判定は必ず clockNow() を使う。DateTime.now() を直接読むと、
-  //     テストの日付と食い違い、実行した日によって結果が変わるテストになる。
-  // 💡 家計の部品（Store・Repository・カレンダーへの書き出し・端末の設定・自動バックアップ）と、読込・書き出し・取り込み・
-  //   取り込みの鍵・保存の手順は HouseholdSession（lib/app/household_session.dart。Phase 5-7b で移した）。
-  //   AppState はそれを作り、同じ名前の項目・メソッドから指すだけ（まだ移していない画面・テストのため。5-8 で外す）
-  AppState({DateTime Function()? clock}) : session = HouseholdSession(clock: clock) {
+  /// [clock] は必ず渡す（渡さないと実行した日で結果が変わる。architecture_test で検出する）
+  HouseholdHarness({DateTime Function()? clock}) : session = HouseholdSession(clock: clock) {
     session.addListener(notifyListeners);
-    loadData();
+    loadData(); // 待たない（main.dart と同じ。読み終えるのは ready）
   }
 
   /// 家計の部品をまとめる側（Riverpod の Provider もここから Store・Repository を取る）
@@ -240,8 +224,7 @@ class AppState extends ChangeNotifier {
   BalanceRepository get _balanceRepo => session.balanceRepository;
   BudgetRepository get _budgetRepo => session.budgetRepository;
 
-  // 💡 Phase 5 の橋渡し: Riverpod の Provider（lib/app/providers.dart）が同じ Store・Repository を使うために出す。
-  //   ⚠️ 画面から直接使わない（ViewModel が Provider を通して使う）。5-8 で AppState と一緒に消す
+  // Store・Repository を直接試すテストのため
   HouseholdStore get store => _store;
   ShiftRepository get shiftRepository => _shiftRepo;
   CalendarItemRepository get calendarItemRepository => _calendarItemRepo;
@@ -398,7 +381,6 @@ class AppState extends ChangeNotifier {
   //   自動紐づけは名前が一致する場合か、表記が既知のジャックスに限定する。
   //   同社のローンが複数ある場合や、金額・予定日が合わない場合は選んでもらう。
   // ⚠️ 取引の外で正本を書き換える（保存しない）。テストで照合の結果を見るためだけに残す（アプリは repairData を通る）
-  @visibleForTesting
   bool repairLoanBillingLinks() => repair.repairLoanBillingLinks(payments, loans, billing: _calc.billing);
 
   // 💡 設定に登録されていないカード名で入っている明細（＝割れている候補）。中身は HouseholdCalc（Phase 4-8）
@@ -432,7 +414,6 @@ class AppState extends ChangeNotifier {
   //   旧バージョンで変換した明細は sourceId の記録が無く復活しうるため、
   //   起動時と取り込み時に既存の分割払いと突き合わせて掃除する。手動追加は対象外。
   // ⚠️ 取引の外で正本を書き換える（保存しない）。テストで掃除の結果を見るためだけに残す（アプリは repairData を通る）
-  @visibleForTesting
   int cleanupInstallmentDuplicates() => repair.cleanupInstallmentDuplicates(payments, installments);
 
   // 💡 Gmailの取得結果を正本として、確認できた範囲の自動明細を作り直す（照合の本体は lib/domain/gmail/reconcile.dart。
@@ -533,7 +514,6 @@ class AppState extends ChangeNotifier {
 
   // ════════════ 予定入金 ════════════
   List<PlannedIncome> get plannedIncomes => _h.plannedIncomes;
-  @visibleForTesting
   set plannedIncomes(List<PlannedIncome> v) => _h.plannedIncomes = v;
   // 受け取り済みの予定入金（キー: "id|yyyy-MM"）
   Set<String> get receivedPlannedKeys => _h.receivedPlannedKeys;
@@ -554,7 +534,6 @@ class AppState extends ChangeNotifier {
 
   // ════════════ 残高の増減履歴 ════════════
   List<BalanceEntry> get balanceHistory => _h.balanceHistory;
-  @visibleForTesting
   set balanceHistory(List<BalanceEntry> v) => _h.balanceHistory = v;
 
   // 💡 給料を受け取り済みの「勤務先×支払月」（キー: "wpId|yyyy-MM"）。
@@ -562,7 +541,6 @@ class AppState extends ChangeNotifier {
   Set<String> get paidSalaryKeys => _h.paidSalaryKeys;
   // この月までの給料はすべて受け取り済みとみなす（初期移行用）。
   DateTime? get salaryPaidThroughMonth => _h.salaryPaidThroughMonth;
-  @visibleForTesting
   set salaryPaidThroughMonth(DateTime? v) => _h.salaryPaidThroughMonth = v;
 
   /// 給料を受け取った → 残高に足して、その月の給料を受け取り済みにする（実給料にも記録）。
@@ -594,7 +572,6 @@ class AppState extends ChangeNotifier {
   // ════════════ 口座への入金 ════════════
   // 未処理の入金通知（アプリ起動時にポップアップで金額を聞く）
   List<DepositNotice> get pendingDeposits => _h.pendingDeposits;
-  @visibleForTesting
   set pendingDeposits(List<DepositNotice> v) => _h.pendingDeposits = v;
   // 入力済み/スキップ済みのメールID（同じ通知を何度も出さない）
   Set<String> get handledDepositIds => _h.handledDepositIds;
@@ -640,19 +617,21 @@ class AppState extends ChangeNotifier {
 
   // 💡 未反映の見込みの引き落としだけをまとめて引く（含まれている可能性があるもの・判断できないものは引かない）。
   //   戻り値: 引いた件数と金額。
-  ({int count, int amount}) applyLikelyNotIncludedDraws() {
-    _ensureEditable();
-    // 💡 「含まれているか」の推定は残高を入力した時刻（balanceEnteredAt）で決まり、引いても変わらないので先に選んでよい
-    return _balanceRepo.applyDraws([
-      for (final d in pendingDraws)
-        if (drawReflectionOf(d.date) == DrawReflection.likelyNotIncluded) (id: d.id, amount: d.amount, label: d.label),
-    ]);
-  }
+  ({int count, int amount}) applyLikelyNotIncludedDraws() => _balanceActions((a) => a.applyLikelyNotIncluded());
 
   // 未反映の引き落としをまとめてスキップ（過去分の一括整理用）
-  void skipAllDraws() {
-    _ensureEditable();
-    _balanceRepo.skipDraws([for (final d in pendingDraws) d.id]);
+  void skipAllDraws() => _balanceActions((a) => a.skipAll());
+
+  // 💡 どれをまとめて処理するかは本番の画面の操作（BalanceActions）が決める。ここに同じ判定を書かない（写しを試しても意味がない）。
+  //   呼ぶたびに作って捨てる（「今」を分ごとに覚える Provider に、テストで進めた時計を毎回読ませる）
+  T _balanceActions<T>(T Function(BalanceActions a) body) {
+    final c = ProviderContainer(
+        retry: noAutomaticRetry, overrides: [householdSessionProvider.overrideWithValue(session)]);
+    try {
+      return body(c.read(balanceActionsProvider));
+    } finally {
+      c.dispose();
+    }
   }
 
   // 口座からの支払いを手入力で引く（引き落とし・現金払いなど）
@@ -821,10 +800,8 @@ class AppState extends ChangeNotifier {
 
   // ───── 目標貯金（目標額＋目標年月）─────
   int get goalAmount => _h.goalAmount; // 0 = 未設定
-  @visibleForTesting
   set goalAmount(int v) => _h.goalAmount = v;
   DateTime? get goalDate => _h.goalDate; // 目標年月（その月末までに達成したい）
-  @visibleForTesting
   set goalDate(DateTime? v) => _h.goalDate = v;
   void setGoal(int amount, DateTime? date) => _budgetRepo.setGoal(amount, date);
 
@@ -986,14 +963,12 @@ class AppState extends ChangeNotifier {
   /// 自動の処理の変更は、取り込みが終わるまで待ってから行う（断らずに保留する）。
   Future<T> runWhenEditable<T>(T Function() action) => session.runWhenEditable(action);
 
-  void _ensureEditable() => session.ensureEditable();
 
   static const String kPendingWriteKey = PersistenceEngine.kPendingWriteKey;
   static const String kRestorePointKey = PersistenceEngine.kRestorePointKey;
 
   // 💡 保存の状態（null＝正常）。正常でない間は、ドライブへの保存・自動バックアップを止める（uploadsBlocked）。
   StorageIssue? get storageIssue => _store.storageIssue;
-  @visibleForTesting
   set storageIssue(StorageIssue? issue) => _store.storageIssue = issue;
   // 前回の保存が途中で止まっていて、起動時に整った状態へ戻したか（ホームで一度知らせる）
   bool get recoveredOnStartup => _store.recoveredOnStartup;
@@ -1022,6 +997,5 @@ class AppState extends ChangeNotifier {
   Future<void> loadData() => session.load();
 
   // 💡 自己修復（中身は lib/domain/household/repair.dart。起動時の読込と取り込みの両方で通る。何度走らせても同じ）
-  @visibleForTesting
   bool repairData() => session.repairData();
 }

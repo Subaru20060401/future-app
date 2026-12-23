@@ -1,5 +1,5 @@
 // 💡 依存の向きを固定する。純粋な部品（lib/domain: データ型・日付の規則・予想の行と月）は
-//   AppState・画面・外部サービス・Flutter に依存しない（AppState → domain の一方向）。
+//   保存・画面・外部サービス・Flutter に依存しない（それら → domain の一方向）。
 //   破ると「部品を直したら状態や画面まで巻き込まれる」形に戻ってしまう。
 //   2026-12: lib/models・lib/finance を lib/domain へ移した（Phase 4-2）。規則は下の「新しい層の依存の向き」。
 import 'dart:io';
@@ -8,16 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   // 💡 取り込み中は家計データの変更を断る（GPT 再レビューの残件）。
-  //   AppState の公開メソッドで保存するもの（saveData を呼ぶもの）は、始める前に _ensureEditable で断る。
+  //   HouseholdSession の公開メソッドで保存するもの（saveData を呼ぶもの）は、始める前に ensureEditable で断る。
   //   ⚠️ 足し忘れると、取り込み中に受け付けた変更が、取り込みの失敗の巻き戻しで黙って消える
   //     （saveData の安全網で保存はされないが、入力できたように見えてから消える）。
   //   自動の処理（取り込みが終わるのを待って行うもの）は runWhenEditable を使う。
-  //   💡 Phase 5-7b で読込・取り込み・保存の手順を HouseholdSession（lib/app/household_session.dart）へ移したので、両方を見る
-  test('AppState・HouseholdSession の公開メソッドで保存するものは、取り込み中の変更を断る', () {
+  //   （Repository の変更は Store の取引が断る）
+  test('HouseholdSession の公開メソッドで保存するものは、取り込み中の変更を断る', () {
     // 保存の入口そのもの・取り込みの本体（自分で鍵を持つ）・取り込み中は何もしないもの
-    expect(_unguardedSaves('lib/app_state.dart', 'AppState', const {'saveData', 'retryStorage', 'importJson', 'AppState'}),
-        isEmpty,
-        reason: '取り込み中の変更を断っていないメソッド');
     expect(
         _unguardedSaves('lib/app/household_session.dart', 'HouseholdSession',
             const {'saveData', 'retryStorage', 'importJson', 'HouseholdSession'}),
@@ -27,15 +24,13 @@ void main() {
 
   // 💡 家計データを変える入口は Repository（Store の取引）だけ（Phase 4-6f で全部移した）。
   //   saveData を直接呼ぶのは、読込・取り込み・保存のやり直し（HouseholdSession の中の手順。Phase 5-7b で AppState から移した）だけにする。
-  //   AppState は同じ名前で HouseholdSession.saveData を呼ぶだけ（まだ移していないテストのため。5-8 で外す）。
   //   ⚠️ 外から saveData を呼ぶと、取り込み中の断り・リビジョン・保存の判断が取引と別の経路になる（4-6 で寄せたものが戻る）。
   test('saveData を呼ぶのは HouseholdSession の読込・取り込み・保存のやり直しだけ（ほかは Repository の取引）', () {
-    const owners = {'lib/app_state.dart', 'lib/app/household_session.dart'};
+    const owners = {'lib/app/household_session.dart'};
     for (final f in dartFiles('lib')) {
       if (owners.contains(f.path)) continue;
       expect(codeOf(f).contains('saveData('), isFalse, reason: '${f.path} が saveData を呼んでいる（Repository を通す）');
     }
-    expect(_saveDataCallers('lib/app_state.dart'), {'saveData'}, reason: 'AppState は HouseholdSession.saveData を呼ぶだけ');
     final callers = _saveDataCallers('lib/app/household_session.dart');
     expect(callers.difference({'saveData', 'retryStorage', '_importJsonLocked', '_loadDataInner'}), isEmpty,
         reason: 'saveData を直接呼んでいるメソッド');
@@ -63,7 +58,7 @@ void main() {
           'lib/data/services',
           (to, _) => !_startsWithAny(to, [
                 'lib/domain/', 'lib/data/repositories/', 'lib/data/stores/', 'lib/ui/', 'lib/app/',
-                'lib/screens/', 'lib/widgets/', 'lib/app_state.dart',
+                'lib/screens/', 'lib/widgets/',
               ]));
     });
 
@@ -106,11 +101,11 @@ void main() {
       }
     });
 
-    test('lib/data/stores は repositories・ui・AppState を import しない（保存の仕組みだけ。業務の判断は持たない）', () {
+    test('lib/data/stores は repositories・ui を import しない（保存の仕組みだけ。業務の判断は持たない）', () {
       expectImports(
           'lib/data/stores',
           (to, _) => !_startsWithAny(to, [
-                'lib/data/repositories/', 'lib/ui/', 'lib/app/', 'lib/screens/', 'lib/widgets/', 'lib/app_state.dart',
+                'lib/data/repositories/', 'lib/ui/', 'lib/app/', 'lib/screens/', 'lib/widgets/',
               ]));
     });
 
@@ -145,25 +140,51 @@ void main() {
     });
 
     // 💡 Phase 5 の MVVM（docs/migration-progress.md「Phase 5 の進め方」）。View は ViewModel の状態を出し、操作を
-    //   ViewModel に渡すだけ。AppState（provider パッケージ）と結線（lib/app）は見ない。
-    //   ⚠️ 移行の途中の画面（lib/screens）を開くための import は残る（その画面が AppState を使うのは移すまで）。
-    test('View（lib/ui/features/*/widgets）は AppState・provider パッケージ・結線（lib/app）を import しない', () {
+    //   ViewModel に渡すだけ。結線（lib/app）は見ない。
+    test('View（lib/ui/features/*/widgets）は結線（lib/app）を import しない', () {
       for (final dir in subDirs('lib/ui/features')) {
         expectImports(
             '$dir/widgets',
-            (to, _) => !_startsWithAny(to, ['lib/app_state.dart', 'lib/app/', 'package:provider/']));
+            (to, _) => !to.startsWith('lib/app/'));
       }
     });
 
-    // 💡 5-7c-2 で全部の画面・部品を Riverpod へ移した。provider パッケージと AppState を読む画面を戻さない
-    //   （AppState を import してよいのは、5-8 で外すまでの橋渡しの lib/app/providers.dart だけ）
-    test('lib は provider パッケージを使わず、AppState を import するのは橋渡しだけ', () {
+    // 💡 5-8 で AppState（全部入りの入口）と provider パッケージを外した。戻さない
+    test('AppState・provider パッケージを本番のコードに戻さない', () {
+      expect(File('lib/app_state.dart').existsSync(), isFalse);
       expectImports('lib', (to, _) => !to.startsWith('package:provider/'));
-      expectImports('lib', (to, from) => to != 'lib/app_state.dart' || from == 'lib/app/providers.dart');
+      expect(RegExp(r'^\s+provider:', multiLine: true).hasMatch(File('pubspec.yaml').readAsStringSync()), isFalse);
+      for (final f in dartFiles('lib')) {
+        expect(RegExp(r'\bclass AppState\b').hasMatch(codeOf(f)), isFalse, reason: f.path);
+      }
+    });
+
+    // 💡 家計の部品は main.dart が 1 つだけ作る（2 つ作ると保存の列・取り込みの鍵が分かれる）
+    test('HouseholdSession を作るのは main.dart だけ', () {
+      final makers = {
+        for (final f in dartFiles('lib'))
+          if (f.path != 'lib/app/household_session.dart' && RegExp(r'\bHouseholdSession\(').hasMatch(codeOf(f))) f.path,
+      };
+      expect(makers, {'lib/main.dart'});
+    });
+
+    // 💡 テスト用の入口（HouseholdHarness）は本番の部品への転送だけ。計算・判定を書くと、テストがアプリでなく入口を確かめることになる
+    test('HouseholdHarness は転送だけ（本文の { } を持つのはコンストラクタと、本番の操作を呼ぶ道具だけ）', () {
+      final lines = File('test/support/household_harness.dart').readAsLinesSync();
+      final start = lines.indexWhere((l) => l.startsWith('class HouseholdHarness '));
+      expect(start, isNot(-1));
+      final blocks = <String>{};
+      String? member;
+      for (final l in lines.skip(start + 1)) {
+        if (RegExp(r'^  [^ /}@]').hasMatch(l)) member = l;
+        final code = l.replaceFirst(RegExp(r'\s*//.*$'), '');
+        if (member != null && code.endsWith(' {')) blocks.add(_memberName.firstMatch(member)?.group(1) ?? member);
+      }
+      expect(blocks, {'HouseholdHarness', '_balanceActions'});
     });
 
     // 💡 ViewModel は画面の部品（色・Widget）を持たない。状態は不変の値で、計算は domain（householdCalcProvider 経由）
-    test('ViewModel（lib/ui/features/*/view_models）は画面の部品・AppState・provider パッケージ・画面を import しない', () {
+    test('ViewModel（lib/ui/features/*/view_models）は画面の部品・画面を import しない', () {
       final dirs = [for (final d in subDirs('lib/ui/features')) '$d/view_models'];
       expect(dirs.where((d) => dartFiles(d).isNotEmpty), isNotEmpty);
       for (final dir in dirs) {
@@ -171,7 +192,7 @@ void main() {
             dir,
             (to, _) => !_startsWithAny(to, [
                   'package:flutter/material.dart', 'package:flutter/widgets.dart', 'package:flutter/cupertino.dart',
-                  'package:flutter/painting.dart', 'package:provider/', 'lib/app_state.dart',
+                  'package:flutter/painting.dart',
                   'lib/screens/', 'lib/widgets/', 'lib/ui/features/',
                 ]) ||
                 // 同じ機能の ViewModel どうしは使ってよい
@@ -181,13 +202,13 @@ void main() {
   });
 
   // ───────────────────────────────────────────────
-  // 💡 「今日」は AppState.clockNow()（CLAUDE.md）。新しく DateTime.now() を読むコードを増やさない。
+  // 💡 「今日」は注入した時計（HouseholdSession.clock・clockProvider。CLAUDE.md）。新しく DateTime.now() を読むコードを増やさない。
   //   下は 2026-12-18 時点で残っている箇所（数）。どれも「今日」の判定ではない:
   //   ID の採番・認証/トークンの期限・ロック・ファイル名の時刻・Gmail の受信日時が取れないときの代わり。
   //   ⚠️ 数が変わったらこの表も直す（減らしたら下げる。増やすなら理由をコメントに書く）。
   //   Phase 4〜5 で ID の採番と Service の時刻を注入に移し、ここを減らす。
   // ───────────────────────────────────────────────
-  test('DateTime.now() を読む箇所を増やさない（今日の判定は AppState.clockNow()）', () {
+  test('DateTime.now() を読む箇所を増やさない（今日の判定は注入した時計）', () {
     const allowed = {
       'lib/app/household_session.dart': 1, // ID の採番（newId。5-7b で AppState から移した）
       'lib/data/services/google/gmail_api.dart': 2, // Gmail API のペース配分（実時間の間隔）
@@ -224,11 +245,11 @@ void main() {
   });
 
   // 💡 テストは必ず時計を渡す（2026-12-18 に、時計を渡さないテストが実際の日付で落ちた。調査 B-1）。
-  test('テストは時計を渡して AppState を作る', () {
-    final bare = RegExp(r'\bAppState\(\s*\)');
+  test('テストは時計を渡して家計の部品を作る', () {
+    final bare = RegExp(r'\b(?:HouseholdHarness|HouseholdSession)\(\s*\)');
     for (final f in dartFiles('test')) {
       if (f.path.endsWith('architecture_test.dart')) continue;
-      expect(bare.hasMatch(codeOf(f)), isFalse, reason: '${f.path}: AppState(clock: ...) にする');
+      expect(bare.hasMatch(codeOf(f)), isFalse, reason: '${f.path}: clock: を渡す');
     }
   });
 
@@ -267,7 +288,7 @@ void main() {
     final direct = RegExp(r"""\.(?:set\w+|remove|put\w*)\(\s*'(saved_[a-z0-9_]+)'""");
     final found = {for (final m in direct.allMatches(codec)) m.group(1)!}.intersection(keys);
     expect(found, isEmpty, reason: '$codecPath が家計のキーを保存の列を通さずに書いている');
-    // ② ほかのファイル（AppState も）は家計のキーを文字列として持たない（読み書きは HouseholdStore を通す）
+    // ② ほかのファイルは家計のキーを文字列として持たない（読み書きは HouseholdStore を通す）
     for (final f in dartFiles('lib')) {
       if (f.path == codecPath) continue;
       final code = codeOf(f);
@@ -305,7 +326,6 @@ List<String> _unguardedSaves(String path, String className, Set<String> allowed)
     final body = lines.sublist(i, j).where((l) => !l.trimLeft().startsWith('//')).join('\n');
     if (m != null && !m.group(1)!.startsWith('_') && !allowed.contains(m.group(1))) {
       final saves = body.contains('saveData(') || body.contains('_saveCardPaymentDays(');
-      // AppState は _ensureEditable()、HouseholdSession は ensureEditable()
       final guarded = body.contains('ensureEditable()') || body.contains('runWhenEditable(');
       if (saves && !guarded) missing.add(m.group(1)!);
     }

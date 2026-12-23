@@ -13,7 +13,7 @@
 2. 回帰の記録（`test/regression/`）は「その時点の出力」。意図して変えたときだけ記録し直し、変わった項目と理由をコミットに書く
 3. **テストを通すためだけに期待値を変えない。** 仕様変更で変えるときは、前後の値と理由をコミットと `docs/migration-progress.md` に書く
 4. 不具合を隠すためにテストを消さない・スキップしない
-5. **時計は必ず固定する。** `AppState()`（今）や Store・ViewModel を作るときは固定の時計を渡す（Phase 2 で全テストを直し、
+5. **時計は必ず固定する。** テスト用の入口 `HouseholdHarness`（以前の AppState。5-8）や Store・ViewModel を作るときは固定の時計を渡す（Phase 2 で全テストを直し、
    時計を渡さない作り方をテストで検出する）
 6. 外部（Gmail・Drive・Calendar・Gemini・保存先）は偽物（fake）に差し替える。モックの呼び出し順ではなく入出力で確かめる
 7. 実データは使わない。架空データ（`test/support/rich_fixture.dart` など）だけ
@@ -29,7 +29,7 @@
 | Widget | 表示・はみ出し（幅 320/390/PC、文字 1.3 倍）・タップ領域・読み上げ・操作の流れ | `test/ui/<feature>/` |
 | 自動同期 | きっかけ（起動・復帰・表示・オンライン・変更・日付・定期）、単一実行、バックオフ、非表示で止まる、タイマーの破棄、複数タブ、ループしない | `test/sync/`（偽の時計とタイマー: `fake_async`） |
 | 失敗 | 通信失敗・認証切れ（画面を出さない）・クォータ・一部失敗（反映しない） | `test/sync/`・`test/data/` |
-| 保存の途中終了・復旧 | AppState を通した試験（`storage_recovery`・`save_paths`・`import_lock`）はそのまま残し、Store の部品を直接試す試験を足す（4-4: `test/data/household_store_test.dart`・`import_gate_test.dart`・`startup_writes_test.dart`） | `test/data/` |
+| 保存の途中終了・復旧 | 入口（`HouseholdHarness`）を通した試験（`storage_recovery`・`save_paths`・`import_lock`）はそのまま残し、Store の部品を直接試す試験を足す（4-4: `test/data/household_store_test.dart`・`import_gate_test.dart`・`startup_writes_test.dart`） | `test/data/` |
 | 日付 | 0 時・月末・年末年始・うるう年をまたぐ | `test/domain/`・`test/sync/` |
 | 移行 | 古いバックアップ（2026-11 以前の形・メールから予定のデータ入り）を読む | `test/data/migration_test.dart` |
 | 依存の向き | `docs/architecture-plan.md` §1 の規則 | `test/architecture_test.dart` |
@@ -43,9 +43,9 @@
 - 失敗時はテストの結果（JSON）を成果物として残す（7 日）
 
 ### 4.1 日付・時刻に依存しないことの確かめ方（Phase 2）
-- 静的な検査（`test/architecture_test.dart`）: テストで `AppState()` を時計なしで作らない／テストのデータを `DateTime.now()` で作らない
+- 静的な検査（`test/architecture_test.dart`）: テストで `HouseholdHarness`・`HouseholdSession` を時計なしで作らない／入口（`HouseholdHarness`）は転送だけで、計算・判定を持たない／テストのデータを `DateTime.now()` で作らない
   （例外はトークンの期限を見る 3 ファイルだけ）／`lib` で `DateTime.now()` を読む箇所を表で固定（増えたら落ちる）
-- 画面の「今日」は `AppState.clockNow()`。`test/screen_clock_test.dart` で、時計を 2031 年にしても画面がその月を出すことを確かめる
+- 画面の「今日」は注入した時計（`todayProvider`・`nowProvider`）。`test/screen_clock_test.dart` で、時計を 2031 年にしても画面がその月を出すことを確かめる
   （`DateTime.now()` に戻すと落ちることも確かめた）
 - タイムゾーン: UTC（CI）と `TZ=Asia/Tokyo` の両方で全テストが通ることを確かめた（2026-12-18）
 - ⚠️ 試してだめだったこと: `faketime`（libfaketime 0.9.10）で日付をずらして全テストを流そうとしたが、`flutter_tester` が止まる・

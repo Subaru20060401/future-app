@@ -4,7 +4,7 @@
 //   同じ内容で何度も書くと、APIを無駄に使い通知も重複しうる。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'support/test_app.dart' show testClock;
 
 class FakeCalendar implements CalendarSyncHook {
@@ -75,7 +75,7 @@ void main() {
 
   group('シフトの通知を変えたとき', () {
     test('まだ始まっていないシフトだけ書き直す', () async {
-      final app = AppState(clock: testClock);
+      final app = HouseholdHarness(clock: testClock);
       await app.ready;
       final cal = FakeCalendar();
       app.calendarSync = cal;
@@ -99,7 +99,7 @@ void main() {
     });
 
     test('カレンダー連携がOFFなら何も書かない', () async {
-      final app = AppState(clock: testClock);
+      final app = HouseholdHarness(clock: testClock);
       await app.ready;
       final cal = FakeCalendar();
       app.calendarSync = cal;
@@ -114,11 +114,11 @@ void main() {
 
   group('残高不足の通知', () {
     final now = testClock();
-    late AppState app;
+    late HouseholdHarness app;
     late FakeCalendar cal;
 
     setUp(() async {
-      app = AppState(clock: testClock);
+      app = HouseholdHarness(clock: testClock);
       await app.ready;
       cal = FakeCalendar();
       app.calendarSync = cal;

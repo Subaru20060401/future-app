@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/domain/shifts/shift_calendar_ocr.dart';
 import 'package:my_counter_app/domain/shifts/shift_image_import.dart';
 import 'package:my_counter_app/ui/core/command.dart';
@@ -30,15 +30,15 @@ void main() {
   final month = DateTime(2026, 11);
   final provider = shiftImageImportViewModelProvider(month);
 
-  Future<(AppState, ProviderContainer)> setup(FakeShiftImageReader reader, {bool withWorkplace = true}) async {
-    final app = AppState(clock: testClock);
+  Future<(HouseholdHarness, ProviderContainer)> setup(FakeShiftImageReader reader, {bool withWorkplace = true}) async {
+    final app = HouseholdHarness(clock: testClock);
     await app.ready;
     if (withWorkplace) {
       app.workplaces.add(Workplace(id: 'w1', name: 'カフェ', wagePeriods: [WagePeriod(hourlyWage: 1100)]));
     }
     final c = ProviderContainer(
       retry: noAutomaticRetry,
-      overrides: [appStateProvider.overrideWithValue(app), shiftImageReaderProvider.overrideWithValue(reader)],
+      overrides: [householdSessionProvider.overrideWithValue(app.session), shiftImageReaderProvider.overrideWithValue(reader)],
     );
     addTearDown(c.dispose);
     c.listen(provider, (_, _) {});
@@ -175,7 +175,7 @@ void main() {
   });
 
   group('確認・修正・登録', () {
-    Future<(AppState, ProviderContainer)> reviewed(List<Map<String, Object?>> shifts) async {
+    Future<(HouseholdHarness, ProviderContainer)> reviewed(List<Map<String, Object?>> shifts) async {
       final (app, c) = await setup(FakeShiftImageReader(onDevice: (y, m) => CalendarOcrResult(readOf(shifts), y, m)));
       choose(c);
       await vm(c).readOnDevice();
@@ -183,14 +183,14 @@ void main() {
     }
 
     test('登録済みと同じものは重複として外し、「すべて選ぶ」でも選ばない', () async {
-      final app = AppState(clock: testClock);
+      final app = HouseholdHarness(clock: testClock);
       await app.ready;
       final w = Workplace(id: 'w1', name: 'カフェ', wagePeriods: [WagePeriod(hourlyWage: 1100)]);
       app.workplaces.add(w);
       app.addShift(DateTime(2026, 11, 5),
           app.buildShiftFromWorkplace(w, DateTime(2026, 11, 5), DateTime(2026, 11, 5, 9), DateTime(2026, 11, 5, 17)));
       final c = ProviderContainer(retry: noAutomaticRetry, overrides: [
-        appStateProvider.overrideWithValue(app),
+        householdSessionProvider.overrideWithValue(app.session),
         shiftImageReaderProvider.overrideWithValue(FakeShiftImageReader(
             onDevice: (y, m) => CalendarOcrResult(
                 readOf([

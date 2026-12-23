@@ -4,7 +4,7 @@
 //   例：5日払いと27日払いがあり、15日に残高を書き直すと、27日の分も消える。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'support/test_app.dart' show testClock;
 
 void main() {
@@ -14,8 +14,8 @@ void main() {
   final now = testClock();
   final thisMonth = DateTime(now.year, now.month);
 
-  Future<AppState> app() async {
-    final a = AppState(clock: testClock);
+  Future<HouseholdHarness> app() async {
+    final a = HouseholdHarness(clock: testClock);
     await a.ready;
     a.currentBalance = 100000;
     // 今月15日に残高を書き直した（5日の定期はもう残高に入っている）
@@ -25,7 +25,7 @@ void main() {
     return a;
   }
 
-  int subsLine(AppState a) => a
+  int subsLine(HouseholdHarness a) => a
       .drawBreakdownOf(thisMonth)
       .where((e) => e.label == '定期支払い')
       .fold(0, (s, e) => s + e.amount);

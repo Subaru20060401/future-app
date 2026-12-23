@@ -3,17 +3,17 @@
 // 「三井は落ちたが楽天はまだ」の時点で口座残高と予想が食い違う。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  AppState app() => AppState(clock: testClock)
-    ..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
+  HouseholdHarness app() => HouseholdHarness(clock: testClock)
+    ..cardPaymentDays.addAll(HouseholdHarness.kSeedCardPaymentDays);
 
-  void addInst(AppState a, String card, int monthly, DateTime start) {
+  void addInst(HouseholdHarness a, String card, int monthly, DateTime start) {
     a.installments.add(Installment(
       id: 'i_${card}_$monthly',
       name: '$card の分割',
@@ -162,7 +162,7 @@ void main() {
     // ⚠️ 判定はカードごと。どれか1枚の確定で全カードを止めると、
     //   三井OLIVEの確定メールが1通来ただけで、まだ確定していない
     //   楽天の分割払いまで予想から消える（実際に起きた）。
-    AppState mitsuiConfirmed() => app()
+    HouseholdHarness mitsuiConfirmed() => app()
       ..payments.add(Payment(
         id: 'b1',
         cardName: '三井OLIVE',
@@ -171,7 +171,7 @@ void main() {
         source: PaymentSource.bank,
       ));
 
-    int amountOf(AppState a, String label) => a
+    int amountOf(HouseholdHarness a, String label) => a
         .expenseBreakdownOf(aug)
         .where((e) => e.label == label)
         .fold(0, (s, e) => s + e.amount);

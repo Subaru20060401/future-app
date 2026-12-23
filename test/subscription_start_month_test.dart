@@ -8,7 +8,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/widgets/month_picker_field.dart';
 
 import 'support/test_app.dart';
@@ -17,7 +17,7 @@ void main() {
   final today = DateTime(2026, 11, 19, 10);
 
   // 口座 100,000円、残高を書いたのは 11/19 9:00。カードA は 26日払い・月末締め。ほかの動きは無い
-  Future<AppState> base() async {
+  Future<HouseholdHarness> base() async {
     final app = await fixedApp(today);
     app.currentBalance = 100000;
     app.balanceUpdatedAt = DateTime(2026, 11, 19, 9);

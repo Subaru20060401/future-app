@@ -1,11 +1,11 @@
 // 💡 回帰テスト用の、要素を一通り含む架空の家計データ（実データではない）。
 //   ⚠️ このデータで記録した値は「その時点の実装の出力」であって、正しさの根拠ではない。
 //     正しさは forecast_hand_calc_test.dart などの手計算テストで確かめる。
-import 'package:my_counter_app/app_state.dart';
+import 'household_harness.dart';
 
 import 'test_app.dart';
 
-Future<AppState> richApp(DateTime now) async {
+Future<HouseholdHarness> richApp(DateTime now) async {
   final app = await fixedApp(now);
   app.currentBalance = 150000;
   app.walletCash = 2000;

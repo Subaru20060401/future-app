@@ -161,6 +161,11 @@ lib/
   `balanceHistory` を足した）。これで AppState は「家計データの転送・Repository と計算への委譲・外部への副作用の段取り・
   端末の設定・同期とバックアップ・読込と取り込み」だけになった。残りの行き先は `docs/migration-progress.md` の 4-8 の表
 
+- **Phase 5-8 の形**（2026-12-23）: AppState と provider パッケージを外した。家計の部品は `HouseholdSession`（`lib/app`）が 1 つずつ作り、
+  `main.dart` が根の `ProviderScope` で渡す。上の 4-4〜4-8 で「AppState が持つ・行う」と書いた残りは、読込・取り込み・保存のやり直し＝
+  `HouseholdSession`、カレンダーへの書き出し＝`CalendarExport`、端末の設定＝`DeviceSettingsStore`、ドライブ同期の記録＝`DriveSyncRecord`、
+  自動バックアップ＝`AutoBackup` に移った。テストは `HouseholdHarness`（`test/support`。転送だけ）から同じ期待値で使う
+
 ### 4.2 Domain の計算
 - `ForecastEngine(HouseholdData data, DateTime today)` — 今の `_forecastLinesOf` とその材料（`drawBreakdownOf`・`cardBillAmountOf`・
   `subscriptionDrawsIn`・給料・ローン・予定・PayPay・銀行確定の請求の月）を純粋関数として移す。

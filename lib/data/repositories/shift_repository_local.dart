@@ -9,7 +9,7 @@ import '../../domain/shifts/shift_csv.dart';
 import '../stores/household_store.dart';
 
 class ShiftRepositoryLocal implements ShiftRepository {
-  /// [newWorkplaceId]: 勤務先の ID の採番（AppState の newWorkplaceId）。[workplacePalette]: 自動で作る勤務先の色（ARGB。
+  /// [newWorkplaceId]: 勤務先の ID の採番（HouseholdSession.newWorkplaceId）。[workplacePalette]: 自動で作る勤務先の色（ARGB。
   /// lib/workplace_styles.dart の色。data は画面の部品を import しないので数値で受け取る）
   ShiftRepositoryLocal(this._store, {required this._newWorkplaceId, required this._workplacePalette});
 

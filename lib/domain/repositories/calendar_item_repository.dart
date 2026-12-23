@@ -1,5 +1,5 @@
 // 💡 予定とやることの Repository の抽象（設計 §1・§15 A2。実装は lib/data/repositories）。
-//   ⚠️ カレンダーへの書き出し（外部への副作用）はここでしない（今は AppState。Phase 6 でカレンダーの同期の Repository へ）。
+//   ⚠️ カレンダーへの書き出し（外部への副作用）はここでしない（lib/app の CalendarExport がする）。
 //   💡 書き出した予定の ID・置いた日付と内容の記録（家計データ）と、自動書き出しの ON/OFF はここで変える（Phase 4-6f）。
 //     作った予定を消すかどうかは戻り値を見て呼び出し側が決める。
 import '../models/models.dart';

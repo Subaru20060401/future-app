@@ -5,7 +5,7 @@
 //   それ以前のデビットが「反映済み」扱いになって消え、残高が増えて見える。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'support/test_app.dart' show testClock;
 
 void main() {
@@ -23,8 +23,8 @@ void main() {
         source: PaymentSource.usage,
       );
 
-  AppState withDebit() {
-    final app = AppState(clock: testClock);
+  HouseholdHarness withDebit() {
+    final app = HouseholdHarness(clock: testClock);
     app.updateBalance(100000); // ここが基準日になる
     app.payments.add(debit(3000));
     return app;
@@ -71,7 +71,7 @@ void main() {
     test('開き直しても二重に引かれない（畳み込み済みが保たれる）', () {
       final app = withDebit();
       app.addDeposit(80000); // ここでデビットを残高へ畳み込む
-      final restored = AppState(clock: testClock)..importJson(app.exportJson());
+      final restored = HouseholdHarness(clock: testClock)..importJson(app.exportJson());
       expect(restored.currentBalance, 177000);
       expect(restored.debitsAfterSnapshot(), 0); // もう引かない
       expect(restored.effectiveBalance, 177000);

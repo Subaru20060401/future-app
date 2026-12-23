@@ -1,7 +1,7 @@
 // 💡 月ごとの収入・支出の内訳の ViewModel（Phase 5-3b）。期待値は手で計算した額。
 //   今日＝2026-12-18。収入はその月に働いたシフトの給料（時給×時間）、支出は利用月の支出（予想のゲートは使わない）
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/breakdown/view_models/breakdown_view_model.dart';
 
 import '../../support/test_app.dart';
@@ -10,7 +10,7 @@ void main() {
   final cafe = Workplace(id: 'w1', name: 'カフェ', colorValue: 0xFF42A5F5);
   final books = Workplace(id: 'w2', name: '本屋', colorValue: 0xFF66BB6A);
 
-  Future<AppState> build() async {
+  Future<HouseholdHarness> build() async {
     final app = await fixedApp(kTestNow);
     app.shiftRepository.addWorkplace(cafe);
     app.shiftRepository.addWorkplace(books);

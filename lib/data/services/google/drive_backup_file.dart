@@ -12,7 +12,7 @@ import 'google_auth_service.dart';
 class DriveSnapshot {
   final DateTime updatedAt; // 書き込んだ端末での更新時刻
   final String device; // 書き込んだ端末の名前（表示用）
-  final String json; // AppState.exportJson() の中身
+  final String json; // HouseholdSession.exportJson() の中身
 
   const DriveSnapshot({
     required this.updatedAt,

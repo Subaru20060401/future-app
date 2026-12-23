@@ -5,7 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'support/test_app.dart' show testClock;
 
 void main() {
@@ -13,7 +13,7 @@ void main() {
 
   test('読み終えると ready が完了し、保存した残高が入っている', () async {
     SharedPreferences.setMockInitialValues({'flutter.saved_balance': 85000});
-    final app = AppState(clock: testClock);
+    final app = HouseholdHarness(clock: testClock);
     expect(app.isLoaded, isFalse, reason: '作った直後はまだ読んでいない');
     await app.ready.timeout(const Duration(seconds: 5));
     expect(app.isLoaded, isTrue);
@@ -24,9 +24,9 @@ void main() {
     // 💡 わざと壊れたJSONを入れる
     SharedPreferences.setMockInitialValues({'flutter.saved_shifts': '{broken'});
     final errors = <Object>[];
-    late AppState app;
+    late HouseholdHarness app;
     await runZonedGuarded(() async {
-      app = AppState(clock: testClock);
+      app = HouseholdHarness(clock: testClock);
       await app.ready.timeout(const Duration(seconds: 5));
     }, (e, _) => errors.add(e));
     expect(app.isLoaded, isTrue);

@@ -8,7 +8,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/ui/card_icon.dart';
 import 'package:my_counter_app/ui/card_icon_image.dart';
@@ -113,7 +113,7 @@ void main() {
   });
 
   group('保存に失敗したとき（容量不足など）', () {
-    Future<AppState> withIconA() async {
+    Future<HouseholdHarness> withIconA() async {
       final a = await fixedApp(day);
       a.currentBalance = 12345;
       await a.setCardIcon('カードA', iconA);
@@ -123,7 +123,7 @@ void main() {
     test('一時保存が書けない → false。元のアイコンのまま、家計データも変わらない', () async {
       final a = await withIconA();
       final s = await install();
-      s.falseOnSet = {f(AppState.kPendingWriteKey)};
+      s.falseOnSet = {f(HouseholdHarness.kPendingWriteKey)};
       expect(await a.setCardIcon('カードA', iconB), isFalse);
       expect(a.cardIconOf('カードA'), iconA, reason: 'メモリも元のアイコンに戻る');
       s.heal();
@@ -169,7 +169,7 @@ void main() {
 
   group('表示', () {
     testWidgets('自分の画像があれば画像、無ければ既定のマーク（設定と支払い管理で同じ部品）', (tester) async {
-      late AppState app;
+      late HouseholdHarness app;
       await tester.runAsync(() async {
         app = await fixedApp(day);
         app.cardIcons['カードA'] = iconA;

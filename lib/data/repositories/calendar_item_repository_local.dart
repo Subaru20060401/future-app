@@ -7,7 +7,7 @@ import '../../domain/rules/date_keys.dart';
 import '../stores/household_store.dart';
 
 class CalendarItemRepositoryLocal implements CalendarItemRepository {
-  /// [newId]: ID の数字の部分の採番（AppState の _id。テストでは省略して Ids.unique）
+  /// [newId]: ID の数字の部分の採番（HouseholdSession.newId。テストでは省略して Ids.unique）
   CalendarItemRepositoryLocal(this._store, [String Function()? newId]) : _newId = newId ?? Ids.unique;
 
   final HouseholdStore _store;

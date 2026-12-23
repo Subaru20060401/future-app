@@ -5,7 +5,7 @@
 //   ⚠️ 作り方を変えると記録（test/regression/parity_hashes.json）が全部変わる。変えたら記録し直し、理由をコミットに書く。
 import 'dart:math';
 
-import 'package:my_counter_app/app_state.dart';
+import 'household_harness.dart';
 
 import 'test_app.dart';
 
@@ -35,7 +35,7 @@ class _Gen {
 }
 
 /// 種 [seed] から家計データを作る。「今」は [parityClocks] から種で選ぶ。
-Future<AppState> randomHousehold(int seed) async {
+Future<HouseholdHarness> randomHousehold(int seed) async {
   final g = _Gen(seed);
   final now = parityClocks[seed % parityClocks.length];
   final app = await fixedApp(now);

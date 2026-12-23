@@ -121,7 +121,7 @@ void main() {
     expect(store.state.cardIcons, isEmpty);
   });
 
-  group('Gmail の作り直し（照合の本体は domain/gmail/reconcile.dart。中身は reconcile_test などが AppState を通して見る）', () {
+  group('Gmail の作り直し（照合の本体は domain/gmail/reconcile.dart。中身は reconcile_test などが HouseholdHarness を通して見る）', () {
     MailPayment item(int amount, String sourceId, {PaymentSource source = PaymentSource.usage}) => (
           cardName: 'A',
           amount: amount,

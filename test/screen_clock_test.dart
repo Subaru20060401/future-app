@@ -5,7 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/ui/features/breakdown/view_models/breakdown_view_model.dart';
 import 'package:my_counter_app/ui/features/breakdown/widgets/breakdown_screen.dart';
 import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
@@ -17,12 +17,12 @@ void main() {
 
   final day = DateTime(2031, 3, 5, 9);
 
-  Future<AppState> pump(WidgetTester t, Widget home) async {
+  Future<HouseholdHarness> pump(WidgetTester t, Widget home) async {
     t.view.physicalSize = const Size(390, 900);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState(clock: () => day);
+    final app = HouseholdHarness(clock: () => day);
     await app.ready;
     await t.pumpWidget(hostApp(app, MaterialApp(home: home)));
     await t.pumpAndSettle();

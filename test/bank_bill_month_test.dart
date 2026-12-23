@@ -1,13 +1,13 @@
 // 💡 引き落としの「請求の月」と実際の引落日を分ける（公開前の確認 2）。
 //   暦: 2026-10-31 土 → 11-02 月 / 11-30 月 / 11-26 木 / 11-27 金
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 
 import 'support/test_app.dart';
 
 void main() {
   // 31日払いのカード B。9/10 の利用 6,000（10月請求 → 10/31土 → 11/2）、10/10 の利用 7,000（11月請求 → 11/30）
-  Future<AppState> slipped() async {
+  Future<HouseholdHarness> slipped() async {
     final a = await fixedApp(DateTime(2026, 11, 3, 10));
     a.currentBalance = 100000;
     a.balanceUpdatedAt = DateTime(2026, 10, 29, 9);

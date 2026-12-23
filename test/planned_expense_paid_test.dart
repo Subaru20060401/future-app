@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/gemini_client.dart';
 import 'package:my_counter_app/ui/features/planned/widgets/planned_expense_sheet.dart';
 import 'support/test_app.dart' show hostApp, testClock;
@@ -17,8 +17,8 @@ void main() {
   final now = testClock();
   final today = DateTime(now.year, now.month, now.day);
 
-  Future<AppState> app() async {
-    final a = AppState(clock: testClock);
+  Future<HouseholdHarness> app() async {
+    final a = HouseholdHarness(clock: testClock);
     await a.ready;
     return a;
   }

@@ -4,16 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/ui/features/home/widgets/home_screen.dart';
 
 import 'support/rich_fixture.dart';
 import 'support/test_app.dart';
 
-Future<AppState> _pump(WidgetTester tester, Size size, {double textScale = 1.0}) async {
+Future<HouseholdHarness> _pump(WidgetTester tester, Size size, {double textScale = 1.0}) async {
   await initializeDateFormatting('ja_JP');
-  late AppState app;
+  late HouseholdHarness app;
   await tester.runAsync(() async => app = await richApp(DateTime(2026, 11, 19, 10)));
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;

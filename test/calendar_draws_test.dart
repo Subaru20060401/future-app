@@ -2,14 +2,14 @@
 //   ただし予想の除外（残高を書いた日より前）はカレンダーには使わない。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 
 import 'support/random_household.dart';
 import 'support/rich_fixture.dart';
 import 'support/test_app.dart';
 
 void main() {
-  Map<String, (int, bool)> on(AppState a, DateTime d) => {
+  Map<String, (int, bool)> on(HouseholdHarness a, DateTime d) => {
         for (final s in a.cardPaymentSummaryOnDay(d)) s.cardName: (s.amount, s.isConfirmed),
       };
 
@@ -61,7 +61,7 @@ void main() {
   // 💡 引き落としの詳細（タップで開く明細）。中身の合計は見出しの額と一致する。
   //   ⚠️ 以前の画面は「前の暦月の請求予定（billing）だけ」を並べていて、下の 3 つはどれも明細が空だった
   //     （楽天は 10 月の利用通知と分割、月末払いは 9 月の利用。三菱は締め期間）
-  List<(String, int)> detail(AppState a, String card, DateTime d) {
+  List<(String, int)> detail(HouseholdHarness a, String card, DateTime d) {
     final c = containerFor(a);
     addTearDown(c.dispose);
     return [for (final e in c.read(householdCalcProvider).forecast.cardBillDetailOnDay(card, d)) (e.title, e.amount)];

@@ -75,5 +75,5 @@ Face ID（`local_auth`）、端末通知（`flutter_local_notifications` / `noti
   Android で連携できなければ、ここに Android を足す
 - **メールから予定を提案する機能は 2026-12 に削除した**（全面刷新の Phase 3。ユーザーの依頼）。
   端末に残っている提案の記録（`saved_schedule_suggestions`・`saved_mail_entity_links`・`local_mail_schedule_*`）は
-  消さず、読み書き・書き出しの対象外にした（`AppState.kRetiredKeys`）。登録済みの予定・シフトは残る。
+  消さず、読み書き・書き出しの対象外にした（`HouseholdSession.kRetiredKeys`）。登録済みの予定・シフトは残る。
   当時の計画・評価の文書は `docs/archive/mail-schedule/` に移した

@@ -1,11 +1,11 @@
 // 💡 予想・集計の出力を、比べやすい形（JSON にできる Map）にまとめる。
 //   回帰の記録（forecast_regression_test）と差分テスト（parity_test）で使う。
 //   ⚠️ 項目を変えると記録が変わる。変えたら記録し直し、理由をコミットに書く。
-import 'package:my_counter_app/app_state.dart';
+import 'household_harness.dart';
 
 String d10(DateTime d) => d.toIso8601String().substring(0, 10);
 
-Map<String, Object?> snapshotOf(AppState app) {
+Map<String, Object?> snapshotOf(HouseholdHarness app) {
   final now = app.clockNow();
   final months = [for (var i = -2; i <= 2; i++) DateTime(now.year, now.month + i)];
   String ym(DateTime m) => '${m.year}-${m.month.toString().padLeft(2, '0')}';
@@ -65,7 +65,7 @@ Map<String, Object?> snapshotOf(AppState app) {
 
 
 /// 差分テスト用: 回帰の記録の項目に、予想の行・確認待ち・ホームの通知・カレンダーの引き落とし・履歴などを足したもの
-Map<String, Object?> paritySnapshotOf(AppState app) {
+Map<String, Object?> paritySnapshotOf(HouseholdHarness app) {
   final now = app.clockNow();
   final today = DateTime(now.year, now.month, now.day);
   String dt(DateTime d) => d.toIso8601String();
@@ -132,7 +132,7 @@ Map<String, Object?> paritySnapshotOf(AppState app) {
 /// 差分テスト用（Phase 4-3 で足した項目）: 予想・確認待ち以外の読み取りの窓口（色・設定から計算したぶん・予算・勤務先ごとの収入・
 /// 給料日・カードの請求・締め期間・目標貯金など）。計算を lib/domain へ移すときに、移す前の出力と比べるため。
 /// 💡 項目は移す先ごとに分けてある（食い違ったとき、どこを移したときに変わったか分かるように）。
-Map<String, Object?> extraSnapshotOf(AppState app) {
+Map<String, Object?> extraSnapshotOf(HouseholdHarness app) {
   final now = app.clockNow();
   final today = DateTime(now.year, now.month, now.day);
   final months = [for (var i = -2; i <= 2; i++) DateTime(now.year, now.month + i)];

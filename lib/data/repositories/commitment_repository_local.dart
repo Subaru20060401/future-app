@@ -10,7 +10,7 @@ import '../../domain/rules/installment_rules.dart';
 import '../stores/household_store.dart';
 
 class CommitmentRepositoryLocal implements CommitmentRepository {
-  /// [_newId]: ID の採番（AppState の _id。時計と無関係に一意）
+  /// [_newId]: ID の採番（HouseholdSession.newId。時計と無関係に一意）
   CommitmentRepositoryLocal(this._store, this._newId);
 
   final HouseholdStore _store;

@@ -9,7 +9,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/gmail_service.dart';
 import 'package:my_counter_app/gmail_sync.dart';
 import 'support/test_app.dart' show testClock;
@@ -85,8 +85,8 @@ void main() {
   final now = testClock();
   final thisMonth = DateTime(now.year, now.month, 1);
 
-  Future<AppState> appWith(List<Payment> ps) async {
-    final app = AppState(clock: testClock);
+  Future<HouseholdHarness> appWith(List<Payment> ps) async {
+    final app = HouseholdHarness(clock: testClock);
     await app.ready;
     app.payments.addAll(ps);
     return app;

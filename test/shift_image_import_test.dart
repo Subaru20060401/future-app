@@ -14,7 +14,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app/providers.dart';
 import 'package:my_counter_app/app/shift_image_reader.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/domain/shifts/shift_calendar_ocr.dart';
 import 'package:my_counter_app/domain/shifts/shift_image_import.dart';
 import 'package:my_counter_app/gemini_client.dart';
@@ -265,7 +265,7 @@ void main() {
       await g.setKey('dummy-key-2', remember: true);
       expect(prefs.getString('local_gemini_api_key'), 'dummy-key-2');
 
-      final app = AppState(clock: testClock);
+      final app = HouseholdHarness(clock: testClock);
       await app.ready;
       expect(app.exportJson(), isNot(contains('dummy-key-2')));
       await g.clearKey();
@@ -296,7 +296,7 @@ void main() {
         ]);
 
     test('時給・交通費は勤務先の設定から入る（AIに計算させない）', () async {
-      final app = AppState(clock: testClock);
+      final app = HouseholdHarness(clock: testClock);
       await app.ready;
       final w = cafe();
       app.workplaces.add(w);
@@ -317,7 +317,7 @@ void main() {
     });
 
     test('取り消しは登録したものだけ消す（元からあった同じ時間のシフトは残す）', () async {
-      final app = AppState(clock: testClock);
+      final app = HouseholdHarness(clock: testClock);
       await app.ready;
       final w = cafe();
       app.workplaces.add(w);
@@ -354,13 +354,13 @@ void main() {
   group('確認画面（狭い画面）', () {
     final month = DateTime(2026, 11);
 
-    Future<AppState> open(WidgetTester t, FakeShiftImageReader reader, {int wage = 1200}) async {
+    Future<HouseholdHarness> open(WidgetTester t, FakeShiftImageReader reader, {int wage = 1200}) async {
       await initializeDateFormatting('ja_JP', null);
       t.view.physicalSize = const Size(320, 640);
       t.view.devicePixelRatio = 1.0;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      final app = AppState(clock: testClock);
+      final app = HouseholdHarness(clock: testClock);
       await app.ready;
       app.workplaces.add(Workplace(id: 'w1', name: 'カフェ・ロングネームの勤務先', wagePeriods: [
         WagePeriod(hourlyWage: wage),

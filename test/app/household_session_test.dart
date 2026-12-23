@@ -16,7 +16,7 @@ import 'package:my_counter_app/app/device_settings.dart';
 import 'package:my_counter_app/app/drive_link.dart';
 import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../support/household_harness.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/test_app.dart';
@@ -204,8 +204,8 @@ void main() {
     });
   });
 
-  group('部品の共有（Riverpod・AppState）', () {
-    test('Provider は AppState と同じ部品を返す（保存の列・鍵・カレンダーの「走っている」の記録を分けない）', () async {
+  group('部品の共有（Riverpod・HouseholdHarness）', () {
+    test('Provider は HouseholdHarness と同じ部品を返す（保存の列・鍵・カレンダーの「走っている」の記録を分けない）', () async {
       final app = await fixedApp(now);
       final c = containerFor(app);
       addTearDown(c.dispose);
@@ -229,7 +229,7 @@ void main() {
 
     test('読み終えたかは、まとめる側を写す', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState(clock: () => now);
+      final app = HouseholdHarness(clock: () => now);
       final c = containerFor(app);
       addTearDown(c.dispose);
       final seen = <bool>[];
@@ -240,7 +240,7 @@ void main() {
       expect(seen, [false, true]);
     });
 
-    test('まとめる側の変化は AppState の見張りにも届く（まだ移していない画面のため）', () async {
+    test('まとめる側の変化は HouseholdHarness の見張りにも届く（まだ移していない画面のため）', () async {
       final app = await fixedApp(now);
       var notified = 0;
       app.addListener(() => notified++);

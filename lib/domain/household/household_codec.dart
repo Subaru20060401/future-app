@@ -386,7 +386,7 @@ class HouseholdCodec {
 
   /// 書き出した JSON で置き換える（マージしない。別の端末で消したものが復活するため）。
   /// 古いバックアップに無い項目は空になる（currentBalance・walletCash・gmailFirstSyncDone・cardPaymentDays は今の値のまま）。
-  /// ⚠️ 自己修復は呼び出し側（AppState.repairData）。失敗の巻き戻しでは修復しないため
+  /// ⚠️ 自己修復は呼び出し側（HouseholdSession.repairData）。失敗の巻き戻しでは修復しないため
   static void readExport(HouseholdState s, Map<String, dynamic> map) {
     s.shifts.clear();
     (map['shifts'] as Map?)?.forEach((k, v) => s.shifts[k] = (v as List).map((e) => ShiftData.fromJson(e)).toList());

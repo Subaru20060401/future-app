@@ -3,7 +3,7 @@
 //   ・使う側は要る項目だけを select で見る（別の設定が変わっただけで描き直さない）
 //   ・値と保存の持ち主は DeviceSettingsStore（5-7a で AppState から移した）。作るのは家計の部品をまとめる側（HouseholdSession）。
 //     変えたあとにカレンダーを書き直す・自動バックアップを試す設定は、まとめる側を通す（5-7b）
-import 'package:flutter/foundation.dart' show ChangeNotifier, immutable;
+import 'package:flutter/foundation.dart' show ChangeNotifier, immutable, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/household/household_codec.dart' show StoredValues;
@@ -123,8 +123,8 @@ class DeviceSettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// テストの準備（保存しない）。⚠️ 移行中は AppState のテスト用の setter から呼ぶので印（@visibleForTesting）を付けていない。
-  ///   画面・ViewModel からは呼ばない（5-8 で AppState を外したら印を付ける）
+  /// テストの準備（保存しない）
+  @visibleForTesting
   void debugReplace(DeviceSettings v) {
     _value = v;
     notifyListeners();

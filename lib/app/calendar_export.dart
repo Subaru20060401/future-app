@@ -5,7 +5,7 @@
 //     作った予定の ID は取り込み中なら終わるまで待ってから記録し、取り込みで中身が変わっていたらやり直す
 //     （`_recordSpecialEvent`。二重に作らない・要らない予定を残さない）
 //   ・画面の操作のうち書き出しを伴うもの（勤務先・予定の保存）は CalendarLinkedActions（このクラスが実装）を通す
-//   ⚠️ 移行中は AppState が作り、AppState の同じ名前のメソッドもここを呼ぶ（Phase 5-7 で Provider の側で作る）
+//   作るのは家計の部品をまとめる側（HouseholdSession）。1 つだけにする（「走っている」の記録を分けない）
 import 'package:intl/intl.dart';
 
 import '../data/stores/household_store.dart';
@@ -60,7 +60,7 @@ class CalendarExport implements CalendarLinkedActions {
   final CalendarItemRepository _items;
   final HouseholdCalc Function() _calc;
   final DateTime Function() _clock;
-  // 💡 端末ごとの設定（シフトの通知・残高不足の通知）。移行中は AppState が持つ（Phase 5-7 で端末の設定の Provider へ）
+  // 💡 端末ごとの設定（シフトの通知・残高不足の通知）。持ち主は DeviceSettingsStore（呼ぶたびに今の値を読む）
   final ShiftReminder Function() _shiftReminder;
   final bool Function() _shortfallAlerts;
 

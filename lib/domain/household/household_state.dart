@@ -1,5 +1,5 @@
 // 💡 家計データの正本（Phase 4-6a。設計 §4.1）。端末に保存し、書き出し・ドライブ同期する家計データの全項目を 1 つにまとめる。
-//   持ち主は HouseholdStore（lib/data/stores）。AppState の同じ名前の項目はここを指す（画面・テストはそのまま使える）。
+//   持ち主は HouseholdStore（lib/data/stores）。変えるのは Repository の取引だけ。
 //   計算（lib/domain の各計算）は view() で作る読み取り専用の見え方（HouseholdData）だけを読む。
 //   ⚠️ 書き換えられる入れ物（Phase 4-7 で不変にしないと決めた。docs/migration-progress.md）。書き換えるのは Store の取引（transact）の中
 //     （Repository）と、読込・取り込み・自己修復だけ。画面から直接書き換えない（書き換えは Repository に関数で渡して取引の中で当てる）。

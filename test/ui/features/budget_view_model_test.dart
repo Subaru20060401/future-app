@@ -1,13 +1,13 @@
 // 💡 予算の ViewModel（Phase 5-2）。今月の支出（利用月の支出）と予算を並べる。期待値は手で計算した額。
 //   今日＝2026-12-18。12 月の支出＝12 月に使ったカードの明細（銀行の確定はまだ無い）
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/budget/view_models/budget_view_model.dart';
 
 import '../../support/test_app.dart';
 
 void main() {
-  Future<AppState> build() async {
+  Future<HouseholdHarness> build() async {
     final app = await fixedApp(kTestNow);
     app.cardPaymentDays.addAll({'A': 26, 'B': 27});
     app.payments.addAll([
