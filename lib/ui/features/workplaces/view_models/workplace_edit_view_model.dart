@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../domain/household/household_calc.dart';
+import '../../../../domain/income/workplace_usage.dart';
 import '../../../../domain/models/workplace.dart';
 
 /// 勤務先の入力の値（不変。給料の区間 WagePeriod も不変のクラス）
@@ -86,7 +88,15 @@ class WorkplaceDraft {
 
 @immutable
 class WorkplaceEditState {
-  const WorkplaceEditState({required this.isNew, required this.exists, required this.initial});
+  const WorkplaceEditState({
+    required this.isNew,
+    required this.exists,
+    required this.initial,
+    this.retiredOn,
+    this.usage = '',
+    this.futureShifts = 0,
+    this.unpaid = const [],
+  });
 
   final bool isNew;
 
@@ -96,12 +106,33 @@ class WorkplaceEditState {
   /// フォームの最初の値（編集なら保存されている値）
   final WorkplaceDraft initial;
 
-  @override
-  bool operator ==(Object other) =>
-      other is WorkplaceEditState && other.isNew == isNew && other.exists == exists && other.initial == initial;
+  /// 退職済みにした日（勤務中なら null）
+  final DateTime? retiredOn;
+
+  /// 関係するデータ（「シフト 42 件・実給料 3 件」）。空のときだけ完全に削除できる
+  final String usage;
+
+  /// 今日より後のシフトの件数（退職済みにする前に知らせる。消さない）
+  final int futureShifts;
+
+  /// まだ受け取っていない給料（給料日の順）。退職済みにしても残る
+  final List<({DateTime date, int amount})> unpaid;
+
+  bool get canDelete => !isNew && exists && usage.isEmpty;
 
   @override
-  int get hashCode => Object.hash(isNew, exists, initial);
+  bool operator ==(Object other) =>
+      other is WorkplaceEditState &&
+      other.isNew == isNew &&
+      other.exists == exists &&
+      other.initial == initial &&
+      other.retiredOn == retiredOn &&
+      other.usage == usage &&
+      other.futureShifts == futureShifts &&
+      listEquals(other.unpaid, unpaid);
+
+  @override
+  int get hashCode => Object.hash(isNew, exists, initial, retiredOn, usage, futureShifts, Object.hashAll(unpaid));
 }
 
 /// 引数は勤務先の ID（null＝新規）。画面を閉じたら捨てる（autoDispose。画面は build で watch して保つ）
@@ -122,8 +153,17 @@ class WorkplaceEditViewModel extends Notifier<WorkplaceEditState> {
       isNew: false,
       exists: w != null,
       initial: w == null ? WorkplaceDraft.initial() : WorkplaceDraft.of(w),
+      retiredOn: w?.retiredOn,
+      usage: w == null ? '' : workplaceUsageOf(calc.data, w.id).summary,
+      futureShifts: w == null ? 0 : calc.shiftsAfterToday(w.id),
+      unpaid: w == null ? const [] : _unpaidOf(calc, w),
     );
   }
+
+  // 給料日が 62 日前（確認待ちに出る範囲）〜翌々月末で、受け取っていない給料
+  static List<({DateTime date, int amount})> _unpaidOf(HouseholdCalc calc, Workplace w) => [
+        for (final p in calc.income.unpaidSalariesOf(w, calc.now)) (date: p.payday.date, amount: p.amount),
+      ];
 
   /// 今日（給料が変わる日を選ぶ画面の最初の日）
   DateTime today() => ref.read(clockProvider)();
@@ -168,9 +208,12 @@ class WorkplaceEditViewModel extends Notifier<WorkplaceEditState> {
     return null;
   }
 
-  /// 削除する（登録済みのシフトは残る）。新規のときは何もしない
-  void delete() {
-    final id = this.id;
-    if (id != null) ref.read(calendarLinkedActionsProvider).removeWorkplace(id);
-  }
+  /// 退職済みにする（シフト・実給料・受け取っていない給料は残る）。もう退職済み・勤務先が無いときは false
+  bool retire() => id != null && ref.read(shiftRepositoryProvider).retireWorkplace(id!, today());
+
+  /// 勤務中に戻す。退職済みでなければ false
+  bool restore() => id != null && ref.read(shiftRepositoryProvider).restoreWorkplace(id!);
+
+  /// 完全に削除する。関係するデータがあれば（開いている間に増えたときも）削除せずに false
+  bool delete() => id != null && ref.read(calendarLinkedActionsProvider).removeWorkplace(id!);
 }

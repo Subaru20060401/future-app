@@ -146,7 +146,10 @@ void main() {
     app.calendarAutoSync = true;
     await app.syncPaydaysToCalendar(now: now);
     final id = app.specialCalendarIds.values.single;
-    app.removeWorkplace('w1');
+    expect(app.removeWorkplace('w1'), isFalse); // シフトがある間は消せない（予定も残る）
+    expect(cal.deleted, isEmpty);
+    app.store.debugMutableState.shifts.clear();
+    expect(app.removeWorkplace('w1'), isTrue);
     expect(cal.deleted, [id]);
     expect(app.specialCalendarIds, isEmpty);
   });

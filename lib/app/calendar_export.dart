@@ -420,9 +420,10 @@ class CalendarExport implements CalendarLinkedActions {
   }
 
   @override
-  void removeWorkplace(String id) {
+  bool removeWorkplace(String id) {
     final today = _clock();
     final removed = _shiftRepo.removeWorkplace(id);
+    if (removed == null) return false;
     // 💡 給料日の予定は、まだ来ていないものだけカレンダーから消す（もう来た日は通知済み。予定は記録として残す）
     for (final e in removed) {
       final placed = sigDate(e.sig);
@@ -430,6 +431,7 @@ class CalendarExport implements CalendarLinkedActions {
         hook?.deleteEvent(e.calendarId);
       }
     }
+    return true;
   }
 
   // ───── 予定 ─────

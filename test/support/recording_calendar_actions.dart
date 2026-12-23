@@ -27,7 +27,10 @@ class RecordingCalendarActions implements CalendarLinkedActions {
   }
 
   @override
-  void removeWorkplace(String id) => calls.add('removeWorkplace:$id');
+  bool removeWorkplace(String id) {
+    calls.add('removeWorkplace:$id');
+    return true;
+  }
 
   @override
   void upsertEvent(EventData event) {

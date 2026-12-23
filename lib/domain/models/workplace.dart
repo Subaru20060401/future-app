@@ -1,5 +1,6 @@
 // 💡 勤務先・時給の履歴・給料日の調整。保存の JSON の形を変えないこと。
 //   💡 不変。変えるときは copyWith（money.dart の冒頭）。
+import '../rules/date_keys.dart';
 import '../rules/japanese_holidays.dart';
 
 // ───────────────────────── 勤務先マスタ ─────────────────────────
@@ -130,6 +131,11 @@ class Workplace {
   final PaydayAdjust paydayAdjust; // 給料日が土日祝のときの扱い
   final List<WagePeriod> wagePeriods; // 給料情報（effectiveFrom昇順）
 
+  /// 退職済みにした日。null＝勤務中。
+  /// 💡 選ぶ一覧（シフトの登録など）に出すかどうかだけに使う。**給料・予想の計算には使わない**
+  ///   （過去のシフト・まだ受け取っていない給料・給料日は、勤務中と同じに扱う）
+  final DateTime? retiredOn;
+
   Workplace({
     required this.id,
     required this.name,
@@ -141,7 +147,10 @@ class Workplace {
     this.paydayDay = 25,
     this.paydayAdjust = PaydayAdjust.before,
     List<WagePeriod>? wagePeriods,
+    this.retiredOn,
   }) : wagePeriods = List.unmodifiable(wagePeriods ?? const []);
+
+  bool get isRetired => retiredOn != null;
 
   Workplace copyWith({
     String? name,
@@ -165,6 +174,22 @@ class Workplace {
         paydayDay: paydayDay ?? this.paydayDay,
         paydayAdjust: paydayAdjust ?? this.paydayAdjust,
         wagePeriods: wagePeriods ?? this.wagePeriods,
+        retiredOn: retiredOn,
+      );
+
+  /// 退職済みにする（[on]＝その日）・勤務中に戻す（null）。ほかの値は変えない
+  Workplace withRetiredOn(DateTime? on) => Workplace(
+        id: id,
+        name: name,
+        colorValue: colorValue,
+        genre: genre,
+        location: location,
+        closingDay: closingDay,
+        paydayMonthOffset: paydayMonthOffset,
+        paydayDay: paydayDay,
+        paydayAdjust: paydayAdjust,
+        wagePeriods: wagePeriods,
+        retiredOn: on == null ? null : DateTime(on.year, on.month, on.day),
       );
 
   // 💡 指定月の実際の給料日（土日祝を設定に応じて前後にズラす）
@@ -228,6 +253,7 @@ class Workplace {
         'paydayDay': paydayDay,
         'paydayAdjust': paydayAdjust.index,
         'wagePeriods': wagePeriods.map((e) => e.toJson()).toList(),
+        if (retiredOn != null) 'retiredOn': dayKey(retiredOn!), // 勤務中は書かない（以前の形のまま）
       };
 
   factory Workplace.fromJson(Map<String, dynamic> json) => Workplace(
@@ -244,5 +270,6 @@ class Workplace {
                 ?.map((e) => WagePeriod.fromJson(e))
                 .toList() ??
             [],
+        retiredOn: json['retiredOn'] == null ? null : DateTime.parse(json['retiredOn'] as String),
       );
 }

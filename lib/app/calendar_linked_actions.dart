@@ -13,8 +13,8 @@ abstract interface class CalendarLinkedActions {
   /// 勤務先を置き換える（まだ来ていない給料日の予定を新しい日へ移す）
   void updateWorkplace(Workplace w);
 
-  /// 勤務先を消す（まだ来ていない給料日の予定をカレンダーから消す）
-  void removeWorkplace(String id);
+  /// 勤務先を完全に消す（まだ来ていない給料日の予定をカレンダーから消す）。関係するデータが残っていれば消さずに false
+  bool removeWorkplace(String id);
 
   /// 予定を足す・置き換える（カレンダーにも書く）
   void upsertEvent(EventData event);

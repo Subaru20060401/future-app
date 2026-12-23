@@ -319,7 +319,11 @@ class HouseholdHarness extends ChangeNotifier {
   // 既存の勤務先を丸ごと差し替え（編集画面の「保存する」用）
   void updateWorkplace(Workplace w) => _calendarExport.updateWorkplace(w);
 
-  void removeWorkplace(String id) => _calendarExport.removeWorkplace(id);
+  bool removeWorkplace(String id) => _calendarExport.removeWorkplace(id);
+
+  bool retireWorkplace(String id, DateTime on) => _shiftRepo.retireWorkplace(id, on);
+
+  bool restoreWorkplace(String id) => _shiftRepo.restoreWorkplace(id);
 
   // 勤務先＋勤務日＋時刻から、給料情報をスナップショットした ShiftData を生成（中身は IncomeCalc。Phase 4-8）。
   // 後から勤務先設定を変えても過去のシフト給与は変わらない。

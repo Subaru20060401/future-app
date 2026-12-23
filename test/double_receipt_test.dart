@@ -224,7 +224,7 @@ void main() {
     test('消した勤務先・予定支出・定期・ローンは、開いたままの画面から受け取れない・引けない', () async {
       final s = await _start();
       final expense = s.store.state.plannedExpenses.first.id;
-      s.shiftRepository.removeWorkplace('w1');
+      s.store.transact('取り込み', (tx) => tx.data.workplaces.clear()); // 勤務先が無い内容の取り込み（削除はできない）
       s.commitmentRepository.removePlannedExpense(expense);
       expect(s.balanceRepository.receiveSalary(_salary(_payday), actual: 80000), isFalse);
       expect(s.balanceRepository.markSalaryIncluded(_salary(_payday)), isFalse);

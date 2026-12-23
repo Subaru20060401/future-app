@@ -31,12 +31,24 @@ abstract interface class ShiftRepository {
   /// 勤務先を足す（給料の区間を日付順に並べてから）
   void addWorkplace(Workplace w);
 
-  /// 同じ ID の勤務先を丸ごと置き換える。置き換えたら true（無ければ何もしないで false）
+  /// 同じ ID の勤務先を丸ごと置き換える。置き換えたら true（無ければ何もしないで false）。
+  /// 💡 退職済みかどうかは変えない（[retireWorkplace]・[restoreWorkplace] だけで変える。開いたままの編集画面の保存で戻らないように）
   bool updateWorkplace(Workplace w);
 
-  /// 勤務先と、紐づくデータ（勤務先ごとの実給料・受け取り済みの給料・給料日の予定の記録）を消す。
-  /// 消した給料日の予定の記録（カレンダーの予定 ID と、置いた日付・内容）を返す（呼び出し側がカレンダーから消す）
-  List<({String calendarId, String? sig})> removeWorkplace(String id);
+  /// 退職済みにする（[on]＝その日）。シフト・実給料・受け取っていない給料・給料日の設定は何も変えない（予想も変わらない）。
+  /// もう退職済み・勤務先が無いときは何もしないで false
+  bool retireWorkplace(String id, DateTime on);
+
+  /// 勤務中に戻す。退職済みでなければ何もしないで false
+  bool restoreWorkplace(String id);
+
+  /// 勤務先を完全に消す。⚠️ 関係するデータ（シフト・実給料・受け取りの記録・履歴。workplaceUsageOf）が 1 件でもあれば消さずに null。
+  /// 消したら、カレンダーに残っている給料日の予定の記録（予定 ID と、置いた日付・内容）を返す（呼び出し側がカレンダーから消す）
+  List<({String calendarId, String? sig})>? removeWorkplace(String id);
+
+  /// 勤務先がもう無いシフト（[missingId]。IncomeCalc.unlinkedShifts）を、本人が選んだ勤務先 [workplaceId] につなぐ。
+  /// シフトの名前・時給・手当は変えない。つないだ件数を返す（勤務先がまだある ID・つなぐ先が無いときは何もしないで 0）
+  int linkShifts(String missingId, String workplaceId);
 
   /// シフトの CSV（書き出した形式）を取り込む（中身は lib/domain/shifts/shift_csv.dart）。[replace] なら今のシフトを全部置き換える。
   /// 同じシフトは足さない。新しい勤務先は給与の列から推定した設定で作る。1 行も読めなければ何もしない（保存しない）

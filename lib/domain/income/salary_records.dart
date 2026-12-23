@@ -34,12 +34,6 @@ bool replaceSalaryReceipt(HouseholdState s, SalaryReceipt from, List<SalaryRecei
   return true;
 }
 
-/// 勤務先を消したとき、その受け取りの記録も消す
-void removeSalaryReceiptsOf(HouseholdState s, String workplaceId) {
-  s.salaryReceipts.removeWhere((r) => r.workplaceId == workplaceId);
-  _writeLegacyKeys(s);
-}
-
 void _writeLegacyKeys(HouseholdState s) {
   s.paidSalaryKeys
     ..clear()

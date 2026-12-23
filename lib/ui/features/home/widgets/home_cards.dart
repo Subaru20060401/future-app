@@ -9,6 +9,7 @@ import '../../../../widgets/app_sheet.dart';
 import '../../balance/widgets/balance_dialogs.dart';
 import '../../planned/widgets/planned_income_sheet.dart';
 import '../../shifts/widgets/shift_sheets.dart';
+import '../../workplaces/widgets/workplace_list_screen.dart';
 import '../view_models/home_notices_view_model.dart';
 import '../view_models/home_view_model.dart';
 
@@ -80,6 +81,8 @@ Future<void> openHomeNotice(BuildContext context, HomeNoticeRow notice) async {
       await showStraySalaryDialog(context, notice.straySalary!);
     case HomeNoticeKind.bankBillMonthUnknown:
       await showBankBillMonthDialog(context, notice.bankBill!);
+    case HomeNoticeKind.unlinkedShifts:
+      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const WorkplaceListScreen()));
     case HomeNoticeKind.installmentWithoutCard:
       await showDialog<void>(
         context: context,
@@ -105,6 +108,7 @@ IconData _iconOf(HomeNoticeKind kind) => switch (kind) {
       HomeNoticeKind.plannedIncome => Icons.event_available,
       HomeNoticeKind.salary => Icons.payments_outlined,
       HomeNoticeKind.salaryRecord || HomeNoticeKind.straySalary => Icons.help_outline,
+      HomeNoticeKind.unlinkedShifts => Icons.link_off,
       HomeNoticeKind.installmentWithoutCard => Icons.credit_card_off,
       HomeNoticeKind.bankBillMonthUnknown => Icons.help_outline,
     };
@@ -115,6 +119,7 @@ Color _colorOf(HomeNoticeKind kind) => switch (kind) {
       HomeNoticeKind.plannedIncome => Colors.teal,
       HomeNoticeKind.salary => Colors.green,
       HomeNoticeKind.salaryRecord || HomeNoticeKind.straySalary => Colors.orange,
+      HomeNoticeKind.unlinkedShifts => Colors.orange,
       HomeNoticeKind.installmentWithoutCard => Colors.orange,
       HomeNoticeKind.bankBillMonthUnknown => Colors.orange,
     };

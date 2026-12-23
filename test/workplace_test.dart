@@ -1201,7 +1201,7 @@ void main() {
       expect(app.salariesForDeposit(DateTime(2026, 9, 25)).length, 1); // 9月から
     });
 
-    test('勤務先を削除すると選択肢からも関連データからも消える', () async {
+    test('給料の記録がある勤務先は削除できない（記録も残る）。以前は実給料・受け取り済みも一緒に消えた', () async {
       SharedPreferences.setMockInitialValues({});
       final app = HouseholdHarness(clock: testClock);
       await app.loadData();
@@ -1210,11 +1210,11 @@ void main() {
       app.setActualSalaryOfWorkplace(DateTime(2026, 9), 'a', 1000);
       app.addDeposit(70000, salary: app.paydayOn('a', pay));
 
-      app.removeWorkplace('a');
-      expect(app.salariesForDeposit(pay), isEmpty); // 選択肢に出ない
-      expect(app.salaryReceipts, isEmpty);
-      expect(app.actualSalaryOfWorkplace(DateTime(2026, 9), 'a'), isNull); // 残らない
-      expect(app.paidSalaryKeys.any((k) => k.startsWith('a|')), isFalse);
+      expect(app.removeWorkplace('a'), isFalse);
+      expect(app.workplaces.single.id, 'a');
+      expect(app.salaryReceipts, hasLength(1));
+      expect(app.actualSalaryOfWorkplace(DateTime(2026, 9), 'a'), 1000);
+      expect(app.paidSalaryKeys, {'a|2026-09'});
     });
   });
 

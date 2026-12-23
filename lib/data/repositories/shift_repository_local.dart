@@ -1,7 +1,7 @@
 // 💡 シフトと勤務先の Repository（Phase 4-6b。AppState の同じ名前のメソッドの本文を移した）。
 //   家計データは Store の取引（transact）の中でだけ変える（取り込み中は始める前に断る・保存の列・通知・リビジョン）。
 //   💡 保存するかどうかは以前と同じにした（以前は保存していた呼び出しで、今も保存する）。
-import '../../domain/income/salary_records.dart';
+import '../../domain/income/workplace_usage.dart';
 import '../../domain/models/models.dart';
 import '../../domain/repositories/shift_repository.dart';
 import '../../domain/rules/date_keys.dart';
@@ -102,13 +102,35 @@ class ShiftRepositoryLocal implements ShiftRepository {
           tx.unchanged();
           return false;
         }
-        workplaces[i] = w.withSortedWagePeriods();
+        workplaces[i] = w.withSortedWagePeriods().withRetiredOn(workplaces[i].retiredOn);
         return true;
       });
 
   @override
-  List<({String calendarId, String? sig})> removeWorkplace(String id) => _store.transact('勤務先を削除', (tx) {
+  bool retireWorkplace(String id, DateTime on) => _setRetired('勤務先を退職済みにする', id, on);
+
+  @override
+  bool restoreWorkplace(String id) => _setRetired('勤務先を勤務中に戻す', id, null);
+
+  bool _setRetired(String label, String id, DateTime? on) => _store.transact(label, (tx) {
+        final workplaces = tx.data.workplaces;
+        final i = workplaces.indexWhere((e) => e.id == id);
+        if (i < 0 || workplaces[i].isRetired == (on != null)) {
+          tx.unchanged();
+          return false;
+        }
+        workplaces[i] = workplaces[i].withRetiredOn(on);
+        return true;
+      });
+
+  @override
+  List<({String calendarId, String? sig})>? removeWorkplace(String id) => _store.transact('勤務先を削除', (tx) {
         final s = tx.data;
+        // ⚠️ 画面で見たあとにシフトが足されていることがあるので、取引の中で確かめる
+        if (!s.workplaces.any((e) => e.id == id) || !workplaceUsageOf(s.view(), id).isEmpty) {
+          tx.unchanged();
+          return null;
+        }
         // 給料日の予定の記録（キー＝"payday_勤務先ID_年月"）。カレンダーから消すかは呼び出し側が置いた日付で決める
         final prefix = 'payday_${id}_';
         final removed = <({String calendarId, String? sig})>[];
@@ -118,10 +140,31 @@ class ShiftRepositoryLocal implements ShiftRepository {
           s.specialCalendarSigs.remove(key);
         }
         s.workplaces.removeWhere((e) => e.id == id);
-        // 削除した勤務先に紐づくデータも掃除（入金の選択肢や集計に残らないように）
-        s.actualSalariesByWp.removeWhere((k, _) => k.endsWith('|$id'));
-        removeSalaryReceiptsOf(s, id);
         return removed;
+      });
+
+  @override
+  int linkShifts(String missingId, String workplaceId) => _store.transact('シフトを勤務先につなぐ', (tx) {
+        final s = tx.data;
+        var linked = 0;
+        final known = {for (final w in s.workplaces) w.id};
+        if (!known.contains(missingId) && known.contains(workplaceId)) {
+          for (final list in s.shifts.values) {
+            for (var i = 0; i < list.length; i++) {
+              if (list[i].workplaceId != missingId) continue;
+              list[i] = list[i].copyWith(workplaceId: workplaceId);
+              linked++;
+            }
+          }
+          // つながっていない間に入れた実給料も移す。⚠️ つなぐ先に同じ月の実給料があれば上書きしない（元の記録は残す）
+          for (final key in s.actualSalariesByWp.keys.where((k) => k.endsWith('|$missingId')).toList()) {
+            final to = '${key.substring(0, key.length - missingId.length)}$workplaceId';
+            if (s.actualSalariesByWp.containsKey(to)) continue;
+            s.actualSalariesByWp[to] = s.actualSalariesByWp.remove(key)!;
+          }
+        }
+        if (linked == 0) tx.unchanged();
+        return linked;
       });
 
   // 💡 読み取り・推定・反映は lib/domain/shifts/shift_csv.dart。1 回の取引（保存 1 回）。

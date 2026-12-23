@@ -202,6 +202,11 @@ class IncomeCalc with HouseholdView {
     // シフトが無い登録勤務先も「実給料を手入力」できるよう含める（4月以前など）
     for (final w in workplaces) {
       if (out.any((e) => e.key == w.id)) continue;
+      // 💡 退職した後の月は、シフトも実給料も無い勤務先を出さない（合計は変わらない）
+      if (w.retiredOn case final on?
+          when month.isAfter(DateTime(on.year, on.month)) && actualSalaryOfWorkplace(month, w.id) == null) {
+        continue;
+      }
       out.add((
         key: w.id,
         name: w.name,
@@ -419,6 +424,14 @@ class IncomeCalc with HouseholdView {
       });
   }
 
+  /// [w] の、まだ受け取っていない給料（給料日が [now] の 62 日前〜翌々月末。給料日の順）
+  List<({Payday payday, int amount})> unpaidSalariesOf(Workplace w, DateTime now) => [
+        for (final p in paydaysBetween(
+            w, DateTime(now.year, now.month, now.day - kReceiptWindowDays), DateTime(now.year, now.month + 3, 0)))
+          if (!isReceived(p))
+            if (amountOf(p) case final amount when amount > 0) (payday: p, amount: amount),
+      ];
+
   static SalaryOnPayday _onPayday(Payday p, int amount) =>
       (date: p.date, workplace: p.workplace, amount: amount, workMonth: p.workMonth);
 
@@ -427,7 +440,7 @@ class IncomeCalc with HouseholdView {
 
   /// [date] に入金した給料の候補: 入金日が [date] の 62 日前〜10 日先で、まだ受け取っていないもの（勤務先の並び順・古い順）。
   /// 💡 手取りの見込みが 0 円の給料日は、[date] の近く（前後 3 日）か、その勤務先にほかの候補が無いときだけ出す
-  ///   （シフトを入れていない勤務先の給料も記録できるように）
+  ///   （シフトを入れていない勤務先の給料も記録できるように）。退職済みの勤務先は、見込みのある給料だけ
   List<SalaryCandidate> salariesForDeposit(DateTime date) {
     final from = DateTime(date.year, date.month, date.day - kReceiptWindowDays);
     final to = DateTime(date.year, date.month, date.day + 10);
@@ -437,7 +450,8 @@ class IncomeCalc with HouseholdView {
           for (final p in paydaysBetween(w, from, to))
             if (!isReceived(p)) (payday: p, amount: amountOf(p), near: daysApart(p.date, date) <= kPaydayTolerance),
         ] case final all)
-          if (all.where((c) => c.amount > 0 || c.near).toList() case final likely) ...likely.isEmpty ? all : likely,
+          if (all.where((c) => c.amount > 0 || (c.near && !w.isRetired)).toList() case final likely)
+            ...likely.isEmpty && !w.isRetired ? all : likely,
     ];
   }
 
@@ -460,6 +474,23 @@ class IncomeCalc with HouseholdView {
     ];
   }
 
+  // ────── 勤務先とつながっていないシフト（以前の版で勤務先を削除したもの） ──────
+
+  /// 勤務先の ID を持つのに、その勤務先がもう無いシフトを、ID ごとにまとめたもの（新しい順）。
+  /// ⚠️ 給料日が分からないので、このシフトの給料は残高の予想・確認待ちに入らない。どの勤務先かは本人に選んでもらう（推測しない）
+  List<UnlinkedShifts> get unlinkedShifts {
+    final known = {for (final w in workplaces) w.id};
+    final byId = <String, List<ShiftData>>{};
+    for (final s in shifts.values.expand((e) => e)) {
+      if (s.workplaceId case final id? when !known.contains(id)) (byId[id] ??= []).add(s);
+    }
+    return [
+      for (final MapEntry(:key, :value) in byId.entries)
+        if (value..sort((a, b) => a.start.compareTo(b.start)) case final sorted)
+          (missingId: key, name: sorted.last.workplace, count: sorted.length, first: sorted.first.start, last: sorted.last.start),
+    ]..sort((a, b) => b.last.compareTo(a.last));
+  }
+
   /// 入金日が [date] の給料（カレンダーで選んだ日）
   List<SalaryOnPayday> paydaysOnDay(DateTime date) => paydaysWithin(date, date);
 
@@ -475,6 +506,9 @@ class IncomeCalc with HouseholdView {
     return out;
   }
 }
+
+/// 勤務先がもう無いシフトのまとまり（[missingId]: シフトが覚えている勤務先の ID、[name]: 最後のシフトに書かれた名前）
+typedef UnlinkedShifts = ({String missingId, String name, int count, DateTime first, DateTime last});
 
 /// 入金した給料の候補（[near]: 給料日が入金した日の前後 3 日）
 typedef SalaryCandidate = ({Payday payday, int amount, bool near});

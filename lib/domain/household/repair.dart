@@ -163,6 +163,9 @@ bool repairLoanBillingLinks(List<Payment> payments, List<Loan> loans, {required 
 
 /// 既存の手入力シフト（workplace文字列）から勤務先マスタを自動生成し、各シフトに workplaceId を紐付ける。
 /// 変更があれば true。
+/// ⚠️ 勤務先の ID を持つシフトからは作らない。以前は、勤務先を削除すると次の起動で同じ名前の勤務先が既定の設定（25 日払い・手当なし）で
+///   作り直され、シフトは古い ID のままなので、中身の無い勤務先が残っていた。つながっていないシフトは、本人が勤務先を選ぶ
+///   （IncomeCalc.unlinkedShifts・ShiftRepository.linkShifts）
 bool migrateWorkplaces(
   Map<String, List<ShiftData>> shifts,
   List<Workplace> workplaces, {
@@ -171,13 +174,20 @@ bool migrateWorkplaces(
 }) {
   var changed = false;
   // 既存の勤務先名→id
-  final byName = <String, Workplace>{for (final w in workplaces) w.name: w};
+  // 💡 同じ名前が勤務中と退職済みの両方にあれば、勤務中の方につなぐ
+  final byName = <String, Workplace>{
+    for (final w in workplaces)
+      if (w.isRetired) w.name: w,
+    for (final w in workplaces)
+      if (!w.isRetired) w.name: w,
+  };
 
   // シフトに登場する勤務先名と「最新シフトの時給」を集める
   final latestWageByName = <String, ({DateTime date, int wage})>{};
   shifts.forEach((dateKey, list) {
     final d = DateTime.tryParse(dateKey);
     for (final s in list) {
+      if (s.workplaceId != null) continue;
       final name = s.workplace.trim();
       if (name.isEmpty) continue;
       if (d != null) {

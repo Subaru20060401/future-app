@@ -29,6 +29,9 @@ Future<HouseholdSession> _boot() async {
   return s;
 }
 
+// 💡 勤務先は関係するデータがあると削除できないので、無くなるのは取り込み（以前の版で削除した内容）のとき
+void _dropWorkplace(HouseholdSession s) => s.store.transact('取り込み', (tx) => tx.data.workplaces.clear());
+
 ShiftData _shift(int day, int hours) => ShiftData(
     workplace: 'カフェ', workplaceId: 'w1', hourlyWage: 1000,
     start: DateTime(2026, 11, day, 9), end: DateTime(2026, 11, day, 9 + hours));
@@ -178,7 +181,7 @@ void main() {
       // 💡 入金のお知らせも断る（2026-12-23 から。画面が「12/25 の給料」と見せて選んだものなので）
       affects: (op) => op.contains('給料'),
     ),
-    '勤務先を消した': (run: (s) => s.shiftRepository.removeWorkplace('w1'), affects: (op) => op.contains('給料')),
+    '勤務先が無くなった（取り込み）': (run: _dropWorkplace, affects: (op) => op.contains('給料')),
     '出金の記録が置き換わった（3,000 → 4,000）': (
       run: (s) => s.store.transact(
           '取り込み',
@@ -286,10 +289,10 @@ void main() {
       expect(s.store.state.currentBalance, 105300);
     });
 
-    test('手入力の入金: 選んだ勤務先が開いている間に消えたら、給料として記録できないので足さない', () async {
+    test('手入力の入金: 選んだ勤務先が開いている間に無くなったら、給料として記録できないので足さない', () async {
       final s = await _start();
       final pay = _pay(s);
-      s.shiftRepository.removeWorkplace('w1');
+      _dropWorkplace(s);
       expect(s.balanceRepository.addDeposit(5000, salary: pay), isFalse);
       expect(s.balanceRepository.addDeposit(5000), isTrue, reason: 'その他の入金としては足せる');
       expect(s.store.state.currentBalance, 105000);

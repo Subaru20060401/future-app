@@ -229,7 +229,7 @@ class ShiftImageImportViewModel extends Notifier<ShiftImageImportState> {
       _started = true;
       final m = initialMonth ?? calc.now;
       _month = DateTime(m.year, m.month);
-      _workplaceId = calc.workplaces.isEmpty ? null : calc.workplaces.first.id;
+      _workplaceId = calc.workplaces.where((w) => !w.isRetired).firstOrNull?.id;
       Future.microtask(_loadDeviceSettings);
     }
     return _stateOf(calc);
@@ -271,7 +271,10 @@ class ShiftImageImportViewModel extends Notifier<ShiftImageImportState> {
       image: _image,
       month: _month,
       monthChoices: months,
-      workplaces: [for (final x in calc.workplaces) (id: x.id, name: x.name)],
+      workplaces: [
+        for (final x in calc.workplaces)
+          if (!x.isRetired || x.id == _workplaceId) (id: x.id, name: x.name),
+      ],
       workplaceId: _workplaceId,
       workplaceName: w?.name ?? '',
       hasGeminiKey: _hasKey,

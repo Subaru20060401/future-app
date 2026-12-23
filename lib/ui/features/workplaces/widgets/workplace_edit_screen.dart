@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../domain/models/workplace.dart';
+import '../../../../money_format.dart';
 import '../../../../workplace_styles.dart';
+import '../../../components.dart';
+import '../../../tokens.dart';
 import '../view_models/workplace_edit_view_model.dart';
 import 'wage_period_edit_screen.dart';
 
@@ -249,24 +252,78 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
     Navigator.pop(context);
   }
 
-  Future<void> _delete() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('削除の確認'),
-        content: Text('「${_nameCtrl.text}」を削除しますか？\n（登録済みのシフトは残ります）'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('キャンセル')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('削除', style: TextStyle(color: Colors.red)),
-          ),
+  Future<bool> _confirm({required String title, required Widget content, required String action, bool danger = false}) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(title),
+          content: SingleChildScrollView(child: content),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('キャンセル')),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(action, style: danger ? const TextStyle(color: AppColors.warning) : null),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  void _notify(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+
+  // 💡 退職済みにしても画面は閉じない（書きかけの入力を黙って捨てない）
+  Future<void> _retire(WorkplaceEditState s) async {
+    final ok = await _confirm(
+      title: '「$_originalName」を退職済みにしますか？',
+      action: '退職済みにする',
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('シフトの登録で選べなくなります。いつでも勤務中に戻せます。', style: AppText.body),
+          const SizedBox(height: AppSpace.m),
+          const Text('そのまま残るもの', style: AppText.title),
+          const Text('・過去のシフトと実給料\n・給料日の設定', style: AppText.body),
+          if (s.unpaid.isEmpty)
+            const Text('・まだ受け取っていない給料（今はありません）', style: AppText.body)
+          else ...[
+            const Text('・まだ受け取っていない給料', style: AppText.body),
+            for (final p in s.unpaid)
+              Padding(
+                padding: const EdgeInsets.only(left: AppSpace.l),
+                child: Text('${p.date.month}/${p.date.day} 給料日 ${yen(p.amount)}', style: AppText.body),
+              ),
+          ],
+          if (s.futureShifts > 0) ...[
+            const SizedBox(height: AppSpace.m),
+            StatusBanner(
+              kind: BannerKind.caution,
+              message: '明日からのシフトが ${s.futureShifts} 件あります',
+              detail: '消さずに残すので、給料の見込みに入り続けます。働かないシフトは、カレンダーから削除してください',
+            ),
+          ],
         ],
       ),
     );
-    if (ok == true && !_isNew && mounted) {
-      _vm.delete();
+    if (!ok || !mounted) return;
+    _notify(_vm.retire() ? '「$_originalName」を退職済みにしました' : '変更できませんでした。もう一度開いて確認してください');
+  }
+
+  void _restore() =>
+      _notify(_vm.restore() ? '「$_originalName」を勤務中に戻しました' : '変更できませんでした。もう一度開いて確認してください');
+
+  Future<void> _delete() async {
+    final ok = await _confirm(
+      title: '「$_originalName」を完全に削除しますか？',
+      content: const Text('この勤務先の設定（給料日・時給）が消えます。元に戻せません。', style: AppText.body),
+      action: '完全に削除',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    if (_vm.delete()) {
       Navigator.pop(context);
+    } else {
+      _notify('関係するデータがあるため、削除していません');
     }
   }
 
@@ -300,7 +357,8 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
   @override
   Widget build(BuildContext context) {
     // 💡 開いている間 ViewModel を保つ（autoDispose）。フォームの値はこの画面の State（最初の値は initState で 1 回だけ読む）
-    ref.watch(workplaceEditViewModelProvider(widget.workplaceId));
+    final state = ref.watch(workplaceEditViewModelProvider(widget.workplaceId));
+    final retiredOn = state.retiredOn;
     final color = Color(_colorValue);
     return Scaffold(
       appBar: AppBar(
@@ -309,6 +367,14 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
+          if (retiredOn != null)
+            StatusBanner(
+              kind: BannerKind.info,
+              message: '退職済み（${_fmt(retiredOn)}）',
+              detail: 'シフトの登録では選べません。過去のシフトと、受け取っていない給料はそのまま残っています',
+              actionLabel: '勤務中に戻す',
+              onAction: _restore,
+            ),
           Card(
             child: Column(
               children: [
@@ -414,15 +480,29 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
               child: const Text('保存する', style: TextStyle(fontSize: 16)),
             ),
           ),
-          if (!_isNew) ...[
-            const SizedBox(height: 8),
+          if (state.exists && !_isNew) ...[
+            if (retiredOn == null) ...[
+              const SizedBox(height: AppSpace.s),
+              SizedBox(
+                height: 52,
+                child: OutlinedButton(onPressed: () => _retire(state), child: const Text('退職済みにする')),
+              ),
+            ],
+            const SizedBox(height: AppSpace.s),
             SizedBox(
               height: 52,
-              child: OutlinedButton(
-                onPressed: _delete,
-                child: const Text('この勤務先を削除する', style: TextStyle(color: Colors.black54)),
+              child: TextButton(
+                onPressed: state.canDelete ? _delete : null,
+                style: TextButton.styleFrom(foregroundColor: AppColors.warning),
+                child: const Text('完全に削除する'),
               ),
             ),
+            if (!state.canDelete)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(AppSpace.l, 0, AppSpace.l, AppSpace.l),
+                child: Text('${state.usage}があるため、完全には削除できません',
+                    textAlign: TextAlign.center, style: AppText.caption),
+              ),
           ],
         ],
       ),

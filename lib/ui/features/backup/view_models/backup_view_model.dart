@@ -26,6 +26,7 @@ String csvImportMessageOf(CsvImportResult r) {
   if (r.skipped > 0) parts.add('重複${r.skipped}件をスキップ');
   if (r.failed > 0) parts.add('${r.failed}行は読めませんでした');
   if (r.mismatched > 0) parts.add('${r.mismatched}件は給与を再現できず再計算');
+  if (r.retired > 0) parts.add('${r.retired}件は退職済みの勤務先のシフト');
   return parts.join(' / ');
 }
 

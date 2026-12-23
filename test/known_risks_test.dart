@@ -103,7 +103,8 @@ void main() {
     });
   }, skip: 'P4: Phase 6 の複数タブの排他（architecture-plan §15 S2）で直す案。判断待ち');
 
-  group('P3. 勤務先を削除すると、まだ受け取っていない給料と、入力した実給料が消える', () {
+  // 直した（2026-12-23）: 関係するデータがある勤務先は削除できない。退職済みにする（test/workplace_archive_test.dart）
+  group('P3. 勤務先を削除しようとしても、まだ受け取っていない給料と、入力した実給料は消えない', () {
     late DateTime now;
     // 11 月に 5 時間 × 1,000 円 ＝ 5,000 円を、12/15 に受け取る。もう 1 つの勤務先も同じ
     Future<HouseholdHarness> twoJobs() async {
@@ -120,7 +121,7 @@ void main() {
       return app;
     }
 
-    test('未払いの給料は予想に残る（削除の確認には「登録済みのシフトは残ります」とだけ出る）', () async {
+    test('未払いの給料は予想に残る', () async {
       final app = await twoJobs();
       app.shiftRepository.removeWorkplace('w');
       expect(app.forecastMonths().first.end, 10000);
@@ -140,7 +141,7 @@ void main() {
       SharedPreferences.resetStatic();
       final again = HouseholdHarness(clock: () => now);
       await again.ready;
-      expect([for (final w in again.workplaces) w.id], ['v']);
+      expect([for (final w in again.workplaces) w.id], ['w', 'v']); // 削除を断ったので元のまま
     });
-  }, skip: 'P3: 退職済みにする方式（docs/workplace-archive-proposal.md）の判断待ち');
+  });
 }

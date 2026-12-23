@@ -265,8 +265,9 @@ class ForecastEngine with HouseholdView {
   //   （既に受け取って残高に反映済みの給料を二重に足さない）
   int incomeForecastIn(DateTime payMonth) {
     if (balanceUpdatedAt == null || workplaces.isEmpty) {
-      // 基準日なし→従来どおり（予定入金は足す）
-      return income.incomeArrivingIn(payMonth) + plannedIncomeForecastIn(payMonth);
+      // 勤務先ごとに分けられない（予定入金は足す）。ゲートは予想の行と同じ
+      final arriving = forecastInclude(_undividedPaydayIn(payMonth)) ? income.incomeArrivingIn(payMonth) : 0;
+      return arriving + plannedIncomeForecastIn(payMonth);
     }
     int total = 0;
     for (final w in workplaces) {
@@ -276,6 +277,12 @@ class ForecastEngine with HouseholdView {
     }
     total += plannedIncomeForecastIn(payMonth); // 予定入金も足す
     return total;
+  }
+
+  // 勤務先ごとに分けられないときの給料日（勤務先があればいちばん早い給料日、無ければ既定の 25 日）
+  DateTime _undividedPaydayIn(DateTime payMonth) {
+    final dates = [for (final w in workplaces) paydayOf(w, payMonth).date]..sort();
+    return dates.isEmpty ? DateTime(payMonth.year, payMonth.month, 25) : dates.first;
   }
 
   // 今月の起点＝デビット調整済みの口座残高。
@@ -356,7 +363,6 @@ class ForecastEngine with HouseholdView {
   // 予想の行（その月ぶん）。並び順: 入金 → 予定入金 → PayPay → 引き落とし（金額の大きい順）→ 一度きり
   List<ForecastLine> _forecastLinesOf(DateTime m) {
     final out = <ForecastLine>[];
-    final lastDay = DateTime(m.year, m.month + 1, 0).day;
     final isThisMonth = () {
       final n = now;
       return n.year == m.year && n.month == m.month;
@@ -368,15 +374,17 @@ class ForecastEngine with HouseholdView {
       // 💡 勤務先ごとに分けられない経路。日付は給料日に寄せる
       //   （勤務先があればいちばん早い給料日、無ければ既定の25日）。
       final amount = income.incomeArrivingIn(m);
-      if (amount != 0) {
-        final dates = [for (final w in workplaces) paydayOf(w, m).date]..sort();
+      final date = _undividedPaydayIn(m);
+      // ⚠️ 残高を書いた日より後の給料日だけ足す。以前はこの経路だけゲートが無く、勤務先を登録せずにシフトを入れていると、
+      //   給料が入った後に残高を書き直しても、その給料をもう一度足していた
+      if (amount != 0 && forecastInclude(date)) {
         final wm = DateTime(m.year, m.month - income.paydayOffsetMonths);
         out.add(ForecastLine(
           kind: ForecastKind.income,
           label: '給料',
           group: incomeGroup,
           amount: amount,
-          date: dates.isEmpty ? DateTime(m.year, m.month, 25 > lastDay ? lastDay : 25) : dates.first,
+          date: date,
           certainty: _salaryCertainty(wm, null),
         ));
       }

@@ -21,12 +21,14 @@ class CsvImportResult {
   final int skipped; // 同じシフトが既にあってスキップした件数
   final int failed; // 行として読めなかった件数
   final int mismatched; // 給与を再現できなかった件数
+  final int retired; // 取り込んだうち、退職済みの勤務先のシフトの件数（状態は変えない）
 
   const CsvImportResult({
     this.imported = 0,
     this.skipped = 0,
     this.failed = 0,
     this.mismatched = 0,
+    this.retired = 0,
   });
 }
 
@@ -205,7 +207,15 @@ CsvImportResult applyShiftCsvRows(
     }
   });
 
-  var imported = 0, skipped = 0, mismatched = 0;
+  // 💡 同じ名前が退職済みの勤務先だけにあれば、そこにつなぐ（新しく作らない・勤務中に戻さない）。取り込みの結果で件数を知らせる
+  final retiredNames = {
+    for (final w in workplaces)
+      if (w.isRetired) w.name,
+  }..removeAll([
+      for (final w in workplaces)
+        if (!w.isRetired) w.name,
+    ]);
+  var imported = 0, skipped = 0, mismatched = 0, retired = 0;
   for (final r in parsed.rows) {
     final fit = fits[r.workplace]!;
     final s = ShiftData(
@@ -228,6 +238,7 @@ CsvImportResult applyShiftCsvRows(
     existing.add(k);
     shifts.putIfAbsent(key, () => []).add(s);
     imported++;
+    if (retiredNames.contains(r.workplace)) retired++;
     if (r.earnings > 0 && s.earnings != r.earnings) mismatched++;
   }
 
@@ -254,7 +265,7 @@ CsvImportResult applyShiftCsvRows(
 
   // workplaceId の紐付け
   repair.migrateWorkplaces(shifts, workplaces, palette: workplacePalette, newId: newWorkplaceId);
-  return CsvImportResult(imported: imported, skipped: skipped, failed: parsed.failed, mismatched: mismatched);
+  return CsvImportResult(imported: imported, skipped: skipped, failed: parsed.failed, mismatched: mismatched, retired: retired);
 }
 
 // 💡 給与列に一致するように交通費と各割増を総当たりで推定する。

@@ -19,7 +19,8 @@ import 'household_data.dart';
 import 'household_state.dart';
 
 /// 書き出しの形式の番号。⚠️ 項目を足す・意味を変えるときは上げる（古い版が、知らない項目を捨てて上書きしないように断れる）
-///   2（2026-12-23）: 給料の受け取りの記録 salaryReceipts（paidSalaryKeys は、以前の版のための写しになった）
+///   2（2026-12-23）: 給料の受け取りの記録 salaryReceipts（paidSalaryKeys は、以前の版のための写しになった）・
+///     勤務先の退職済みの日 workplaces[].retiredOn
 const int kBackupVersion = 2;
 
 enum BackupProblem {
@@ -281,6 +282,8 @@ final _Check _workplace = _item({
     'nightMultiplier': _multiplier,
     'overtimeMultiplier': _multiplier,
   })),
+}, {
+  'retiredOn': _orNull(_date),
 });
 
 final _Check _event = _item({

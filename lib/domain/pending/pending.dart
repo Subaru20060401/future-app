@@ -27,6 +27,7 @@ enum HomeNoticeKind {
   salary, // 給料の入金確認（給料日が過ぎて、まだ受け取っていない）
   salaryRecord, // 以前の版の給料の記録が、どの給料のものか決められない（利用者が選ぶ）
   straySalary, // 以前の版が、実給料を別の月に書いている（利用者が確かめる）
+  unlinkedShifts, // 勤務先とつながっていないシフト（給料が予想に入らない。利用者が勤務先を選ぶ）
   installmentWithoutCard, // カード未設定の分割払い（予想から漏れる可能性）
   bankBillMonthUnknown, // 請求の月を判定できない銀行確定（利用者が選ぶ）
 }
@@ -357,6 +358,15 @@ class PendingQueue with HouseholdView {
         date: p.paymentDate,
         amount: p.amount,
         bankRecord: p,
+      ));
+    }
+    // 💡 以前の版で勤務先を削除したシフト。給料が確認待ちに出る範囲（直近 2 か月）に働いた分があるものだけ
+    for (final u in income.unlinkedShifts) {
+      if (u.last.isBefore(DateTime(now.year, now.month - 2))) continue;
+      out.add(HomeNotice(
+        kind: HomeNoticeKind.unlinkedShifts,
+        title: '勤務先とつながっていないシフト：${u.name}',
+        detail: 'シフト ${u.count} 件の給料が残高の予想に入っていません。勤務先を選んでください',
       ));
     }
     final noCard = expense.installmentsWithoutCard.where((i) => expense.remainingMonthsOf(i) > 0);

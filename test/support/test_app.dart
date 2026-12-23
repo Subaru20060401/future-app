@@ -93,7 +93,7 @@ Widget hostApp(HouseholdHarness app, Widget child, {List<Override> overrides = c
 
 /// 💡 ViewModel・Provider のテストの入口（画面を作らずに Riverpod だけで読む）。main.dart と同じく自動の再試行なし。
 ///   ⚠️ 使い終わったら dispose する（`addTearDown(c.dispose)`）。Store の通知が残る
-ProviderContainer containerFor(HouseholdHarness app) => ProviderContainer(
+ProviderContainer containerFor(HouseholdHarness app, {List<Override> overrides = const []}) => ProviderContainer(
       retry: noAutomaticRetry,
-      overrides: [householdSessionProvider.overrideWithValue(app.session)],
+      overrides: [householdSessionProvider.overrideWithValue(app.session), ...overrides],
     );

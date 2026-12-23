@@ -124,6 +124,14 @@ class HouseholdCalc with HouseholdView {
     return out;
   }
 
+  /// [workplaceId] の、今日より後のシフトの件数
+  int shiftsAfterToday(String workplaceId) {
+    final today = dayKey(now);
+    return shifts.entries
+        .where((e) => e.key.compareTo(today) > 0)
+        .fold(0, (n, e) => n + e.value.where((s) => s.workplaceId == workplaceId).length);
+  }
+
   // 💡 過去のシフトから定型（勤務先＋時刻＋休憩）を新しい順に重複なく抽出。
   //   「履歴から追加」でワンタップ再入力するために使う。
   List<({String? workplaceId, String workplace, int hourlyWage, int startHour, int startMinute, int endHour, int endMinute, int breakMinutes})>
@@ -132,8 +140,13 @@ class HouseholdCalc with HouseholdView {
     final keys = shifts.keys.toList()..sort((a, b) => b.compareTo(a));
     final seen = <String>{};
     final out = <({String? workplaceId, String workplace, int hourlyWage, int startHour, int startMinute, int endHour, int endMinute, int breakMinutes})>[];
+    final retired = {
+      for (final w in workplaces)
+        if (w.isRetired) w.id,
+    };
     for (final k in keys) {
       for (final s in shifts[k]!) {
+        if (retired.contains(s.workplaceId)) continue; // 退職済みの勤務先は、新しいシフトの候補に出さない
         final sig = '${s.workplaceId ?? s.workplace}|${s.start.hour}:${s.start.minute}'
             '|${s.end.hour}:${s.end.minute}|${s.breakMinutes}';
         if (!seen.add(sig)) continue;

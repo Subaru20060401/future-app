@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/data/repositories/calendar_item_repository_local.dart';
 import 'package:my_counter_app/data/repositories/shift_repository_local.dart';
 import 'package:my_counter_app/data/stores/household_store.dart';
+import 'package:my_counter_app/domain/household/household_state.dart';
 import 'package:my_counter_app/domain/income/paydays.dart';
 import 'package:my_counter_app/domain/income/salary_records.dart';
 import 'package:my_counter_app/domain/models/models.dart';
@@ -115,27 +116,106 @@ void main() {
   });
 
   group('勤務先', () {
-    test('消すと、その勤務先の実給料・受け取り済み・給料日の予定の記録だけを消し、予定の記録を返す', () {
+    // ⚠️ 以前は、実給料・受け取り済みの記録も一緒に消していた（まだ受け取っていない給料は予想から消えた）
+    test('完全に削除: 関係するデータが 1 件でもあれば消さない（保存もしない）。無くなれば消し、給料日の予定の記録を返す', () {
       final repo = _shiftRepo(store);
       repo.addWorkplace(Workplace(id: 'wp-1', name: 'カフェ'));
-      repo.addWorkplace(Workplace(id: 'wp-10', name: '本屋'));
-      var s = store.debugMutableState;
-      s.actualSalariesByWp.addAll({'2026-11|wp-1': 50000, '2026-11|wp-10': 30000});
-      for (final id in ['wp-1', 'wp-10']) {
-        addSalaryReceipt(s, paydayOf(s.workplaces.singleWhere((w) => w.id == id), DateTime(2026, 11)), SalaryReceiptKind.received);
+      repo.addWorkplace(Workplace(id: 'wp-10', name: '本屋')); // ID の前方が同じ。巻き込まない
+      final day = DateTime(2026, 11, 5);
+      final related = <String, ({void Function(HouseholdState s) add, void Function(HouseholdState s) clear})>{
+        'シフト': (
+          add: (s) => s.shifts['2026-11-05'] = [
+                ShiftData(workplace: 'カフェ', workplaceId: 'wp-1', hourlyWage: 1000, start: day, end: day.add(const Duration(hours: 5)))
+              ],
+          clear: (s) => s.shifts.clear(),
+        ),
+        '実給料': (
+          add: (s) => s.actualSalariesByWp['2026-11|wp-1'] = 50000,
+          clear: (s) => s.actualSalariesByWp.clear(),
+        ),
+        '受け取りの記録': (
+          add: (s) => addSalaryReceipt(s, paydayOf(s.workplaces.first, DateTime(2026, 11)), SalaryReceiptKind.received),
+          clear: (s) => replaceSalaryReceipt(s, s.salaryReceipts.single, const []),
+        ),
+        '履歴': (
+          add: (s) => s.balanceHistory.add(BalanceEntry(
+              id: 'b1', kind: BalanceEntryKind.deposit, label: 'カフェ', amount: 1, at: day, balanceAfter: 1, workplaceId: 'wp-1')),
+          clear: (s) => s.balanceHistory.clear(),
+        ),
+      };
+      for (final MapEntry(key: name, value: r) in related.entries) {
+        r.add(store.debugMutableState);
+        final before = store.revision;
+        expect(repo.removeWorkplace('wp-1'), isNull, reason: name);
+        expect(store.state.workplaces, hasLength(2), reason: name);
+        expect(store.revision, before, reason: name);
+        r.clear(store.debugMutableState);
       }
-      expect(s.paidSalaryKeys, {'wp-1|2026-11', 'wp-10|2026-11'});
+
+      final s = store.debugMutableState;
+      s.actualSalariesByWp['2026-11|wp-10'] = 30000;
       s.specialCalendarIds.addAll({'payday_wp-1_202612': 'c1', 'payday_wp-10_202612': 'c10', 'shortfall_20261220': 'cs'});
       s.specialCalendarSigs.addAll({'payday_wp-1_202612': '2026-12-25|給料', 'payday_wp-10_202612': '2026-12-25|給料'});
-      final removed = repo.removeWorkplace('wp-1');
-      s = store.debugMutableState; // 取引のたびに入れ物が差し替わる
-      expect(removed, [(calendarId: 'c1', sig: '2026-12-25|給料')]);
-      expect(s.workplaces.map((w) => w.id), ['wp-10']);
-      expect(s.actualSalariesByWp.keys, ['2026-11|wp-10']);
-      expect(s.paidSalaryKeys, {'wp-10|2026-11'});
-      expect([for (final r in s.salaryReceipts) r.workplaceId], ['wp-10']);
-      expect(s.specialCalendarIds.keys.toSet(), {'payday_wp-10_202612', 'shortfall_20261220'});
-      expect(s.specialCalendarSigs.keys, ['payday_wp-10_202612']);
+      expect(repo.removeWorkplace('wp-1'), [(calendarId: 'c1', sig: '2026-12-25|給料')]);
+      final after = store.state;
+      expect(after.workplaces.map((w) => w.id), ['wp-10']);
+      expect(after.actualSalariesByWp.keys, ['2026-11|wp-10']);
+      expect(after.specialCalendarIds.keys.toSet(), {'payday_wp-10_202612', 'shortfall_20261220'});
+      expect(after.specialCalendarSigs.keys, ['payday_wp-10_202612']);
+      expect(repo.removeWorkplace('wp-1'), isNull); // もう無い
+    });
+
+    test('退職済みにする・勤務中に戻す: 印だけを変える。同じ状態・無い勤務先なら何もしない（保存もしない）', () {
+      final repo = _shiftRepo(store);
+      final w = Workplace(id: 'wp-1', name: 'カフェ', closingDay: 15, paydayDay: 10, wagePeriods: [WagePeriod(hourlyWage: 1200)]);
+      repo.addWorkplace(w);
+      final active = store.state.workplaces.single.toJson();
+      expect(repo.restoreWorkplace('wp-1'), isFalse);
+      expect(repo.retireWorkplace('nope', DateTime(2026, 12, 20)), isFalse);
+      expect(store.revision, 1);
+
+      expect(repo.retireWorkplace('wp-1', DateTime(2026, 12, 20, 23, 59)), isTrue);
+      expect(store.state.workplaces.single.toJson(), {...active, 'retiredOn': '2026-12-20'});
+      expect(repo.retireWorkplace('wp-1', DateTime(2026, 12, 25)), isFalse); // 最初の日のまま
+      expect(store.state.workplaces.single.retiredOn, DateTime(2026, 12, 20));
+
+      // 開いたままの編集画面から保存しても、勤務中に戻らない（画面は退職済みかどうかを知らない）
+      expect(repo.updateWorkplace(w.copyWith(name: 'カフェ本店')), isTrue);
+      expect(store.state.workplaces.single.name, 'カフェ本店');
+      expect(store.state.workplaces.single.retiredOn, DateTime(2026, 12, 20));
+
+      expect(repo.restoreWorkplace('wp-1'), isTrue);
+      expect(store.state.workplaces.single.toJson(), {...active, 'name': 'カフェ本店'});
+    });
+
+    test('シフトをつなぐ: 勤務先がもう無いシフトだけ。名前・時給は変えず、実給料は上書きしないで移す', () {
+      final repo = _shiftRepo(store);
+      repo
+        ..addWorkplace(Workplace(id: 'wp-1', name: 'カフェ新'))
+        ..addWorkplace(Workplace(id: 'wp-2', name: '本屋'));
+      final s = store.debugMutableState;
+      ShiftData at(int d, String? id) => ShiftData(
+          id: 's$d', workplace: 'カフェ', workplaceId: id, hourlyWage: 900, start: DateTime(2026, 11, d, 9), end: DateTime(2026, 11, d, 12));
+      s.shifts.addAll({
+        '2026-11-01': [at(1, 'gone'), at(2, 'other')],
+        '2026-11-03': [at(3, null), at(4, 'gone'), at(5, 'wp-2')],
+      });
+      s.actualSalariesByWp.addAll({'2026-10|gone': 100, '2026-11|gone': 200, '2026-11|wp-1': 300});
+      final before = store.revision;
+      expect(repo.linkShifts('wp-2', 'wp-1'), 0); // 勤務先があるシフトは動かさない
+      expect(repo.linkShifts('gone', 'nope'), 0); // つなぐ先が無い
+      expect(repo.linkShifts('unknown', 'wp-1'), 0);
+      expect(store.revision, before);
+
+      expect(repo.linkShifts('gone', 'wp-1'), 2);
+      expect([for (final x in store.state.shifts.values.expand((e) => e)) (x.id, x.workplaceId, x.workplace, x.hourlyWage)], [
+        ('s1', 'wp-1', 'カフェ', 900),
+        ('s2', 'other', 'カフェ', 900),
+        ('s3', null, 'カフェ', 900),
+        ('s4', 'wp-1', 'カフェ', 900),
+        ('s5', 'wp-2', 'カフェ', 900),
+      ]);
+      expect(store.state.actualSalariesByWp, {'2026-10|wp-1': 100, '2026-11|gone': 200, '2026-11|wp-1': 300});
     });
 
     test('変更: 同じ ID が無ければ何もしない。足す・変えるときは給料の区間を日付順に並べる', () {

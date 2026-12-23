@@ -30,8 +30,11 @@ class WorkplaceChoice {
   int get hashCode => Object.hash(id, name, colorValue);
 }
 
-List<WorkplaceChoice> workplaceChoicesOf(HouseholdCalc calc) => [
-      for (final w in calc.workplaces) WorkplaceChoice(id: w.id, name: w.name, colorValue: w.colorValue),
+/// シフトを入れる勤務先の選択肢。退職済みの勤務先は出さない（[editing]＝編集中のシフトの勤務先だけは、選んだまま残す）
+List<WorkplaceChoice> workplaceChoicesOf(HouseholdCalc calc, {String? editing}) => [
+      for (final w in calc.workplaces)
+        if (!w.isRetired || w.id == editing)
+          WorkplaceChoice(id: w.id, name: w.isRetired ? '${w.name}（退職済み）' : w.name, colorValue: w.colorValue),
     ];
 
 /// 入力の値から保存するシフトを作る（追加・編集・繰り返し・履歴から、で同じ決まり）。
@@ -142,8 +145,8 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
   @override
   ShiftFormState build() {
     final calc = ref.watch(householdCalcProvider);
-    final workplaces = workplaceChoicesOf(calc);
     final existing = _find(calc);
+    final workplaces = workplaceChoicesOf(calc, editing: existing?.workplaceId);
     _openedId ??= existing?.id;
     final ShiftDraft initial;
     if (existing != null) {
