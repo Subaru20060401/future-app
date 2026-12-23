@@ -14,8 +14,8 @@ import 'dart:convert';
 
 import '../models/models.dart';
 import '../rules/date_keys.dart';
-import '../rules/installment_rules.dart' show kMaxPaymentCount;
 import 'household_codec.dart';
+import 'household_data.dart';
 import 'household_state.dart';
 
 /// 書き出しの形式の番号。⚠️ 項目を足す・意味を変えるときは上げる（古い版が、知らない項目を捨てて上書きしないように断れる）
@@ -75,15 +75,24 @@ HouseholdBackup parseHouseholdBackup(String text) {
     throw BackupFormatException(
         BackupProblem.incomplete, 'バックアップの項目が足りません（${missing.join('・')}）。途中で欠けたファイルの可能性があります');
   }
-  for (final e in _schema.entries) {
-    if (!raw.containsKey(e.key)) continue; // その版にはまだ無かった項目
-    final at = e.value(raw[e.key]);
-    if (at != null) {
-      throw BackupFormatException(BackupProblem.broken, 'バックアップの中身を読めません（${e.key}$at）');
-    }
-  }
+  final at = _brokenAt(raw);
+  if (at != null) throw BackupFormatException(BackupProblem.broken, 'バックアップの中身を読めません（$at）');
   return HouseholdBackup._(raw);
 }
+
+/// どの項目が読めない・ありえない値か（その版にはまだ無かった項目は見ない）。全部よければ null
+String? _brokenAt(Map<String, dynamic> raw) {
+  for (final e in _schema.entries) {
+    if (!raw.containsKey(e.key)) continue;
+    final at = e.value(raw[e.key]);
+    if (at != null) return '${e.key}$at';
+  }
+  return null;
+}
+
+/// 書き出したら取り込めなくなる値があれば、その場所（'loans[0].interestRate' など）。無ければ null。
+/// 💡 保存（HouseholdStore の取引）でも同じ規則で確かめる。保存できて取り込めない値を、二度と作らないため（GPT 再々レビュー R5）
+String? unrestorableAt(HouseholdData data) => _brokenAt(HouseholdCodec.toExport(data));
 
 /// このアプリより新しい形式か（読めないものは false。ドライブの新しい形式を、古い版の内容で上書きしないために見る）
 bool isNewerBackupFormat(String text) {
@@ -157,8 +166,12 @@ String? Function(Object?) _is(bool Function(Object? v) ok) => (v) => ok(v) ? nul
 // 💡 断るのは「どの版の画面・処理も書かなかった値」だけ。以前の画面が書けた値は、変に見えても断らない
 //   （断ると、その人は自分のバックアップを二度と戻せない。各版の入力は git の履歴で確かめた）。断らないもの:
 //   ・定期支払いの支払日 0 や 45（以前の画面は確かめずに保存していた。計算は 1 日〜月末に丸める）
-//   ・分割の回数 0・1（以前の画面は確かめずに保存していた。0 回はどの月にも載らない）
+//   ・分割の回数 0・1・負・桁違い、ローンの桁違いの回数（以前の画面は確かめずに保存していた。0 回以下はどの月にも載らない）
 //   ・負の金額・0 円（返金の明細・マイナスの残高・以前の画面の入力）、日をまたぐシフト
+//   ・桁違いの金額・金利・倍率（以前の画面には上限が無かった）
+//   入力の画面が受け付ける範囲（lib/domain/rules/value_limits.dart）は、これより狭い。
+//   ⚠️ 受け付ける値では、計算が例外にならず、必ず終わること。計算が苦手な値を断って済ませない
+//     （端末に既にその値がある人が、自分のバックアップを戻せなくなる。金利で一度やった＝GPT 再々レビュー R5）
 //   ⚠️ 範囲を狭めるときは、以前の版が書けないことを履歴で確かめ、test/domain/backup_values_test.dart の表に足す
 
 // 実際にある日時か。⚠️ DateTime.parse は 2026-13-45 や 2026-02-30 も繰り上げて読む（別の日の支払いとして取り込んでいた）
@@ -166,14 +179,15 @@ bool _isDate(Object? v) => v is String && isStoredDate(v);
 bool _isMonth(Object? v) => v is String && parseMonthKey(v) != null;
 
 final _Check _string = _is((v) => v is String);
-// 金額など。⚠️ Web の数は 2^53 を超えると 1 円単位で狂い、無限大になると計算が例外になって起動できない
-final _Check _int = _is((v) => v is int && v.abs() <= 9007199254740991);
+// 金額・回数など。どの版の画面にも桁の上限が無かったので、整数なら断らない。
+// ⚠️ Web の整数は中身が小数なので、足し算が無限大になる桁（1e300 より上）だけは断る（端末の整数はここまで大きくならない）
+final _Check _int = _is((v) => v is int && v.abs() <= 1e300);
 _Check _between(int min, int max) => _is((v) => v is int && v >= min && v <= max);
 final _Check _day = _between(1, 31); // どの版も 1〜31 に丸めて保存していた（31＝月末）
-// 年利。どの版の画面も数字なら何でも保存できたので、計算が無限大にならない範囲だけ確かめる
-final _Check _rate = _is((v) => v is num && v.isFinite && v.abs() <= 1000000);
+// 年利。どの版の画面も数字なら何でも保存できた（計算の結果が無限大になっても roundYen が端に留める）
+final _Check _rate = _is((v) => v is num && v.isFinite);
 // 割増の倍率。どの版も 1.0（なし）以上で保存していた
-final _Check _multiplier = _is((v) => v is num && v.isFinite && v >= 1 && v <= 1000000);
+final _Check _multiplier = _is((v) => v is num && v.isFinite && v >= 1);
 final _Check _bool = _is((v) => v is bool);
 final _Check _date = _is(_isDate);
 final _Check _month = _is(_isMonth); // 「2026-03」
@@ -307,8 +321,8 @@ final _Check _installment = _item({
   'name': _string,
   'cardName': _string,
   'totalAmount': _int,
-  'installmentCount': _between(0, kMaxPaymentCount), // ⚠️ 負の回数は、残り回数の計算が例外になる
-  'remainingMonths': _between(0, kMaxPaymentCount),
+  'installmentCount': _int,
+  'remainingMonths': _int,
   'monthlyAmount': _int,
   'interestRate': _rate,
   'startDate': _orNull(_date),
@@ -329,7 +343,7 @@ final _Check _loan = _item({
   'name': _string,
   'principal': _int,
   'interestRate': _rate,
-  'totalCount': _between(1, kMaxPaymentCount), // どの版も 1 回以上で保存していた
+  'totalCount': _is((v) => v is int && v >= 1 && v <= 1e300), // どの版も 1 回以上で保存していた
   'startMonth': _date,
   'payDay': _day,
   'method': _string,

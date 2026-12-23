@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../domain/models/money.dart' show kManualPayMethod;
+import '../../../../domain/rules/value_limits.dart';
 
 /// 支払い方法の種類（'' ＝口座振替、kManualPayMethod＝手動、それ以外＝カード名）
 enum SubscriptionMethodKind { account, manual, card }
@@ -119,15 +120,17 @@ class SubscriptionsViewModel extends Notifier<SubscriptionsState> {
     required String method,
     required DateTime? startMonth,
   }) {
-    final amount = int.tryParse(amountText.replaceAll(',', '').trim()) ?? 0;
-    final day = int.tryParse(payDayText.trim()) ?? 0;
+    final amount = parseIntInput(amountText) ?? 0;
+    final day = readDayInput(payDayText, label: '支払日');
     if (title.trim().isEmpty) return 'サービス名を入力してください';
     if (amount <= 0) return '金額を入力してください';
-    if (day < 1 || day > 31) return '支払日は1〜31の日にちを入力してください';
+    if (yenProblem(amount) case final problem?) return problem;
+    final payDay = day.value;
+    if (payDay == null) return day.problem;
     ref.read(commitmentRepositoryProvider).addSubscription(
           title: title.trim(),
           amount: amount,
-          payDay: day,
+          payDay: payDay,
           method: method,
           startMonth: startMonth,
         );

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/rules/billing_rules.dart';
 import '../../../../domain/rules/installment_rules.dart';
+import '../../../../domain/rules/value_limits.dart';
 
 @immutable
 class CardRateRow {
@@ -66,7 +67,11 @@ class CardRatesViewModel extends Notifier<CardRatesViewState> {
     ]);
   }
 
-  /// 入力した年率を保存する。数字として読めなければ既定の年率（15.0%）にする（以前の画面と同じ）
-  void setRate(String card, String input) =>
-      ref.read(cardRepositoryProvider).setInterestRate(card, double.tryParse(input) ?? kDefaultInstallmentRate);
+  /// 入力した年率を保存する（空欄は既定の 15.0%）。読めない・0〜100 でなければ理由を返す（保存しない）
+  /// ⚠️ 以前は「12%」のように読めない入力を、黙って 15.0% で保存していた。範囲も無く、「NaN」は保存の途中で例外になった
+  String? setRate(String card, String input) {
+    final rate = readRateInput(input, label: '年率', empty: kDefaultInstallmentRate);
+    if (rate.value case final v?) ref.read(cardRepositoryProvider).setInterestRate(card, v);
+    return rate.problem;
+  }
 }

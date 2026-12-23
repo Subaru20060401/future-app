@@ -10,7 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/models/money.dart';
 import '../../../../domain/rules/billing_rules.dart';
-import '../../../../domain/rules/installment_rules.dart' show kMaxPaymentCount;
+import '../../../../domain/rules/value_limits.dart';
 
 /// ローン 1 件（一覧に出す値と、編集の初期値）
 @immutable
@@ -235,7 +235,7 @@ class LoansViewModel extends Notifier<LoansState> {
           name: l.name,
           principalText: l.principal.toString(),
           countText: l.totalCount.toString(),
-          rateText: l.interestRate.toStringAsFixed(1),
+          rateText: rateText(l.interestRate), // ⚠️ 丸めない（1.25% を開いて保存すると 1.3% になっていた）
           payDayText: l.payDay.toString(),
           monthlyText: l.monthlyOverride > 0 ? '${l.monthlyOverride}' : '',
           firstText: l.firstPaymentAmount > 0 ? '${l.firstPaymentAmount}' : '',
@@ -273,7 +273,7 @@ class LoansViewModel extends Notifier<LoansState> {
       totalRepayment: v.count > 0 ? loan.totalRepayment : 0,
       downPayment: v.down,
       totalPrice: loan.totalPrice,
-      finishMonth: v.count > 0 ? DateTime(input.startMonth.year, input.startMonth.month + v.count - 1) : null,
+      finishMonth: v.count > 0 ? loan.finishMonth : null,
     );
   }
 
@@ -282,7 +282,8 @@ class LoansViewModel extends Notifier<LoansState> {
     final v = _read(input);
     if (input.name.trim().isEmpty) return '名前を入力してください';
     if (v.count <= 0) return '返済回数を入力してください';
-    if (v.count > kMaxPaymentCount) return '返済回数は$kMaxPaymentCount回までで入力してください';
+    if (paymentCountProblem(v.count) case final problem?) return '返済回数は$problem';
+    if (v.problem case final problem?) return problem;
     final repo = ref.read(commitmentRepositoryProvider);
     final start = DateTime(input.startMonth.year, input.startMonth.month);
     if (id == null) {
@@ -315,7 +316,7 @@ class LoansViewModel extends Notifier<LoansState> {
             totalCount: v.count,
             startMonth: start,
             interestRate: v.rate,
-            payDay: v.payDay.clamp(1, 31),
+            payDay: v.payDay,
             method: input.method,
             monthlyOverride: v.override,
             firstPaymentAmount: v.first,
@@ -327,16 +328,25 @@ class LoansViewModel extends Notifier<LoansState> {
 
   void remove(String id) => ref.read(commitmentRepositoryProvider).removeLoan(id);
 
-  // 💡 読めない欄は 0（返済日は 27 日）。以前の画面と同じ読み方
-  static ({int principal, int count, double rate, int payDay, int override, int first, int down}) _read(
-          LoanInput i) =>
-      (
-        principal: int.tryParse(i.principalText) ?? 0,
-        count: int.tryParse(i.countText) ?? 0,
-        rate: double.tryParse(i.rateText) ?? 0,
-        payDay: int.tryParse(i.payDayText) ?? 27,
-        override: int.tryParse(i.monthlyText) ?? 0,
-        first: int.tryParse(i.firstText) ?? 0,
-        down: int.tryParse(i.downText) ?? 0,
-      );
+  // 💡 空欄は 0（返済日は 27 日）。読めない・範囲の外の欄があれば [problem]（見込みの計算では 0 として扱い、保存はしない）。
+  //   ⚠️ 以前は読めない欄も黙って 0 で保存していた（元金を「1,000,000」と打つと 0 円のローンになった）
+  static ({int principal, int count, double rate, int payDay, int override, int first, int down, String? problem}) _read(
+      LoanInput i) {
+    final principal = readYenInput(i.principalText, label: '借入総額', empty: 0);
+    final rate = readRateInput(i.rateText, label: '年利', empty: 0);
+    final payDay = readDayInput(i.payDayText, label: '返済日', empty: 27);
+    final first = readYenInput(i.firstText, label: '初回の金額', empty: 0);
+    final monthly = readYenInput(i.monthlyText, label: '2回目以降の返済額', empty: 0);
+    final down = readYenInput(i.downText, label: '頭金', empty: 0);
+    return (
+      principal: principal.value ?? 0,
+      count: parseIntInput(i.countText) ?? 0,
+      rate: rate.value ?? 0,
+      payDay: payDay.value ?? 27,
+      override: monthly.value ?? 0,
+      first: first.value ?? 0,
+      down: down.value ?? 0,
+      problem: principal.problem ?? rate.problem ?? payDay.problem ?? first.problem ?? monthly.problem ?? down.problem,
+    );
+  }
 }

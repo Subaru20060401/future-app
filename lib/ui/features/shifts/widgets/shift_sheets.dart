@@ -284,11 +284,16 @@ class _ShiftFormDialogState extends ConsumerState<ShiftFormDialog> {
         ElevatedButton(
           onPressed: () {
             final messenger = ScaffoldMessenger.of(context);
+            final numbers = readShiftNumbers(_wage.text, _break.text);
+            if (numbers.problem case final problem?) {
+              messenger.showSnackBar(SnackBar(content: Text(problem))); // 閉じない（入力を直してもらう）
+              return;
+            }
             final problem = vm.save(ShiftDraft(
               workplaceId: selected,
               manualName: _title.text,
-              hourlyWage: int.tryParse(_wage.text) ?? 0,
-              breakMinutes: int.tryParse(_break.text) ?? 0,
+              hourlyWage: numbers.hourlyWage,
+              breakMinutes: numbers.breakMinutes,
               start: _clockOf(_start),
               end: _clockOf(_end),
             ));
@@ -467,12 +472,18 @@ class _RecurringShiftDialogState extends ConsumerState<RecurringShiftDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
         ElevatedButton(
           onPressed: () {
+            final messenger = ScaffoldMessenger.of(context);
+            final numbers = readShiftNumbers(_wage.text, _break.text);
+            if (numbers.problem case final problem?) {
+              messenger.showSnackBar(SnackBar(content: Text(problem)));
+              return;
+            }
             final r = vm.add(
               ShiftDraft(
                 workplaceId: selected,
                 manualName: _title.text,
-                hourlyWage: int.tryParse(_wage.text) ?? 0,
-                breakMinutes: int.tryParse(_break.text) ?? 0,
+                hourlyWage: numbers.hourlyWage,
+                breakMinutes: numbers.breakMinutes,
                 start: _clockOf(_start),
                 end: _clockOf(_end),
               ),
@@ -480,7 +491,6 @@ class _RecurringShiftDialogState extends ConsumerState<RecurringShiftDialog> {
               rangeStart: _rangeStart,
               rangeEnd: _rangeEnd,
             );
-            final messenger = ScaffoldMessenger.of(context);
             if (r.error != null) {
               messenger.showSnackBar(SnackBar(content: Text(r.error!)));
               return;

@@ -28,6 +28,7 @@ class ExpenseCalc with HouseholdView {
   int remainingMonthsOf(Installment i) {
     final start = i.startDate;
     if (start == null) return i.remainingMonths; // 旧データは保存値を使用
+    if (i.installmentCount <= 0) return 0;
     var paid = 0;
     for (var k = 0; k < i.installmentCount; k++) {
       // 各回の引落日（土日祝・年末年始の調整も各回ごと）。過ぎた回数を「支払済み」に。
@@ -35,9 +36,10 @@ class ExpenseCalc with HouseholdView {
       //   カードの引落日（設定の引落日）に落ちる。
       // ⚠️ 以前はカード名から引落日を決め打ちしていた（楽天=27日・三井/Amazon/メル=26日）。
       final d = billing.cardDrawDateOf(i.cardName, DateTime(start.year, start.month + 1 + k));
-      if (!d.isAfter(now)) paid++;
+      if (d.isAfter(now)) break; // 引落日は月の順なので、ここから先は全部これから（⚠️ 桁違いの回数でも終わるように打ち切る）
+      paid++;
     }
-    return (i.installmentCount - paid).clamp(0, i.installmentCount);
+    return i.installmentCount - paid;
   }
 
   // 予算が設定されたカテゴリの、指定月の予算と実績。over=超過。

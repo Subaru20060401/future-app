@@ -9,6 +9,7 @@ import 'dart:convert';
 
 import '../models/shift.dart';
 import '../rules/date_keys.dart';
+import '../rules/value_limits.dart';
 
 class ShiftCandidate {
   DateTime date; // 勤務日（開始日）
@@ -104,12 +105,13 @@ ShiftReadResult parseShiftReadJson(String raw, {required int year, required int 
       continue;
     }
     final br = item['breakMinutes'];
-    final breakMin = br is int ? br : (br is num ? br.round() : int.tryParse('${br ?? ''}'));
+    // ⚠️ 「1e999」は無限大として読まれ、round が例外になる（読み取り全体が失敗する）
+    final breakMin = br is num ? (br.isFinite ? br.round() : null) : int.tryParse('${br ?? ''}');
     out.add(ShiftCandidate(
       date: date,
       start: start,
       end: end,
-      breakMinutes: (breakMin != null && breakMin >= 0) ? breakMin : null,
+      breakMinutes: breakMin != null && isBreakMinutes(breakMin) ? breakMin : null,
       note: '${item['note'] ?? ''}'.trim(),
       uncertain: item['uncertain'] == true,
     ));

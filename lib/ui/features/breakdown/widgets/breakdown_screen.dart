@@ -3,7 +3,9 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../card_styles.dart' show expenseColorValueOf;
 import '../../../../widgets/app_sheet.dart';
+import '../../../../domain/rules/value_limits.dart';
 import '../../../../money_format.dart';
+import '../../../number_dialog.dart';
 import '../../../tokens.dart';
 import '../view_models/breakdown_view_model.dart';
 
@@ -292,28 +294,18 @@ class _IncomeSummaryCard extends StatelessWidget {
   final DateTime month;
   final void Function(String workplaceKey, int amount) onEdit;
 
-  Future<void> _edit(BuildContext context, WorkplaceIncome w) async {
-    final controller = TextEditingController(text: (w.actual ?? w.estimated).toString());
-    final v = await showDialog<int>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${w.name} の実給料（${month.month}月） を編集'),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: '金額(円)'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, int.tryParse(controller.text) ?? 0),
-            child: const Text('保存'),
-          )
-        ],
-      ),
-    );
-    if (v != null) onEdit(w.key, v);
-  }
+  void _edit(BuildContext context, WorkplaceIncome w) => showNumberDialog(
+        context,
+        title: '${w.name} の実給料（${month.month}月） を編集',
+        initial: '${w.actual ?? w.estimated}',
+        decoration: const InputDecoration(labelText: '金額(円)'),
+        action: '保存',
+        submit: (text) {
+          final r = readYenInput(text, label: '実給料', empty: 0);
+          if (r.value case final v?) onEdit(w.key, v);
+          return r.problem;
+        },
+      );
 
   @override
   Widget build(BuildContext context) {

@@ -11,7 +11,6 @@ import 'package:my_counter_app/domain/household/household_codec.dart';
 import 'package:my_counter_app/domain/household/household_state.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:my_counter_app/domain/rules/date_keys.dart';
-import 'package:my_counter_app/domain/rules/installment_rules.dart' show kMaxPaymentCount;
 
 import 'household_codec_test.dart' show fullState;
 
@@ -164,18 +163,12 @@ void main() {
     'workplaces.0.paydayDay': [0, 32],
     'workplaces.0.paydayMonthOffset': [-1, 3, 12],
     'loans.0.payDay': [0, 32],
-    // 回数（負は残り回数の計算が例外。桁違いは計算が終わらない）
-    'installments.0.installmentCount': [-1, kMaxPaymentCount + 1, 1000000000],
-    'installments.0.remainingMonths': [-1, 1000000000],
-    'loans.0.totalCount': [0, -1, kMaxPaymentCount + 1, 1000000000],
-    // 金額・率（Web の数で 1 円単位まで表せない・計算が無限大になる）
-    'currentBalance': [9007199254740992, -9007199254740992],
-    'payments.0.amount': [9007199254740992],
-    'loans.0.principal': [9007199254740992],
-    'loans.0.interestRate': [1e300],
-    'installments.0.interestRate': [-1e300],
-    'cardInterestRates.*': [1e300],
-    'workplaces.0.wagePeriods.0.nightMultiplier': [0, 0.5, -1, 1e300],
+    // 回数（どの版も 1 回以上で保存していた）
+    'loans.0.totalCount': [0, -1],
+    // 整数でない金額・回数、割増の倍率（どの版も 1 以上で保存していた）
+    'currentBalance': [1.5, '1000', null],
+    'installments.0.installmentCount': [2.5, null],
+    'workplaces.0.wagePeriods.0.nightMultiplier': [0, 0.5, -1],
     'shifts.*.0.overtimeMultiplier': [0.99],
   };
 
@@ -191,15 +184,19 @@ void main() {
   });
 
   // 場所, 断らない値（以前の版・画面が書けた／いまも書ける）
+  // ⚠️ 桁違いの回数・金額・金利は、R3 では「計算が終わらない・無限大になる」ので断っていた。以前の画面には上限が無く、
+  //   保存はできていたので、断るとその人は自分のバックアップを戻せない（GPT 再々レビュー R5）。計算の方を直して受け付ける
   final accepted = <String, List<Object?>>{
     'subscriptions.0.payDay': [0, 1, 31, 45, -3], // 2026-12 より前の画面は確かめずに保存していた。計算は 1 日〜月末に丸める
-    'installments.0.installmentCount': [0, 1, 2, kMaxPaymentCount], // 同上。0 回はどの月にも載らない
-    'installments.0.remainingMonths': [0],
+    'installments.0.installmentCount': [0, 1, 2, 1200, 1201, -1, 1000000000, 9007199254740991], // 同上。0 回以下はどの月にも載らない
+    'installments.0.remainingMonths': [0, -1, 1000000000],
+    'installments.0.interestRate': [1e300, -1e300],
+    'cardInterestRates.*': [0, 1000001, 1e300, -1],
     'installments.0.startDate': [null], // 開始日を持たない以前の分割
     'installments.0.totalAmount': [0, -100],
-    'payments.0.amount': [0, -3000, 9007199254740991], // 返金・以前の入力
+    'payments.0.amount': [0, -3000, 9007199254740991, 9007199254740992], // 返金・以前の入力
     'payments.0.mailReceivedAt': [null, ''],
-    'currentBalance': [0, -44358, -9007199254740991],
+    'currentBalance': [0, -44358, -9007199254740991, 9007199254740992, 999999999999999999],
     'walletCash': [-1],
     'cardPaymentDays.*': [1, 31],
     'cardClosingDays.*': [1, 31], // 31 = 月末締め
@@ -208,20 +205,21 @@ void main() {
     'workplaces.0.paydayMonthOffset': [0, 1, 2],
     'workplaces.0.wagePeriods': [<Object>[]],
     'workplaces.0.wagePeriods.0.effectiveFrom': [null],
-    'workplaces.0.wagePeriods.0.nightMultiplier': [1, 1.0, 1.25],
+    'workplaces.0.wagePeriods.0.nightMultiplier': [1, 1.0, 1.25, 1000001, 1e300],
+    'shifts.*.0.nightMultiplier': [1e300],
     'loans.0.payDay': [1, 31],
-    'loans.0.totalCount': [1, 420, kMaxPaymentCount],
-    'loans.0.interestRate': [0, 14.6, -1, 1000000],
+    'loans.0.totalCount': [1, 420, 1200, 1201, 3300000, 1000000000, 9007199254740991], // 330 万回は完済の月が日付の範囲を超える
+    'loans.0.interestRate': [0, 14.6, -1, 1000000, 1000001, 1e300, -1e300],
     'loans.0.downPaymentDate': [null],
     'loans.0.startMonth': ['2020-04-01T00:00:00.000'],
     'loans.0.monthlyOverride': [0],
-    'loans.0.principal': [0, 1],
+    'loans.0.principal': [0, 1, 9007199254740992, 999999999999999999],
     'plannedIncomes.0.amount': [0, -500],
     'balanceHistory.0.amount': [-500], // 以前は負の額で引けた
     'balanceHistory.0.paidSalaryKey': [null],
     'shifts.*.0.breakMinutes': [0, -10, 900],
-    'shifts.*.0.end': ['2026-12-21T02:00:00.000'], // 日をまたぐ
-    'shifts.*.0.hourlyWage': [0],
+    'shifts.*.0.end': ['2026-12-21T02:00:00.000', '2099-12-31T00:00:00.000'], // 日をまたぐ・以前の CSV の年の打ち間違い
+    'shifts.*.0.hourlyWage': [0, 999999999999999999],
     'actualSalariesByWp.@': ['2026-10|name:カフェ', '2026-10|a|b'], // 勤務先の ID が無いころのキー・区切りの入った名前
     'paidSalaryKeys.0': ['名前|あり|2026-12'],
     'balanceUpdatedAt': [null, ''],
@@ -251,6 +249,13 @@ void main() {
 
 /// 画面が使う計算をひととおり呼ぶ（値は確かめない。例外・終わらない計算が無いことだけ）
 void _calculateAll(HouseholdState state) {
+  final watch = Stopwatch()..start();
+  _callAll(state);
+  // 💡 ふつうは数 ms。1 回ずつ・1 分ずつ数える計算が残っていると、桁違いの値で終わらなくなる
+  expect(watch.elapsedMilliseconds, lessThan(3000), reason: '計算に時間がかかりすぎる');
+}
+
+void _callAll(HouseholdState state) {
   final calc = HouseholdCalc(state.view(), DateTime(2026, 12, 23, 10));
   calc.forecast
     ..forecastMonths()
@@ -270,6 +275,12 @@ void _calculateAll(HouseholdState state) {
     l
       ..remainingAmountAt(calc.now)
       ..remainingCountAt(calc.now)
+      ..finishMonth
       ..totalRepayment;
+  }
+  for (final list in calc.shifts.values) {
+    for (final s in list) {
+      s.earnings;
+    }
   }
 }

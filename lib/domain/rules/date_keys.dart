@@ -35,7 +35,33 @@ DateTime? readMonthKey(Object? v) => v == null
 bool isDayKey(String s) => s.length == 10 && isStoredDate(s);
 
 /// 保存してある日付・日時（[DateTime.toIso8601String] の形。時刻は無くてもよい）で、実際にある日時か
-bool isStoredDate(String s) {
+bool isStoredDate(String s) => _isPlainDate(s) || _isWrittenDate(s);
+
+// いつもの書き方（2026-12-23 ／ 2026-12-23T09:30:00.000 ／ …000000）だけを、文字を直接見て確かめる。違えば false（下で詳しく見る）。
+// 💡 保存のたびに全部の明細の日付を見る（unrestorableAt）。正規表現と DateTime.tryParse だけだと、明細 3,000 件で確認の 8 割以上を占めていた
+bool _isPlainDate(String s) {
+  final n = s.length;
+  if (n != 10 && n != 23 && n != 26) return false;
+  final year = _digits(s, 0, 4), month = _digits(s, 5, 7), day = _digits(s, 8, 10);
+  if (year < 0 || month < 1 || month > 12 || day < 1 || s[4] != '-' || s[7] != '-') return false;
+  if (day > 28 && day > DateTime(year, month + 1, 0).day) return false;
+  if (n == 10) return true;
+  final hour = _digits(s, 11, 13), minute = _digits(s, 14, 16), second = _digits(s, 17, 19);
+  return s[10] == 'T' && s[13] == ':' && s[16] == ':' && s[19] == '.' &&
+      hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && second >= 0 && second < 60 && _digits(s, 20, n) >= 0;
+}
+
+int _digits(String s, int from, int to) {
+  var v = 0;
+  for (var i = from; i < to; i++) {
+    final c = s.codeUnitAt(i) - 0x30;
+    if (c < 0 || c > 9) return -1;
+    v = v * 10 + c;
+  }
+  return v;
+}
+
+bool _isWrittenDate(String s) {
   final m = _dateTime.firstMatch(s);
   if (m == null) return false;
   int at(int i) => int.parse(m.group(i) ?? '0');

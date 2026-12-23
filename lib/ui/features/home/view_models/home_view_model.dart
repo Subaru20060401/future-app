@@ -10,6 +10,7 @@ import '../../../../app/device_settings.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/forecast/forecast.dart';
 import '../../../../domain/models/money.dart' show Payment;
+import '../../../../domain/rules/value_limits.dart';
 
 export '../../../../domain/forecast/forecast.dart' show Certainty;
 
@@ -431,13 +432,14 @@ class HomeActions {
   final Ref _ref;
 
   /// 金額の入力を読む（カンマ・前後の空白は無視。負の数も読む）。読めなければ null
-  static int? amountOf(String text) => int.tryParse(text.replaceAll(',', '').trim());
+  static int? amountOf(String text) => parseIntInput(text);
 
   /// 口座の残高を書き直す。入力に問題があれば理由を返す（保存しない）
   /// ⚠️ 以前は読めない入力（空・「12,000」のような桁区切り）が 0 円として保存され、残高が黙って 0 になった
   String? updateBalance(String text) {
     final v = amountOf(text);
     if (v == null) return '金額を数字で入力してください';
+    if (yenProblem(v) case final problem?) return problem;
     _ref.read(balanceRepositoryProvider).updateBalance(v);
     return null;
   }
@@ -446,6 +448,7 @@ class HomeActions {
   String? updateWalletCash(String text) {
     final v = amountOf(text);
     if (v == null) return '金額を数字で入力してください';
+    if (yenProblem(v) case final problem?) return problem;
     _ref.read(balanceRepositoryProvider).updateWalletCash(v);
     return null;
   }
@@ -455,6 +458,7 @@ class HomeActions {
   String? setGoal(String amountText, DateTime month) {
     final v = amountOf(amountText);
     if (v == null || v <= 0) return '目標額を入力してください';
+    if (yenProblem(v) case final problem?) return problem;
     _ref.read(budgetRepositoryProvider).setGoal(v, DateTime(month.year, month.month));
     return null;
   }

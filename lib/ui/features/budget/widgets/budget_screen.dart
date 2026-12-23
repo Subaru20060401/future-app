@@ -1,37 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../card_styles.dart';
+import '../../../../domain/rules/value_limits.dart';
 import '../../../../money_format.dart';
+import '../../../number_dialog.dart';
 import '../view_models/budget_view_model.dart';
 
 // カテゴリ別の月予算を設定し、今月の実績と比較する画面（ViewModel: budget_view_model.dart）。
 class BudgetScreen extends ConsumerWidget {
   const BudgetScreen({super.key});
 
-  Future<void> _edit(BuildContext context, WidgetRef ref, BudgetRow row) async {
-    final label = row.label;
-    // 💡 操作の窓口は待つ前に取る（⚠️ 待っている間に画面が閉じると、その後の ref は使えない）
+  void _edit(BuildContext context, WidgetRef ref, BudgetRow row) {
+    // 💡 操作の窓口は開く前に取る（⚠️ 開いている間に画面が閉じると、その後の ref は使えない）
     final vm = ref.read(budgetViewModelProvider.notifier);
-    final ctrl = TextEditingController(text: row.hasBudget ? row.budget.toString() : '');
-    final v = await showDialog<int>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('$label の月予算'),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(suffixText: '円', labelText: '予算（0=未設定）'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, int.tryParse(ctrl.text) ?? 0),
-            child: const Text('決定'),
-          ),
-        ],
-      ),
+    showNumberDialog(
+      context,
+      title: '${row.label} の月予算',
+      initial: row.hasBudget ? '${row.budget}' : '',
+      decoration: const InputDecoration(suffixText: '円', labelText: '予算（0=未設定）'),
+      submit: (text) {
+        final r = readYenInput(text, label: '予算', empty: 0);
+        if (r.value case final v?) vm.setBudget(row.label, v);
+        return r.problem;
+      },
     );
-    if (v != null) vm.setBudget(label, v);
   }
 
   @override

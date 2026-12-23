@@ -87,6 +87,16 @@ void main() {
       expect(r.candidates.single.needsBreak, isTrue);
     });
 
+    test('休憩がありえない値（負・1 日より長い・桁違い）なら未確定のまま', () {
+      for (final br in ['-5', '1441', '1e999', '"たくさん"']) {
+        final r = parseShiftReadJson(
+            '{"personFound":true,"warnings":[],"shifts":[{"day":5,"start":"9:00","end":"17:00","breakMinutes":$br}]}',
+            year: 2026,
+            month: 11);
+        expect(r.candidates.single.breakMinutes, isNull, reason: br);
+      }
+    });
+
     test('時刻が読めない・長すぎるものは外して警告', () {
       final r = parseShiftReadJson(
         reply([

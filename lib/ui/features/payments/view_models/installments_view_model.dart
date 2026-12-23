@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/rules/billing_rules.dart';
 import '../../../../domain/rules/installment_rules.dart' as installment_rules;
+import '../../../../domain/rules/value_limits.dart';
 import 'card_payments_view_model.dart' show InstallmentPlan;
 
 /// 分割払い 1 件（値だけを写す）
@@ -118,13 +119,13 @@ class InstallmentsViewModel extends Notifier<InstallmentsState> {
       installment_rules.installmentPlanOf(ref.read(householdCalcProvider).cardInterestRates, card, principal, count,
           interestFree: interestFree);
 
-  /// 回数の入力に問題があれば理由（分割の規則。バックアップの取り込みも同じ上限）
+  /// 回数の入力に問題があれば理由（分割の規則）
   static String? countProblemOf(int count) => installment_rules.installmentCountProblem(count);
 
   /// 追加の入力の見込み（総額・回数が読めないうちは null）
   InstallmentPlan? planOfInput(String card, String totalText, String countText, {required bool interestFree}) {
-    final total = _parseYen(totalText), count = int.tryParse(countText.trim()) ?? 0;
-    return total <= 0 || countProblemOf(count) != null ? null : planOf(card, total, count, interestFree: interestFree);
+    final total = parseIntInput(totalText) ?? 0, count = parseIntInput(countText) ?? 0;
+    return total <= 0 || yenProblem(total) != null || countProblemOf(count) != null ? null : planOf(card, total, count, interestFree: interestFree);
   }
 
   /// 編集の最初に「手数料なし」を選んでおくか: カードの規則では金利が付くのに 0% で登録してあるもの。
@@ -142,10 +143,11 @@ class InstallmentsViewModel extends Notifier<InstallmentsState> {
       required String countText,
       required String? card,
       bool interestFree = false}) {
-    final total = _parseYen(totalText);
-    final count = int.tryParse(countText.trim()) ?? 0;
+    final total = parseIntInput(totalText) ?? 0;
+    final count = parseIntInput(countText) ?? 0;
     if (name.trim().isEmpty) return '品名を入力してください';
     if (total <= 0) return '総額を入力してください';
+    if (yenProblem(total) case final problem?) return problem;
     if (countProblemOf(count) case final problem?) return '回数は$problem';
     if (card == null) return 'カードを選んでください';
     // 💡 金利はカードの設定から（編集・明細からの変換と同じ規則。Amazon の 2・3 回は 0%、設定で 0% にしたカードも 0%）。
@@ -175,6 +177,3 @@ class InstallmentsViewModel extends Notifier<InstallmentsState> {
 
   void remove(String id) => ref.read(commitmentRepositoryProvider).removeInstallment(id);
 }
-
-// 「12,000」のようにカンマを含んでもよい。読めなければ 0
-int _parseYen(String text) => int.tryParse(text.replaceAll(',', '').trim()) ?? 0;

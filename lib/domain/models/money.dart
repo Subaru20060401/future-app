@@ -6,6 +6,7 @@
 //     正本が変わり、次の保存で端末に残った（GPT 第 2 回レビュー。test/architecture_test.dart で final でない項目を禁じる）。
 
 import '../rules/date_keys.dart';
+import '../rules/value_limits.dart';
 
 // copyWith で「渡さなかった」と「null にする」を区別する印
 const Object _keep = Object();
@@ -197,7 +198,7 @@ class Installment {
 int computeInstallmentMonthly(int principal, int count, double annualRatePercent) {
   if (count <= 0) return principal;
   final fee = principal * (annualRatePercent / 100) * (count / 12);
-  return ((principal + fee) / count).round();
+  return roundYen((principal + fee) / count);
 }
 
 // ───────────────────────── ローン ─────────────────────────
@@ -295,7 +296,7 @@ class Loan {
   // 手数料（分割払手数料）を含めた支払総額
   int get _totalWithFee {
     final fee = principal * (interestRate / 100) * (totalCount / 12);
-    return (principal + fee).round();
+    return roundYen(principal + fee);
   }
 
   // 2回目以降の返済額。指定があればそれを使う。
@@ -303,7 +304,7 @@ class Loan {
   int get monthlyAmount {
     if (monthlyOverride > 0) return monthlyOverride;
     if (firstPaymentAmount > 0 && totalCount > 1) {
-      return ((_totalWithFee - firstPaymentAmount) / (totalCount - 1)).round();
+      return roundYen((_totalWithFee - firstPaymentAmount) / (totalCount - 1));
     }
     return computeInstallmentMonthly(principal, totalCount, interestRate);
   }
@@ -330,9 +331,9 @@ class Loan {
 
   bool isActiveIn(DateTime month) => countIn(month) > 0;
 
-  // 完済する月（最後の返済月）
+  // 完済する月（最後の返済月）。⚠️ 桁違いの回数は [DateTime] の範囲を超えて例外になるので、10 万年ぶんで止める
   DateTime get finishMonth =>
-      DateTime(startMonth.year, startMonth.month + totalCount - 1);
+      DateTime(startMonth.year, startMonth.month + (totalCount < 1200000 ? totalCount : 1200000) - 1);
 
   // 基準日の時点で残っている回数
   int remainingCountAt(DateTime now) {
@@ -342,15 +343,12 @@ class Loan {
     return left < 0 ? 0 : left;
   }
 
-  // 残債（これから払う回のぶんを足し上げる）
+  // 残債（これから払う回のぶん）。1 回目を過ぎていれば、残りは全部「2 回目以降の額」。
+  // ⚠️ 1 回ずつ足さない（桁違いの回数を入れると計算が終わらず、アプリが開けなくなる）
   int remainingAmountAt(DateTime now) {
     final done = (now.year - startMonth.year) * 12 + (now.month - startMonth.month);
     if (done <= 0) return totalRepayment; // まだ1回も払っていない
-    var total = 0;
-    for (var n = done + 1; n <= totalCount; n++) {
-      total += amountForCount(n);
-    }
-    return total;
+    return done >= totalCount ? 0 : monthlyAmount * (totalCount - done);
   }
 
   Map<String, dynamic> toJson() => {

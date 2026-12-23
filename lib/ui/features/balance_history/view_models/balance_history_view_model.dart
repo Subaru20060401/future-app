@@ -9,6 +9,7 @@ import '../../../../app/providers.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/models/money.dart' show BalanceEntryKind;
 import '../../../../domain/repositories/balance_repository.dart' show UndoOutcome;
+import '../../../../domain/rules/value_limits.dart';
 
 enum LedgerFilter { all, deposits, draws }
 
@@ -122,9 +123,10 @@ class BalanceHistoryViewModel extends Notifier<BalanceHistoryState> {
     required String amountText,
     required DateTime at,
   }) {
-    final amount = int.tryParse(amountText.replaceAll(',', '').trim()) ?? 0;
+    final amount = parseIntInput(amountText) ?? 0;
     final name = label.trim();
     if (amount <= 0 || name.isEmpty) return '内容と金額を入力してください';
+    if (yenProblem(amount) case final problem?) return problem;
     ref.read(balanceRepositoryProvider).addPastBalanceEntry(kind: kind, label: name, amount: amount, at: at);
     return null;
   }

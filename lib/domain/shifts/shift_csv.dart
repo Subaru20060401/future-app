@@ -10,6 +10,7 @@ import '../household/repair.dart' as repair;
 import '../models/shift.dart';
 import '../models/workplace.dart';
 import '../rules/date_keys.dart';
+import '../rules/value_limits.dart';
 
 /// 書き出しの見出し（取り込みはこの列名で位置を探す。無ければこの順の固定位置）
 const List<String> kShiftCsvColumns = ['日付', '勤務先', '開始', '終了', '休憩(分)', '時給', '給与'];
@@ -64,7 +65,7 @@ class ShiftCsvRow {
     if (nm > 1.0) total += nightHours * hourlyWage * (nm - 1.0);
     if (om > 1.0 && h > 8) total += (h - 8) * hourlyWage * (om - 1.0);
     if (hm > 1.0 && isWeekend) total += h * hourlyWage * (hm - 1.0);
-    return total.round();
+    return roundYen(total);
   }
 }
 
@@ -156,7 +157,8 @@ List<String> splitCsvLine(String line) {
     final start = DateTime.tryParse(cell('開始'));
     final end = DateTime.tryParse(cell('終了'));
     final wp = cell('勤務先');
-    if (start == null || end == null || wp.isEmpty || !end.isAfter(start)) {
+    // ⚠️ 年が 4 桁でない日付（「+12026-…」も DateTime.parse は読む）は、保存のキーの形にならない
+    if (start == null || end == null || wp.isEmpty || !end.isAfter(start) || !isDayKey(dayKey(start)) || !isDayKey(dayKey(end))) {
       failed++;
       continue;
     }

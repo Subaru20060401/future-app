@@ -11,6 +11,7 @@ import '../../../../app/providers.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/models/money.dart' show DepositNotice;
 import '../../../../domain/repositories/balance_repository.dart';
+import '../../../../domain/rules/value_limits.dart';
 
 export '../../../../domain/pending/pending.dart' show DrawReflection, PendingDraw;
 
@@ -151,7 +152,7 @@ class BalanceActions {
   BalanceRepository get _repo => _ref.read(balanceRepositoryProvider);
 
   /// 金額の入力を読む（カンマ・前後の空白は無視）。読めなければ null
-  static int? amountOf(String text) => int.tryParse(text.replaceAll(',', '').trim());
+  static int? amountOf(String text) => parseIntInput(text);
 
   // ───── 引き落とし ─────
 
@@ -170,12 +171,12 @@ class BalanceActions {
 
   String reflectionText(DrawReflection r) => drawReflectionTextOf(r, _calc.balanceEnteredAt);
 
-  /// 引き落とし額の入力を読む。空なら [fallback]（見込みの額）。読めない・負なら null
+  /// 引き落とし額の入力を読む。空なら [fallback]（見込みの額）。読めない・負・桁違いなら null
   /// 💡 以前は負の額を受け付け、「引く」と残高が増えた
   static int? drawAmountOf(String text, {required int fallback}) {
     if (text.trim().isEmpty) return fallback;
     final v = amountOf(text);
-    if (v == null || v < 0) return null;
+    if (v == null || v < 0 || yenProblem(v) != null) return null;
     return v;
   }
 
@@ -209,6 +210,7 @@ class BalanceActions {
   String? subtract(String amountText) {
     final amount = amountOf(amountText) ?? 0;
     if (amount <= 0) return '金額を入力してください';
+    if (yenProblem(amount) case final problem?) return problem;
     _repo.subtractFromBalance(amount);
     return null;
   }
@@ -273,6 +275,7 @@ class BalanceActions {
   String? applyDeposit(String sourceId, String amountText, {String? workplaceId, String? transferId, int? prefilled}) {
     final amount = amountOf(amountText) ?? 0;
     if (amount <= 0) return '入金額を入力してください';
+    if (yenProblem(amount) case final problem?) return problem;
     return _repo.applyDepositNotice(sourceId, amount,
             workplaceId: workplaceId, transferId: transferId, prefilled: prefilled)
         ? null
@@ -292,16 +295,17 @@ class BalanceActions {
   String? addDeposit(String amountText, {String? workplaceId}) {
     final amount = amountOf(amountText) ?? 0;
     if (amount <= 0) return '入金額を入力してください';
+    if (yenProblem(amount) case final problem?) return problem;
     return _repo.addDeposit(amount, workplaceId: workplaceId) ? null : alreadyReceived;
   }
 
   // ───── 給料 ─────
 
-  /// 受け取った給料の額を読む。0 以下・読めなければ null
+  /// 受け取った給料の額を読む。0 以下・桁違い・読めなければ null
   /// 💡 以前は空・0 のまま「受け取った」を押せ、残高は増えずに給料が予想から消えた
   static int? salaryAmountOf(String text) {
     final v = amountOf(text);
-    if (v == null || v <= 0) return null;
+    if (v == null || v <= 0 || yenProblem(v) != null) return null;
     return v;
   }
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../card_styles.dart';
+import '../../../../domain/rules/value_limits.dart' show parseIntInput, rateText;
 import '../../../../money_format.dart';
 import '../../../../widgets/swipe_to_delete.dart';
 import '../../../tokens.dart';
@@ -39,7 +40,7 @@ class InstallmentsTab extends ConsumerWidget {
               color: i.done ? Colors.green : (style?.color ?? Colors.deepOrange)),
           title: Text(i.name),
           subtitle: Text('総額¥${yenNum(i.totalAmount)} / ${i.count}回 / ${i.done ? '完済' : '残${i.remaining}回'}'
-              '${i.interestRate > 0 ? '\n金利${i.interestRate.toStringAsFixed(1)}% (手数料¥${yenNum(i.fee)})' : ''}'),
+              '${i.interestRate > 0 ? '\n金利${rateText(i.interestRate)}% (手数料¥${yenNum(i.fee)})' : ''}'),
           isThreeLine: i.interestRate > 0,
           trailing: Text(i.done ? '完済' : '月¥${yenNum(i.monthly)}',
               style: TextStyle(fontWeight: FontWeight.bold, color: i.done ? Colors.green : null)),
@@ -82,7 +83,7 @@ class _EditInstallmentDialogState extends ConsumerState<_EditInstallmentDialog> 
     final vm = ref.read(installmentsViewModelProvider.notifier);
     final line = widget.line;
     final card = _card;
-    final count = int.tryParse(_count.text) ?? 0;
+    final count = parseIntInput(_count.text) ?? 0;
     final problem = InstallmentsViewModel.countProblemOf(count);
     final valid = problem == null && card != null;
     return AlertDialog(

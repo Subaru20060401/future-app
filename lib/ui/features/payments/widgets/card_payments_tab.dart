@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../domain/models/money.dart' show PaymentSource;
+import '../../../../domain/rules/value_limits.dart' show parseIntInput;
 import '../../../../money_format.dart';
 import '../../../../widgets/app_sheet.dart';
 import '../../../../widgets/swipe_to_delete.dart';
@@ -475,7 +476,7 @@ class _CardPaymentsTabState extends ConsumerState<CardPaymentsTab> with Automati
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) {
-          final count = int.tryParse(countCtrl.text) ?? 0;
+          final count = parseIntInput(countCtrl.text) ?? 0;
           final problem = CardPaymentsViewModel.countProblemOf(count);
           final valid = problem == null;
           return AlertDialog(

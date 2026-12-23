@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../domain/rules/value_limits.dart';
 
 @immutable
 class PlannedExpenseLine {
@@ -98,8 +99,9 @@ class PlannedExpensesViewModel extends Notifier<PlannedExpensesState> {
   String? save(String? id,
       {required String title, required String amountText, required DateTime date, required bool monthly}) {
     if (title.trim().isEmpty) return '内容を入力してください';
-    final amount = int.tryParse(amountText.replaceAll(',', '').trim()) ?? 0;
+    final amount = parseIntInput(amountText) ?? 0;
     if (amount <= 0) return '金額を入力してください';
+    if (yenProblem(amount) case final problem?) return problem;
     final repo = ref.read(commitmentRepositoryProvider);
     if (id == null) {
       repo.addPlannedExpense(title: title.trim(), amount: amount, date: date, monthly: monthly);

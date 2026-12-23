@@ -1,6 +1,7 @@
 // 💡 シフトのデータ型と、1勤務の給与の計算。保存の JSON の形を変えないこと。
 //   💡 不変。変えるときは copyWith（money.dart の冒頭）。
 import '../ids.dart';
+import '../rules/value_limits.dart';
 
 // copyWith で「渡さなかった」と「null にする」を区別する印
 const Object _keep = Object();
@@ -108,7 +109,7 @@ class ShiftData {
         (start.weekday == DateTime.saturday || start.weekday == DateTime.sunday)) {
       total += hours * hourlyWage * (holidayMultiplier - 1.0);
     }
-    return total.round();
+    return roundYen(total);
   }
 
   // 1勤務あたりの給与（交通費込み・月上限は未適用＝単体表示用）
@@ -169,14 +170,24 @@ class ShiftData {
 }
 
 // [start, end] のうち深夜帯（22:00〜翌05:00）に重なる分数を返す。
-// 日付をまたぐシフトにも対応するため、分単位で1日ぶんを走査する。
+// 開始から 1 分ごとの時刻のうち、終了より前で深夜帯に入るものの数（日をまたぐシフトも同じ）。
+// ⚠️ 1 分ずつ数えない。CSV の年の打ち間違いなどで何十年にもわたるシフトが入ると、計算が終わらず画面が固まる。
+//   夜ごと（22:00〜翌5:00）に数える（結果が 1 分ずつ数えたときと同じことは test/domain/value_limits_test.dart）
 int nightOverlapMinutes(DateTime start, DateTime end) {
   if (!end.isAfter(start)) return 0;
+  // 開始から t の直前までにある「1 分ごとの時刻」の数
+  int ticksBefore(DateTime t) {
+    final us = t.difference(start).inMicroseconds;
+    return us <= 0 ? 0 : (us + Duration.microsecondsPerMinute - 1) ~/ Duration.microsecondsPerMinute;
+  }
+
+  final all = ticksBefore(end);
   var overlap = 0;
-  // 1分刻みは多めだが、シフトは最大でも数十時間なので十分軽量。
-  for (var t = start; t.isBefore(end); t = t.add(const Duration(minutes: 1))) {
-    final h = t.hour;
-    if (h >= 22 || h < 5) overlap++;
+  // 前の日の 22:00 から始まる夜も、開始の時刻にかかる
+  for (var d = DateTime(start.year, start.month, start.day - 1); d.isBefore(end); d = DateTime(d.year, d.month, d.day + 1)) {
+    final from = ticksBefore(DateTime(d.year, d.month, d.day, 22));
+    final to = ticksBefore(DateTime(d.year, d.month, d.day + 1, 5));
+    overlap += (to < all ? to : all) - (from < all ? from : all);
   }
   return overlap;
 }

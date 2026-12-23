@@ -8,6 +8,7 @@ import '../../../../app/providers.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/models/shift.dart';
 import '../../../../domain/rules/date_keys.dart';
+import '../../../../domain/rules/value_limits.dart';
 
 /// 時刻（時・分）。画面の TimeOfDay と行き来する（ViewModel は material を import しない）
 typedef ClockTime = ({int hour, int minute});
@@ -53,6 +54,14 @@ ShiftData shiftFromInput(
   return w != null
       ? calc.income.buildShiftFromWorkplace(w, day, s, e, breakMinutes: breakMinutes, overrideWage: hourlyWage)
       : ShiftData(workplace: manualName, hourlyWage: hourlyWage, start: s, end: e, breakMinutes: breakMinutes);
+}
+
+/// 時給・休憩の欄を読む（空欄は 0）。読めない・範囲の外なら [problem]（保存しない）
+/// ⚠️ 以前は「1,200」のように読めない時給が、黙って 0 円で保存されていた
+({int hourlyWage, int breakMinutes, String? problem}) readShiftNumbers(String wageText, String breakText) {
+  final wage = readYenInput(wageText, label: '時給', empty: 0);
+  final rest = readBreakInput(breakText);
+  return (hourlyWage: wage.value ?? 0, breakMinutes: rest.value ?? 0, problem: wage.problem ?? rest.problem);
 }
 
 /// シフトの入力の値

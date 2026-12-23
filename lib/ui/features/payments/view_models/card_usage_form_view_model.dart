@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../domain/rules/value_limits.dart';
 
 @immutable
 class CardUsageFormState {
@@ -42,8 +43,9 @@ class CardUsageFormViewModel extends Notifier<CardUsageFormState> {
 
   /// 保存する。金額が読めない・0 円なら理由を返して何もしない（以前は 0 円の明細ができていた）
   String? add({required String card, required String amountText, required DateTime date, required String note}) {
-    final amount = int.tryParse(amountText.replaceAll(',', '').trim()) ?? 0;
+    final amount = parseIntInput(amountText) ?? 0;
     if (amount == 0) return '利用額を入力してください';
+    if (yenProblem(amount) case final problem?) return problem;
     ref.read(cardRepositoryProvider).addPayment(cardName: card, amount: amount, date: date, note: note);
     return null;
   }

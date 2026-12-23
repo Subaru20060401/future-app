@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../../domain/models/workplace.dart';
+import '../../../../domain/rules/value_limits.dart';
 import '../../../../money_format.dart';
+import '../../../number_dialog.dart';
 
 // 給料情報（1区間）の詳細編集。参考画像3準拠。
 // 期間（締日基準・読み取り）／時給／交通費／休日・深夜・残業手当（なし or 倍率）。
@@ -42,33 +44,23 @@ class _WagePeriodEditScreenState extends State<WagePeriodEditScreen> {
   String _multLabel(double m) => m > 1.0 ? '$m倍' : 'なし';
 
   // 金額（円）の編集ダイアログ。交通費・月上限で共用。
-  Future<void> _editAmount(String title, int current, ValueChanged<int> onSave) async {
-    final ctrl = TextEditingController(text: current.toString());
-    final v = await showDialog<int>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(suffixText: '円', labelText: '金額（0=なし）'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, int.tryParse(ctrl.text) ?? 0),
-            child: const Text('決定'),
-          ),
-        ],
-      ),
-    );
-    if (v != null) onSave(v);
-  }
+  void _editAmount(String title, int current, ValueChanged<int> onSave) => showNumberDialog(
+        context,
+        title: title,
+        initial: '$current',
+        decoration: const InputDecoration(suffixText: '円', labelText: '金額（0=なし）'),
+        submit: (text) {
+          final r = readYenInput(text, label: '金額', empty: 0);
+          if (r.value case final v?) onSave(v);
+          return r.problem;
+        },
+      );
 
   // 手当（倍率）の編集ダイアログ。なし=1.0、あり=任意倍率。
   Future<void> _editMultiplier(String title, double current, double presetOn,
       ValueChanged<double> onSave) async {
     bool enabled = current > 1.0;
+    String? problem;
     final ctrl =
         TextEditingController(text: (current > 1.0 ? current : presetOn).toString());
     final v = await showDialog<double>(
@@ -89,8 +81,8 @@ class _WagePeriodEditScreenState extends State<WagePeriodEditScreen> {
                 TextField(
                   controller: ctrl,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                      labelText: '割増倍率', suffixText: '倍', helperText: '例: 1.25'),
+                  decoration: InputDecoration(
+                      labelText: '割増倍率', suffixText: '倍', helperText: '例: 1.25', errorText: problem),
                 ),
             ],
           ),
@@ -101,8 +93,13 @@ class _WagePeriodEditScreenState extends State<WagePeriodEditScreen> {
                 if (!enabled) {
                   Navigator.pop(context, 1.0);
                 } else {
-                  final m = double.tryParse(ctrl.text) ?? presetOn;
-                  Navigator.pop(context, m < 1.0 ? 1.0 : m);
+                  // ⚠️ 以前は読めない倍率を黙って例の値で保存し、上限も無かった
+                  final r = readMultiplierInput(ctrl.text);
+                  if (r.value case final m?) {
+                    Navigator.pop(context, m);
+                  } else {
+                    setLocal(() => problem = r.problem);
+                  }
                 }
               },
               child: const Text('決定'),
@@ -115,8 +112,14 @@ class _WagePeriodEditScreenState extends State<WagePeriodEditScreen> {
   }
 
   void _save() {
+    // 💡 空欄は元の時給のまま。⚠️ 以前は「1,200」のように読めない入力も、黙って元の時給のままにしていた
+    final wage = readYenInput(_wageCtrl.text, label: '時給', empty: widget.period.hourlyWage);
+    if (wage.problem case final problem?) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
+      return;
+    }
     final result = widget.period.copyWith(
-      hourlyWage: int.tryParse(_wageCtrl.text) ?? widget.period.hourlyWage,
+      hourlyWage: wage.value,
       transportPerDay: _transportPerDay,
       transportMonthlyCap: _transportMonthlyCap,
       holidayMultiplier: _holiday,

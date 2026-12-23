@@ -2,6 +2,7 @@
 //   見込みの計算は ViewModel（domain の installmentPlanOf）。ここは出すだけ。
 import 'package:flutter/material.dart';
 
+import '../../../../domain/rules/value_limits.dart' show rateText;
 import '../../../../money_format.dart';
 
 class InstallmentPlanPreview extends StatelessWidget {
@@ -24,7 +25,7 @@ class InstallmentPlanPreview extends StatelessWidget {
                 ? '金利: なし（0%）'
                 : plan.free
                     ? '金利: 無料（$cardNameの2・3回）'
-                    : '金利(年率): ${plan.rate.toStringAsFixed(1)}%',
+                    : '金利(年率): ${rateText(plan.rate)}%',
             style: TextStyle(fontSize: 12, color: plan.free || interestFree ? Colors.green : Colors.grey)),
         const SizedBox(height: 4),
         Text('月額 ¥${yenNum(plan.monthly)} × $count回',

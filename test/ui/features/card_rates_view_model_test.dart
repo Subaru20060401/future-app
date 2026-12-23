@@ -22,7 +22,9 @@ void main() {
     expect([for (final r in rows) r.twoThreeFree], [false, true, false]);
   });
 
-  test('入力した年率を保存する。数字として読めなければ 15%', () async {
+  // ⚠️ 2026-12-23 に期待値を変えた: 以前は読めない入力（abc・12%）を黙って 15% で保存していた。いまは理由を返して変えない
+  //   （GPT 再々レビュー R5。範囲の境目は test/input_round_trip_test.dart）
+  test('入力した年率を保存する。読めなければ理由を返して変えない。空欄は既定の 15%', () async {
     final app = await fixedApp(kTestNow);
     app.cardPaymentDays['A'] = 26;
     final c = containerFor(app);
@@ -31,7 +33,9 @@ void main() {
     vm.setRate('A', '9.5');
     expect(c.read(cardRatesViewModelProvider).rows.single.rate, 9.5);
     expect(app.cardInterestRates['A'], 9.5);
-    vm.setRate('A', 'abc');
+    expect(vm.setRate('A', 'abc'), isNotNull);
+    expect(app.cardInterestRates['A'], 9.5);
+    expect(vm.setRate('A', ''), isNull);
     expect(c.read(cardRatesViewModelProvider).rows.single.rate, 15.0);
     await settle();
   });

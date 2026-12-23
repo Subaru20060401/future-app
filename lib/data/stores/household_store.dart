@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../../domain/household/backup_format.dart' show unrestorableAt;
 import '../../domain/household/household_codec.dart';
 import '../../domain/household/household_data.dart';
 import '../../domain/household/household_state.dart';
@@ -50,6 +51,16 @@ class HouseholdNotReadyException implements Exception {
   String toString() => phase == StartupPhase.failed
       ? '保存データを読み込めていないため、変更できません'
       : '保存データを読み込んでいます。終わるまで変更できません';
+}
+
+/// 保存するとバックアップから戻せなくなる値だったので、変更を断った。
+/// 💡 画面の入力（lib/domain/rules/value_limits.dart）が先に理由を出して止める。これが出たら、その入力の確認が漏れている
+class UnrestorableValueException implements Exception {
+  UnrestorableValueException(this.label, this.at);
+  final String label; // どの操作か
+  final String at; // どの項目か（⚠️ 値は入れない）
+  @override
+  String toString() => '$label: 保存できない値です（$at）';
 }
 
 /// 1 回の取引の中身（transact に渡す）。
@@ -217,7 +228,12 @@ class HouseholdStore {
       if (result is Future) throw StateError('取引の中身は同期で終わらせてください（$label）');
       if (tx._unchanged) return (result: result, saved: null);
       draft.dataUpdatedAt = issueStamp();
-      values = HouseholdCodec.toStorage(draft.view()); // ⚠️ 書き出せない値（NaN など）なら、ここで例外 → 写しを捨てる
+      final after = draft.view();
+      // ⚠️ 保存できてもバックアップから戻せない値は、ここで断る（画面の入力の確認の漏れ。写しを捨てるので何も残らない）。
+      //   以前から戻せない値が入っているときは断らない（関係ない編集まで全部できなくなる）
+      final broken = unrestorableAt(after);
+      if (broken != null && unrestorableAt(state) == null) throw UnrestorableValueException(label, broken);
+      values = HouseholdCodec.toStorage(after); // ⚠️ 書き出せない値（NaN など）なら、ここで例外 → 写しを捨てる
     } finally {
       _inTransaction = false;
       tx._draft = null;

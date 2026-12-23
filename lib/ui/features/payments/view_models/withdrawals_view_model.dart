@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../domain/rules/value_limits.dart';
 
 @immutable
 class WithdrawalLine {
@@ -57,8 +58,9 @@ class WithdrawalsViewModel extends Notifier<WithdrawalsState> {
   /// 引き出しを足す（口座から引いて財布に足す）。入力に問題があれば理由を返す（保存しない）
   /// 💡 以前は金額が空のまま保存でき、口座も財布も動かない 0 円の記録が残った
   String? add({required DateTime date, required String amountText, required String memo}) {
-    final amount = int.tryParse(amountText.replaceAll(',', '').trim()) ?? 0;
+    final amount = parseIntInput(amountText) ?? 0;
     if (amount <= 0) return '金額を入力してください';
+    if (yenProblem(amount) case final problem?) return problem;
     ref.read(balanceRepositoryProvider).addWithdrawal(date: date, amount: amount, memo: memo.trim());
     return null;
   }

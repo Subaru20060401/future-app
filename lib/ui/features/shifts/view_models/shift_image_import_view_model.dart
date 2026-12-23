@@ -13,6 +13,7 @@ import '../../../../app/providers.dart';
 import '../../../../app/shift_image_reader.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/models/shift.dart';
+import '../../../../domain/rules/value_limits.dart';
 import '../../../../domain/shifts/shift_image_import.dart';
 import '../../../core/command.dart';
 import 'shift_form_view_model.dart' show ClockTime;
@@ -416,17 +417,17 @@ class ShiftImageImportViewModel extends Notifier<ShiftImageImportState> {
     _emit();
   }
 
-  /// 休憩が空欄の候補に同じ休憩を入れる。読めない・負の値なら何もしない
+  /// 休憩が空欄の候補に同じ休憩を入れる。読めない・0〜1440 分でない値なら何もしない
   void fillMissingBreaks(String text) {
-    final v = int.tryParse(text.trim());
-    if (v == null || v < 0) return;
+    final v = parseIntInput(text);
+    if (v == null || !isBreakMinutes(v)) return;
     for (final c in _candidates!.where((c) => c.needsBreak)) {
       c.breakMinutes = v;
     }
     _emit();
   }
 
-  /// 候補を直す（終わりが始まり以前なら翌日。休憩は読めない・負なら空欄）。直したら重複を確かめ直す
+  /// 候補を直す（終わりが始まり以前なら翌日。休憩は読めない・0〜1440 分でなければ空欄）。直したら重複を確かめ直す
   void editCandidate(int index, {required DateTime date, required ClockTime start, required ClockTime end, required String breakText}) {
     final c = _candidates![index];
     c.date = DateTime(date.year, date.month, date.day);
@@ -434,8 +435,8 @@ class ShiftImageImportViewModel extends Notifier<ShiftImageImportState> {
     var e = c.date.add(Duration(hours: end.hour, minutes: end.minute));
     if (!e.isAfter(c.start)) e = e.add(const Duration(days: 1));
     c.end = e;
-    final b = int.tryParse(breakText.trim());
-    c.breakMinutes = (b != null && b >= 0) ? b : null;
+    final b = parseIntInput(breakText);
+    c.breakMinutes = b != null && isBreakMinutes(b) ? b : null;
     _markDuplicates();
     _emit();
   }

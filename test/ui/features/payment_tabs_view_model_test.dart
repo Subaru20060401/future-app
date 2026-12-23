@@ -271,29 +271,29 @@ void main() {
       expect((l.name, l.principal, l.totalCount, l.payDay, l.downPayment, l.downPaymentDate, l.downPaymentMethod),
           ('PC', 120000, 12, 27, 0, null, ''));
 
-      // 頭金の額と日付 → 頭金も同じ取引で。返済日 40 は 31 にする
+      // 頭金の額と日付 → 頭金も同じ取引で
+      // ⚠️ 2026-12-23 に期待値を変えた: 以前は返済日 40 を黙って 31 日にしていた。カード・定期の画面と同じく、理由を出して断る
+      //   （GPT 再々レビュー R5: 入力の範囲をそろえる。打ち間違いを別の日で登録しない）
       rev = c.read(householdRevisionProvider);
-      expect(
-          vm.save(
-              null,
-              LoanInput(name: 'バイク', principalText: '300000', countText: '24', payDayText: '40', downText: '50000',
-                  downDate: DateTime(2027, 1, 15), downMethod: 'テストカード', startMonth: DateTime(2027, 2))),
-          isNull);
+      LoanInput bike(String payDay) => LoanInput(name: 'バイク', principalText: '300000', countText: '24', payDayText: payDay, downText: '50000',
+          downDate: DateTime(2027, 1, 15), downMethod: 'テストカード', startMonth: DateTime(2027, 2));
+      expect(vm.save(null, bike('40')), '返済日は1〜31の日にちを入力してください');
+      expect(c.read(householdRevisionProvider), rev);
+      expect(vm.save(null, bike('31')), isNull);
       expect(c.read(householdRevisionProvider), rev + 1);
       l = app.loans.last;
       expect((l.payDay, l.downPayment, l.downPaymentDate, l.downPaymentMethod), (31, 50000, DateTime(2027, 1, 15), 'テストカード'));
     });
 
-    test('編集: 取引の中で当てる。返済日は 1〜31 に収める。消えていたら何も変えずに知らせる', () async {
+    test('編集: 取引の中で当てる。返済日は 1〜31 だけ。消えていたら何も変えずに知らせる', () async {
       final (app, c, vm) = await open();
       final input = c.read(loansViewModelProvider).lines.last.input;
-      expect(
-          vm.save(
-              'l2',
-              LoanInput(name: ' 車（新） ', principalText: '500000', countText: '50', rateText: '1.5', payDayText: '0',
-                  monthlyText: '11000', startMonth: input.startMonth, method: '', downText: input.downText,
-                  downDate: input.downDate, downMethod: input.downMethod)),
-          isNull);
+      LoanInput edited(String payDay) => LoanInput(name: ' 車（新） ', principalText: '500000', countText: '50', rateText: '1.5', payDayText: payDay,
+          monthlyText: '11000', startMonth: input.startMonth, method: '', downText: input.downText,
+          downDate: input.downDate, downMethod: input.downMethod);
+      expect(vm.save('l2', edited('0')), '返済日は1〜31の日にちを入力してください'); // 以前は黙って 1 日にしていた（上と同じ理由で変えた）
+      expect(app.loans.firstWhere((l) => l.id == 'l2').name, isNot('車（新）'));
+      expect(vm.save('l2', edited('1')), isNull);
       final l2 = app.loans.firstWhere((l) => l.id == 'l2');
       expect((l2.name, l2.principal, l2.totalCount, l2.interestRate, l2.payDay, l2.monthlyOverride, l2.method),
           ('車（新）', 500000, 50, 1.5, 1, 11000, ''));

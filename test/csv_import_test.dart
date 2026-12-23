@@ -101,6 +101,18 @@ void main() {
       expect(r.imported, 1);
     });
 
+    // ⚠️ 「+12026-…」も DateTime.parse は読む。保存のキー（yyyy-MM-dd）の形にならず、書き出しが取り込めなくなる
+    test('年が 4 桁でない行は failed に数え、他の行は取り込む（GPT 再々レビュー R5）', () {
+      final app = HouseholdHarness(clock: testClock);
+      final r = app.importShiftsCsv([
+        header,
+        '2026-06-01,A,+12026-06-01T09:00:00.000,+12026-06-01T13:00:00.000,0,1000,4000',
+        '2026-06-02,A,2026-06-02T09:00:00.000,+12026-06-02T13:00:00.000,0,1000,4000',
+        '2026-06-03,A,2026-06-03T09:00:00.000,2026-06-03T13:00:00.000,0,1000,4000',
+      ].join('\n'));
+      expect((r.imported, r.failed, app.shifts.keys.single), (1, 2, '2026-06-03'));
+    });
+
     test('書き出したCSVを読み直すと給与が一致する（往復）', () {
       final src = HouseholdHarness(clock: testClock);
       src.importShiftsCsv([

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../domain/models/money.dart' show PlannedIncome;
+import '../../../../domain/rules/value_limits.dart';
 
 @immutable
 class PlannedIncomeLine {
@@ -86,8 +87,9 @@ class PlannedIncomesViewModel extends Notifier<PlannedIncomesState> {
   /// 追加（[id] が null）・変更。入力に問題があれば理由を返す（保存しない）
   String? save(String? id,
       {required String title, required String amountText, required DateTime date, required bool monthly}) {
-    final amount = int.tryParse(amountText.replaceAll(',', '').trim()) ?? 0;
+    final amount = parseIntInput(amountText) ?? 0;
     if (amount <= 0 || title.trim().isEmpty) return '内容と金額を入力してください';
+    if (yenProblem(amount) case final problem?) return problem;
     final repo = ref.read(balanceRepositoryProvider);
     if (id == null) {
       repo.addPlannedIncome(title: title.trim(), amount: amount, date: date, monthly: monthly);

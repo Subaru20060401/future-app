@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../domain/rules/value_limits.dart';
 
 /// 設定に登録したカード 1 枚
 @immutable
@@ -88,10 +89,7 @@ class CardDaysActions {
   final Ref _ref;
 
   /// 日の入力を読む（前後の空白は無視）。1〜31 でなければ null
-  static int? dayOf(String text) {
-    final v = int.tryParse(text.trim());
-    return v == null || v < 1 || v > 31 ? null : v;
-  }
+  static int? dayOf(String text) => readDayInput(text, label: '日').value;
 
   bool _exists(String card) => _ref.read(householdCalcProvider).cardPaymentDays.containsKey(card);
 
