@@ -84,7 +84,7 @@ ThemeData appTheme() {
     chipTheme: ChipThemeData(
       selectedColor: Colors.pink[100],
       backgroundColor: Colors.pink[50],
-      labelStyle: const TextStyle(fontSize: 13),
+      labelStyle: TextStyle(fontSize: 13, fontFamily: 'NotoSansJP', color: scheme.onSurface),
     ),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
   );

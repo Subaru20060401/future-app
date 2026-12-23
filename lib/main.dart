@@ -140,7 +140,8 @@ class MyApp extends StatelessWidget {
         chipTheme: ChipThemeData(
           selectedColor: Colors.pink[100],
           backgroundColor: Colors.pink[50],
-          labelStyle: const TextStyle(fontSize: 13),
+          // ⚠️ 色と書体も指定する。書かないと Chip は既定の色を使わず、白い文字になって読めない（どの給料か選ぶ札など）
+          labelStyle: TextStyle(fontSize: 13, fontFamily: 'NotoSansJP', color: scheme.onSurface),
         ),
         snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
       ),
