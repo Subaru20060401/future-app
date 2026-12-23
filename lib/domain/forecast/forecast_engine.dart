@@ -270,10 +270,9 @@ class ForecastEngine with HouseholdView {
     }
     int total = 0;
     for (final w in workplaces) {
-      final wm = DateTime(payMonth.year, payMonth.month - w.paydayMonthOffset);
-      final payDate = w.paydayIn(payMonth); // 土日祝の調整を反映
-      if (paidSalaryKeys.contains(salaryPaidKey(w.id, payDate))) continue; // 受け取り済み（予想の行と同じ）
-      if (forecastInclude(payDate)) total += income.takeHomeOfWorkplace(wm, w.id);
+      final p = paydayOf(w, payMonth);
+      if (income.hasReceipt(p)) continue; // 受け取り済み（予想の行と同じ）
+      if (forecastInclude(p.date)) total += income.amountOf(p);
     }
     total += plannedIncomeForecastIn(payMonth); // 予定入金も足す
     return total;
@@ -370,7 +369,7 @@ class ForecastEngine with HouseholdView {
       //   （勤務先があればいちばん早い給料日、無ければ既定の25日）。
       final amount = income.incomeArrivingIn(m);
       if (amount != 0) {
-        final dates = [for (final w in workplaces) w.paydayIn(m)]..sort();
+        final dates = [for (final w in workplaces) paydayOf(w, m).date]..sort();
         final wm = DateTime(m.year, m.month - income.paydayOffsetMonths);
         out.add(ForecastLine(
           kind: ForecastKind.income,
@@ -383,20 +382,19 @@ class ForecastEngine with HouseholdView {
       }
     } else {
       for (final w in workplaces) {
-        final wm = DateTime(m.year, m.month - w.paydayMonthOffset);
-        final payDate = w.paydayIn(m);
-        if (!forecastInclude(payDate)) continue;
+        final p = paydayOf(w, m); // m は支払月。行は実際の入金日（p.date）の月に入る（forecastMonths）
+        if (!forecastInclude(p.date)) continue;
         // 💡 受け取り済み（確認待ちで「入っている」にした・入金で反映した）なら足さない（二重にしない）
-        if (paidSalaryKeys.contains(salaryPaidKey(w.id, payDate))) continue;
-        final amount = income.takeHomeOfWorkplace(wm, w.id);
+        if (income.hasReceipt(p)) continue;
+        final amount = income.amountOf(p);
         if (amount == 0) continue;
         out.add(ForecastLine(
           kind: ForecastKind.income,
           label: w.name,
           group: incomeGroup,
           amount: amount,
-          date: payDate,
-          certainty: _salaryCertainty(wm, w.id),
+          date: p.date,
+          certainty: _salaryCertainty(p.workMonth, w.id),
         ));
       }
     }

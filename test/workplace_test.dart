@@ -1097,8 +1097,8 @@ void main() {
       await app.loadData();
       // 給料日=翌月25日の勤務先
       app.addWorkplace(Workplace(id: 'a', name: 'A', paydayMonthOffset: 1, paydayDay: 25));
-      // 7/25の入金 → 6月分の労働の給料
-      app.addDeposit(73837, workplaceId: 'a', date: DateTime(2026, 7, 25));
+      // 7/25（土）は休業日なので 7/24 の給料日 → 6月分の労働の給料
+      app.addDeposit(73837, salary: app.paydayOn('a', DateTime(2026, 7, 24)));
       expect(app.currentBalance, 73837);
       expect(app.actualSalaryOfWorkplace(DateTime(2026, 6), 'a'), 73837);
     });
@@ -1110,10 +1110,11 @@ void main() {
       app.addWorkplace(Workplace(id: 'a', name: 'A', paydayDay: 25));
       app.addWorkplace(Workplace(id: 'b', name: 'B', paydayDay: 10));
       // 7/27の入金 → 25日払いのAが候補（27は10日から遠い）
-      final near = app.workplacesWithPaydayNear(DateTime(2026, 7, 27));
-      expect(near.map((w) => w.id).toList(), ['a']);
+      app.salaryPaidThroughMonth = null;
+      List<String> near(DateTime d) => [for (final c in app.salariesForDeposit(d)) if (c.near) c.payday.workplace.id];
+      expect(near(DateTime(2026, 7, 27)), ['a']);
       // 10日払いのBは10日前後で候補になる
-      expect(app.workplacesWithPaydayNear(DateTime(2026, 7, 11)).map((w) => w.id).toList(), ['b']);
+      expect(near(DateTime(2026, 7, 11)), ['b']);
     });
 
     test('入金通知は重複せず、スキップ/処理済みは再表示しない', () async {
@@ -1183,12 +1184,12 @@ void main() {
       final pay = DateTime(2026, 9, 25);
 
       // 最初は両方出る（移行の締めは2026-08なので9月は対象）
-      expect(app.workplacesAwaitingSalary(pay).length, 2);
+      expect(app.salariesForDeposit(pay).map((c) => c.payday.workplace.id).toSet(), {'a', 'b'});
 
       // Aの給料を受け取った → 次の入金では A は出ない
-      app.addDeposit(70000, workplaceId: 'a', date: pay);
-      final awaiting = app.workplacesAwaitingSalary(DateTime(2026, 9, 27));
-      expect(awaiting.map((w) => w.id).toList(), ['b']);
+      app.addDeposit(70000, salary: app.paydayOn('a', pay));
+      final awaiting = app.salariesForDeposit(DateTime(2026, 9, 27));
+      expect(awaiting.map((c) => c.payday.workplace.id).toSet(), {'b'});
     });
 
     test('2026年8月までの給料は受け取り済み（9月から選択肢に出る）', () async {
@@ -1196,8 +1197,8 @@ void main() {
       final app = HouseholdHarness(clock: testClock);
       await app.loadData(); // 移行で salaryPaidThroughMonth = 2026-08
       app.addWorkplace(Workplace(id: 'g', name: 'グローバル', paydayDay: 25));
-      expect(app.workplacesAwaitingSalary(DateTime(2026, 8, 25)), isEmpty); // 8月は済み
-      expect(app.workplacesAwaitingSalary(DateTime(2026, 9, 25)).length, 1); // 9月から
+      expect(app.salariesForDeposit(DateTime(2026, 8, 25)), isEmpty); // 8月は済み
+      expect(app.salariesForDeposit(DateTime(2026, 9, 25)).length, 1); // 9月から
     });
 
     test('勤務先を削除すると選択肢からも関連データからも消える', () async {
@@ -1207,10 +1208,11 @@ void main() {
       app.addWorkplace(Workplace(id: 'a', name: 'A', paydayDay: 25));
       final pay = DateTime(2026, 9, 25);
       app.setActualSalaryOfWorkplace(DateTime(2026, 9), 'a', 1000);
-      app.addDeposit(70000, workplaceId: 'a', date: pay);
+      app.addDeposit(70000, salary: app.paydayOn('a', pay));
 
       app.removeWorkplace('a');
-      expect(app.workplacesAwaitingSalary(pay), isEmpty); // 選択肢に出ない
+      expect(app.salariesForDeposit(pay), isEmpty); // 選択肢に出ない
+      expect(app.salaryReceipts, isEmpty);
       expect(app.actualSalaryOfWorkplace(DateTime(2026, 9), 'a'), isNull); // 残らない
       expect(app.paidSalaryKeys.any((k) => k.startsWith('a|')), isFalse);
     });

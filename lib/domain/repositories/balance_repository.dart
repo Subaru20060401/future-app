@@ -16,8 +16,11 @@ import '../pending/pending.dart' show DrawReflection, PendingDraw;
 
 export '../pending/pending.dart' show DrawReflection, PendingDraw;
 
+/// 画面が見せた給料日 1 つ（支払月＝どの給料か・入金日。lib/domain/income/paydays.dart）
+typedef SeenPayday = ({String workplaceId, DateTime payMonth, DateTime payDate});
+
 /// 画面が見せた給料 1 件（給料日と見込みの額）
-typedef SeenSalary = ({String workplaceId, DateTime payDate, int amount});
+typedef SeenSalary = ({String workplaceId, DateTime payMonth, DateTime payDate, int amount});
 
 /// 入出金の取り消しの結果
 enum UndoOutcome {
@@ -61,23 +64,25 @@ abstract interface class BalanceRepository {
 
   /// 履歴を取り消して残高を戻し、元の通知・確認待ちも未処理に戻す。無い ID なら何もしない。
   /// 記録だけの行（`recordOnly`。「記録を追加」で書き足した行）は、行を消すだけで残高を動かさない。
-  /// 給料・予定入金なら、その月の受け取り済みだけを外す（同じ勤務先のほかの月はそのまま）
+  /// 給料・予定入金なら、その月の受け取り済みだけを外す（同じ勤務先のほかの月はそのまま）。
+  /// 給料の実給料は、受け取ったあとに直していなければ、受け取る前の値に戻す
   UndoOutcome undoBalanceEntry(String entryId);
 
   // ───── 入金 ─────
 
-  /// 入金を残高へ足す（勤務先なら実給料と受け取り済みにも記録）。
-  /// 0 円・その勤務先のその月の給料をもう受け取っている・もう無い勤務先なら何もせず false
-  bool addDeposit(int amount, {String? workplaceId, DateTime? date, String? sourceKey, String? label});
+  /// 入金を残高へ足す。[salary]: 給料なら、どの給料か（その勤務月の実給料と、受け取り済みにも記録）。
+  /// 0 円・もう受け取った給料・もう無い勤務先・給料日が変わったなら何もせず false
+  bool addDeposit(int amount, {SeenPayday? salary, String? label});
 
   /// メールから見つけた入金通知を足す（処理済み・既にあるものは足さない）。足した件数
   int addDepositNotices(Iterable<({String sourceId, DateTime date})> notices);
 
   /// 入金通知に金額を入れて残高へ反映する（PayPay の出金の着金なら [transferId] を受け取り済みにする）。
-  /// 処理済み・もう無いお知らせ、もう受け取った・もう無い給料（勤務先）や出金なら何もせず false。
+  /// [salary]: 給料なら、どの給料か（⚠️ お知らせの日付から決めつけない）。
+  /// 処理済み・もう無いお知らせ、もう受け取った・もう無い給料や出金なら何もせず false。
   /// [prefilled]: 画面が金額欄に入れておいた額（選んだ給料の見込み・出金の額）。[amount] がこの額のまま（利用者が直していない）で、
   /// いまの見込み・出金の額と違うなら、古い額なので何もせず false
-  bool applyDepositNotice(String sourceId, int amount, {String? workplaceId, String? transferId, int? prefilled});
+  bool applyDepositNotice(String sourceId, int amount, {SeenPayday? salary, String? transferId, int? prefilled});
 
   /// 入金通知を飛ばす（残高は変えない。同じ通知は二度と出さない）
   void skipDepositNotice(String sourceId);
@@ -112,13 +117,26 @@ abstract interface class BalanceRepository {
 
   // ───── 給料・予定入金 ─────
 
-  /// 給料を受け取った（残高に足し、受け取り済み・実給料に記録）。
-  /// もう受け取った月・消した勤務先・給料日が変わった・見込みの額が変わったなら何もせず false。
+  /// 給料を受け取った（残高に足し、受け取り済み・その勤務月の実給料に記録）。
+  /// もう受け取った給料・消した勤務先・給料日が変わった・見込みの額が変わったなら何もせず false。
   /// [actual]: 利用者が入力した実際の額（見込みの額は比べない。0 円以下なら受け取り済みにだけする）
   bool receiveSalary(SeenSalary seen, {int? actual});
 
   /// 給料はもう入力した残高に入っている（残高は変えず受け取り済みにする）。receiveSalary と同じ条件で false
   bool markSalaryIncluded(SeenSalary seen);
+
+  /// どの給料か決められない以前の記録を、本人が選んだ給料日 [paydays] に決める（候補の中から。複数でもよい）。
+  /// 空＝どの給料も受け取っていない（[UnresolvedReceipt.mayBeNone] のときだけ）。残高・基準日・履歴は変えない。
+  /// 記録・給料日が画面で見たものから変わっていたら何もせず false
+  bool settleSalaryRecord(UnresolvedReceipt seen, List<SeenPayday> paydays);
+
+  /// 以前の版が別の月に書いた実給料（[SettledReceipt.stray]）を、そのままにする（もう聞かない）
+  bool keepStraySalary(SettledReceipt seen);
+
+  /// 以前の版が別の月に書いた実給料を、正しい勤務月へ移す（正しい月にもう額があれば、そちらは変えない）。
+  /// 書かれていた月は [correctAmount] にする（null なら消して見込みに戻す。正しい月に額があるときは、必ず要る）。
+  /// 確かめている間に実給料が変わっていたら何もせず false
+  bool moveStraySalary(SettledReceipt seen, {int? correctAmount});
 
   /// 勤務先の実給料（労働月ごと）。null・0 以下なら消す
   void setActualSalaryOfWorkplace(DateTime month, String wpKey, int? amount);

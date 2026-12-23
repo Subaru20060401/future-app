@@ -3,6 +3,9 @@ import '../household/household_data.dart';
 import '../household/keys.dart';
 import '../models/models.dart';
 import '../rules/date_keys.dart';
+import 'paydays.dart';
+
+export 'paydays.dart';
 
 class IncomeCalc with HouseholdView {
   IncomeCalc(this.data);
@@ -83,19 +86,15 @@ class IncomeCalc with HouseholdView {
     return plannedIncomes.where((p) => p.dateIn(day) == day).toList();
   }
 
-  // その勤務先の、その支払月の給料をもう受け取っているか
-  bool isSalaryPaid(String wpId, DateTime payDate) {
-    final through = salaryPaidThroughMonth;
-    if (through != null) {
-      final m = DateTime(payDate.year, payDate.month);
-      if (!m.isAfter(DateTime(through.year, through.month))) return true;
-    }
-    return paidSalaryKeys.contains(salaryPaidKey(wpId, payDate));
-  }
+  /// 受け取り済みの記録がある（受け取った・残高に入っていると確かめた・決められない以前の記録の候補）
+  bool hasReceipt(Payday p) => salaryReceipts.any((r) => r.covers(p.workplace.id, p.payMonth, p.date));
 
-  // 入金の選択肢に出す勤務先（もう受け取った分は除く）
-  List<Workplace> workplacesAwaitingSalary(DateTime payDate) =>
-      workplaces.where((w) => !isSalaryPaid(w.id, payDate)).toList();
+  /// もう受け取った給料か（記録があるか、初期移行で受け取り済みとみなす月まで。その月は入金日で比べる）
+  bool isReceived(Payday p) {
+    final through = salaryPaidThroughMonth;
+    return (through != null && !DateTime(p.date.year, p.date.month).isAfter(DateTime(through.year, through.month))) ||
+        hasReceipt(p);
+  }
 
   // まだ受け取っていない出金（振込予定日の順）
   List<PayPayTransfer> get pendingTransfers {
@@ -121,36 +120,6 @@ class IncomeCalc with HouseholdView {
       }
     }
     return best;
-  }
-
-  // 給料日(payDate)に受け取る給料は、どの月の労働分か
-  DateTime workMonthForPayday(Workplace w, DateTime payDate) =>
-      DateTime(payDate.year, payDate.month - w.paydayMonthOffset);
-
-  // 💡 実際の給料日（土日祝でずれた後の日付）の、もとの支払月。その勤務先の給料日でなければ null。
-  //   ⚠️ 月末・月初が給料日だと、ずれて隣の月の日付になることがある（5/31 が日曜 → 6/1）
-  DateTime? payMonthOf(Workplace w, DateTime payDate) {
-    for (final back in const [0, 1, -1]) {
-      final m = DateTime(payDate.year, payDate.month - back);
-      final d = w.paydayIn(m);
-      if (d.year == payDate.year && d.month == payDate.month && d.day == payDate.day) return m;
-    }
-    return null;
-  }
-
-  // 💡 その日が給料日にあたる勤務先（土日ズレを見込んで前後 tolerance 日まで許容）。
-  //   入金通知のポップアップで「どのバイトの給料か」を推測するために使う。
-  List<Workplace> workplacesWithPaydayNear(DateTime date, {int tolerance = 3}) {
-    final matched = <({Workplace w, int diff})>[];
-    final target = DateTime(date.year, date.month, date.day);
-    for (final w in workplaces) {
-      // 土日祝の調整を反映した「実際の給料日」と比べる
-      final payday = w.paydayIn(DateTime(date.year, date.month));
-      final diff = target.difference(payday).inDays.abs();
-      if (diff <= tolerance) matched.add((w: w, diff: diff));
-    }
-    matched.sort((a, b) => a.diff.compareTo(b.diff)); // 近い順
-    return matched.map((e) => e.w).toList();
   }
 
   // 指定月のシフト一覧を集める
@@ -421,53 +390,94 @@ class IncomeCalc with HouseholdView {
     return takeHomeOf(wm);
   }
 
-  String _wpKeyOf(Workplace w) => w.id;
+  // ────── 給料日（lib/domain/income/paydays.dart。勤務月・支払月・入金日を分ける）──────
 
-  // ────── 給料日ヘルパー ──────
-  // 指定月(workMonth)の給料日を全勤務先分返す。#4 金額は勤務先ごとの手取り。
-  List<({DateTime date, Workplace workplace, int amount})> paydaysInMonth(DateTime month) {
-    final result = <({DateTime date, Workplace workplace, int amount})>[];
-    for (final w in workplaces) {
-      final payMonth = DateTime(month.year, month.month + w.paydayMonthOffset);
-      final payDate = w.paydayIn(payMonth); // 土日祝は設定に応じて前後にズラす
-      // #4 その勤務先・その労働月の手取りのみ（月総額ではない）
-      final amount = takeHomeOfWorkplace(month, _wpKeyOf(w));
-      if (amount > 0) result.add((date: payDate, workplace: w, amount: amount));
-    }
-    return result;
-  }
+  /// その給料日の手取り（勤務月の実給料、無ければ見込み）。#4 勤務先ごとの額（月の総額ではない）
+  int amountOf(Payday p) => takeHomeOfWorkplace(p.workMonth, p.workplace.id);
 
-  // 表示範囲（前後N月）の全給料日を返す。
-  List<({DateTime date, Workplace workplace, int amount})> paydaysNear(DateTime center, {int before = 2, int ahead = 3}) {
-    final result = <({DateTime date, Workplace workplace, int amount})>[];
-    for (var dm = -before; dm <= ahead; dm++) {
-      result.addAll(paydaysInMonth(DateTime(center.year, center.month + dm)));
-    }
-    return result;
-  }
-
-  // 指定日付の給料日エントリを返す（カレンダー表示用）。
-  List<({Workplace workplace, int amount, DateTime date})> paydaysOnDay(DateTime date) {
-    return paydaysNear(date).where((e) =>
-      e.date.year == date.year && e.date.month == date.month && e.date.day == date.day
-    ).toList();
-  }
-
-  // 💡 複数の日の給料日（カレンダーの印。表示している月の前後の日をまとめて）。
-  //   1 日ずつ paydaysOnDay を呼ぶのと同じ結果（同じ前後の月から探す）で、月ごとの給料の計算を使い回す
-  //   （paydaysOnDay は 1 日ごとに 6 か月分の給料を計算する）。キーはその日の 0 時
-  Map<DateTime, List<({DateTime date, Workplace workplace, int amount})>> paydaysOnDays(Iterable<DateTime> days) {
-    final byMonth = <DateTime, List<({DateTime date, Workplace workplace, int amount})>>{};
-    final out = <DateTime, List<({DateTime date, Workplace workplace, int amount})>>{};
-    for (final d in days) {
-      final day = DateTime(d.year, d.month, d.day);
-      out[day] = [
-        for (var dm = -2; dm <= 3; dm++)
-          for (final e in byMonth.putIfAbsent(
-              DateTime(day.year, day.month + dm), () => paydaysInMonth(DateTime(day.year, day.month + dm))))
-            if (e.date.year == day.year && e.date.month == day.month && e.date.day == day.day) e,
+  /// 勤務月 [month] の給料の給料日を、全勤務先分（手取りが 0 円の勤務先は出さない）
+  List<SalaryOnPayday> paydaysInMonth(DateTime month) => [
+        for (final w in workplaces)
+          if (paydayOf(w, payMonthOfWork(w, month)) case final p)
+            if (amountOf(p) case final amount when amount > 0) _onPayday(p, amount),
       ];
+
+  /// 入金日が [from]〜[to]（両端の日を含む）の給料日を、全勤務先分。入金日の順、同じ日は勤務月の古い順・勤務先の並び順
+  List<SalaryOnPayday> paydaysWithin(DateTime from, DateTime to) {
+    final all = [
+      for (final w in workplaces)
+        for (final p in paydaysBetween(w, from, to))
+          if (amountOf(p) case final amount when amount > 0) _onPayday(p, amount),
+    ];
+    final order = {for (var i = 0; i < all.length; i++) all[i]: i};
+    return all
+      ..sort((a, b) {
+        final byDate = a.date.compareTo(b.date);
+        if (byDate != 0) return byDate;
+        final byWork = a.workMonth.compareTo(b.workMonth);
+        return byWork != 0 ? byWork : order[a]!.compareTo(order[b]!);
+      });
+  }
+
+  static SalaryOnPayday _onPayday(Payday p, int amount) =>
+      (date: p.date, workplace: p.workplace, amount: amount, workMonth: p.workMonth);
+
+  // ────── 入金した日から、どの給料かを選ぶ（入金のお知らせ・手入力の入金） ──────
+  // ⚠️ 入金した日の月の給料だ、と決めつけない（12/24 の給料を 1/4 に入れると、1/25 の分になっていた）。
+
+  /// [date] に入金した給料の候補: 入金日が [date] の 62 日前〜10 日先で、まだ受け取っていないもの（勤務先の並び順・古い順）。
+  /// 💡 手取りの見込みが 0 円の給料日は、[date] の近く（前後 3 日）か、その勤務先にほかの候補が無いときだけ出す
+  ///   （シフトを入れていない勤務先の給料も記録できるように）
+  List<SalaryCandidate> salariesForDeposit(DateTime date) {
+    final from = DateTime(date.year, date.month, date.day - kReceiptWindowDays);
+    final to = DateTime(date.year, date.month, date.day + 10);
+    return [
+      for (final w in workplaces)
+        if ([
+          for (final p in paydaysBetween(w, from, to))
+            if (!isReceived(p)) (payday: p, amount: amountOf(p), near: daysApart(p.date, date) <= kPaydayTolerance),
+        ] case final all)
+          if (all.where((c) => c.amount > 0 || c.near).toList() case final likely) ...likely.isEmpty ? all : likely,
+    ];
+  }
+
+  /// 初めに選んでおく候補: 1 つだけならそれ。いくつもあれば、[near]（入金した日の近く）が 1 つだけのときのそれ。
+  /// 決められなければ null（本人に選んでもらう）
+  static SalaryCandidate? likeliest(List<SalaryCandidate> candidates) {
+    final near = candidates.where((c) => c.near);
+    return candidates.length == 1 ? candidates.single : (near.length == 1 ? near.single : null);
+  }
+
+  /// 候補に無い給料（本人が勤務月を選ぶ）: [date] の 12 か月前〜2 か月先の支払月で、受け取った記録の無いもの。新しい順
+  /// 💡 初期移行で受け取り済みとみなす月も出す（記録を後から入れられる。以前と同じ）
+  List<SalaryCandidate> otherSalariesFor(DateTime date) {
+    final listed = {for (final c in salariesForDeposit(date)) c.payday};
+    return [
+      for (final w in workplaces)
+        for (var m = 2; m >= -12; m--)
+          if (paydayOf(w, DateTime(date.year, date.month + m)) case final p when !hasReceipt(p) && !listed.contains(p))
+            (payday: p, amount: amountOf(p), near: false),
+    ];
+  }
+
+  /// 入金日が [date] の給料（カレンダーで選んだ日）
+  List<SalaryOnPayday> paydaysOnDay(DateTime date) => paydaysWithin(date, date);
+
+  /// 💡 複数の日の給料日（カレンダーの印。表示している月の前後の日をまとめて）。
+  ///   1 日ずつ paydaysOnDay を呼ぶのと同じ結果で、月ごとの給料の計算を使い回す。キーはその日の 0 時
+  Map<DateTime, List<SalaryOnPayday>> paydaysOnDays(Iterable<DateTime> days) {
+    final out = {for (final d in days) DateTime(d.year, d.month, d.day): <SalaryOnPayday>[]};
+    if (out.isEmpty) return out;
+    final sorted = out.keys.toList()..sort();
+    for (final e in paydaysWithin(sorted.first, sorted.last)) {
+      out[e.date]?.add(e);
     }
     return out;
   }
 }
+
+/// 入金した給料の候補（[near]: 給料日が入金した日の前後 3 日）
+typedef SalaryCandidate = ({Payday payday, int amount, bool near});
+
+/// 給料日と、その日に入る手取り
+typedef SalaryOnPayday = ({DateTime date, Workplace workplace, int amount, DateTime workMonth});

@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 
 import '../data/stores/household_store.dart';
 import '../domain/household/household_calc.dart';
+import '../domain/income/income.dart' show SalaryOnPayday;
 import '../domain/models/calendar_items.dart';
 import '../domain/models/shift.dart';
 import '../domain/models/workplace.dart';
@@ -150,44 +151,48 @@ class CalendarExport implements CalendarLinkedActions {
   Future<void> _syncPaydaysOnce(DateTime now) async {
     final today = DateTime(now.year, now.month, now.day);
     final gen = _dataGeneration; // 💡 この回が見ている中身（取り込みで置き換わったら、やり直す）
-    // 先月〜3か月先の労働月ぶん（給料日はそれぞれの入金月に来る）
-    for (var dm = -1; dm <= 3; dm++) {
-      final m = DateTime(now.year, now.month + dm);
-      for (final entry in _calc().income.paydaysInMonth(m)) {
-        final key = 'payday_${entry.workplace.id}_${DateFormat('yyyyMM').format(m)}';
-        final existingId = _s.specialCalendarIds[key] ?? '';
-        final placed = sigDate(_s.specialCalendarSigs[key]);
-        // ⚠️ もう来た給料日は動かさない（その日付で通知済み）
-        if (existingId.isNotEmpty && placed != null && placed.isBefore(today)) continue;
-        final title = '💰 給料日（${entry.workplace.name}）';
-        final desc = '${m.month}月分 ¥${yenNum(entry.amount)}';
-        final sig = '${dayKey(entry.date)}|$title|$desc';
-        if (existingId.isNotEmpty && _s.specialCalendarSigs[key] == sig) continue;
-        final calId = await hook!.upsertSpecialEvent(
-          existingCalId: existingId,
-          title: title,
-          date: entry.date,
-          description: desc,
-          remind: true, // 給料日の当日に通知する
-        );
-        // 💡 作った予定の ID は、取り込み中なら終わるまで待ってから記録する（捨てると次に重複して作る）
-        if (calId != null &&
-            !await _recordSpecialEvent(key, calId, sig, gen,
-                stillWanted: () => _paydayKeysOf(now).contains(key))) {
-          _paydaySyncAgain = true; // 取り込みで中身が変わった → 新しい中身でやり直す
-          return;
-        }
+    for (final entry in _paydaysToNotify(now)) {
+      final key = _paydayKey(entry);
+      final existingId = _s.specialCalendarIds[key] ?? '';
+      final placed = sigDate(_s.specialCalendarSigs[key]);
+      // ⚠️ もう来た給料日は動かさない（その日付で通知済み）
+      if (existingId.isNotEmpty && placed != null && placed.isBefore(today)) continue;
+      final title = '💰 給料日（${entry.workplace.name}）';
+      final desc = '${entry.workMonth.month}月分 ¥${yenNum(entry.amount)}';
+      final sig = '${dayKey(entry.date)}|$title|$desc';
+      if (existingId.isNotEmpty && _s.specialCalendarSigs[key] == sig) continue;
+      final calId = await hook!.upsertSpecialEvent(
+        existingCalId: existingId,
+        title: title,
+        date: entry.date,
+        description: desc,
+        remind: true, // 給料日の当日に通知する
+      );
+      // 💡 作った予定の ID は、取り込み中なら終わるまで待ってから記録する（捨てると次に重複して作る）
+      if (calId != null &&
+          !await _recordSpecialEvent(key, calId, sig, gen,
+              stillWanted: () => _paydaysToNotify(now).any((e) => _paydayKey(e) == key))) {
+        _paydaySyncAgain = true; // 取り込みで中身が変わった → 新しい中身でやり直す
+        return;
       }
     }
     if (gen != _dataGeneration) _paydaySyncAgain = true;
   }
 
-  // いまの中身で給料日の通知を置くキー（勤務先×労働月。_syncPaydaysOnce と同じ範囲）
-  Set<String> _paydayKeysOf(DateTime now) => {
-        for (var dm = -1; dm <= 3; dm++)
-          for (final entry in _calc().income.paydaysInMonth(DateTime(now.year, now.month + dm)))
-            'payday_${entry.workplace.id}_${DateFormat('yyyyMM').format(DateTime(now.year, now.month + dm))}',
-      };
+  // 給料日の通知を置く給料: 先月〜3 か月先の勤務月の分と、それより前の勤務月で、給料日がまだ来ていないもの。
+  // 💡 翌々月払いだと、今月入る給料は 2〜3 か月前の勤務月の分（12/31 が休みで 1/4 に入る 10 月分など）。以前はここに入らなかった
+  List<SalaryOnPayday> _paydaysToNotify(DateTime now) {
+    final income = _calc().income;
+    final first = DateTime(now.year, now.month - 1);
+    return [
+      for (var m = 0; m <= 4; m++) ...income.paydaysInMonth(DateTime(first.year, first.month + m)),
+      for (final e in income.paydaysWithin(DateTime(now.year, now.month, now.day), DateTime(now.year, now.month + 2, 0)))
+        if (e.workMonth.isBefore(first)) e,
+    ];
+  }
+
+  // ⚠️ 予定の記録のキー（勤務先×勤務月）は変えない（変えると、置いてある予定がもう 1 つできる）
+  static String _paydayKey(SalaryOnPayday e) => 'payday_${e.workplace.id}_${DateFormat('yyyyMM').format(e.workMonth)}';
 
   // 自動の処理（カレンダーへの書き出し）の記録。取り込み中は終わるまで待つ（runWhenEditable）。
   // 戻り値: この回の中身のまま記録できたら true。取り込みで中身が変わっていたら false（呼び出し側はやり直す）。

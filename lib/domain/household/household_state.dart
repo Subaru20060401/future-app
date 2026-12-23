@@ -17,7 +17,8 @@ class HouseholdState {
   final List<Workplace> workplaces = [];
   final Map<String, int> actualSalaries = {}; // 旧: "yyyy-MM" → 月合計の実給料（後方互換のため残す）
   final Map<String, int> actualSalariesByWp = {}; // 新: "yyyy-MM|勤務先キー" → 実給料
-  final Set<String> paidSalaryKeys = {}; // 受け取り済みの給料 "勤務先ID|yyyy-MM"
+  final List<SalaryReceipt> salaryReceipts = []; // 給料の受け取りの記録（正本。⚠️ 変えるのは income/salary_records.dart だけ）
+  final Set<String> paidSalaryKeys = {}; // 以前の版のための写し "勤務先ID|入金日の月"（salaryReceipts から作る）
   DateTime? salaryPaidThroughMonth; // この月までの給料はすべて受け取り済みとみなす（初期移行用）
 
   // ── 予定・やること・カレンダー ──
@@ -84,6 +85,7 @@ class HouseholdState {
     ..workplaces.addAll(workplaces)
     ..actualSalaries.addAll(actualSalaries)
     ..actualSalariesByWp.addAll(actualSalariesByWp)
+    ..salaryReceipts.addAll(salaryReceipts)
     ..paidSalaryKeys.addAll(paidSalaryKeys)
     ..salaryPaidThroughMonth = salaryPaidThroughMonth
     ..events.addAll(_copyBoxes(events))
@@ -158,6 +160,7 @@ class HouseholdState {
         bankBillMonths: bankBillMonths,
         plannedIncomes: plannedIncomes,
         receivedPlannedKeys: receivedPlannedKeys,
+        salaryReceipts: salaryReceipts,
         paidSalaryKeys: paidSalaryKeys,
         salaryPaidThroughMonth: salaryPaidThroughMonth,
         pendingDeposits: pendingDeposits,

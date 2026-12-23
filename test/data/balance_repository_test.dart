@@ -238,7 +238,8 @@ void main() {
   group('入金・給料', () {
     setUp(() => store.debugMutableState.workplaces.add(Workplace(id: 'wp1', name: 'カフェ'))); // 翌月 25 日払い
     // シフトを入れていないので見込みは 0 円。受け取った額は actual（利用者の入力）で渡す
-    SeenSalary salary(DateTime payDate) => (workplaceId: 'wp1', payDate: payDate, amount: 0);
+    SeenSalary salary(DateTime payDate) =>
+        (workplaceId: 'wp1', payMonth: DateTime(payDate.year, payDate.month), payDate: payDate, amount: 0);
 
     test('給料の入金: 残高・労働月の実給料・受け取り済み・履歴を 1 回の保存で', () {
       repo.receiveSalary(salary(DateTime(2026, 12, 25)), actual: 150000);
@@ -359,8 +360,8 @@ void main() {
       'skipDraws': () => repo.skipDraws([d]),
       'payPlannedExpense': () => repo.payPlannedExpense('e1', 1, DateTime(2026, 12, 5), subtract: true),
       'unmarkPlannedExpensePaid': () => repo.unmarkPlannedExpensePaid('e1', DateTime(2026, 12, 5)),
-      'receiveSalary': () => repo.receiveSalary((workplaceId: 'wp1', payDate: now, amount: 1)),
-      'markSalaryIncluded': () => repo.markSalaryIncluded((workplaceId: 'wp1', payDate: now, amount: 1)),
+      'receiveSalary': () => repo.receiveSalary((workplaceId: 'wp1', payMonth: now, payDate: now, amount: 1)),
+      'markSalaryIncluded': () => repo.markSalaryIncluded((workplaceId: 'wp1', payMonth: now, payDate: now, amount: 1)),
       'setActualSalaryOfWorkplace': () => repo.setActualSalaryOfWorkplace(now, 'wp1', 1),
       'addPlannedIncome': () => repo.addPlannedIncome(title: 'x', amount: 1, date: now),
       'updatePlannedIncome': () => repo.updatePlannedIncome('i1', amount: 2),

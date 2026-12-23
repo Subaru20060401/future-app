@@ -7,7 +7,8 @@ import '../rules/date_keys.dart';
 String plannedIncomeKey(String id, DateTime date) =>
     '$id|${monthKey(date)}';
 
-// 受け取り済みの給料（paidSalaryKeys）のキー「勤務先ID|給料日の年月」
+// 以前の版の受け取り済みの記録（paidSalaryKeys）のキー「勤務先ID|入金日の年月」。
+// 💡 いまの正本は salaryReceipts（支払月で見分ける）。これは以前の版のための写しと、以前の記録の移行にだけ使う
 String salaryPaidKey(String wpId, DateTime payDate) =>
     '$wpId|${monthKey(payDate)}';
 

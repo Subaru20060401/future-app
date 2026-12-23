@@ -1,6 +1,7 @@
 // 💡 シフトと勤務先の Repository（Phase 4-6b。AppState の同じ名前のメソッドの本文を移した）。
 //   家計データは Store の取引（transact）の中でだけ変える（取り込み中は始める前に断る・保存の列・通知・リビジョン）。
 //   💡 保存するかどうかは以前と同じにした（以前は保存していた呼び出しで、今も保存する）。
+import '../../domain/income/salary_records.dart';
 import '../../domain/models/models.dart';
 import '../../domain/repositories/shift_repository.dart';
 import '../../domain/rules/date_keys.dart';
@@ -119,7 +120,7 @@ class ShiftRepositoryLocal implements ShiftRepository {
         s.workplaces.removeWhere((e) => e.id == id);
         // 削除した勤務先に紐づくデータも掃除（入金の選択肢や集計に残らないように）
         s.actualSalariesByWp.removeWhere((k, _) => k.endsWith('|$id'));
-        s.paidSalaryKeys.removeWhere((k) => k.startsWith('$id|'));
+        removeSalaryReceiptsOf(s, id);
         return removed;
       });
 

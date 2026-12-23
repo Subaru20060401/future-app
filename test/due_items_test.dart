@@ -203,7 +203,7 @@ void main() {
         builder: (context) => Scaffold(
           body: ElevatedButton(
             onPressed: () => showSalaryDialog(context,
-                (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payDate: s.payDate, amount: s.amount)),
+                (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payMonth: s.payday.payMonth, payDate: s.payDate, amount: s.amount)),
             child: const Text('開く'),
           ),
         ),

@@ -54,7 +54,8 @@ HouseholdState fullState() {
     ..balanceUpdatedAt = DateTime(2026, 11, 30, 21)
     ..balanceEnteredAt = DateTime(2026, 11, 30, 20)
     ..balanceHistory = [
-      BalanceEntry(id: 'b1', kind: BalanceEntryKind.deposit, label: '給料', amount: 80000, at: _d, balanceAfter: 123456)
+      BalanceEntry(id: 'b1', kind: BalanceEntryKind.deposit, label: '給料', amount: 80000, at: _d, balanceAfter: 123456,
+          workplaceId: 'wp-1', salaryPayMonth: DateTime(2026, 10), salaryBefore: 50000)
     ]
     ..goalAmount = 500000
     ..goalDate = DateTime(2027, 3);
@@ -64,7 +65,15 @@ HouseholdState fullState() {
   s.workplaces.add(Workplace(id: 'wp-1', name: 'カフェ'));
   s.actualSalaries['2026-10'] = 50000;
   s.actualSalariesByWp['2026-10|wp-1'] = 50000;
-  s.paidSalaryKeys.add('wp-1|2026-10');
+  // 給料の受け取りの記録（決まったもの・決められないもの）と、以前の版のための写し
+  s.salaryReceipts
+    ..add(SettledReceipt(
+        workplaceId: 'wp-1', payMonth: DateTime(2026, 10), workMonth: DateTime(2026, 9), payDate: DateTime(2026, 10, 23),
+        kind: SalaryReceiptKind.migrated, stray: (month: DateTime(2026, 10), amount: 50000)))
+    ..add(UnresolvedReceipt(
+        workplaceId: 'wp-1', legacyKey: 'wp-1|2026-08', candidates: List.unmodifiable([DateTime(2026, 7), DateTime(2026, 8)]),
+        reason: UnresolvedReason.beforePayday));
+  s.paidSalaryKeys.addAll({'wp-1|2026-10', 'wp-1|2026-08'});
   s.events['2026-11-04'] = [EventData(id: 'ev1', title: '歯医者', start: DateTime(2026, 11, 4, 10))];
   s.todos['2026-11-05'] = [TodoData(id: 'td1', title: '振込', deadline: DateTime(2026, 11, 5))];
   s.specialCalendarIds['payday_wp-1_202611'] = 'cal1';
@@ -137,7 +146,7 @@ void main() {
         .allMatches(classBody)
         .map((m) => m.group(1)!)
         .toList();
-    expect(fields.length, 49);
+    expect(fields.length, 50);
     final codec = File('lib/domain/household/household_codec.dart').readAsStringSync();
     String part(String from, String to) => codec.substring(codec.indexOf(from), codec.indexOf(to, codec.indexOf(from)));
     final parts = {

@@ -17,6 +17,7 @@ import 'package:my_counter_app/ui/features/planned/view_models/planned_expenses_
 import 'package:my_counter_app/ui/features/planned/view_models/planned_incomes_view_model.dart';
 import 'package:my_counter_app/ui/features/planned/widgets/planned_expense_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'support/salary_targets.dart';
 
 final _now = DateTime(2026, 12, 28, 10);
 final _payday = DateTime(2026, 12, 25);
@@ -69,10 +70,8 @@ PendingDraw _draw(HouseholdSession s, String label) =>
 PlannedIncome _income(HouseholdSession s) => s.store.state.plannedIncomes.first;
 PlannedExpense _expense(HouseholdSession s, String title) =>
     s.store.state.plannedExpenses.singleWhere((e) => e.title == title);
-SeenSalary _salary(HouseholdSession s) {
-  final income = s.calc.income, w = income.workplaceById('w1')!;
-  return (workplaceId: 'w1', payDate: _payday, amount: income.takeHomeOfWorkplace(income.workMonthForPayday(w, _payday), 'w1'));
-}
+SeenSalary _salary(HouseholdSession s) => salaryOn(s.calc, 'w1', _payday);
+SeenPayday _pay(HouseholdSession s) => paydayOn(s.calc, 'w1', _payday);
 
 /// 操作 1 つ: 開いたときの内容を覚え、押すと実行する関数を返す
 typedef _Open = bool Function() Function(HouseholdSession s);
@@ -126,8 +125,8 @@ void main() {
       return () => s.balanceRepository.markSalaryIncluded(seen);
     },
     '入金のお知らせ（見込みの給料のまま）': (s) {
-      final est = _salary(s).amount;
-      return () => s.balanceRepository.applyDepositNotice('mail1', est, workplaceId: 'w1', prefilled: est);
+      final est = _salary(s).amount, pay = _pay(s);
+      return () => s.balanceRepository.applyDepositNotice('mail1', est, salary: pay, prefilled: est);
     },
     '入金のお知らせ（PayPay の出金の額のまま）': (s) =>
         () => s.balanceRepository.applyDepositNotice('mail2', 3000, transferId: 'pp1', prefilled: 3000),
@@ -176,7 +175,8 @@ void main() {
     ),
     '給料日を変えた（25 日 → 28 日）': (
       run: (s) => s.shiftRepository.updateWorkplace(s.store.state.workplaces.first.copyWith(paydayDay: 28)),
-      affects: (op) => op.startsWith('給料'),
+      // 💡 入金のお知らせも断る（2026-12-23 から。画面が「12/25 の給料」と見せて選んだものなので）
+      affects: (op) => op.contains('給料'),
     ),
     '勤務先を消した': (run: (s) => s.shiftRepository.removeWorkplace('w1'), affects: (op) => op.contains('給料')),
     '出金の記録が置き換わった（3,000 → 4,000）': (
@@ -264,7 +264,7 @@ void main() {
       final seen = _salary(s);
       expect(seen.amount, 5000); // 1,000 円 × 5 時間
       s.shiftRepository.addShift(DateTime(2026, 11, 3), _shift(3, 3));
-      expect(s.balanceRepository.receiveSalary((workplaceId: 'w1', payDate: DateTime(2026, 12, 24), amount: 5000), actual: 5300), isFalse);
+      expect(s.balanceRepository.receiveSalary((workplaceId: 'w1', payMonth: DateTime(2026, 12), payDate: DateTime(2026, 12, 24), amount: 5000), actual: 5300), isFalse);
       expect(s.balanceRepository.receiveSalary(seen, actual: 5300), isTrue);
       expect(s.store.state.currentBalance, 105300);
       expect(s.store.state.actualSalariesByWp.values, [5300]);
@@ -282,14 +282,15 @@ void main() {
     test('入金のお知らせ: 入れておいた見込みを直していれば、見込みが変わっても入力した額で足す', () async {
       final s = await _start();
       s.shiftRepository.addShift(DateTime(2026, 11, 3), _shift(3, 3));
-      expect(s.balanceRepository.applyDepositNotice('mail1', 5300, workplaceId: 'w1', prefilled: 5000), isTrue);
+      expect(s.balanceRepository.applyDepositNotice('mail1', 5300, salary: _pay(s), prefilled: 5000), isTrue);
       expect(s.store.state.currentBalance, 105300);
     });
 
     test('手入力の入金: 選んだ勤務先が開いている間に消えたら、給料として記録できないので足さない', () async {
       final s = await _start();
+      final pay = _pay(s);
       s.shiftRepository.removeWorkplace('w1');
-      expect(s.balanceRepository.addDeposit(5000, workplaceId: 'w1'), isFalse);
+      expect(s.balanceRepository.addDeposit(5000, salary: pay), isFalse);
       expect(s.balanceRepository.addDeposit(5000), isTrue, reason: 'その他の入金としては足せる');
       expect(s.store.state.currentBalance, 105000);
     });
@@ -325,7 +326,7 @@ void main() {
           workplace: 'カフェ', workplaceId: 'w1', hourlyWage: 1000, start: DateTime(2026, 4, 2, 9), end: DateTime(2026, 4, 2, 14)));
     final due = s.calc.pending.dueSalaries.single;
     expect((due.payDate, due.amount), (DateTime(2026, 6, 1), 5000));
-    expect(s.balanceRepository.receiveSalary((workplaceId: 'w1', payDate: due.payDate, amount: due.amount)), isTrue);
+    expect(s.balanceRepository.receiveSalary(salaryOn(s.calc, 'w1', due.payDate)), isTrue);
     expect(s.store.state.currentBalance, 5000);
   });
 
@@ -379,8 +380,7 @@ void main() {
     });
 
     testWidgets('給料: 入っている額のまま押すまでにシフトが変わった → 足さない。実際の額を入れれば足す', (t) async {
-      SalaryDue due(HouseholdSession s) =>
-          (workplaceId: 'w1', workplaceName: 'カフェ', payDate: _payday, amount: _salary(s).amount);
+      SalaryDue due(HouseholdSession s) => salaryDueOn(s.calc, 'w1', _payday);
       final s = await pump(t, (c, s) => showSalaryDialog(c, due(s)));
       s.commitmentRepository
         ..removePlannedExpense(_expense(s, '車検').id)

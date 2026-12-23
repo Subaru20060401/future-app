@@ -1,10 +1,8 @@
 // 💡 給料日が休みで翌月・前月にずれる勤務先の、受け取りと実給料（GPT 再々レビュー R4）。
-//   ⚠️ いまの版では、ここの「R4」のテストは落ちる（指摘の再現）。受け取り済みの記録を「ずらしたあとの日付の月」で
-//     付けているため、同じ月に給料日が 2 回あると、受け取っていない方まで受け取り済みになり、実給料も別の月へ書く。
-//     記録の形と既存データの移行が要るので、設計（docs/salary-month-design.md）の承認を待って直す。それまでは skip。
-//     落ちることの確認: flutter test --run-skipped test/salary_pay_month_test.dart
-//   💡 直すときは [_kWaiting] を null にする。期待値は手計算（コメントのとおり）で、直したあとも変えない
-//     （操作の引数は、承認された設計に合わせて足す。例: 手動入金で選んだ給料）
+//   ⚠️ 直す前（4f3cd84 まで）は「R4」のテストが 12 件とも落ちた（指摘の再現）。受け取り済みの記録を「ずらしたあとの日付の月」で
+//     付けていたため、同じ月に給料日が 2 回あると、受け取っていない方まで受け取り済みになり、実給料も別の月へ書いた。
+//     期待値は手計算（コメントのとおり）で、直す前から変えていない。変えたのは操作の引数だけ
+//     （入金の操作に、画面が選んだ給料を渡す。docs/salary-month-design.md §5）
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/ui/features/balance/view_models/balance_actions_view_model.dart';
@@ -12,8 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/household_harness.dart';
 import 'support/test_app.dart';
-
-const String _kWaiting = 'R4: 移行設計（docs/salary-month-design.md）の承認待ち。いまの版では落ちる（指摘の再現）';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -125,7 +121,7 @@ void main() {
       }
       now = DateTime(2027, 12, 1, 9);
       expect(due(app), ['11/30 6000']);
-    }, skip: _kWaiting);
+    });
 
     test('入力済みの 10 月分の実給料 6,000 円は、上書きされない', () async {
       final app = await monthEnd(october: 0);
@@ -133,7 +129,7 @@ void main() {
       app.receiveSalary('w', DateTime(2027, 11), 5000);
       expect(app.actualSalariesByWp, {'2027-09|w': 5000, '2027-10|w': 6000});
       expect(forecast(app), ['11/30 6000']);
-    }, skip: _kWaiting);
+    });
 
     test('2 回が同じ額でも、受け取った方だけが済みになる。両方受け取ると両方の月に入る', () async {
       final app = await monthEnd(october: 5);
@@ -144,7 +140,7 @@ void main() {
       expect(app.currentBalance, 10000);
       expect(due(app), isEmpty);
       expect(app.actualSalariesByWp, {'2027-09|w': 5000, '2027-10|w': 5000});
-    }, skip: _kWaiting);
+    });
 
     test('取り消し: 受け取った 11/1 の分だけが戻り、10 月分の実給料と 11/30 の給料は変わらない', () async {
       final app = await monthEnd(october: 0);
@@ -155,7 +151,7 @@ void main() {
       expect(app.actualSalariesByWp['2027-10|w'], 6000);
       expect(due(app), ['11/1 5000']);
       expect(forecast(app), ['11/30 6000']);
-    }, skip: _kWaiting);
+    });
 
     test('カレンダーに出る額（端末の中・Google への書き出しの元）: 受け取ったあとも 11/1 は 5,000 円、11/30 は 6,000 円', () async {
       final app = await monthEnd();
@@ -163,10 +159,10 @@ void main() {
       expect([for (final p in app.paydaysOnDay(DateTime(2027, 11, 1))) p.amount], [5000]);
       expect([for (final p in app.paydaysOnDay(DateTime(2027, 11, 30))) p.amount], [6000]);
       expect([
-        for (final p in app.paydaysNear(now))
+        for (final p in app.paydaysWithin(DateTime(2027, 9), DateTime(2028, 2)))
           if (p.amount > 0) '${md(p.date)} ${p.amount}',
       ], ['11/1 5000', '11/30 6000']);
-    }, skip: _kWaiting);
+    });
 
     test('入金のお知らせ（11/1）: 勤務先と 9 月分の見込み 5,000 円を出す。反映すると 9 月分の実給料になる', () async {
       final app = await monthEnd();
@@ -175,12 +171,13 @@ void main() {
       addTearDown(c.dispose);
       final actions = c.read(_actions);
       final setup = actions.depositSetupOf(app.pendingDeposits.single);
-      expect((setup.initialWorkplaceId, setup.initialAmountText), ('w', '5000'));
+      final target = setup.initialTarget! as SalaryDeposit;
+      expect((target.workplaceId, target.choice!.label, setup.initialAmountText), ('w', '11/1 の給料（9月分）', '5000'));
       expect(due(app), isEmpty, reason: 'お知らせの方で確認するので、確認待ちには重ねて出さない');
-      expect(actions.applyDeposit('mail1', '5000', workplaceId: 'w', prefilled: 5000), isNull);
+      expect(actions.applyDeposit('mail1', '5000', target: target, prefilled: 5000), isNull);
       expect(app.actualSalariesByWp, {'2027-09|w': 5000});
       expect(forecast(app), ['11/30 6000']);
-    }, skip: _kWaiting);
+    });
   });
 
   // 1 日払い・前営業日。2027/8/1 は日曜 → 6 月分 5,000 円は 7/1（木）、7 月分 6,000 円は 7/30（金）
@@ -198,13 +195,13 @@ void main() {
       expect(app.receiveSalary('w', DateTime(2027, 7), 5000), isTrue);
       expect(app.actualSalariesByWp, {'2027-06|w': 5000});
       expect(forecast(app), ['7/30 6000']);
-    }, skip: _kWaiting);
+    });
 
     test('7/30 を過ぎたら、8/1 を待たずに確認待ちに出る', () async {
       final app = await monthStart();
       now = DateTime(2027, 7, 31, 10);
       expect(due(app), ['7/1 5000', '7/30 6000']);
-    }, skip: _kWaiting);
+    });
   });
 
   // 月末払い・翌営業日。2027/12/31 は年末の休業日 → 2028/1/4（火）。次は 2028/1/31（月）
@@ -225,7 +222,7 @@ void main() {
         expect(app.receiveSalary('w', DateTime(2028, 1, 4), 5000), isTrue);
         expect(app.actualSalariesByWp, {'${december.year}-${'${december.month}'.padLeft(2, '0')}|w': 5000});
         expect(forecast(app), ['1/31 6000']);
-      }, skip: _kWaiting);
+      });
     }
   });
 
@@ -240,12 +237,15 @@ void main() {
     );
     final c = containerFor(app);
     addTearDown(c.dispose);
-    expect(c.read(_actions).addDeposit('5000', workplaceId: 'w'), isNull);
-    // ⚠️ いまの版は 12/24 が確認待ちに残り（もう一度受け取ると二重）、1/25 が予想から消える
+    // 「カフェ」を選ぶと、まだ受け取っていない 12/24 の給料が初めから選ばれる
+    final target = suggestedSalary(c.read(_actions).manualDepositSetup(), 'w');
+    expect(target.choice!.label, '12/24 の給料（11月分）');
+    expect(c.read(_actions).addDeposit('5000', target: target), isNull);
+    // ⚠️ 直す前は 12/24 が確認待ちに残り（もう一度受け取ると二重）、1/25 が予想から消えた
     expect(due(app), isEmpty);
     expect(forecast(app), ['1/25 6000']);
     expect(app.actualSalariesByWp, {'2027-11|w': 5000});
-  }, skip: _kWaiting);
+  });
 }
 
 final _actions = Provider<BalanceActions>((ref) => ref.watch(balanceActionsProvider));

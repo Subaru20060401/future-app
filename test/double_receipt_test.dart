@@ -7,6 +7,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/domain/household/keys.dart';
+import 'package:my_counter_app/domain/income/salary_records.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:my_counter_app/domain/pending/draw_ids.dart';
 import 'package:my_counter_app/domain/repositories/balance_repository.dart';
@@ -50,7 +51,9 @@ final PendingDraw _cardA = (id: 'card:A:2026-12', label: 'A（予定）', amount
 const _included = DrawReflection.maybeIncluded; // 残高を入力したのは 12/23。12/10 の引き落としは含まれている可能性
 final _oct = DateTime(2026, 10, 23); // 10 月の給料日（25 日が日曜なので前の営業日）
 // シフトを入れていないので見込みは 0 円。受け取った額は actual（利用者の入力）で渡す
-SeenSalary _salary(DateTime payDate, {String wp = 'w1'}) => (workplaceId: wp, payDate: payDate, amount: 0);
+SeenSalary _salary(DateTime payDate, {String wp = 'w1'}) =>
+    (workplaceId: wp, payMonth: DateTime(payDate.year, payDate.month), payDate: payDate, amount: 0);
+final SeenPayday _decemberPay = (workplaceId: 'w1', payMonth: DateTime(2026, 12), payDate: _payday);
 PendingDraw _draw(String id, int amount) => (id: id, label: '', amount: amount, date: DateTime(2026, 12, 21));
 
 void main() {
@@ -75,11 +78,11 @@ void main() {
       balance: 100000,
     ),
     '入金の手入力（給料として）': (
-      run: (s) => s.balanceRepository.addDeposit(80000, workplaceId: 'w1', date: _payday),
+      run: (s) => s.balanceRepository.addDeposit(80000, salary: _decemberPay),
       balance: 180000,
     ),
     '入金通知（給料）': (
-      run: (s) => s.balanceRepository.applyDepositNotice('mail1', 80000, workplaceId: 'w1'),
+      run: (s) => s.balanceRepository.applyDepositNotice('mail1', 80000, salary: _decemberPay),
       balance: 180000,
     ),
     '入金通知（その他）': (
@@ -180,8 +183,8 @@ void main() {
     test('同じ月の給料は、確認待ち・入金通知・手入力のどれから受け取っても 1 回だけ', () async {
       final ways = <String, bool Function(HouseholdSession)>{
         '確認待ち': (s) => s.balanceRepository.receiveSalary(_salary(_payday), actual: 80000),
-        '入金通知': (s) => s.balanceRepository.applyDepositNotice('mail1', 80000, workplaceId: 'w1'),
-        '手入力': (s) => s.balanceRepository.addDeposit(80000, workplaceId: 'w1', date: _payday),
+        '入金通知': (s) => s.balanceRepository.applyDepositNotice('mail1', 80000, salary: _decemberPay),
+        '手入力': (s) => s.balanceRepository.addDeposit(80000, salary: _decemberPay),
       };
       for (final first in ways.entries) {
         for (final second in ways.entries) {
@@ -196,7 +199,7 @@ void main() {
     test('断った入金通知は、確認待ちに残る（「その他」・スキップを選び直せる）', () async {
       final s = await _start();
       s.balanceRepository.receiveSalary(_salary(_payday), actual: 80000);
-      expect(s.balanceRepository.applyDepositNotice('mail1', 80000, workplaceId: 'w1'), isFalse);
+      expect(s.balanceRepository.applyDepositNotice('mail1', 80000, salary: _decemberPay), isFalse);
       expect(s.store.state.pendingDeposits.map((d) => d.sourceId), contains('mail1'));
       expect(s.store.state.handledDepositIds, isNot(contains('mail1')));
       s.balanceRepository.skipDepositNotice('mail1');
@@ -316,10 +319,13 @@ void main() {
         s.balanceRepository
           ..receiveSalary(_salary(_oct), actual: 60000)
           ..receiveSalary(_salary(DateTime(2026, 11, 25)), actual: 70000);
+        // 💡 受け取りの記録も以前の版の形（paidSalaryKeys だけ）にしてから、読込と同じ移行を通す（2026-12-23）
         s.store.transact('以前の版の行', (tx) {
           tx.data.balanceHistory = [
             BalanceEntry(id: 'old', kind: BalanceEntryKind.deposit, label: 'カフェ', amount: amount, at: at, balanceAfter: 0, workplaceId: 'w1'),
           ];
+          tx.data.salaryReceipts.clear();
+          migrateSalaryRecords(tx.data);
         });
         return s;
       }

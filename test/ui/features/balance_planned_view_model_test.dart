@@ -155,12 +155,12 @@ void main() {
       final s = actions.depositSetupOf(notice);
       expect([for (final w in s.workplaces) (w.id, w.name, w.recommended)], [('cafe', 'カフェ', true)]);
       expect(s.transfer, isNull);
-      expect(s.initialWorkplaceId, 'cafe');
+      expect(s.initialTarget, isA<SalaryDeposit>());
+      final chosen = (s.initialTarget! as SalaryDeposit).choice!;
+      expect(chosen, s.workplaces.single.suggested);
       // 10/6 の 5 時間 × 1,000 = 5,000
       expect(s.initialAmountText, '5000');
-      expect(actions.estimateOf('cafe', notice.date), 5000);
-      expect(actions.workMonthLabelOf('cafe', notice.date), '10月分');
-      expect(actions.workMonthLabelOf('gone', notice.date), '');
+      expect((chosen.workplaceId, chosen.amount, chosen.label), ('cafe', 5000, '11/25 の給料（10月分）'));
     });
 
     test('お知らせの初期値: PayPay の出金の着金と見られるなら、その額を入れて勤務先は選ばない', () async {
@@ -172,7 +172,7 @@ void main() {
       });
       final s = c.read(balanceActionsProvider).depositSetupOf(notice);
       expect(s.transfer, (id: 't1', amount: 30000, acceptedAt: DateTime(2026, 11, 23, 10)));
-      expect(s.initialWorkplaceId, isNull);
+      expect((s.initialTarget! as TransferDeposit).transferId, 't1');
       expect(s.initialAmountText, '30000');
       expect([for (final w in s.workplaces) w.id], ['cafe'], reason: '勤務先も選べる');
     });
@@ -184,9 +184,12 @@ void main() {
       });
       final actions = c.read(balanceActionsProvider);
       final rev = c.read(householdRevisionProvider);
-      expect(actions.applyDeposit('n1', '', workplaceId: 'cafe'), '入金額を入力してください');
+      final target = suggestedSalary(actions.depositSetupOf(notice), 'cafe');
+      expect(actions.applyDeposit('n1', '', target: target), '入金額を入力してください');
+      expect(actions.applyDeposit('n1', '5,000', target: null), '何の入金か選んでください');
+      expect(actions.applyDeposit('n1', '5,000', target: const SalaryDeposit(workplaceId: 'cafe')), 'どの給料か選んでください');
       expect(c.read(householdRevisionProvider), rev);
-      expect(actions.applyDeposit('n1', '5,000', workplaceId: 'cafe'), isNull);
+      expect(actions.applyDeposit('n1', '5,000', target: target), isNull);
       expect(a.currentBalance, 205000);
       expect(a.pendingDeposits, isEmpty);
       expect(a.dueSalaries, isEmpty, reason: '同じ給料を確認待ちに出さない');
@@ -205,7 +208,9 @@ void main() {
     test('手入力の入金: 選べるのは今日まだ受け取っていない勤務先。12,000 なら 200,000 + 12,000 = 212,000', () async {
       final (a, c) = await setup(seedBalance);
       final actions = c.read(balanceActionsProvider);
-      expect([for (final w in actions.manualDepositWorkplaces()) (w.id, w.recommended)], [('cafe', false)]);
+      final options = actions.manualDepositSetup();
+      expect([for (final w in options.workplaces) (w.id, w.recommended)], [('cafe', false)]);
+      expect(options.initialTarget, isA<OtherDeposit>());
       expect(actions.addDeposit('0'), '入金額を入力してください');
       expect(actions.addDeposit('12,000'), isNull);
       expect(a.currentBalance, 212000);
@@ -215,7 +220,7 @@ void main() {
   group('給料', () {
     SalaryDue dueOf(HouseholdHarness a) {
       final s = a.dueSalaries.single;
-      return (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payDate: s.payDate, amount: s.amount);
+      return (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payMonth: s.payday.payMonth, payDate: s.payDate, amount: s.amount);
     }
 
     test('受け取った額の入力: 空・0・負・読めないものは受け付けない（以前は 0 で受け取り済みになり予想から消えた）', () {
@@ -414,7 +419,7 @@ void main() {
           t,
           a,
           (context) => showSalaryDialog(context,
-              (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payDate: s.payDate, amount: s.amount)));
+              (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payMonth: s.payday.payMonth, payDate: s.payDate, amount: s.amount)));
       await t.enterText(find.byKey(const Key('salary-amount')), '');
       await t.tap(find.text('受け取った（残高に足す）'));
       await t.pumpAndSettle();

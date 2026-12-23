@@ -12,6 +12,7 @@ import 'package:my_counter_app/card_styles.dart';
 import 'package:my_counter_app/domain/forecast/forecast.dart';
 import 'package:my_counter_app/domain/models/calendar_items.dart';
 import 'package:my_counter_app/domain/models/money.dart';
+import 'package:my_counter_app/domain/models/salary_receipt.dart';
 import 'package:my_counter_app/domain/models/shift.dart';
 import 'package:my_counter_app/domain/models/workplace.dart';
 import 'package:my_counter_app/domain/expense/expense.dart';
@@ -20,6 +21,7 @@ import 'package:my_counter_app/domain/gmail/reconcile.dart';
 import 'package:my_counter_app/domain/household/household_calc.dart';
 import 'package:my_counter_app/domain/household/household_codec.dart';
 import 'package:my_counter_app/domain/household/keys.dart';
+import 'package:my_counter_app/domain/income/income.dart';
 import 'package:my_counter_app/domain/pending/pending.dart';
 import 'package:my_counter_app/domain/rules/billing_rules.dart';
 import 'package:my_counter_app/domain/shifts/shift_csv.dart';
@@ -39,9 +41,12 @@ import 'package:my_counter_app/domain/repositories/calendar_item_repository.dart
 import 'package:my_counter_app/domain/repositories/card_repository.dart';
 import 'package:my_counter_app/domain/repositories/commitment_repository.dart';
 import 'package:my_counter_app/domain/repositories/shift_repository.dart';
+import 'salary_targets.dart' as targets;
+import 'salary_targets.dart' show salaryDueOn;
 // 💡 データ型と計算の結果の型は lib/domain/ にある。今までどおり app_state.dart だけを import すれば使えるよう再 export する。
 export 'package:my_counter_app/domain/models/calendar_items.dart';
 export 'package:my_counter_app/domain/models/money.dart';
+export 'package:my_counter_app/domain/models/salary_receipt.dart';
 export 'package:my_counter_app/domain/models/shift.dart';
 export 'package:my_counter_app/domain/models/workplace.dart';
 export 'package:my_counter_app/domain/forecast/forecast.dart' show ForecastLine, MonthForecast, Certainty, CertaintyLabel, ForecastKind;
@@ -56,6 +61,9 @@ export 'package:my_counter_app/data/stores/household_store.dart' show StorageIss
 // 💡 カレンダーへの書き出しの段取りとフック（Phase 5-4a で lib/app/calendar_export.dart へ移した）、通知の決まり（lib/domain/rules）
 export 'package:my_counter_app/app/calendar_export.dart' show CalendarSyncHook;
 export 'package:my_counter_app/domain/rules/calendar_reminders.dart';
+export 'package:my_counter_app/domain/income/paydays.dart' show Payday;
+export 'package:my_counter_app/domain/income/income.dart' show SalaryCandidate, SalaryOnPayday;
+export 'salary_targets.dart' show DueSalary, suggestedSalary;
 
 // 💡 シフト・予定・やることを日ごとに入れる箱のキー（"2026-10-22"）。
 //   画面ごとに作ると書式がずれたときに別の日の箱を見てしまうので、ここ1か所で作る。
@@ -543,6 +551,7 @@ class HouseholdHarness extends ChangeNotifier {
   // 💡 給料を受け取り済みの「勤務先×支払月」（キー: "wpId|yyyy-MM"）。
   //   入金の選択肢から、もう入金済みのバイトを外すために使う。
   Set<String> get paidSalaryKeys => _h.paidSalaryKeys;
+  List<SalaryReceipt> get salaryReceipts => _h.salaryReceipts;
   // この月までの給料はすべて受け取り済みとみなす（初期移行用）。
   DateTime? get salaryPaidThroughMonth => _h.salaryPaidThroughMonth;
   set salaryPaidThroughMonth(DateTime? v) => _h.salaryPaidThroughMonth = v;
@@ -551,19 +560,14 @@ class HouseholdHarness extends ChangeNotifier {
   /// [amount] が 0 以下なら、残高は変えずに受け取り済みだけにする。
   /// 💡 画面と同じ操作（BalanceActions）を通す。見込みの額と違う [amount] は、利用者が入力した実際の額として扱われる
   bool receiveSalary(String workplaceId, DateTime payDate, int amount) =>
-      _balanceActions((a) => a.receiveSalary(_seenSalary(a, workplaceId, payDate), amount));
+      _balanceActions((a) => a.receiveSalary(salaryDueOn(_calc, workplaceId, payDate), amount));
 
-  // 画面がいま見せている給料
-  static SalaryDue _seenSalary(BalanceActions a, String workplaceId, DateTime payDate) => (
-        workplaceId: workplaceId,
-        workplaceName: '',
-        payDate: payDate,
-        amount: a.estimateOf(workplaceId, payDate),
-      );
+  // 入金日が [payDate] の給料（入金の操作に渡すもの）
+  SeenPayday paydayOn(String workplaceId, DateTime payDate) => targets.paydayOn(_calc, workplaceId, payDate);
 
   /// 給料はもう入力した残高に入っている → 残高は変えず、受け取り済みにする（予想でも二重に足さない）。
   bool markSalaryIncluded(String workplaceId, DateTime payDate) =>
-      _balanceActions((a) => a.markSalaryIncluded(_seenSalary(a, workplaceId, payDate)));
+      _balanceActions((a) => a.markSalaryIncluded(salaryDueOn(_calc, workplaceId, payDate)));
 
   // 💡 入出金の一覧（入出金の履歴＋デビットの明細。中身は lib/domain/household/household_calc.dart。Phase 4-8）
   List<LedgerRow> balanceLedger() => _calc.balanceLedger();
@@ -602,15 +606,14 @@ class HouseholdHarness extends ChangeNotifier {
 
   // 💡 入金を口座残高へ加算する（手入力・通知どちらも共通）。
   //   残高の編集日時も更新するので、この入金が予想残高で二重計上されない。
-  void addDeposit(int amount, {String? workplaceId, DateTime? date, String? sourceKey, String? label}) =>
-      _balanceRepo.addDeposit(amount, workplaceId: workplaceId, date: date, sourceKey: sourceKey, label: label);
+  bool addDeposit(int amount, {SeenPayday? salary, String? label}) => _balanceRepo.addDeposit(amount, salary: salary, label: label);
 
   // メールから見つけた入金通知を取り込む（処理済み・既存は無視）
   int addDepositNotices(Iterable<({String sourceId, DateTime date})> notices) => _balanceRepo.addDepositNotices(notices);
 
   // 入金通知に金額を入力して残高へ反映
-  bool applyDepositNotice(String sourceId, int amount, {String? workplaceId, String? transferId}) =>
-      _balanceRepo.applyDepositNotice(sourceId, amount, workplaceId: workplaceId, transferId: transferId);
+  bool applyDepositNotice(String sourceId, int amount, {SeenPayday? salary, String? transferId}) =>
+      _balanceRepo.applyDepositNotice(sourceId, amount, salary: salary, transferId: transferId);
 
   // ════════════ 口座からの引き落とし ════════════
   // 反映済み/スキップ済みの引き落としID（同じものを何度も聞かない）
@@ -709,12 +712,11 @@ class HouseholdHarness extends ChangeNotifier {
   WagePeriod? wagePeriodFor(Workplace w, DateTime date) => _calc.income.wagePeriodFor(w, date);
   List<({PlannedIncome income, DateTime date})> plannedIncomesIn(DateTime month) => _calc.income.plannedIncomesIn(month);
   List<PlannedIncome> plannedIncomesOnDay(DateTime date) => _calc.income.plannedIncomesOnDay(date);
-  bool isSalaryPaid(String wpId, DateTime payDate) => _calc.income.isSalaryPaid(wpId, payDate);
-  List<Workplace> workplacesAwaitingSalary(DateTime payDate) => _calc.income.workplacesAwaitingSalary(payDate);
+  bool isReceived(Payday p) => _calc.income.isReceived(p);
+  List<SalaryCandidate> salariesForDeposit(DateTime date) => _calc.income.salariesForDeposit(date);
+  List<SalaryCandidate> otherSalariesFor(DateTime date) => _calc.income.otherSalariesFor(date);
   List<PayPayTransfer> get pendingTransfers => _calc.income.pendingTransfers;
   PayPayTransfer? transferForDeposit(DepositNotice n) => _calc.income.transferForDeposit(n);
-  DateTime workMonthForPayday(Workplace w, DateTime payDate) => _calc.income.workMonthForPayday(w, payDate);
-  List<Workplace> workplacesWithPaydayNear(DateTime date, {int tolerance = 3}) => _calc.income.workplacesWithPaydayNear(date, tolerance: tolerance);
   int salaryOf(DateTime month) => _calc.income.salaryOf(month);
   double workHoursOf(DateTime month) => _calc.income.workHoursOf(month);
   double workHoursOfWorkplace(DateTime month, String workplaceName) => _calc.income.workHoursOfWorkplace(month, workplaceName);
@@ -734,9 +736,9 @@ class HouseholdHarness extends ChangeNotifier {
   int get paydayOffsetMonths => _calc.income.paydayOffsetMonths;
   int takeHomeOf(DateTime month) => _calc.income.takeHomeOf(month);
   int incomeArrivingIn(DateTime payMonth) => _calc.income.incomeArrivingIn(payMonth);
-  List<({DateTime date, Workplace workplace, int amount})> paydaysInMonth(DateTime month) => _calc.income.paydaysInMonth(month);
-  List<({DateTime date, Workplace workplace, int amount})> paydaysNear(DateTime center, {int before = 2, int ahead = 3}) => _calc.income.paydaysNear(center, before: before, ahead: ahead);
-  List<({Workplace workplace, int amount, DateTime date})> paydaysOnDay(DateTime date) => _calc.income.paydaysOnDay(date);
+  List<SalaryOnPayday> paydaysInMonth(DateTime month) => _calc.income.paydaysInMonth(month);
+  List<SalaryOnPayday> paydaysWithin(DateTime from, DateTime to) => _calc.income.paydaysWithin(from, to);
+  List<SalaryOnPayday> paydaysOnDay(DateTime date) => _calc.income.paydaysOnDay(date);
 
   // ── 利用月の支出（ExpenseCalc） ──
   int remainingMonthsOf(Installment i) => _calc.expense.remainingMonthsOf(i);
@@ -810,7 +812,7 @@ class HouseholdHarness extends ChangeNotifier {
 
   // ── 確認待ち（PendingQueue） ──
   List<({PlannedIncome income, DateTime date})> get duePlannedIncomes => _calc.pending.duePlannedIncomes;
-  List<({Workplace workplace, DateTime payDate, int amount})> get dueSalaries => _calc.pending.dueSalaries;
+  List<({Payday payday, int amount})> get dueSalaries => _calc.pending.dueSalaries;
   List<({String id, String label, int amount, DateTime date})> get pendingDraws => _calc.pending.pendingDraws;
   List<({String id, String label, int amount, DateTime date})>
       get drawsAtRiskOnSnapshotAdvance => _calc.pending.drawsAtRiskOnSnapshotAdvance;

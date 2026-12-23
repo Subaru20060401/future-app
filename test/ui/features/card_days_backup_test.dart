@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/data_transfer.dart';
+import 'package:my_counter_app/domain/household/backup_format.dart' show kBackupVersion;
 import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/backup/view_models/backup_view_model.dart';
 import 'package:my_counter_app/ui/features/backup/widgets/backup_sheets.dart';
@@ -298,7 +299,7 @@ void main() {
       await tester.tap(find.text('エクスポート（JSON・コピー）'));
       await tester.pumpAndSettle();
       final text = tester.widget<SelectableText>(find.byType(SelectableText)).data!;
-      expect(text, contains('"version": 1'));
+      expect(text, contains('"version": $kBackupVersion'));
       expect(text, contains('"exportedAt": "2026-11-10T10:00:00.000"'));
     });
 

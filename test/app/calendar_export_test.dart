@@ -87,6 +87,22 @@ void main() {
     expect(store.state.specialCalendarIds['payday_w1_202610'], 'ev0');
   });
 
+  // now は 2026/10/15。翌々月払い・25 日だと、10/23（25 日は日曜 → 前営業日）に入るのは 8 月分（先月より前の勤務月）
+  test('翌々月払い: まだ来ていない給料日なら、2 か月以上前の勤務月の分も書き出す。来た給料日は足さない', () async {
+    void shift(int month) => store.debugMutableState.shifts['2026-${'$month'.padLeft(2, '0')}-05'] = [
+          ShiftData(workplace: 'カフェ', workplaceId: 'w1', hourlyWage: 1000, start: DateTime(2026, month, 5, 9), end: DateTime(2026, month, 5, 14)),
+        ];
+    [7, 8, 9].forEach(shift); // 7 月分は 9/25（済み）、8 月分は 10/23、9 月分は 11/25
+    export.addWorkplace(Workplace(id: 'w1', name: 'カフェ', paydayDay: 25, paydayMonthOffset: 2, paydayAdjust: PaydayAdjust.before));
+    await export.syncPaydays();
+    await settle();
+    expect(hook.calls, unorderedEquals(['special:💰 給料日（カフェ）:11/25', 'special:💰 給料日（カフェ）:10/23']));
+    expect(store.state.specialCalendarIds.keys, unorderedEquals(['payday_w1_202609', 'payday_w1_202608']), reason: 'キーは勤務月のまま');
+    hook.calls.clear();
+    await export.syncPaydays();
+    expect(hook.calls, isEmpty, reason: '2 回目は同じ予定を作らない');
+  });
+
   test('シフト・予定の操作はデータを変え、自動連携が ON のときだけ書き出す', () {
     final s = ShiftData(workplace: 'カフェ', hourlyWage: 1000, start: DateTime(2026, 10, 20, 9), end: DateTime(2026, 10, 20, 12), calendarEventId: 'c1');
     export.addShift(DateTime(2026, 10, 20), s);

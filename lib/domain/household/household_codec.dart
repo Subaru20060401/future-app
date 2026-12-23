@@ -81,6 +81,7 @@ class HouseholdCodec {
         'saved_received_transfers': jsonEncode(s.receivedTransfers),
         'saved_handled_draw_ids': s.handledDrawIds.toList(),
         'saved_balance_history': jsonEncode(s.balanceHistory.map((e) => e.toJson()).toList()),
+        'saved_salary_receipts': jsonEncode(s.salaryReceipts.map((e) => e.toJson()).toList()),
         'saved_paid_salary_keys': s.paidSalaryKeys.toList(),
         'saved_planned_incomes': jsonEncode(s.plannedIncomes.map((e) => e.toJson()).toList()),
         'saved_received_planned_keys': s.receivedPlannedKeys.toList(),
@@ -240,6 +241,11 @@ class HouseholdCodec {
     if (histStr != null) {
       s.balanceHistory = (jsonDecode(histStr) as List).map((e) => BalanceEntry.fromJson(e)).toList();
     }
+    // 💡 給料の受け取りの記録。無ければ（以前の版の保存）空のまま、読んだあとの移行で以前の記録から作る
+    final receiptsStr = pv.getString('saved_salary_receipts');
+    if (receiptsStr != null) {
+      s.salaryReceipts.addAll((jsonDecode(receiptsStr) as List).map((e) => SalaryReceipt.fromJson(e)));
+    }
     s.paidSalaryKeys
       ..clear()
       ..addAll(pv.getStringList('saved_paid_salary_keys') ?? const []);
@@ -378,6 +384,7 @@ class HouseholdCodec {
         'goalAmount': s.goalAmount,
         'goalDate': s.goalDate?.toIso8601String(),
         'budgets': s.budgets,
+        'salaryReceipts': s.salaryReceipts.map((e) => e.toJson()).toList(),
       };
 
   /// 書き出した JSON で置き換える（マージしない。別の端末で消したものが復活するため）。
@@ -472,6 +479,10 @@ class HouseholdCodec {
       ..clear()
       ..addAll((map['handledDrawIds'] as List? ?? []).map((e) => e.toString()));
     s.balanceHistory = (map['balanceHistory'] as List? ?? []).map((e) => BalanceEntry.fromJson(e)).toList();
+    // ⚠️ 以前の版のファイルには salaryReceipts が無い。前の中身を残さず空にして、移行で以前の記録から作り直す
+    s.salaryReceipts
+      ..clear()
+      ..addAll((map['salaryReceipts'] as List? ?? []).map((e) => SalaryReceipt.fromJson(e)));
     s.paidSalaryKeys
       ..clear()
       ..addAll((map['paidSalaryKeys'] as List? ?? []).map((e) => e.toString()));

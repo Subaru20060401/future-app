@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../domain/models/money.dart' show DepositNotice;
+import '../../../../domain/models/salary_receipt.dart';
 import '../../../../money_format.dart';
 import '../../../../widgets/app_sheet.dart';
 import '../../../components.dart';
@@ -111,8 +112,7 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
   late final DepositSetup _setup;
   final _amount = TextEditingController();
   int? _prefilled; // 金額欄に入れておいた見込みの額（利用者が直したかを、保存のときに見分ける）
-  String? _workplaceId;
-  late bool _useTransfer;
+  DepositTarget? _target; // null＝まだ選んでいない
 
   BalanceActions get _actions => ref.read(balanceActionsProvider);
 
@@ -121,8 +121,7 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
     super.initState();
     // 💡 開いたときの選択肢で固定する（入力中に一覧が入れ替わらない）
     _setup = _actions.depositSetupOf(widget.notice);
-    _workplaceId = _setup.initialWorkplaceId;
-    _useTransfer = _setup.transfer != null;
+    _target = _setup.initialTarget;
     _prefill(BalanceActions.amountOf(_setup.initialAmountText));
   }
 
@@ -137,13 +136,23 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
     super.dispose();
   }
 
-  // 選んだ勤務先の見込み手取りを金額欄に入れる（見込みが無ければ今の入力のまま）
-  void _fillEstimate() {
-    final id = _workplaceId;
-    if (id == null) return;
-    final est = _actions.estimateOf(id, widget.notice.date);
-    if (est > 0) _prefill(est);
-  }
+  // 選んだものの見込みの額を金額欄に入れる。
+  // 💡 見込みの無い給料なら、利用者が打った額は残し、入れておいた別の給料の見込みだけ消す
+  void _select(DepositTarget target) => setState(() {
+        _target = target;
+        switch (target) {
+          case TransferDeposit():
+            _prefill(_setup.transfer?.amount);
+          case SalaryDeposit(:final choice?):
+            if (choice.amount > 0) {
+              _prefill(choice.amount);
+            } else if (_prefilled != null && _amount.text == '$_prefilled') {
+              _prefill(null);
+            }
+          case SalaryDeposit() || OtherDeposit():
+            break;
+        }
+      });
 
   // ⚠️ 閉じるアニメーションの間にもう一度押されても、2 回保存・2 回閉じるをしない（下の画面まで閉じてしまう）
   bool _closed = false;
@@ -160,8 +169,7 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
     final err = _actions.applyDeposit(
       widget.notice.sourceId,
       _amount.text,
-      workplaceId: _workplaceId,
-      transferId: _useTransfer ? _setup.transfer?.id : null,
+      target: _target,
       prefilled: _prefilled,
     );
     if (err == BalanceActions.alreadyReceived) return _close(err);
@@ -211,79 +219,11 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
                 isDense: true,
               ),
             ),
-            if (_setup.workplaces.isNotEmpty || transfer != null) ...[
+            if (_setup.hasChoices) ...[
               const SizedBox(height: 14),
               const Text('どの入金ですか？', style: TextStyle(fontSize: 12, color: Colors.grey)),
               const SizedBox(height: 4),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  if (transfer != null)
-                    ChoiceChip(
-                      avatar: const Icon(Icons.account_balance_wallet, size: 14),
-                      label: Text('PayPayの出金 ¥${yenNum(transfer.amount)}', style: const TextStyle(fontSize: 12)),
-                      selected: _useTransfer,
-                      onSelected: (_) => setState(() {
-                        _useTransfer = true;
-                        _workplaceId = null;
-                        _prefill(transfer.amount);
-                      }),
-                    ),
-                  for (final w in _setup.workplaces)
-                    ChoiceChip(
-                      avatar: CircleAvatar(backgroundColor: Color(w.colorValue), radius: 6),
-                      label: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text('${w.name}の給料', style: const TextStyle(fontSize: 12)),
-                          // 給料日が入金日と近い勤務先には「推奨」マークを出す
-                          if (w.recommended) ...[
-                            const SizedBox(width: 4),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: Colors.amber.shade700,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.star, size: 9, color: Colors.white),
-                                  SizedBox(width: 2),
-                                  Text('推奨',
-                                      style: TextStyle(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold)),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      selected: !_useTransfer && _workplaceId == w.id,
-                      onSelected: (_) => setState(() {
-                        _useTransfer = false;
-                        _workplaceId = _workplaceId == w.id ? null : w.id;
-                        _fillEstimate();
-                      }),
-                    ),
-                  ChoiceChip(
-                    label: const Text('その他の入金', style: TextStyle(fontSize: 12)),
-                    selected: !_useTransfer && _workplaceId == null,
-                    onSelected: (_) => setState(() {
-                      _useTransfer = false;
-                      _workplaceId = null;
-                    }),
-                  ),
-                ],
-              ),
-              if (_workplaceId != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    '※ ${_actions.workMonthLabelOf(_workplaceId!, notice.date)}の実給料としても記録します',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                ),
+              _DepositTargetPicker(setup: _setup, target: _target, onChanged: _select),
             ],
           ],
         ),
@@ -303,6 +243,130 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
   }
 }
 
+// 💡 何の入金か（PayPay の出金・給料・その他）を選ぶ。給料なら、どの給料日の分かまで選ぶ。
+//   ⚠️ 入金した日から決めつけない（休日で隣の月にずれた給料・遅れて入れた給料が、別の月の給料になる。R4）
+class _DepositTargetPicker extends StatelessWidget {
+  const _DepositTargetPicker({required this.setup, required this.target, required this.onChanged});
+
+  final DepositSetup setup;
+  final DepositTarget? target;
+  final ValueChanged<DepositTarget> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final transfer = setup.transfer;
+    final target = this.target;
+    final salary = target is SalaryDeposit ? target : null;
+    final workplace = salary == null ? null : setup.workplaces.where((w) => w.id == salary.workplaceId).firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            if (transfer != null)
+              ChoiceChip(
+                avatar: const Icon(Icons.account_balance_wallet, size: 14),
+                label: Text('PayPayの出金 ¥${yenNum(transfer.amount)}', style: const TextStyle(fontSize: 12)),
+                selected: target is TransferDeposit,
+                onSelected: (_) => onChanged(TransferDeposit(transfer.id)),
+              ),
+            for (final w in setup.workplaces)
+              ChoiceChip(
+                avatar: CircleAvatar(backgroundColor: Color(w.colorValue), radius: 6),
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // 名前が長い・文字が大きいときは、印を残して名前を省略する
+                    Flexible(
+                        child: Text('${w.name}の給料', style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis)),
+                    // 給料日が入金日と近い勤務先には「推奨」マークを出す
+                    if (w.recommended) ...const [SizedBox(width: 4), _RecommendedMark()],
+                  ],
+                ),
+                selected: workplace?.id == w.id,
+                onSelected: (_) => onChanged(workplace?.id == w.id
+                    ? const OtherDeposit()
+                    : SalaryDeposit(workplaceId: w.id, choice: w.suggested)),
+              ),
+            if (setup.others.isNotEmpty)
+              ChoiceChip(
+                label: const Text('一覧に無い給料', style: TextStyle(fontSize: 12)),
+                selected: salary != null && workplace == null,
+                onSelected: (_) => onChanged(const SalaryDeposit(workplaceId: null)),
+              ),
+            ChoiceChip(
+              label: const Text('その他の入金', style: TextStyle(fontSize: 12)),
+              selected: target is OtherDeposit,
+              onSelected: (_) => onChanged(const OtherDeposit()),
+            ),
+          ],
+        ),
+        if (salary != null) ...[
+          const SizedBox(height: 10),
+          if (workplace != null)
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final c in workplace.salaries)
+                  ChoiceChip(
+                    label: Text(c.amount > 0 ? '${c.label} ${yen(c.amount)}' : c.label,
+                        style: const TextStyle(fontSize: 12), softWrap: true, maxLines: 2),
+                    selected: salary.choice == c,
+                    onSelected: (_) => onChanged(SalaryDeposit(workplaceId: workplace.id, choice: c)),
+                  ),
+              ],
+            )
+          else
+            DropdownButtonFormField<SalaryChoice>(
+              key: const Key('other-salary'),
+              isExpanded: true,
+              initialValue: salary.choice,
+              decoration: const InputDecoration(labelText: 'どの給料ですか', border: OutlineInputBorder(), isDense: true),
+              items: [
+                for (final c in setup.others)
+                  DropdownMenuItem(
+                    value: c,
+                    child: Text('${c.workplaceName} ${c.longLabel}',
+                        style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (c) => onChanged(SalaryDeposit(workplaceId: null, choice: c)),
+            ),
+          const SizedBox(height: 6),
+          Text(
+            switch (salary.choice) {
+              null => 'どの給料か選んでください',
+              final c => '※ ${c.workMonth.month}月分の実給料としても記録します',
+            },
+            style: const TextStyle(fontSize: 12, color: AppColors.subtle),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _RecommendedMark extends StatelessWidget {
+  const _RecommendedMark();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        decoration: BoxDecoration(color: Colors.amber.shade700, borderRadius: BorderRadius.circular(6)),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.star, size: 9, color: Colors.white),
+            SizedBox(width: 2),
+            Text('推奨', style: TextStyle(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
+}
+
 // 💡 手入力で口座に入金する（メール通知が無いときや現金入金用）
 Future<void> showManualDepositDialog(BuildContext context) async {
   if (!await confirmDrawsBeforeDeposit(context)) return;
@@ -318,14 +382,15 @@ class _ManualDepositDialog extends ConsumerStatefulWidget {
 }
 
 class _ManualDepositDialogState extends ConsumerState<_ManualDepositDialog> {
-  late final List<DepositWorkplace> _workplaces;
+  late final DepositSetup _setup;
   final _amount = TextEditingController();
-  String? _workplaceId;
+  DepositTarget? _target;
 
   @override
   void initState() {
     super.initState();
-    _workplaces = ref.read(balanceActionsProvider).manualDepositWorkplaces();
+    _setup = ref.read(balanceActionsProvider).manualDepositSetup();
+    _target = _setup.initialTarget;
   }
 
   @override
@@ -340,7 +405,7 @@ class _ManualDepositDialogState extends ConsumerState<_ManualDepositDialog> {
   void _save() {
     if (_closed) return;
     final messenger = ScaffoldMessenger.of(context);
-    final err = ref.read(balanceActionsProvider).addDeposit(_amount.text, workplaceId: _workplaceId);
+    final err = ref.read(balanceActionsProvider).addDeposit(_amount.text, target: _target);
     if (err != null) {
       messenger.showSnackBar(SnackBar(content: Text(err)));
       if (err != BalanceActions.alreadyReceived) return;
@@ -377,28 +442,11 @@ class _ManualDepositDialogState extends ConsumerState<_ManualDepositDialog> {
                 isDense: true,
               ),
             ),
-            if (_workplaces.isNotEmpty) ...[
+            if (_setup.hasChoices) ...[
               const SizedBox(height: 12),
-              const Text('給料の場合はバイトを選択', style: TextStyle(fontSize: 12, color: Colors.grey)),
+              const Text('給料の場合は、どの給料かを選択', style: TextStyle(fontSize: 12, color: Colors.grey)),
               const SizedBox(height: 4),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  for (final w in _workplaces)
-                    ChoiceChip(
-                      avatar: CircleAvatar(backgroundColor: Color(w.colorValue), radius: 6),
-                      label: Text(w.name, style: const TextStyle(fontSize: 12)),
-                      selected: _workplaceId == w.id,
-                      onSelected: (_) => setState(() => _workplaceId = _workplaceId == w.id ? null : w.id),
-                    ),
-                  ChoiceChip(
-                    label: const Text('その他', style: TextStyle(fontSize: 12)),
-                    selected: _workplaceId == null,
-                    onSelected: (_) => setState(() => _workplaceId = null),
-                  ),
-                ],
-              ),
+              _DepositTargetPicker(setup: _setup, target: _target, onChanged: (t) => setState(() => _target = t)),
             ],
           ],
         ),
@@ -846,6 +894,168 @@ class _SalaryDialogState extends State<_SalaryDialog> {
           child: const Text('もう残高に入っている'),
         ),
         FilledButton(onPressed: _receive, child: const Text('受け取った（残高に足す）')),
+      ],
+    );
+  }
+}
+
+// ════════════ 以前の版の給料の記録（docs/salary-month-design.md §4） ════════════
+
+// 💡 どの給料か決められない以前の記録を、本人に選んでもらう。残高・履歴は変えない。
+//   選ばなかった給料は、まだ受け取っていない給料として予想・確認待ちに戻る
+Future<void> showSalaryRecordDialog(BuildContext context, UnresolvedReceipt record) async {
+  final question = _actions(context).recordQuestionOf(record);
+  if (question == null) return _toast(context, BalanceActions.recordChanged);
+  final chosen = await showDialog<List<SalaryChoice>>(
+    context: context,
+    builder: (_) => _SalaryRecordDialog(question: question),
+  );
+  if (chosen == null || !context.mounted) return;
+  if (_actions(context).settleRecord(question, chosen) case final problem?) _toast(context, problem);
+}
+
+class _SalaryRecordDialog extends StatefulWidget {
+  const _SalaryRecordDialog({required this.question});
+
+  final SalaryRecordQuestion question;
+
+  @override
+  State<_SalaryRecordDialog> createState() => _SalaryRecordDialogState();
+}
+
+class _SalaryRecordDialogState extends State<_SalaryRecordDialog> {
+  final _chosen = <SalaryChoice>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.question;
+    return AlertDialog(
+      title: Text('どの給料を受け取りましたか：${q.workplaceName}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(q.reasonText, style: const TextStyle(fontSize: 13)),
+            const SizedBox(height: 4),
+            for (final c in q.choices)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(c.longLabel),
+                subtitle: c.amount > 0 ? Text(yen(c.amount)) : null,
+                value: _chosen.contains(c),
+                onChanged: (v) => setState(() => v! ? _chosen.add(c) : _chosen.remove(c)),
+              ),
+            const SizedBox(height: 4),
+            const Text('受け取ったものすべてに印を付けてください。残高は変わりません。印を付けなかった給料は、まだ受け取っていない給料として予想と確認待ちに戻ります。',
+                style: TextStyle(fontSize: 12, color: AppColors.subtle)),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('あとで')),
+        if (q.mayBeNone)
+          TextButton(
+            onPressed: _chosen.isEmpty ? () => Navigator.pop(context, const <SalaryChoice>[]) : null,
+            child: const Text('受け取っていない'),
+          ),
+        FilledButton(
+          onPressed: _chosen.isEmpty ? null : () => Navigator.pop(context, _chosen.toList()),
+          child: const Text('印を付けた給料を受け取った'),
+        ),
+      ],
+    );
+  }
+}
+
+// 💡 以前の版が別の月に書いた実給料を、本人に確かめてもらう（自動では直さない）
+Future<void> showStraySalaryDialog(BuildContext context, SettledReceipt receipt) async {
+  final question = _actions(context).strayQuestionOf(receipt);
+  if (question == null) return _toast(context, BalanceActions.recordChanged);
+  await showDialog<void>(context: context, builder: (_) => _StraySalaryDialog(question: question));
+}
+
+class _StraySalaryDialog extends ConsumerStatefulWidget {
+  const _StraySalaryDialog({required this.question});
+
+  final StraySalaryQuestion question;
+
+  @override
+  ConsumerState<_StraySalaryDialog> createState() => _StraySalaryDialogState();
+}
+
+class _StraySalaryDialogState extends ConsumerState<_StraySalaryDialog> {
+  final _correct = TextEditingController();
+  bool _closed = false; // ⚠️ 閉じるアニメーションの間の 2 回目を受け付けない
+  String? _error;
+
+  @override
+  void dispose() {
+    _correct.dispose();
+    super.dispose();
+  }
+
+  void _finish(String? problem) {
+    if (problem != null && problem != BalanceActions.recordChanged) return setState(() => _error = problem);
+    _closed = true;
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.pop(context);
+    if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.question;
+    final wrong = q.writtenMonth.month, right = q.rightMonth.month;
+    final actions = ref.read(balanceActionsProvider);
+    return AlertDialog(
+      title: Text('実給料の月の確認：${q.workplaceName}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$wrong月分の実給料が ${yen(q.amount)} になっています。以前の版で $right月分の給料を受け取ったとき、'
+              '間違えて$wrong月分に書いた額かもしれません。',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('stray-correct'),
+              controller: _correct,
+              keyboardType: TextInputType.number,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                labelText: '$wrong月分の正しい額',
+                helperMaxLines: 3,
+                helperText: q.canMove ? '空欄なら、$wrong月分はシフトからの見込みに戻します' : null,
+                suffixText: '円',
+                errorText: _error,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              q.canMove ? '残高は変わりません。' : '$right月分にはもう実給料が入っているので、$wrong月分だけを直します。残高は変わりません。',
+              style: const TextStyle(fontSize: 12, color: AppColors.subtle),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('あとで')),
+        TextButton(
+          onPressed: () => _closed ? null : _finish(actions.keepStray(q)),
+          child: Text('$wrong月分のままで正しい'),
+        ),
+        FilledButton(
+          onPressed: () => _closed ? null : _finish(actions.moveStray(q, correctText: _correct.text)),
+          child: Text(q.canMove ? '$right月分に移す' : '$wrong月分を直す'),
+        ),
       ],
     );
   }

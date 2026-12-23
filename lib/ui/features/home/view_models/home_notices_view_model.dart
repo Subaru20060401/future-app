@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../domain/models/money.dart' show DepositNotice;
+import '../../../../domain/models/salary_receipt.dart';
 import '../../../../domain/pending/pending.dart' show HomeNoticeKind;
 
 export '../../../../domain/pending/pending.dart' show HomeNoticeKind;
@@ -54,6 +55,8 @@ class HomeNoticeRow {
     this.draw,
     this.deposit,
     this.salary,
+    this.salaryRecord,
+    this.straySalary,
     this.bankBill,
   });
 
@@ -66,7 +69,9 @@ class HomeNoticeRow {
   // 💡 引き落とし・給料はダイアログ（balance_dialogs の PendingDraw・SalaryDue）と同じ形のレコード（形が同じなら同じ型）
   final ({String id, String label, int amount, DateTime date})? draw;
   final DepositNotice? deposit;
-  final ({String workplaceId, String workplaceName, DateTime payDate, int amount})? salary;
+  final ({String workplaceId, String workplaceName, DateTime payMonth, DateTime payDate, int amount})? salary;
+  final UnresolvedReceipt? salaryRecord; // 選択肢はダイアログを開くときに作る（BalanceActions）
+  final SettledReceipt? straySalary;
   final BankBillChoice? bankBill;
 
   @override
@@ -80,11 +85,13 @@ class HomeNoticeRow {
       other.deposit?.sourceId == deposit?.sourceId &&
       other.deposit?.date == deposit?.date &&
       other.salary == salary &&
+      other.salaryRecord == salaryRecord &&
+      other.straySalary == straySalary &&
       other.bankBill == bankBill;
 
   @override
   int get hashCode =>
-      Object.hash(kind, title, detail, amount, draw, deposit?.sourceId, deposit?.date, salary, bankBill);
+      Object.hash(kind, title, detail, amount, draw, deposit?.sourceId, deposit?.date, salary, salaryRecord, straySalary, bankBill);
 }
 
 @immutable
@@ -115,11 +122,14 @@ final homeNoticesProvider = Provider.autoDispose<HomeNoticesState>((ref) {
         salary: n.salary == null
             ? null
             : (
-                workplaceId: n.salary!.workplace.id,
-                workplaceName: n.salary!.workplace.name,
-                payDate: n.salary!.payDate,
+                workplaceId: n.salary!.payday.workplace.id,
+                workplaceName: n.salary!.payday.workplace.name,
+                payMonth: n.salary!.payday.payMonth,
+                payDate: n.salary!.payday.date,
                 amount: n.salary!.amount,
               ),
+        salaryRecord: n.salaryRecord?.record,
+        straySalary: n.straySalary?.receipt,
         bankBill: n.bankRecord == null
             ? null
             : BankBillChoice(

@@ -152,6 +152,17 @@ void main() {
     // 請求の月・受け取り済みの記録
     'bankBillMonths.*': ['2026-13', '2026-12-01', ''],
     'paidSalaryKeys.0': ['wp1|2026-13', 'wp1', '2026-12'],
+    'salaryReceipts.0.payMonth': ['2026-13', '2026-10-01', '', null],
+    'salaryReceipts.0.workMonth': ['2026-00'],
+    'salaryReceipts.0.payDate': ['2026-02-30', '2026-10'],
+    'salaryReceipts.0.kind': ['known', '', null], // 知らない種類を黙って捨てると、受け取った給料が未受け取りに戻る
+    'salaryReceipts.0.strayMonth': ['2026-13'],
+    'salaryReceipts.0.strayAmount': [1.5, _absent],
+    'salaryReceipts.1.legacyKey': ['wp-1|2026-13', 'wp-1'],
+    'salaryReceipts.1.candidates': [['2026-13'], null],
+    'salaryReceipts.1.reason': ['unknown'],
+    'balanceHistory.0.salaryPayMonth': ['2026-13', ''],
+    'balanceHistory.0.salaryBefore': [1.5],
     'receivedPlannedKeys.0': ['pi1|2026-00', 'pi1|2026-12-01'],
     'paidPlannedExpenseKeys.0': ['pe1|', ''],
     'balanceHistory.0.paidSalaryKey': ['wp1|2026-13', ''],
@@ -222,6 +233,9 @@ void main() {
     'shifts.*.0.hourlyWage': [0, 999999999999999999],
     'actualSalariesByWp.@': ['2026-10|name:カフェ', '2026-10|a|b'], // 勤務先の ID が無いころのキー・区切りの入った名前
     'paidSalaryKeys.0': ['名前|あり|2026-12'],
+    'salaryReceipts': [<Object>[]],
+    'salaryReceipts.1.candidates': [<Object>[]], // 勤務先がもう無い記録
+    'balanceHistory.0.salaryPayMonth': [_absent], // 2026-12-23 より前の行
     'balanceUpdatedAt': [null, ''],
     'balanceEnteredAt': [null, ''],
     'salaryPaidThroughMonth': [null, ''],

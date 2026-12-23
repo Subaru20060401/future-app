@@ -23,6 +23,7 @@ import '../domain/household/household_calc.dart';
 import '../domain/household/household_codec.dart';
 import '../domain/household/household_data.dart' show HouseholdData;
 import '../domain/household/repair.dart' as repair;
+import '../domain/income/salary_records.dart';
 import '../domain/repositories/balance_repository.dart';
 import '../domain/repositories/budget_repository.dart';
 import '../domain/repositories/calendar_item_repository.dart';
@@ -184,8 +185,10 @@ class HouseholdSession extends ChangeNotifier {
     final HouseholdState next;
     try {
       if (store.phase == StartupPhase.loading) throw HouseholdNotReadyException(store.phase);
-      next = parseHouseholdBackup(text).toState(store.isLoaded ? store.copyState() : _unexportedFromStorage);
+      final backup = parseHouseholdBackup(text);
+      next = backup.toState(store.isLoaded ? store.copyState() : _unexportedFromStorage);
       _repair(next); // 起動時と同じ自己修復（B8）。保存はこの後まとめて行う
+      migrateSalaryRecords(next, writtenBy: backup.exportedAt); // 以前の版のファイルなら、給料の記録を新しい形へ移す
     } catch (e) {
       return Future.error(e);
     }
@@ -432,7 +435,7 @@ class HouseholdSession extends ChangeNotifier {
     // 💡 新しい入れ物に読む（途中で例外になっても、正本に読みかけの中身が残らない）
     final next = HouseholdState();
     var repaired = false; // 直した（＝この端末での変更として保存する）
-    var firstWrite = false; // 初回の既定のカード・一度きりの移行（変更時刻は変えずに保存する）
+    var firstWrite = false; // 初回の既定のカード・記録の移行（変更時刻は変えずに保存する）
     var salaryMigration = false;
 
     // 💡 家計データ（HouseholdCodec.readStorage）。ここでは保存しない（直したこと・初回の書き込みは印だけ）
@@ -449,6 +452,9 @@ class HouseholdSession extends ChangeNotifier {
     }
 
     if (_repair(next)) repaired = true;
+    // 💡 給料の受け取りの記録を新しい形へ移す（以前の版のデータ・以前の版が保存し直したデータ）。
+    //   移しただけでは「この端末での変更」に数えない（全部の端末が更新しても、移行だけでは同期の競合にならない）
+    if (migrateSalaryRecords(next)) firstWrite = true;
     // 💡 IDの無い旧シフトに採番したIDを保存する（次の起動で別のIDにならないように）
     //   ⚠️ legacyId は読み込んだ時点の印なので、起動時だけ見る（自己修復に入れると冪等でなくなる）
     if (next.shifts.values.any((l) => l.any((s) => s.legacyId))) repaired = true;
@@ -528,7 +534,7 @@ class HouseholdSession extends ChangeNotifier {
   @visibleForTesting
   bool repairData() {
     final next = store.copyState();
-    final changed = _repair(next);
+    final changed = [_repair(next), migrateSalaryRecords(next)].contains(true);
     if (changed) store.replaceState(next);
     return changed;
   }

@@ -9,19 +9,74 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../domain/household/household_calc.dart';
+import '../../../../domain/income/income.dart';
 import '../../../../domain/models/money.dart' show DepositNotice;
+import '../../../../domain/models/salary_receipt.dart';
+import '../../../../domain/pending/pending.dart' show StraySalary, UnresolvedSalary;
 import '../../../../domain/repositories/balance_repository.dart';
+import '../../../../domain/rules/date_keys.dart';
 import '../../../../domain/rules/value_limits.dart';
 
 export '../../../../domain/pending/pending.dart' show DrawReflection, PendingDraw;
 
-/// 給料日が過ぎて、まだ受け取っていない給料
-typedef SalaryDue = ({String workplaceId, String workplaceName, DateTime payDate, int amount});
+/// 給料日が過ぎて、まだ受け取っていない給料（[payMonth]＝支払月で、どの給料かを見分ける）
+typedef SalaryDue = ({String workplaceId, String workplaceName, DateTime payMonth, DateTime payDate, int amount});
 
-/// 入金の選択肢に出す勤務先
+/// 入金の選択肢に出す給料 1 つ
+@immutable
+class SalaryChoice {
+  const SalaryChoice({
+    required this.workplaceId,
+    required this.workplaceName,
+    required this.payMonth,
+    required this.payDate,
+    required this.workMonth,
+    required this.amount,
+  });
+
+  SalaryChoice._of(SalaryCandidate c)
+      : this(
+          workplaceId: c.payday.workplace.id,
+          workplaceName: c.payday.workplace.name,
+          payMonth: c.payday.payMonth,
+          payDate: c.payday.date,
+          workMonth: c.payday.workMonth,
+          amount: c.amount,
+        );
+
+  final String workplaceId;
+  final String workplaceName;
+  final DateTime payMonth; // 支払月（どの給料かの識別）
+  final DateTime payDate; // 給料日（休日でずらした後）
+  final DateTime workMonth; // 勤務月
+  final int amount; // 見込みの手取り（実給料があればそれ）。無ければ 0
+
+  /// 「11/1 の給料（9月分）」
+  String get label => '${payDate.month}/${payDate.day} の給料（${workMonth.month}月分）';
+
+  /// 年も付ける（「2027/11/1 の給料（9月分）」。1 年前まで並ぶ一覧・以前の記録の確認で）
+  String get longLabel => '${payDate.year}/$label';
+
+  SeenPayday get seen => (workplaceId: workplaceId, payMonth: payMonth, payDate: payDate);
+
+  @override
+  bool operator ==(Object other) => other is SalaryChoice && other.seen == seen && other.amount == amount;
+
+  @override
+  int get hashCode => Object.hash(seen, amount);
+}
+
+/// 入金の選択肢に出す勤務先と、まだ受け取っていない給料（1 つ以上）
 @immutable
 class DepositWorkplace {
-  const DepositWorkplace({required this.id, required this.name, required this.colorValue, required this.recommended});
+  const DepositWorkplace({
+    required this.id,
+    required this.name,
+    required this.colorValue,
+    required this.recommended,
+    required this.salaries,
+    required this.suggested,
+  });
 
   final String id;
   final String name;
@@ -30,39 +85,146 @@ class DepositWorkplace {
   /// 給料日が入金日に近い（「推奨」の印）
   final bool recommended;
 
+  /// 古い順
+  final List<SalaryChoice> salaries;
+
+  /// この勤務先を選んだときに初めから選んでおく給料。決められなければ null（選んでもらう）
+  final SalaryChoice? suggested;
+
   @override
   bool operator ==(Object other) =>
       other is DepositWorkplace &&
       other.id == id &&
       other.name == name &&
       other.colorValue == colorValue &&
-      other.recommended == recommended;
+      other.recommended == recommended &&
+      other.suggested == suggested &&
+      listEquals(other.salaries, salaries);
 
   @override
-  int get hashCode => Object.hash(id, name, colorValue, recommended);
+  int get hashCode => Object.hash(id, name, colorValue, recommended, suggested, Object.hashAll(salaries));
 }
 
-/// 入金のお知らせのダイアログを開いたときの初期値
+/// 何の入金か（ダイアログで選ぶ。まだ選んでいなければ null）
+sealed class DepositTarget {
+  const DepositTarget();
+}
+
+/// 給料でも PayPay の出金でもない入金
+class OtherDeposit extends DepositTarget {
+  const OtherDeposit();
+}
+
+/// PayPay の出金の着金
+class TransferDeposit extends DepositTarget {
+  const TransferDeposit(this.transferId);
+  final String transferId;
+}
+
+/// 給料。[workplaceId] が null なら「一覧に無い給料」。[choice] が null なら、どの給料かをまだ選んでいない
+class SalaryDeposit extends DepositTarget {
+  const SalaryDeposit({required this.workplaceId, this.choice});
+  final String? workplaceId;
+  final SalaryChoice? choice;
+}
+
+/// 入金のダイアログを開いたときの選択肢と初期値
 @immutable
 class DepositSetup {
   const DepositSetup({
     required this.workplaces,
+    required this.others,
     required this.transfer,
-    required this.initialWorkplaceId,
+    required this.initialTarget,
     required this.initialAmountText,
   });
 
-  /// まだ受け取っていない勤務先（入金済みは出さない）
+  /// まだ受け取っていない給料がある勤務先（入金済みは出さない）
   final List<DepositWorkplace> workplaces;
+
+  /// 上の一覧に無い給料（本人が勤務月を選ぶ。新しい順）
+  final List<SalaryChoice> others;
 
   /// PayPay の出金の着金と見られるとき、その出金
   final ({String id, int amount, DateTime acceptedAt})? transfer;
 
-  /// 初めに選んでおく勤務先（給料日が入金日に最も近い未入金の勤務先。出金のときは選ばない）
-  final String? initialWorkplaceId;
+  /// 初めに選んでおくもの。給料日が近い給料が 2 つ以上あれば null（⚠️ 決めつけずに選んでもらう）
+  final DepositTarget? initialTarget;
 
   /// 金額欄の初期値（出金の額・見込みの手取り。どちらも無ければ空）
   final String initialAmountText;
+
+  /// 何の入金かを選んでもらうか（勤務先も出金も無ければ、聞くことが無い）
+  bool get hasChoices => workplaces.isNotEmpty || others.isNotEmpty || transfer != null;
+}
+
+/// どの給料か決められない以前の記録（本人に選んでもらう）
+@immutable
+class SalaryRecordQuestion {
+  SalaryRecordQuestion(UnresolvedSalary u)
+      : record = u.record,
+        workplaceName = u.workplace.name,
+        choices = [for (final c in u.candidates) SalaryChoice._of((payday: c.payday, amount: c.amount, near: false))];
+
+  final UnresolvedReceipt record;
+  final String workplaceName;
+
+  /// 候補（古い順）
+  final List<SalaryChoice> choices;
+
+  /// 「どれも受け取っていない」を選べるか
+  bool get mayBeNone => record.mayBeNone;
+
+  /// なぜ分からないか
+  String get reasonText {
+    final month = parseMonthKey(record.legacyKey.substring(record.legacyKey.lastIndexOf('|') + 1))?.month;
+    return switch (record.reason) {
+      UnresolvedReason.twoPaydays => '$month月は給料日が2回あり、どちらを受け取った記録か分かりません。',
+      UnresolvedReason.beforePayday => '$month月の給料を、給料日より前に受け取った記録があります。前の給料をあとから入れた記録かもしれません。',
+      UnresolvedReason.noPayday => '$month月に受け取った記録がありますが、いまの設定では$month月に給料日がありません。',
+      UnresolvedReason.undoneElsewhere => '以前の版のアプリで、受け取った記録が消されています。',
+      UnresolvedReason.noWorkplace => '',
+    };
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is SalaryRecordQuestion &&
+      other.record == record &&
+      other.workplaceName == workplaceName &&
+      listEquals(other.choices, choices);
+
+  @override
+  int get hashCode => Object.hash(record, workplaceName, Object.hashAll(choices));
+}
+
+/// 以前の版が別の月に書いた実給料（本人に確かめてもらう）
+@immutable
+class StraySalaryQuestion {
+  StraySalaryQuestion(StraySalary s)
+      : receipt = s.receipt,
+        workplaceName = s.workplace.name,
+        canMove = s.canMove;
+
+  final SettledReceipt receipt;
+  final String workplaceName;
+
+  /// 正しい月がまだ空で、移せる
+  final bool canMove;
+
+  DateTime get writtenMonth => receipt.stray!.month; // 書かれている（違うかもしれない）月
+  int get amount => receipt.stray!.amount;
+  DateTime get rightMonth => receipt.workMonth;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StraySalaryQuestion &&
+      other.receipt == receipt &&
+      other.workplaceName == workplaceName &&
+      other.canMove == canMove;
+
+  @override
+  int get hashCode => Object.hash(receipt, workplaceName, canMove);
 }
 
 /// 「入力した残高に含まれているか」の説明。⚠️ 「反映済み」とは言わない（前後関係からの推定）
@@ -217,51 +379,67 @@ class BalanceActions {
 
   // ───── 入金 ─────
 
-  /// 入金のお知らせのダイアログの初期値
+  /// 入金のお知らせのダイアログの選択肢と初期値
   DepositSetup depositSetupOf(DepositNotice notice) {
-    final income = _calc.income;
-    // 💡 まだ受け取っていない勤務先だけを選択肢に出す（入金済みは消す）
-    final awaiting = income.workplacesAwaitingSalary(notice.date);
-    // 入金日が給料日に近い勤務先（近い順）。未入金のものだけ推奨にする
+    final t = _calc.income.transferForDeposit(notice);
+    final workplaces = _depositWorkplaces(notice.date);
+    // 給料日が入金日に近い給料。⚠️ 2 つ以上あれば、どれかに決めつけない
     final near = [
-      for (final w in income.workplacesWithPaydayNear(notice.date))
-        if (awaiting.any((a) => a.id == w.id)) w.id,
+      for (final c in _calc.income.salariesForDeposit(notice.date))
+        if (c.near) SalaryChoice._of(c),
     ];
-    final t = income.transferForDeposit(notice);
     // 💡 PayPay の出金の着金と見られるなら、メールに載っていた金額を入れて選んでおく。
     //   ⚠️ 結びつけずに保存すると、振込予定日がまだ先のとき予想でもう一度足されるので、既定で選ぶ
-    final initialWp = t != null ? null : (near.isNotEmpty ? near.first : null);
-    final initialAmount = t != null
-        ? t.amount
-        : initialWp == null
-            ? 0
-            : estimateOf(initialWp, notice.date);
+    final initial = t != null
+        ? TransferDeposit(t.id)
+        : switch (near) {
+            [] => const OtherDeposit(),
+            [final only] => SalaryDeposit(workplaceId: only.workplaceId, choice: only),
+            _ => null,
+          };
+    final amount = t?.amount ?? (near.length == 1 ? near.single.amount : 0);
     return DepositSetup(
-      workplaces: [
-        for (final w in awaiting)
-          DepositWorkplace(id: w.id, name: w.name, colorValue: w.colorValue, recommended: near.contains(w.id)),
-      ],
+      workplaces: workplaces,
+      others: _otherSalaries(notice.date),
       transfer: t == null ? null : (id: t.id, amount: t.amount, acceptedAt: t.acceptedAt),
-      initialWorkplaceId: initialWp,
-      initialAmountText: initialAmount > 0 ? '$initialAmount' : '',
+      initialTarget: initial,
+      initialAmountText: amount > 0 ? '$amount' : '',
     );
   }
 
-  /// その勤務先の、この入金日に払われる月の見込みの手取り（勤務先が無ければ 0）
-  int estimateOf(String workplaceId, DateTime depositDate) {
-    final income = _calc.income;
-    final w = income.workplaceById(workplaceId);
-    if (w == null) return 0;
-    return income.takeHomeOfWorkplace(income.workMonthForPayday(w, depositDate), w.id);
+  /// 手入力の入金のダイアログの選択肢（今日の時点でまだ受け取っていない給料）。初めは「その他」で、「推奨」は付けない
+  DepositSetup manualDepositSetup() {
+    final now = _calc.now;
+    return DepositSetup(
+      workplaces: _depositWorkplaces(now, recommend: false),
+      others: _otherSalaries(now),
+      transfer: null,
+      initialTarget: const OtherDeposit(),
+      initialAmountText: '',
+    );
   }
 
-  /// 「〇月分」（その勤務先の、この入金日に払われる勤務月）。勤務先が無ければ空
-  String workMonthLabelOf(String workplaceId, DateTime depositDate) {
-    final income = _calc.income;
-    final w = income.workplaceById(workplaceId);
-    if (w == null) return '';
-    return '${income.workMonthForPayday(w, depositDate).month}月分';
+  List<DepositWorkplace> _depositWorkplaces(DateTime date, {bool recommend = true}) {
+    final byWorkplace = <String, List<SalaryCandidate>>{};
+    for (final c in _calc.income.salariesForDeposit(date)) {
+      byWorkplace.putIfAbsent(c.payday.workplace.id, () => []).add(c);
+    }
+    return [
+      for (final MapEntry(value: list) in byWorkplace.entries)
+        if (IncomeCalc.likeliest(list) case final likeliest)
+          DepositWorkplace(
+            id: list.first.payday.workplace.id,
+            name: list.first.payday.workplace.name,
+            colorValue: list.first.payday.workplace.colorValue,
+            recommended: recommend && list.any((c) => c.near),
+            salaries: [for (final c in list) SalaryChoice._of(c)],
+            suggested: likeliest == null ? null : SalaryChoice._of(likeliest),
+          ),
+    ];
   }
+
+  List<SalaryChoice> _otherSalaries(DateTime date) =>
+      [for (final c in _calc.income.otherSalariesFor(date)) SalaryChoice._of(c)];
 
   /// 入金のお知らせを「スキップ」（残高は変えない。同じお知らせは二度と出さない）
   void skipDeposit(String sourceId) => _repo.skipDepositNotice(sourceId);
@@ -270,33 +448,35 @@ class BalanceActions {
   /// ⚠️ これが返ったら、選択肢・見込みの額が古いのでダイアログを閉じる（入力の直しではない）
   static const String alreadyReceived = '残高には足していません。受け取り済みか、開いている間に内容が変わりました。もう一度確認してください';
 
+  // 何の入金かを、まだ選び終えていないときの理由（選んであれば null）
+  static String? _targetProblem(DepositTarget? target) => switch (target) {
+        null => '何の入金か選んでください',
+        SalaryDeposit(choice: null) => 'どの給料か選んでください',
+        _ => null,
+      };
+
+  static SeenPayday? _salaryOf(DepositTarget? target) => target is SalaryDeposit ? target.choice?.seen : null;
+
   /// 入金のお知らせに金額を入れて残高へ足す。足さなかったら理由を返す（入力の問題か [alreadyReceived]）。
   /// [prefilled]: 画面が金額欄に入れておいた額（見込みの手取り・出金の額。入れていなければ null）
-  String? applyDeposit(String sourceId, String amountText, {String? workplaceId, String? transferId, int? prefilled}) {
+  String? applyDeposit(String sourceId, String amountText, {required DepositTarget? target, int? prefilled}) {
     final amount = amountOf(amountText) ?? 0;
     if (amount <= 0) return '入金額を入力してください';
-    if (yenProblem(amount) case final problem?) return problem;
+    if (yenProblem(amount) ?? _targetProblem(target) case final problem?) return problem;
     return _repo.applyDepositNotice(sourceId, amount,
-            workplaceId: workplaceId, transferId: transferId, prefilled: prefilled)
+            salary: _salaryOf(target),
+            transferId: target is TransferDeposit ? target.transferId : null,
+            prefilled: prefilled)
         ? null
         : alreadyReceived;
   }
 
-  /// 手入力の入金で選べる勤務先（今日の時点でまだ受け取っていない勤務先）
-  List<DepositWorkplace> manualDepositWorkplaces() {
-    final calc = _calc;
-    return [
-      for (final w in calc.income.workplacesAwaitingSalary(calc.now))
-        DepositWorkplace(id: w.id, name: w.name, colorValue: w.colorValue, recommended: false),
-    ];
-  }
-
   /// 手入力で入金する。足さなかったら理由を返す（入力の問題か [alreadyReceived]）
-  String? addDeposit(String amountText, {String? workplaceId}) {
+  String? addDeposit(String amountText, {DepositTarget? target = const OtherDeposit()}) {
     final amount = amountOf(amountText) ?? 0;
     if (amount <= 0) return '入金額を入力してください';
-    if (yenProblem(amount) case final problem?) return problem;
-    return _repo.addDeposit(amount, workplaceId: workplaceId) ? null : alreadyReceived;
+    if (yenProblem(amount) ?? _targetProblem(target) case final problem?) return problem;
+    return _repo.addDeposit(amount, salary: _salaryOf(target)) ? null : alreadyReceived;
   }
 
   // ───── 給料 ─────
@@ -318,5 +498,44 @@ class BalanceActions {
   /// 給料はもう入力した残高に入っている → 残高は変えず、受け取り済みにする。receiveSalary と同じ条件で false
   bool markSalaryIncluded(SalaryDue s) => _repo.markSalaryIncluded(_seen(s));
 
-  static SeenSalary _seen(SalaryDue s) => (workplaceId: s.workplaceId, payDate: s.payDate, amount: s.amount);
+  static SeenSalary _seen(SalaryDue s) =>
+      (workplaceId: s.workplaceId, payMonth: s.payMonth, payDate: s.payDate, amount: s.amount);
+
+  // ───── 以前の版の給料の記録 ─────
+
+  /// 確かめている間に、記録・給料日・実給料が変わって何もしなかったときの知らせ
+  static const String recordChanged = '変更していません。開いている間に内容が変わりました。もう一度確認してください';
+
+  /// 本人に選んでもらう内容（確認待ちから開くとき）。もう決まった・確かめる必要が無くなったら null
+  SalaryRecordQuestion? recordQuestionOf(UnresolvedReceipt record) =>
+      switch (_calc.pending.unresolvedSalaries.where((u) => u.record == record).firstOrNull) {
+        null => null,
+        final u => SalaryRecordQuestion(u),
+      };
+
+  StraySalaryQuestion? strayQuestionOf(SettledReceipt receipt) =>
+      switch (_calc.pending.straySalaries.where((s) => s.receipt == receipt).firstOrNull) {
+        null => null,
+        final s => StraySalaryQuestion(s),
+      };
+
+  /// どの給料か決められない記録を、[chosen] の給料を受け取った記録に決める（残高は変えない）。できなければ理由
+  String? settleRecord(SalaryRecordQuestion q, List<SalaryChoice> chosen) =>
+      _repo.settleSalaryRecord(q.record, [for (final c in chosen) c.seen]) ? null : recordChanged;
+
+  /// 別の月に書かれた実給料を、正しい月へ移す（正しい月にもう額があれば、書かれていた月だけ直す）。
+  /// [correctText]: 書かれていた月の正しい額（空なら見込みに戻す）。できなければ理由
+  String? moveStray(StraySalaryQuestion q, {String correctText = ''}) {
+    final text = correctText.trim();
+    final amount = text.isEmpty ? null : amountOf(text);
+    if (text.isNotEmpty && (amount == null || amount <= 0)) return '金額を入力してください';
+    if (amount != null) {
+      if (yenProblem(amount) case final problem?) return problem;
+    }
+    if (!q.canMove && amount == null) return '正しい額を入力してください';
+    return _repo.moveStraySalary(q.receipt, correctAmount: amount) ? null : recordChanged;
+  }
+
+  /// 実給料はこのままでよい（もう聞かない）。できなければ理由
+  String? keepStray(StraySalaryQuestion q) => _repo.keepStraySalary(q.receipt) ? null : recordChanged;
 }

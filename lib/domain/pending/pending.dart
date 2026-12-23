@@ -25,6 +25,8 @@ enum HomeNoticeKind {
   deposit, // 入金の反映待ち（メールに金額が無いので入力が要る）
   plannedIncome, // 予定入金の受け取り確認
   salary, // 給料の入金確認（給料日が過ぎて、まだ受け取っていない）
+  salaryRecord, // 以前の版の給料の記録が、どの給料のものか決められない（利用者が選ぶ）
+  straySalary, // 以前の版が、実給料を別の月に書いている（利用者が確かめる）
   installmentWithoutCard, // カード未設定の分割払い（予想から漏れる可能性）
   bankBillMonthUnknown, // 請求の月を判定できない銀行確定（利用者が選ぶ）
 }
@@ -42,7 +44,9 @@ class HomeNotice {
   final PendingDraw? draw;
   final DepositNotice? deposit;
   final ({PlannedIncome income, DateTime date})? planned;
-  final ({Workplace workplace, DateTime payDate, int amount})? salary;
+  final ({Payday payday, int amount})? salary;
+  final UnresolvedSalary? salaryRecord;
+  final StraySalary? straySalary;
   final Payment? bankRecord;
 
   const HomeNotice({
@@ -55,9 +59,17 @@ class HomeNotice {
     this.deposit,
     this.planned,
     this.salary,
+    this.salaryRecord,
+    this.straySalary,
     this.bankRecord,
   });
 }
+
+/// どの給料か決められない以前の記録と、その候補（古い順。額はいまの手取り）
+typedef UnresolvedSalary = ({UnresolvedReceipt record, Workplace workplace, List<({Payday payday, int amount})> candidates});
+
+/// 以前の版が別の勤務月（[receipt] の stray）に書いた実給料。[canMove]: 正しい勤務月がまだ空で、移せる
+typedef StraySalary = ({SettledReceipt receipt, Workplace workplace, bool canMove});
 
 class PendingQueue with HouseholdView {
   PendingQueue(this.data, this.now,
@@ -91,28 +103,53 @@ class PendingQueue with HouseholdView {
   //     受け取っていない給料まで予想から黙って消えた。
   //   金額は予想と同じ見込み（takeHomeOfWorkplace）。入金のお知らせ（pendingDeposits）がその給料日の近くに
   //   来ていて、その勤務先が候補なら出さない（お知らせのほうで勤務先を選んで反映する。二重にしない）。
-  List<({Workplace workplace, DateTime payDate, int amount})> get dueSalaries {
+  List<({Payday payday, int amount})> get dueSalaries {
     final today = DateTime(now.year, now.month, now.day);
-    final oldest = today.subtract(const Duration(days: 62));
-    final out = <({Workplace workplace, DateTime payDate, int amount})>[];
+    final oldest = DateTime(now.year, now.month, now.day - kReceiptWindowDays);
+    final out = <({Payday payday, int amount})>[];
     for (final w in workplaces) {
-      for (var back = 0; back < 3; back++) {
-        final m = DateTime(now.year, now.month - back);
-        final payDate = w.paydayIn(m);
-        if (payDate.isAfter(today) || payDate.isBefore(oldest)) continue;
-        if (income.isSalaryPaid(w.id, payDate)) continue;
-        final wm = DateTime(m.year, m.month - w.paydayMonthOffset); // 予想と同じ労働月
-        final amount = income.takeHomeOfWorkplace(wm, w.id);
+      // 💡 入金日で探す（1 日払い・前営業日の 7/30 は、支払月が 8 月でも 7/30 から出す）
+      for (final p in paydaysBetween(w, oldest, today)) {
+        if (income.isReceived(p)) continue;
+        final amount = income.amountOf(p); // 予想と同じ額
         if (amount <= 0) continue;
-        final noticed = pendingDeposits.any((n) =>
-            income.workplacesWithPaydayNear(n.date).any((c) => c.id == w.id) &&
-            n.date.difference(payDate).inDays.abs() <= 3);
-        if (noticed) continue;
-        out.add((workplace: w, payDate: payDate, amount: amount));
+        if (pendingDeposits.any((n) => daysApart(n.date, p.date) <= kPaydayTolerance)) continue;
+        out.add((payday: p, amount: amount));
       }
     }
-    out.sort((a, b) => a.payDate.compareTo(b.payDate));
+    out.sort((a, b) => a.payday.date.compareTo(b.payday.date));
     return out;
+  }
+
+  // 💡 どの給料か決められない、以前の版の記録（docs/salary-month-design.md §4）。決めるまでは候補の全部を受け取り済みとして扱う
+  //   （予想・確認待ちに出ない）ので、62 日以内かこれからの給料が隠れているときだけ聞く
+  List<UnresolvedSalary> get unresolvedSalaries {
+    final oldest = DateTime(now.year, now.month, now.day - kReceiptWindowDays);
+    return [
+      for (final r in salaryReceipts.whereType<UnresolvedReceipt>())
+        if (income.workplaceById(r.workplaceId) case final w?)
+          if ([for (final m in r.candidates) if (paydayOf(w, m) case final p) (payday: p, amount: income.amountOf(p))]
+              case final candidates
+              when candidates.any((c) =>
+                  c.amount > 0 && !c.payday.date.isBefore(oldest) && !_settledElsewhere(c.payday, except: r)))
+            (record: r, workplace: w, candidates: candidates),
+    ];
+  }
+
+  // この記録が無くても受け取り済みか（答えを聞いても何も変わらない）
+  bool _settledElsewhere(Payday p, {required SalaryReceipt except}) =>
+      salaryReceipts.any((r) => r != except && r.covers(p.workplace.id, p.payMonth, p.date));
+
+  // 💡 以前の版が別の勤務月に書いた実給料（本人に確かめるまで直さない）。実給料がもう書いた額でなければ、直した後なので聞かない
+  List<StraySalary> get straySalaries {
+    final oldest = DateTime(now.year, now.month, now.day - kReceiptWindowDays);
+    return [
+      for (final r in salaryReceipts.whereType<SettledReceipt>())
+        if (r.stray case final stray? when !r.payDate.isBefore(oldest))
+          if (income.workplaceById(r.workplaceId) case final w?)
+            if (income.actualSalaryOfWorkplace(stray.month, w.id) == stray.amount)
+              (receipt: r, workplace: w, canMove: income.actualSalaryOfWorkplace(r.workMonth, w.id) == null),
+    ];
   }
 
   // 💡 まだ口座残高に反映していない引き落とし。
@@ -268,15 +305,34 @@ class PendingQueue with HouseholdView {
     for (final e in dueSalaries) {
       out.add(HomeNotice(
         kind: HomeNoticeKind.salary,
-        title: '給料の入金確認：${e.workplace.name}',
-        detail: '${e.payDate.month}/${e.payDate.day} の給料日・${switch (drawReflectionOf(e.payDate)) {
+        title: '給料の入金確認：${e.payday.workplace.name}',
+        detail: '${monthDay(e.payday.date)} の給料日・${switch (drawReflectionOf(e.payday.date)) {
           DrawReflection.maybeIncluded => '入力した残高に含まれている可能性があります',
           DrawReflection.likelyNotIncluded => '受け取ったら金額を入れて反映します',
           DrawReflection.unknown => '受け取ったか確かめてください',
         }}',
-        date: e.payDate,
+        date: e.payday.date,
         amount: e.amount,
         salary: e,
+      ));
+    }
+    for (final e in unresolvedSalaries) {
+      out.add(HomeNotice(
+        kind: HomeNoticeKind.salaryRecord,
+        title: '給料の記録の確認：${e.workplace.name}',
+        detail: '以前の記録が、どの給料のものか分かりません（${[for (final c in e.candidates) monthDay(c.payday.date)].join('・')}）',
+        date: e.candidates.first.payday.date,
+        salaryRecord: e,
+      ));
+    }
+    for (final e in straySalaries) {
+      out.add(HomeNotice(
+        kind: HomeNoticeKind.straySalary,
+        title: '実給料の月の確認：${e.workplace.name}',
+        detail: '${e.receipt.stray!.month.month}月分の実給料が、${e.receipt.workMonth.month}月分として受け取った額と同じです',
+        date: e.receipt.payDate,
+        amount: e.receipt.stray!.amount,
+        straySalary: e,
       ));
     }
     for (final e in duePlannedIncomes) {

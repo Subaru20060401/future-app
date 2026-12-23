@@ -19,7 +19,8 @@ import 'household_data.dart';
 import 'household_state.dart';
 
 /// 書き出しの形式の番号。⚠️ 項目を足す・意味を変えるときは上げる（古い版が、知らない項目を捨てて上書きしないように断れる）
-const int kBackupVersion = 1;
+///   2（2026-12-23）: 給料の受け取りの記録 salaryReceipts（paidSalaryKeys は、以前の版のための写しになった）
+const int kBackupVersion = 2;
 
 enum BackupProblem {
   notJson, // JSON として読めない（途中で切れた・別のファイル）
@@ -41,6 +42,9 @@ class BackupFormatException extends FormatException {
 class HouseholdBackup {
   HouseholdBackup._(this._map);
   final Map<String, dynamic> _map;
+
+  /// 書き出した日時（中の記録は、必ずこれより前に付いている）
+  DateTime get exportedAt => DateTime.parse(_map['exportedAt'] as String).toLocal();
 
   /// [base] の写しを、このバックアップの中身で置き換えた新しい入れ物（[base] は変えない）。
   /// バックアップに入れていない項目（変更時刻・カレンダーへの自動書き出し）は [base] のまま
@@ -142,10 +146,13 @@ const List<List<String>> _laterKeys = [
   ['balanceEnteredAt'], // 2026-11-20
   ['bankBillMonths'], // 2026-11-20
   ['cardIcons'], // 2026-11-20
+  ['salaryReceipts'], // 2026-12-23（形式 2 から必ずある）
 ];
 
 List<String> _missingKeys(Map<String, dynamic> raw) {
-  final newest = _laterKeys.lastIndexWhere((keys) => keys.any(raw.containsKey));
+  final newest = raw['version'] == 1
+      ? _laterKeys.lastIndexWhere((keys) => keys.any(raw.containsKey))
+      : _laterKeys.length - 1; // 形式 2 は salaryReceipts まで全部ある
   return [
     for (final k in [..._firstKeys, for (final keys in _laterKeys.take(newest + 1)) ...keys])
       if (!raw.containsKey(k)) k,
@@ -196,6 +203,7 @@ final _Check _idAndMonth = _is((v) => v is String && v.contains('|') && _isMonth
 bool _isDay(String key) => isDayKey(key);
 bool _isMonthAndId(String key) => key.length > 8 && key[7] == '|' && _isMonth(key.substring(0, 7));
 _Check _index(int length) => _is((v) => v is int && v >= 0 && v < length);
+_Check _nameOf(List<Enum> values) => _is((v) => values.any((e) => e.name == v));
 _Check _orNull(_Check check) => (v) => v == null ? null : check(v);
 // 日付が無いことを空の文字で書いた版がある
 final _Check _dateOrNone = _is((v) => v == null || v == '' || _isDate(v));
@@ -372,6 +380,35 @@ final _Check _balanceEntry = _item({
   'recordOnly': _bool,
   'paidSalaryKey': _orNull(_idAndMonth),
   'receivedPlannedKey': _orNull(_idAndMonth),
+  'salaryPayMonth': _month,
+  'salaryBefore': _int,
+});
+
+// 給料の受け取りの記録。決まった記録と、どの給料か決められない以前の記録で形が違う
+String? _salaryReceipt(Object? v) {
+  if (v is Map && v['kind'] == UnresolvedReceipt.kindName) return _unresolvedReceipt(v);
+  final at = _settledReceipt(v);
+  if (at != null) return at;
+  return (v as Map).containsKey('strayMonth') == v.containsKey('strayAmount') ? null : '.strayAmount'; // 月と額は組
+}
+
+final _Check _settledReceipt = _item({
+  'workplaceId': _string,
+  'kind': _nameOf(SalaryReceiptKind.values),
+  'payMonth': _month,
+  'workMonth': _month,
+  'payDate': _date,
+}, {
+  'strayMonth': _month,
+  'strayAmount': _int,
+});
+
+final _Check _unresolvedReceipt = _item({
+  'workplaceId': _string,
+  'kind': _string,
+  'legacyKey': _idAndMonth,
+  'candidates': _listOf(_month),
+  'reason': _nameOf(UnresolvedReason.values),
 });
 
 final Map<String, _Check> _schema = {
@@ -408,6 +445,7 @@ final Map<String, _Check> _schema = {
   'handledDepositIds': _listOf(_string),
   'handledDrawIds': _listOf(_string),
   'balanceHistory': _listOf(_balanceEntry),
+  'salaryReceipts': _listOf(_salaryReceipt),
   'paidSalaryKeys': _listOf(_idAndMonth),
   'plannedIncomes': _listOf(_planned),
   'receivedPlannedKeys': _listOf(_idAndMonth),

@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/data/repositories/calendar_item_repository_local.dart';
 import 'package:my_counter_app/data/repositories/shift_repository_local.dart';
 import 'package:my_counter_app/data/stores/household_store.dart';
+import 'package:my_counter_app/domain/income/paydays.dart';
+import 'package:my_counter_app/domain/income/salary_records.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 
 import '../support/failing_prefs.dart';
@@ -119,7 +121,10 @@ void main() {
       repo.addWorkplace(Workplace(id: 'wp-10', name: '本屋'));
       var s = store.debugMutableState;
       s.actualSalariesByWp.addAll({'2026-11|wp-1': 50000, '2026-11|wp-10': 30000});
-      s.paidSalaryKeys.addAll({'wp-1|2026-11', 'wp-10|2026-11'});
+      for (final id in ['wp-1', 'wp-10']) {
+        addSalaryReceipt(s, paydayOf(s.workplaces.singleWhere((w) => w.id == id), DateTime(2026, 11)), SalaryReceiptKind.received);
+      }
+      expect(s.paidSalaryKeys, {'wp-1|2026-11', 'wp-10|2026-11'});
       s.specialCalendarIds.addAll({'payday_wp-1_202612': 'c1', 'payday_wp-10_202612': 'c10', 'shortfall_20261220': 'cs'});
       s.specialCalendarSigs.addAll({'payday_wp-1_202612': '2026-12-25|給料', 'payday_wp-10_202612': '2026-12-25|給料'});
       final removed = repo.removeWorkplace('wp-1');
@@ -128,6 +133,7 @@ void main() {
       expect(s.workplaces.map((w) => w.id), ['wp-10']);
       expect(s.actualSalariesByWp.keys, ['2026-11|wp-10']);
       expect(s.paidSalaryKeys, {'wp-10|2026-11'});
+      expect([for (final r in s.salaryReceipts) r.workplaceId], ['wp-10']);
       expect(s.specialCalendarIds.keys.toSet(), {'payday_wp-10_202612', 'shortfall_20261220'});
       expect(s.specialCalendarSigs.keys, ['payday_wp-10_202612']);
     });

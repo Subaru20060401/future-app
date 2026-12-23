@@ -24,7 +24,7 @@ Map<String, Object> _collections(HouseholdData d) => {
       'loans': d.loans, 'plannedExpenses': d.plannedExpenses, 'paidPlannedExpenseKeys': d.paidPlannedExpenseKeys,
       'withdrawals': d.withdrawals, 'foldedDebitKeys': d.foldedDebitKeys, 'cardAliases': d.cardAliases,
       'bankBillMonths': d.bankBillMonths, 'plannedIncomes': d.plannedIncomes,
-      'receivedPlannedKeys': d.receivedPlannedKeys, 'paidSalaryKeys': d.paidSalaryKeys,
+      'receivedPlannedKeys': d.receivedPlannedKeys, 'paidSalaryKeys': d.paidSalaryKeys, 'salaryReceipts': d.salaryReceipts,
       'pendingDeposits': d.pendingDeposits, 'paypayTransfers': d.paypayTransfers,
       'receivedTransfers': d.receivedTransfers, 'handledDrawIds': d.handledDrawIds,
       'balanceHistory': d.balanceHistory, 'budgets': d.budgets, 'actualSalaries': d.actualSalaries,
@@ -88,7 +88,7 @@ void main() {
     final s = fullState();
     final before = _dump(s);
     final all = _collections(s.view());
-    expect(all.length, 39, reason: '項目を足したら、ここにも足す');
+    expect(all.length, 40, reason: '項目を足したら、ここにも足す');
     for (final e in all.entries) {
       switch (e.value) {
         case final List<dynamic> list:
@@ -136,6 +136,8 @@ void main() {
       '入金通知': (d.pendingDeposits.first, d.pendingDeposits.first.toJson()),
       'PayPay の出金': (d.paypayTransfers.first, d.paypayTransfers.first.toJson()),
       '入出金の履歴': (d.balanceHistory.first, d.balanceHistory.first.toJson()),
+      '給料の受け取り': (d.salaryReceipts.first, d.salaryReceipts.first.toJson()),
+      '給料の受け取り（決められない）': (d.salaryReceipts.last, d.salaryReceipts.last.toJson()),
     };
     for (final e in models.entries) {
       _expectImmutable(e.value.$1, e.value.$2, e.key);
@@ -189,7 +191,7 @@ void main() {
       c.shifts, c.events, c.todos, c.workplaces, c.cardPaymentDays, c.cardClosingDays, c.cardInterestRates, c.cardIcons,
       c.payments, c.trashedPayments, c.installments, c.subscriptions, c.loans, c.plannedExpenses,
       c.paidPlannedExpenseKeys, c.withdrawals, c.foldedDebitKeys, c.cardAliases, c.bankBillMonths, c.plannedIncomes,
-      c.receivedPlannedKeys, c.paidSalaryKeys, c.pendingDeposits, c.paypayTransfers, c.receivedTransfers,
+      c.receivedPlannedKeys, c.paidSalaryKeys, c.salaryReceipts, c.pendingDeposits, c.paypayTransfers, c.receivedTransfers,
       c.handledDrawIds, c.balanceHistory, c.budgets, c.actualSalaries, c.actualSalariesByWp, c.specialCalendarIds,
       c.specialCalendarSigs, c.paymentNotes, c.amazonCardOverrides, c.convertedPaymentKeys, c.convertedSourceIds,
       c.deletedSourceIds, c.deletedDupKeys, c.handledDepositIds, //

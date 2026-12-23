@@ -16,6 +16,7 @@ import 'package:my_counter_app/app/device_settings.dart';
 import 'package:my_counter_app/app/drive_link.dart';
 import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/app/providers.dart';
+import 'package:my_counter_app/domain/household/backup_format.dart' show kBackupVersion;
 import '../support/household_harness.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -105,7 +106,7 @@ void main() {
       await s.autoBackup.run();
       expect(names(), ['pocket_maid_20261218_103000.json']);
       final json = jsonDecode(File('${backups.path}/pocket_maid_20261218_103000.json').readAsStringSync()) as Map;
-      expect((json['version'], json['currentBalance']), (1, 85000));
+      expect((json['version'], json['currentBalance']), (kBackupVersion, 85000));
       expect(s.deviceSettings.value.lastAutoBackupAt, now);
     });
 

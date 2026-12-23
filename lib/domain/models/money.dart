@@ -722,6 +722,12 @@ class BalanceEntry {
   final String? paidSalaryKey;
   final String? receivedPlannedKey;
 
+  /// この入金で受け取り済みにした給料の支払月（勤務先は [workplaceId]）と、そのとき書き換える前の実給料（無ければ null）。
+  /// 取り消したとき、この支払月の受け取りだけを外し、実給料を戻す。
+  /// ⚠️ 2026-12-23 より前の行には無い（[paidSalaryKey]＝入金日の月 の印だけか、印も無い）
+  final DateTime? salaryPayMonth;
+  final int? salaryBefore;
+
   BalanceEntry({
     required this.id,
     required this.kind,
@@ -734,6 +740,8 @@ class BalanceEntry {
     this.recordOnly = false,
     this.paidSalaryKey,
     this.receivedPlannedKey,
+    this.salaryPayMonth,
+    this.salaryBefore,
   });
 
   // 残高への影響（入金＝＋、引き落とし＝−）
@@ -752,6 +760,8 @@ class BalanceEntry {
         if (recordOnly) 'recordOnly': true,
         if (paidSalaryKey != null) 'paidSalaryKey': paidSalaryKey,
         if (receivedPlannedKey != null) 'receivedPlannedKey': receivedPlannedKey,
+        if (salaryPayMonth != null) 'salaryPayMonth': monthKey(salaryPayMonth!),
+        if (salaryBefore != null) 'salaryBefore': salaryBefore,
       };
 
   factory BalanceEntry.fromJson(Map<String, dynamic> json) => BalanceEntry(
@@ -766,5 +776,7 @@ class BalanceEntry {
         recordOnly: json['recordOnly'] == true,
         paidSalaryKey: json['paidSalaryKey'],
         receivedPlannedKey: json['receivedPlannedKey'],
+        salaryPayMonth: readMonthKey(json['salaryPayMonth']),
+        salaryBefore: json['salaryBefore'],
       );
 }

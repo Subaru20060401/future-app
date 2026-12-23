@@ -1,6 +1,7 @@
 // 💡 予想・集計の出力を、比べやすい形（JSON にできる Map）にまとめる。
 //   回帰の記録（forecast_regression_test）と差分テスト（parity_test）で使う。
 //   ⚠️ 項目を変えると記録が変わる。変えたら記録し直し、理由をコミットに書く。
+import 'package:my_counter_app/domain/income/paydays.dart';
 import 'household_harness.dart';
 
 String d10(DateTime d) => d.toIso8601String().substring(0, 10);
@@ -242,12 +243,12 @@ Map<String, Object?> extraSnapshotOf(HouseholdHarness app) {
       },
       'near': [
         for (var i = -10; i <= 40; i += 3)
-          [for (final w in app.workplacesWithPaydayNear(today.add(Duration(days: i)))) w.id].join(','),
+          _workplacesNear(app, today.add(Duration(days: i))).join(','),
       ],
-      'awaiting': [for (final w in app.workplacesAwaitingSalary(today)) w.id],
+      'awaiting': [for (final w in app.workplaces) if (!app.isReceived(paydayOf(w, DateTime(now.year, now.month)))) w.id],
       'paid': {
         for (final w in app.workplaces)
-          w.id: [for (var b = -3; b <= 1; b++) app.isSalaryPaid(w.id, w.paydayIn(DateTime(now.year, now.month + b)))],
+          w.id: [for (var b = -3; b <= 1; b++) app.isReceived(paydayOf(w, DateTime(now.year, now.month + b)))],
       },
       'days': {
         for (var i = -5; i <= 40; i++)
@@ -324,4 +325,15 @@ Map<String, Object?> extraSnapshotOf(HouseholdHarness app) {
       ],
     },
   };
+}
+
+// 給料日が [date] の前後 3 日の勤務先（近い順）。以前の IncomeCalc.workplacesWithPaydayNear と同じ並び
+List<String> _workplacesNear(HouseholdHarness app, DateTime date) => [
+      for (final w in app.workplaces)
+        for (final p in paydaysBetween(w, DateTime(date.year, date.month, date.day - 3), DateTime(date.year, date.month, date.day + 3)))
+          (id: w.id, days: daysApart(p.date, date)),
+    ].sorted((a, b) => a.days.compareTo(b.days)).map((e) => e.id).toList();
+
+extension<T> on List<T> {
+  List<T> sorted(int Function(T, T) compare) => [...this]..sort(compare);
 }

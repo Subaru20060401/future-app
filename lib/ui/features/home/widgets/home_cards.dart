@@ -74,6 +74,10 @@ Future<void> openHomeNotice(BuildContext context, HomeNoticeRow notice) async {
       await showPlannedIncomeSheet(context);
     case HomeNoticeKind.salary:
       await showSalaryDialog(context, notice.salary!);
+    case HomeNoticeKind.salaryRecord:
+      await showSalaryRecordDialog(context, notice.salaryRecord!);
+    case HomeNoticeKind.straySalary:
+      await showStraySalaryDialog(context, notice.straySalary!);
     case HomeNoticeKind.bankBillMonthUnknown:
       await showBankBillMonthDialog(context, notice.bankBill!);
     case HomeNoticeKind.installmentWithoutCard:
@@ -100,6 +104,7 @@ IconData _iconOf(HomeNoticeKind kind) => switch (kind) {
       HomeNoticeKind.deposit => Icons.south_west,
       HomeNoticeKind.plannedIncome => Icons.event_available,
       HomeNoticeKind.salary => Icons.payments_outlined,
+      HomeNoticeKind.salaryRecord || HomeNoticeKind.straySalary => Icons.help_outline,
       HomeNoticeKind.installmentWithoutCard => Icons.credit_card_off,
       HomeNoticeKind.bankBillMonthUnknown => Icons.help_outline,
     };
@@ -109,6 +114,7 @@ Color _colorOf(HomeNoticeKind kind) => switch (kind) {
       HomeNoticeKind.deposit => Colors.green,
       HomeNoticeKind.plannedIncome => Colors.teal,
       HomeNoticeKind.salary => Colors.green,
+      HomeNoticeKind.salaryRecord || HomeNoticeKind.straySalary => Colors.orange,
       HomeNoticeKind.installmentWithoutCard => Colors.orange,
       HomeNoticeKind.bankBillMonthUnknown => Colors.orange,
     };

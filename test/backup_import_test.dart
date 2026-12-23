@@ -39,6 +39,11 @@ Map<String, dynamic> _export() => jsonDecode(jsonEncode({
       ...HouseholdCodec.toExport(fullState().view()),
     })) as Map<String, dynamic>;
 
+/// 形式 1 の最後の版の書き出し（給料の受け取りの記録がまだ無い）
+Map<String, dynamic> _versionOne() => _export()
+  ..['version'] = 1
+  ..remove('salaryReceipts');
+
 BackupProblem _problemOf(Object? json) {
   try {
     parseHouseholdBackup(json is String ? json : jsonEncode(json));
@@ -57,7 +62,7 @@ void main() {
       expect(_export().keys.toSet(), {'version', 'exportedAt', ...backupKeys});
       expect(_export()['version'], kBackupVersion);
       // ⚠️ 項目を足したら kBackupVersion も上げる（上げないと、前の版が知らない項目を黙って捨てて上書きする）。両方そろえてここを直す
-      expect((kBackupVersion, backupKeys.length), (1, 49 - 2)); // 家計の 49 項目のうち、変更時刻とカレンダーの自動書き出しは入れない
+      expect((kBackupVersion, backupKeys.length), (2, 50 - 2)); // 家計の 50 項目のうち、変更時刻とカレンダーの自動書き出しは入れない
     });
 
     test('断る: JSON でない・途中で切れた・表でない・別のアプリの JSON', () {
@@ -84,13 +89,15 @@ void main() {
       expect(isNewerBackupFormat('{broken'), isFalse);
     });
 
-    test('断る: 必ず書いている項目が 1 つでも無い（全項目を 1 つずつ抜く。後から足した最後の項目だけは、古い版と見分けられない）', () {
+    test('断る: 必ず書いている項目が 1 つでも無い（全項目を 1 つずつ抜く。形式 1 で後から足した最後の項目だけは、古い版と見分けられない）', () {
       for (final k in backupKeys) {
-        final e = _export()..remove(k);
-        if (k == backupKeys.last) {
-          expect(parseHouseholdBackup(jsonEncode(e)), isNotNull);
+        expect(_problemOf(_export()..remove(k)), BackupProblem.incomplete, reason: k);
+        if (k == 'salaryReceipts') continue; // 形式 1 には無い
+        final v1 = _versionOne()..remove(k);
+        if (k == 'cardIcons') {
+          expect(parseHouseholdBackup(jsonEncode(v1)), isNotNull);
         } else {
-          expect(_problemOf(e), BackupProblem.incomplete, reason: k);
+          expect(_problemOf(v1), BackupProblem.incomplete, reason: '形式 1 の $k');
         }
       }
     });
@@ -140,7 +147,7 @@ void main() {
       ];
       // 同じ時に足した組は、組ごとに落とす
       const together = {'specialCalendarSigs', 'receivedTransfers', 'paidPlannedExpenseKeys'};
-      final e = _export();
+      final e = _versionOne();
       for (final k in later) {
         e.remove(k);
         if (together.contains(k)) continue;

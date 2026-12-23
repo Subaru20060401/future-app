@@ -146,7 +146,7 @@ void main() {
       final days = [for (var i = -90; i <= 90; i++) DateTime(today.year, today.month, today.day + i)];
       final all = income.paydaysOnDays(days);
       for (final d in days) {
-        String sig(Iterable<({DateTime date, Workplace workplace, int amount})> xs) =>
+        String sig(Iterable<SalaryOnPayday> xs) =>
             [for (final e in xs) '${e.workplace.id}|${e.amount}|${e.date}'].join(',');
         expect(sig(all[d]!), sig(income.paydaysOnDay(d)), reason: 'seed $seed $d');
       }

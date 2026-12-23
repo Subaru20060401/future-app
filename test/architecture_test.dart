@@ -211,6 +211,26 @@ void main() {
       expect(classes, greaterThan(10));
     });
 
+    // 💡 受け取りの記録は、正本（salaryReceipts）と以前の版のための写し（paidSalaryKeys）を必ずそろえて変える。
+    //   片方だけ書くと、次の起動の移行が「以前の版で取り消された」「以前の版が足した」と読み違える
+    test('給料の受け取りの記録を変えるのは salary_records.dart だけ（ほかは household の入れ物・読み書きの形）', () {
+      final writes = RegExp(
+          r'\b(salaryReceipts|paidSalaryKeys)\s*(=[^=>]|\.\.|\[[^\]]*\]\s*=[^=]|\.(add|addAll|remove|removeAt|removeWhere|removeAll|retainWhere|clear|insert|replaceRange)\()');
+      final writers = {for (final f in dartFiles('lib')) if (writes.hasMatch(codeOf(f))) f.path};
+      expect(writers, {
+        'lib/domain/income/salary_records.dart',
+        for (final f in ['codec', 'data', 'state']) 'lib/domain/household/household_$f.dart',
+      });
+    });
+
+    // 💡 勤務月・支払月・入金日の対応は paydays.dart だけで決める（画面や計算で「入金日の月 − ずれ」をすると、休みで隣の月に
+    //   ずれた給料の月を間違える。R4）。income.dart は、勤務先ごとに分けられない以前のデータの月の合計にだけ使う
+    test('給料日の計算（paydayIn・paydayMonthOffset の足し引き）は paydays.dart だけ', () {
+      final arithmetic = RegExp(r'\.paydayIn\(|[-+]\s*(\w+\.)*paydayMonthOffset|paydayMonthOffset\s*[-+]');
+      final users = {for (final f in dartFiles('lib')) if (arithmetic.hasMatch(codeOf(f))) f.path};
+      expect(users, {'lib/domain/income/paydays.dart'});
+    });
+
     test('AppState・provider パッケージを本番のコードに戻さない', () {
       expect(File('lib/app_state.dart').existsSync(), isFalse);
       expectImports('lib', (to, _) => !to.startsWith('package:provider/'));

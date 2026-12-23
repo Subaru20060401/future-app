@@ -34,6 +34,7 @@ class HouseholdData {
     required Map<String, String> bankBillMonths,
     required List<PlannedIncome> plannedIncomes,
     required Set<String> receivedPlannedKeys,
+    required List<SalaryReceipt> salaryReceipts,
     required Set<String> paidSalaryKeys,
     required this.salaryPaidThroughMonth,
     required List<DepositNotice> pendingDeposits,
@@ -80,6 +81,7 @@ class HouseholdData {
         bankBillMonths = UnmodifiableMapView(bankBillMonths),
         plannedIncomes = UnmodifiableListView(plannedIncomes),
         receivedPlannedKeys = UnmodifiableSetView(receivedPlannedKeys),
+        salaryReceipts = UnmodifiableListView(salaryReceipts),
         paidSalaryKeys = UnmodifiableSetView(paidSalaryKeys),
         pendingDeposits = UnmodifiableListView(pendingDeposits),
         paypayTransfers = UnmodifiableListView(paypayTransfers),
@@ -106,7 +108,8 @@ class HouseholdData {
   final List<Workplace> workplaces;
   final Map<String, int> actualSalaries; // 旧: "yyyy-MM" → 月合計の実給料
   final Map<String, int> actualSalariesByWp; // "yyyy-MM|勤務先キー" → 実給料
-  final Set<String> paidSalaryKeys; // 受け取り済みの給料 "勤務先ID|yyyy-MM"
+  final List<SalaryReceipt> salaryReceipts; // 給料の受け取りの記録（正本）
+  final Set<String> paidSalaryKeys; // 以前の版のための写し（計算には使わない）
   final DateTime? salaryPaidThroughMonth; // この月までの給料は受け取り済み（初期移行用）
 
   // ── カード・明細 ──
@@ -191,7 +194,7 @@ mixin HouseholdView {
   List<Workplace> get workplaces => data.workplaces;
   Map<String, int> get actualSalaries => data.actualSalaries;
   Map<String, int> get actualSalariesByWp => data.actualSalariesByWp;
-  Set<String> get paidSalaryKeys => data.paidSalaryKeys;
+  List<SalaryReceipt> get salaryReceipts => data.salaryReceipts;
   DateTime? get salaryPaidThroughMonth => data.salaryPaidThroughMonth;
   Map<String, int> get cardPaymentDays => data.cardPaymentDays;
   Map<String, int> get cardClosingDays => data.cardClosingDays;

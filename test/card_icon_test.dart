@@ -84,7 +84,10 @@ void main() {
 
     test('アイコンの無い以前のバックアップも読める（すべて既定のマーク）', () async {
       final a = await fixedApp(day);
-      final data = jsonDecode(a.exportJson()) as Map<String, dynamic>..remove('cardIcons');
+      final data = jsonDecode(a.exportJson()) as Map<String, dynamic>
+        ..['version'] = 1 // アイコンの無いファイルは形式 1 だけ（形式 2 は全項目が必ずある）
+        ..remove('cardIcons')
+        ..remove('salaryReceipts');
       a.cardIcons['カードA'] = iconA;
       await a.importJson(jsonEncode(data));
       expect(a.cardIcons, isEmpty);
