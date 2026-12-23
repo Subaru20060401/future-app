@@ -49,7 +49,7 @@ double effectiveInstallmentRate(Map<String, double> rates, String card, int coun
   );
 }
 
-/// 新しい分割払い（[start]＝利用日の翌月から [count] 回）。登録と「買ったらどうなるか」の試算の両方が使う
+/// 新しい分割払い（[start]＝利用日。その日が入る請求の月から [count] 回）。登録と「買ったらどうなるか」の試算の両方が使う
 Installment newInstallment({
   required String id,
   required String name,

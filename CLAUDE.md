@@ -218,6 +218,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   操作の前後の差を逆向きに当てる（`lib/domain/household/household_change.dart`）ので、逆の操作を書かない。足したら `test/undo_operations_test.dart` の表にも足す。
   `HouseholdState` に項目を足したら `_parts` にも足す（足し忘れるとテストが落ちる）。取り込み・復元・ゴミ箱を空にする・カードをまとめる・
   勤務先の削除には使わず、実行の前に確認を出す。案内は SnackBar にしない（下から出るシートの後ろに隠れる。`lib/widgets/undo_bar.dart`）
+- **「買ったらどうなるか」の試算**（`lib/domain/simulation/spending_simulation.dart`）は、支払いを 1 つ足した見え方を同じ `HouseholdCalc` に渡す。
+  試算だけの式を書かない・Repository を持たせない（どこにも書かない）
 - **編集画面を足したら `EditCheck` を付ける**（`lib/widgets/edit_check.dart`。開くときに作り、保存の直前に `confirm`）。別のタブで変えたものを、
   開いたままの画面の古い値で黙って戻さないため。値を 1 つ書き直すダイアログは `EditCheck.value`。`test/edit_check_test.dart` の表にも足す
 - 画面ロックは `LockGate`（`MaterialApp.builder` の中＝Navigator の上）。画面の中に置くと、開いているダイアログ・画面が隠れない

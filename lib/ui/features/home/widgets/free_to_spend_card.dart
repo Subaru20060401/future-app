@@ -10,6 +10,7 @@ import '../../../components.dart';
 import '../../../number_dialog.dart';
 import '../../../tokens.dart';
 import '../view_models/free_to_spend_view_model.dart';
+import 'spending_simulation_screen.dart';
 
 String _day(DateTime d) => '${d.month}月${d.day}日';
 
@@ -26,47 +27,56 @@ class FreeToSpendCard extends ConsumerWidget {
       title: '自由に使える金額',
       icon: Icons.savings_outlined,
       subtitle: '翌々月末まで、残高が足りなくならない範囲',
-      child: Semantics(
-        button: true,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => showAppSheet<void>(context, (_) => _FreeToSpendDetail(onShowLowPoint: onShowLowPoint)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: AppSpace.s,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (s.isReference) const _ReferenceBadge(),
-                  MoneyText(s.free,
-                      style: s.isReference ? AppText.amount : AppText.amountHero,
-                      color: s.isReference
-                          ? AppColors.subtle
-                          : s.shortage > 0
-                              ? AppColors.warning
-                              : AppColors.brand),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Semantics(
+          button: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => showAppSheet<void>(context, (_) => _FreeToSpendDetail(onShowLowPoint: onShowLowPoint)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: AppSpace.s,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (s.isReference) const _ReferenceBadge(),
+                    MoneyText(s.free,
+                        style: s.isReference ? AppText.amount : AppText.amountHero,
+                        color: s.isReference
+                            ? AppColors.subtle
+                            : s.shortage > 0
+                                ? AppColors.warning
+                                : AppColors.brand),
+                  ],
+                ),
+                for (final c in s.cautions) Text(c, style: AppText.caption),
+                if (s.shortage > 0) ...[
+                  const SizedBox(height: AppSpace.xs),
+                  StatusBanner(
+                    kind: BannerKind.caution,
+                    message: s.low.balance < 0
+                        ? '${_day(s.low.date)}に、残高が ${yen(-s.low.balance)} 足りなくなる見込みです'
+                        : '${_day(s.low.date)}に、確保しておきたい金額まで ${yen(s.shortage)} 足りない見込みです',
+                  ),
                 ],
-              ),
-              for (final c in s.cautions) Text(c, style: AppText.caption),
-              if (s.shortage > 0) ...[
                 const SizedBox(height: AppSpace.xs),
-                StatusBanner(
-                  kind: BannerKind.caution,
-                  message: s.low.balance < 0
-                      ? '${_day(s.low.date)}に、残高が ${yen(-s.low.balance)} 足りなくなる見込みです'
-                      : '${_day(s.low.date)}に、確保しておきたい金額まで ${yen(s.shortage)} 足りない見込みです',
+                Text(
+                  s.reserve > 0 ? '確保しておきたい ${yen(s.reserve)} を除いた額 ・ 根拠を見る ›' : '確保しておきたい金額を決められます ・ 根拠を見る ›',
+                  style: AppText.caption,
                 ),
               ],
-              const SizedBox(height: AppSpace.xs),
-              Text(
-                s.reserve > 0 ? '確保しておきたい ${yen(s.reserve)} を除いた額 ・ 根拠を見る ›' : '確保しておきたい金額を決められます ・ 根拠を見る ›',
-                style: AppText.caption,
-              ),
-            ],
+            ),
           ),
         ),
-      ),
+        // 💡 入力がある画面なので viewRoute では開かない（開いている間は、ドライブの自動の取り込みを待つ）
+        TextButton.icon(
+          onPressed: () =>
+              Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SpendingSimulationScreen())),
+          icon: const Icon(Icons.calculate_outlined, size: 18),
+          label: const Text('買ったらどうなるか試す'),
+        ),
+      ]),
     );
   }
 }
