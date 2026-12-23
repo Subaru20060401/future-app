@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/data_transfer.dart';
+import '../../../../app/drive_link.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/shifts/shift_csv.dart' show CsvImportResult;
 
@@ -28,6 +29,13 @@ String csvImportMessageOf(CsvImportResult r) {
   return parts.join(' / ');
 }
 
+String replaceImpactOf({required bool driveSyncOn}) => driveSyncOn
+    ? 'この端末のいまのデータは、すべて復元する内容に置き換わります。\n\n'
+        'Googleドライブの同期がオンなので、ドライブの内容（ほかの端末が読み込む内容）も、このあと自動で復元した内容に置き換わります。'
+        'ほかの端末が先にドライブを更新していたときは、次の同期で、どちらを残すか選びます。'
+    : 'この端末のいまのデータは、すべて復元する内容に置き換わります。\n\n'
+        'Googleドライブの同期はオフなので、ドライブの内容は変わりません。';
+
 final backupActionsProvider = Provider<BackupActions>(BackupActions.new);
 
 class BackupActions {
@@ -44,6 +52,11 @@ class BackupActions {
   String exportJson() => _transfer.exportJson();
 
   String exportShiftsCsv() => _transfer.exportShiftsCsv();
+
+  /// 復元・取り込みの前に必ず見せる、影響の説明。
+  /// ⚠️ 復元した内容は「この端末での変更」になる（HouseholdSession.importJson）。同期がオンなら、このあと自動でドライブへ上がり、
+  ///   ほかの端末にも届く。黙って置き換えない（GPT 再レビュー R1）
+  String get replaceImpact => replaceImpactOf(driveSyncOn: _ref.read(driveSyncRecordProvider).enabled);
 
   /// JSON で全データを置き換える。読めない・保存できないときは例外（今のデータのまま）
   Future<void> importJson(String text) => _transfer.importJson(text);

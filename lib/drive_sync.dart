@@ -297,7 +297,7 @@ class DriveSync {
         // 💡 同期済みにするのは「取り込みを始めた時点」まで（鍵を持っているので、その後の編集は無い。
         //   念のため、鍵を外したあとの編集の時刻は必ずこれより後になる＝未同期として残る）
         final importStartedAt = session.store.issueStamp();
-        await session.importJson(remote.json, lock: lock);
+        await session.importFromDrive(remote.json, lock: lock);
         await session.driveSyncRecord.markSynced(localAt: importStartedAt, remoteAt: remote.updatedAt);
         lastDriveSyncState.value = DriveSyncState.upToDate;
         return DriveSyncResult(DriveSyncState.upToDate, remote: remote);

@@ -349,6 +349,7 @@ void main() {
       await tester.tap(find.text('復元'));
       await tester.pumpAndSettle();
       expect(find.text('復元の確認'), findsOneWidget);
+      expect(find.text(replaceImpactOf(driveSyncOn: false)), findsOneWidget, reason: '同期・ほかの端末への影響を書く');
       await tester.tap(find.text('キャンセル'));
       await tester.pumpAndSettle();
       expect(fake.restored, isEmpty);

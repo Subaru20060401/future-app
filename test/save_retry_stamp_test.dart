@@ -2,6 +2,8 @@
 //   以前は「変更時刻を新しくしない保存」（やり直し）で、変更時刻そのものを書いていなかった。やり直しは成功するのに
 //   変更時刻だけが端末に残らず、再起動すると、その変更が「同期済み」に見えた（別の端末の内容で黙って置き換わる）。
 //   ここで確かめること: 新しくしないことと、書かないことは別／再起動しても localNewer・conflict と判定される
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/drive_sync.dart';
@@ -136,11 +138,32 @@ void main() {
     expect((await x.sync.check(await boot())).state, DriveSyncState.localNewer);
   });
 
-  test('取り込み（同期・復元）の保存では、変更時刻は変わらず、そのまま端末に残る', () async {
+  // 💡 以前は「取り込み（同期・復元）の保存では、変更時刻は変わらない」の 1 件だった。GPT 再レビュー R1 で仕様を分けた:
+  //   ・ドライブからの取り込み = 変更時刻は変えない（ドライブと同じ中身になっただけ。変えると取り込むたびに上げ直す）
+  //   ・利用者の復元・取り込み = 中身が変わったら、この端末での変更（変えないと、復元した内容が「同期済み」に見えて消える）
+  test('ドライブからの取り込みの保存では、変更時刻は変わらず、そのまま端末に残る（最新と判定）', () async {
     final x = await synced();
     final at = x.s.store.state.dataUpdatedAt;
-    await x.s.importJson(x.drive.remote!.json);
+    final other = jsonDecode(x.drive.remote!.json) as Map<String, dynamic>..['currentBalance'] = 2000;
+    x.drive.remote = DriveSnapshot(updatedAt: t, device: '別の端末', json: jsonEncode(other));
+    t = t.add(const Duration(minutes: 1));
+    expect((await x.sync.pullNow(x.s)).state, DriveSyncState.upToDate);
+    expect(x.s.store.state.currentBalance, 2000);
     expect(x.s.store.state.dataUpdatedAt, at);
-    expect((await boot()).store.state.dataUpdatedAt, at);
+    final again = await boot();
+    expect(again.store.state.dataUpdatedAt, at);
+    expect((await x.sync.check(again)).state, DriveSyncState.upToDate);
+  });
+
+  test('利用者の復元・取り込みは、中身が変わったら新しい変更時刻で端末に残る。同じ中身なら変えない', () async {
+    final x = await synced();
+    final at = x.s.store.state.dataUpdatedAt!;
+    await x.s.importJson(x.drive.remote!.json); // いまと同じ中身
+    expect(x.s.store.state.dataUpdatedAt, at);
+    final other = jsonDecode(x.drive.remote!.json) as Map<String, dynamic>..['currentBalance'] = 2000;
+    await x.s.importJson(jsonEncode(other));
+    final restoredAt = x.s.store.state.dataUpdatedAt!;
+    expect(restoredAt.isAfter(at), isTrue);
+    expect((await boot()).store.state.dataUpdatedAt, restoredAt);
   });
 }

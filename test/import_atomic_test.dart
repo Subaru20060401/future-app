@@ -85,7 +85,10 @@ void main() {
     expect({for (final k in prefs.getKeys()) k: prefs.get(k)}, before);
   });
 
-  test('成功時は保存・通知するが、同期用の更新時刻は変更しない', () async {
+  // 💡 期待値を変えた（2026-12-23・GPT 再レビュー R1）: 以前は「更新時刻は変更しない」。利用者の復元で中身が変わったのに変更に
+  //   数えないと、「同期済み」に見えて、別の端末がドライブを変えたとき復元した内容が黙って上書きされる。
+  //   ドライブからの取り込みは今も変更しない（test/save_retry_stamp_test.dart・manual_restore_sync_test.dart）
+  test('成功時は保存・通知し、中身が変わったので同期用の更新時刻も新しくなって端末に残る', () async {
     final app = await filled();
     await app.saveData();
     final updatedAt = app.dataUpdatedAt;
@@ -96,8 +99,8 @@ void main() {
     await app.importJson(jsonEncode(other));
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('saved_payments'), '[]');
-    expect(prefs.getString('saved_data_updated_at'), updatedAt!.toIso8601String());
-    expect(app.dataUpdatedAt, updatedAt);
+    expect(app.dataUpdatedAt!.isAfter(updatedAt!), isTrue);
+    expect(prefs.getString('saved_data_updated_at'), app.dataUpdatedAt!.toIso8601String());
     // 💡 通知は「取り込み中」の表示を出すときと、取り込んだ内容で表示し直すとき（鍵を外すとき）の 2 回
     expect(notifications, 2);
     expect(app.dataLocked, isFalse);

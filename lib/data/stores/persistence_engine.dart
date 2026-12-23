@@ -133,10 +133,30 @@ class PersistenceEngine {
       for (final e in values.entries) {
         await kv.put(e.key, e.value);
       }
+      // ⚠️ 失敗した取り込みを戻せないまま（回復待ち）保存し直すとき、取り込みが増やしたキーだけが残らないようにする
+      //   （中身は取り込む前なのに、変更時刻だけが取り込みの値になる。GPT 再レビュー R1 の対応で見つけた）
+      for (final k in _keysAddedByFailedImport(kv, values)) {
+        await kv.remove(k);
+      }
       await kv.remove(kPendingWriteKey);
       await kv.remove(kRestorePointKey);
     } catch (e) {
       throw StorageWriteFailure('保存', e); // 一時保存が残るので、次の起動で書き直せる
+    }
+  }
+
+  // 残っている復旧点の「取り込んだあとのキー」のうち、いま書いた中身に無いもの。
+  // 💡 ふつうの保存（復旧点が無い）・取り込みの保存そのもの（キーが同じ）では空
+  static List<String> _keysAddedByFailedImport(KeyValueSession kv, Map<String, Object> values) {
+    final raw = kv.getString(kRestorePointKey);
+    if (raw == null) return const [];
+    try {
+      return [
+        for (final k in (jsonDecode(raw) as Map)['afterKeys'] as List)
+          if (!values.containsKey('$k')) '$k',
+      ];
+    } catch (_) {
+      return const []; // 記録が壊れている。消すキーが分からないので触らない
     }
   }
 

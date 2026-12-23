@@ -21,6 +21,7 @@ import '../data/stores/household_store.dart';
 import '../domain/household/backup_format.dart';
 import '../domain/household/household_calc.dart';
 import '../domain/household/household_codec.dart';
+import '../domain/household/household_data.dart' show HouseholdData;
 import '../domain/household/repair.dart' as repair;
 import '../domain/repositories/balance_repository.dart';
 import '../domain/repositories/budget_repository.dart';
@@ -149,7 +150,13 @@ class HouseholdSession extends ChangeNotifier {
     return const JsonEncoder.withIndent('  ').convert(map);
   }
 
-  // エクスポートしたJSONを取り込んで全データを置き換える（貼り付け・ファイル・自動バックアップ・ドライブの全部がここを通る）。
+  // エクスポートしたJSONを取り込んで全データを置き換える。入口は 2 つ（中の手順 _import は同じ。違うのは変更時刻の扱いだけ）。
+  // 💡 利用者の操作（ファイル・貼り付け・自動バックアップからの復元）＝ importJson
+  //     → 家計データが変わったら「この端末での変更」（変更時刻を新しくする）。
+  //     ⚠️ 新しくしないと、同期のあとに復元した内容が「同期済み」に見え、別の端末の変更で黙って上書きされる（GPT 再レビュー R1）
+  //   ドライブからの取り込み ＝ importFromDrive
+  //     → ドライブと同じ中身になっただけなので、変更時刻は変えない（変えると、取り込むたびに上げ直す無限の同期になる）。
+  //       同期済みの記録は呼び出し側（DriveSync.pullNow）が、保存まで成功したときだけ付ける
   // 💡 保存が終わるまで待つ（Future）。呼び出し側（ドライブの取り込み・復元）は、
   //   保存まで成功したときだけ「同期済み」「復元しました」にする。
   //   手順:
@@ -162,7 +169,14 @@ class HouseholdSession extends ChangeNotifier {
   //   💡 端末の保存を読めなかったとき（StartupPhase.failed）も取り込める。復旧点には、読めなかった値をそのまま残す
   //   ⚠️ 取り込みの間は家計データの変更を断る（DataLock）。成功しても失敗しても最後に外す。
   //   [lock]: 呼び出し側が先に鍵を取っているとき（ドライブ: 取得から取り込みまでを 1 つの処理にする）
-  Future<void> importJson(String text, {DataLock? lock, String label = 'データを取り込んでいます'}) {
+  Future<void> importJson(String text, {DataLock? lock, String label = 'データを取り込んでいます'}) =>
+      _import(text, lock: lock, label: label, byUser: true);
+
+  /// ドライブの内容で全データを置き換える（鍵は、取得の前から呼び出し側が持つ）
+  Future<void> importFromDrive(String text, {required DataLock lock}) =>
+      _import(text, lock: lock, label: 'ドライブから取り込んでいます', byUser: false);
+
+  Future<void> _import(String text, {required DataLock? lock, required String label, required bool byUser}) {
     if (lock != null && !store.gate.holds(lock)) {
       return Future.error(StateError('取り込みの鍵が有効ではありません'));
     }
@@ -175,7 +189,7 @@ class HouseholdSession extends ChangeNotifier {
     } catch (e) {
       return Future.error(e);
     }
-    if (lock != null) return _replaceAll(next);
+    if (lock != null) return _replaceAll(next, byUser: byUser);
     final DataLock own;
     try {
       own = acquireDataLock(label);
@@ -183,7 +197,7 @@ class HouseholdSession extends ChangeNotifier {
       return Future.error(e); // 二重の取り込み → 後から来た方を断る（先の取り込みはそのまま続く）
     }
     // 💡 中身の確認から差し替えまでは同じ同期区間で行う（間に他の変更が入らない）
-    return _replaceAll(next).whenComplete(() => releaseDataLock(own));
+    return _replaceAll(next, byUser: byUser).whenComplete(() => releaseDataLock(own));
   }
 
   /// 自動バックアップのファイルから全データを置き換える
@@ -192,8 +206,17 @@ class HouseholdSession extends ChangeNotifier {
     await importJson(text, label: 'バックアップから復元しています');
   }
 
-  Future<void> _replaceAll(HouseholdState next) async {
-    // 💡 成功した取り込みも「この端末での編集」には数えない（変更時刻はいまの値のまま書く）
+  /// 書き出す中身が同じか（ID・記録まで含めた全項目。書き出しに入らない端末の設定は見ない）
+  static bool _sameContent(HouseholdData a, HouseholdData b) =>
+      jsonEncode(HouseholdCodec.toExport(a)) == jsonEncode(HouseholdCodec.toExport(b));
+
+  Future<void> _replaceAll(HouseholdState next, {required bool byUser}) async {
+    // 💡 利用者が復元した内容は「この端末での変更」。変更時刻も取り込む値の 1 つとして一緒に保存する
+    //   （失敗して元に戻すとき・途中で終了して復旧点から戻すときも、中身と時刻が必ずそろう）。
+    //   ⚠️ いまと同じ中身なら変えない（同期済みのまま）。読めなかった端末の復元は、比べる元が無いので変更とみなす
+    if (byUser && !(store.isLoaded && _sameContent(store.state, next.view()))) {
+      next.dataUpdatedAt = store.issueStamp();
+    }
     final afterValues = HouseholdCodec.toStorage(next.view());
     final loadedValues = store.isLoaded ? store.persistedValues() : null;
     final previous = store.replaceState(next);

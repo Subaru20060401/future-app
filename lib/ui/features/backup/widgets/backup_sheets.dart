@@ -140,7 +140,7 @@ Future<void> showRestoreBackupSheet(BuildContext context) async {
 }
 
 Future<void> _restore(BuildContext context, BackupFile f) async {
-  final ok = await _confirmReplace(context, '復元の確認', 'このバックアップで現在のデータをすべて上書きします。続けますか？', '復元する');
+  final ok = await _confirmReplace(context, '復元の確認', '復元する');
   if (ok != true || !context.mounted) return;
   try {
     await _actions(context).restore(f);
@@ -150,12 +150,12 @@ Future<void> _restore(BuildContext context, BackupFile f) async {
   }
 }
 
-// 全置換の確認（赤いボタン）
-Future<bool?> _confirmReplace(BuildContext context, String title, String body, String action) => showDialog<bool>(
+// 全置換の確認（赤いボタン）。⚠️ ドライブ・ほかの端末への影響も必ず書く（BackupActions.replaceImpact）
+Future<bool?> _confirmReplace(BuildContext context, String title, String action) => showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(title),
-        content: Text(body),
+        content: SingleChildScrollView(child: Text(_actions(context).replaceImpact)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('キャンセル')),
           ElevatedButton(
@@ -212,8 +212,7 @@ Future<void> importBackupFromFile(BuildContext context) async {
   try {
     final text = await _pickText('json');
     if (text == null || !context.mounted) return;
-    final ok =
-        await _confirmReplace(context, 'インポートの確認', 'このファイルで現在のデータをすべて上書きします。続けますか？', '取り込む（全置換）');
+    final ok = await _confirmReplace(context, 'インポートの確認', '取り込む（全置換）');
     if (ok != true || !context.mounted) return;
     await _actions(context).importJson(text);
     if (context.mounted) _snack(context, 'インポートしました');
@@ -346,10 +345,21 @@ class _PasteImportDialogState extends State<_PasteImportDialog> {
       title: const Text('インポート（JSON）'),
       content: SizedBox(
         width: double.maxFinite,
-        child: TextField(
-          controller: _ctrl,
-          maxLines: 8,
-          decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'エクスポートしたJSONを貼り付け'),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _ctrl,
+                maxLines: 8,
+                decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'エクスポートしたJSONを貼り付け'),
+              ),
+              const SizedBox(height: 12),
+              // 💡 このダイアログが確認の画面を兼ねる（ボタンは「取り込む（全置換）」）
+              Text(_actions(context).replaceImpact, style: const TextStyle(fontSize: 13)),
+            ],
+          ),
         ),
       ),
       actions: [
