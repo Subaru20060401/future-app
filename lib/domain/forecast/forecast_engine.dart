@@ -15,6 +15,7 @@ import '../rules/billing_rules.dart';
 import '../rules/date_keys.dart';
 import '../rules/japanese_holidays.dart';
 import 'forecast.dart';
+import 'forecast_change.dart';
 
 // 💡 日付つきのお金の動き（予想の谷を見つけるためだけに使う）。
 //   amount は ＋が入金・−が引き落とし。
@@ -107,17 +108,19 @@ class ForecastEngine with HouseholdView {
 
   // 💡 その月に一度だけ出ていくお金（ローンの頭金＋予定支出）。
   //   月々の返済や定期費用と違って、実際の日付の月にそのまま引く。
-  List<({String label, int amount, DateTime date})> oneTimeExpensesIn(DateTime month) {
-    final out = <({String label, int amount, DateTime date})>[];
+  List<({String key, String label, int amount, DateTime date})> oneTimeExpensesIn(DateTime month) {
+    final out = <({String key, String label, int amount, DateTime date})>[];
     for (final l in loans) {
       final d = accountDownPaymentDateOf(l);
       if (d == null || d.year != month.year || d.month != month.month) continue;
       // 💡 確認待ちで処理した頭金は、もう残高に反映した（または入っていると確かめた）
       if (handledDrawIds.contains(downPaymentDrawId(l.id))) continue;
-      out.add((label: '${l.name} 頭金', amount: l.downPayment, date: d));
+      out.add((key: downPaymentDrawId(l.id), label: '${l.name} 頭金', amount: l.downPayment, date: d));
     }
     for (final e in expense.plannedExpensesIn(month)) {
-      out.add((label: e.expense.title, amount: e.expense.amount, date: e.date));
+      final x = e.expense;
+      // 💡 一度きりの予定は、日付を直しても同じものと分かるように、月を付けない
+      out.add((key: x.monthly ? plannedDrawId(x.id, e.date) : 'plan:${x.id}', label: x.title, amount: x.amount, date: e.date));
     }
     out.sort((a, b) => a.date.compareTo(b.date));
     return out;
@@ -250,15 +253,22 @@ class ForecastEngine with HouseholdView {
         .fold(0, (s, e) => s + e.amount);
   }
 
+  /// その請求に入るカード払いの定期の合計（銀行確定が来ていれば確定額に含まれるので 0）。
+  /// 💡 cardBillAmountOf には入っていない（予想・支出では定期を別の行にするため）。請求の全額を見せるときは足す
+  int cardSubscriptionTotalOf(String card, DateTime payMonth) => expense
+      .subscriptionsUsedIn(DateTime(payMonth.year, payMonth.month - 1))
+      .where((s) => s.isCardPayment && s.method == card)
+      .fold(0, (sum, s) => sum + s.amount);
+
   // 💡 payMonth に口座から落ちる定期支払い（1件ずつ、その引き落とし日つき）。
   //   ・口座振替・手動払い … 定期の支払日（休みなら翌営業日）
   //   ・カード払い … そのカードの引き落とし日（カードの請求として落ちるため）
   //   どれを含めるかは subscriptionTotalOf と同じ（カード払いで銀行確定済みのカードは、
   //   確定額に含まれるので除く。開始月より前の利用は載せない）。残高を書き直した日より前に落ちたものも除く（二重計上ゲート）。
-  List<({String title, int amount, DateTime date})> subscriptionDrawsIn(DateTime payMonth) {
+  List<({String id, String? card, String title, int amount, DateTime date})> subscriptionDrawsIn(DateTime payMonth) {
     final useMonth = DateTime(payMonth.year, payMonth.month - 1);
     final bank = expense.bankConfirmedTotalsOf(useMonth);
-    final out = <({String title, int amount, DateTime date})>[];
+    final out = <({String id, String? card, String title, int amount, DateTime date})>[];
     for (final s in subscriptions) {
       if (s.isCardPayment && expense.isConfirmedIn(s.method, bank)) continue;
       // 💡 開始月＝最初の利用月。口座振替・手動払いは利用した月に、カード払いは翌月に口座から落ちる
@@ -271,7 +281,7 @@ class ForecastEngine with HouseholdView {
           ? billing.cardDrawDateOf(s.method, payMonth)
           : drawDateInMonth(s.payDay, payMonth);
       if (!forecastInclude(date)) continue;
-      out.add((title: s.title, amount: s.amount, date: date));
+      out.add((id: s.id, card: s.isCardPayment ? s.method : null, title: s.title, amount: s.amount, date: date));
     }
     return out;
   }
@@ -342,6 +352,7 @@ class ForecastEngine with HouseholdView {
         // 入金のまとめ名は、入った月で決める（今月だけ「編集後」）
         buckets[b].add(l.kind == ForecastKind.income
             ? ForecastLine(
+                key: l.key,
                 kind: l.kind,
                 label: l.label,
                 group: b == 0 ? '給料入金（編集後）' : '給料入金',
@@ -362,6 +373,73 @@ class ForecastEngine with HouseholdView {
       start = f.end;
     }
     return out;
+  }
+
+  static String _salaryKey(String workplaceId, DateTime payMonth) => 'salary:$workplaceId:${monthKey(payMonth)}';
+
+  /// いまの見込みの記録（前回と比べて、変わった理由を出すため。forecast_change.dart）
+  ForecastRecord record() {
+    final months = forecastMonths();
+    final entries = <String, ForecastEntry>{};
+    for (final m in months) {
+      for (final l in m.lines) {
+        final bill = l.bill;
+        final confirmed = l.certainty == Certainty.confirmed;
+        final e = ForecastEntry(
+          key: l.key,
+          label: bill?.card ?? l.label,
+          amount: l.amount,
+          date: l.date,
+          billMonth: bill?.month,
+          confirmed: confirmed,
+          items: bill == null || confirmed ? null : _billItems(bill.card, bill.month, l),
+        );
+        final same = entries[l.key];
+        entries[l.key] = same == null ? e : mergeEntries(same, e);
+      }
+    }
+    return ForecastRecord(
+      at: now,
+      since: balanceUpdatedAt,
+      firstMonth: months.first.month,
+      monthCount: months.length,
+      start: months.first.start,
+      entries: entries.values.toList(),
+    );
+  }
+
+  // 請求の中身を名前ごとに合計する（カード払いの定期の行は、その定期だけ）
+  Map<String, int> _billItems(String card, DateTime month, ForecastLine l) {
+    if (l.label != card) return {l.label: -l.amount};
+    final out = <String, int>{};
+    for (final d in cardBillDetailOf(card, month)) {
+      out[d.title] = (out[d.title] ?? 0) + d.amount;
+    }
+    return out;
+  }
+
+  /// もう反映した（引いた・受け取った・残高に入っていると確かめた）行のキー
+  Set<String> get settledKeys {
+    (String, String) split(String key) {
+      final i = key.lastIndexOf('|'); // 「ID|年月」
+      return (key.substring(0, i), key.substring(i + 1));
+    }
+
+    return {
+      ...handledDrawIds,
+      for (final p in payments)
+        if (p.source == PaymentSource.bank && handledDrawIds.contains(bankDrawId(p)))
+          cardDrawId(p.cardName, billing.billMonthOf(p).month),
+      // 口座払いのローンは、予想では名前ごとの請求として並ぶ
+      for (final l in loans)
+        for (final id in handledDrawIds)
+          if (id.startsWith('loan:${l.id}:')) 'card:${l.name}:${id.substring(id.length - 7)}',
+      for (final r in salaryReceipts)
+        if (r is SettledReceipt) _salaryKey(r.workplaceId, r.payMonth),
+      for (final (id, month) in receivedPlannedKeys.where((k) => k.contains('|')).map(split)) ...['income:$id', 'income:$id:$month'],
+      for (final (id, month) in paidPlannedExpenseKeys.where((k) => k.contains('|')).map(split)) ...['plan:$id', 'plan:$id:$month'],
+      for (final id in receivedTransfers.keys) 'paypay:$id',
+    };
   }
 
   // 💡 実給料が入っていれば確定、無ければシフトからの見込み
@@ -409,6 +487,7 @@ class ForecastEngine with HouseholdView {
       if (amount != 0 && forecastInclude(date)) {
         final wm = DateTime(m.year, m.month - income.paydayOffsetMonths);
         out.add(ForecastLine(
+          key: 'salary:*:${monthKey(m)}',
           kind: ForecastKind.income,
           label: '給料',
           group: incomeGroup,
@@ -426,6 +505,7 @@ class ForecastEngine with HouseholdView {
         final amount = income.amountOf(p);
         if (amount == 0) continue;
         out.add(ForecastLine(
+          key: _salaryKey(w.id, p.payMonth),
           kind: ForecastKind.income,
           label: w.name,
           group: incomeGroup,
@@ -438,6 +518,7 @@ class ForecastEngine with HouseholdView {
     for (final e in income.plannedIncomesIn(m)) {
       if (!forecastInclude(e.date)) continue;
       out.add(ForecastLine(
+        key: e.income.monthly ? 'income:${e.income.id}:${monthKey(e.date)}' : 'income:${e.income.id}',
         kind: ForecastKind.income,
         label: e.income.title,
         group: incomeGroup,
@@ -449,6 +530,7 @@ class ForecastEngine with HouseholdView {
     // PayPayからの出金（振込予定日に入る）
     for (final t in transfersForecastIn(m)) {
       out.add(ForecastLine(
+        key: 'paypay:${t.id}',
         kind: ForecastKind.transfer,
         label: 'PayPayからの入金',
         group: 'PayPayからの入金（${t.scheduledDate.month}/${t.scheduledDate.day}頃）',
@@ -465,7 +547,10 @@ class ForecastEngine with HouseholdView {
       if (e.label == '定期支払い') {
         // 定期は1件ずつの引き落とし日に置く（まとめた日付にすると谷の日がずれる）
         for (final d in subscriptionDrawsIn(m)) {
+          final card = d.card;
           out.add(ForecastLine(
+            key: card == null ? subDrawId(d.id, m) : cardDrawId(card, m),
+            bill: card == null ? null : (card: card, month: m),
             kind: ForecastKind.draw,
             label: '定期: ${d.title}',
             group: group,
@@ -477,6 +562,8 @@ class ForecastEngine with HouseholdView {
         continue;
       }
       out.add(ForecastLine(
+        key: cardDrawId(e.label, m),
+        bill: (card: e.label, month: m),
         kind: ForecastKind.draw,
         label: e.label,
         group: group,
@@ -492,6 +579,7 @@ class ForecastEngine with HouseholdView {
     for (final e in oneTimeExpensesIn(m)) {
       if (!forecastInclude(e.date)) continue;
       out.add(ForecastLine(
+        key: e.key,
         kind: ForecastKind.oneTime,
         label: e.label,
         group: '${e.label}（${e.date.month}/${e.date.day}）',

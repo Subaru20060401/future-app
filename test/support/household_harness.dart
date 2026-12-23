@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:my_counter_app/card_styles.dart';
 import 'package:my_counter_app/domain/forecast/forecast.dart';
+import 'package:my_counter_app/domain/forecast/forecast_change.dart';
 import 'package:my_counter_app/domain/models/calendar_items.dart';
 import 'package:my_counter_app/domain/models/money.dart';
 import 'package:my_counter_app/domain/models/salary_receipt.dart';
@@ -50,6 +51,7 @@ export 'package:my_counter_app/domain/models/salary_receipt.dart';
 export 'package:my_counter_app/domain/models/shift.dart';
 export 'package:my_counter_app/domain/models/workplace.dart';
 export 'package:my_counter_app/domain/forecast/forecast.dart' show ForecastLine, MonthForecast, Certainty, CertaintyLabel, ForecastKind;
+export 'package:my_counter_app/domain/forecast/forecast_change.dart';
 export 'package:my_counter_app/domain/expense/expense.dart' show ExpenseKind;
 export 'package:my_counter_app/domain/forecast/forecast_engine.dart' show CashEvent;
 export 'package:my_counter_app/domain/pending/pending.dart' show HomeNotice, HomeNoticeKind, DrawReflection;
@@ -792,12 +794,15 @@ class HouseholdHarness extends ChangeNotifier {
   ({int goal, DateTime date, int monthsLeft, int pace, int projected, bool achievable, int requiredMonthly})?
       savingsForecast() => _calc.forecast.savingsForecast();
   List<({Loan loan, int amount, DateTime date})> accountLoanDrawsIn(DateTime payMonth) => _calc.forecast.accountLoanDrawsIn(payMonth);
-  List<({String label, int amount, DateTime date})> oneTimeExpensesIn(DateTime month) => _calc.forecast.oneTimeExpensesIn(month);
+  List<({String key, String label, int amount, DateTime date})> oneTimeExpensesIn(DateTime month) => _calc.forecast.oneTimeExpensesIn(month);
   int oneTimeExpenseForecastIn(DateTime month) => _calc.forecast.oneTimeExpenseForecastIn(month);
   int debitsAfterSnapshot() => _calc.forecast.debitsAfterSnapshot();
+  ForecastRecord forecastRecord() => _calc.forecast.record();
+  MonthChange? changeSince(ForecastRecord before, DateTime month) => forecastChangeIn(month, before, _calc.forecast.record(),
+      settled: _calc.forecast.settledKeys, cardName: _calc.billing.resolveCardName);
   int get effectiveBalance => _calc.forecast.effectiveBalance;
   int cardBillAmountOf(String card, DateTime payMonth) => _calc.forecast.cardBillAmountOf(card, payMonth);
-  List<({String title, int amount, DateTime date})> subscriptionDrawsIn(DateTime payMonth) => _calc.forecast.subscriptionDrawsIn(payMonth);
+  List<({String id, String? card, String title, int amount, DateTime date})> subscriptionDrawsIn(DateTime payMonth) => _calc.forecast.subscriptionDrawsIn(payMonth);
   int drawnInMonth(DateTime payMonth) => _calc.forecast.drawnInMonth(payMonth);
   int installmentPartOfDraw(DateTime payMonth) => _calc.forecast.installmentPartOfDraw(payMonth);
   int incomeForecastIn(DateTime payMonth) => _calc.forecast.incomeForecastIn(payMonth);

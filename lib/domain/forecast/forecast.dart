@@ -23,6 +23,8 @@ enum ForecastKind { income, transfer, draw, oneTime }
 
 /// 予想の 1 行。入金は +、出金は −。
 class ForecastLine {
+  final String key; // 同じ動きかを見分けるキー（変わった理由を出すときに、前回の記録と突き合わせる）
+  final ({String card, DateTime month})? bill; // どの請求で落ちるか（カードなど。カード払いの定期も、その請求）
   final ForecastKind kind;
   final String label; // 日ごとの並びに出す名前（例: カフェ、定期: スマホ）
   final String group; // 月の内訳でまとめる名前（例: 給料入金、定期支払い）
@@ -33,6 +35,8 @@ class ForecastLine {
   final bool needsReview;
 
   const ForecastLine({
+    required this.key,
+    this.bill,
     required this.kind,
     required this.label,
     required this.group,

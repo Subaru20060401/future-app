@@ -116,17 +116,19 @@ void main() {
     final s = await b.open(testClock);
     await s.store.drain();
     expect(s.store.hasUnsaved, false);
-    final sizes = <int>[];
-    for (var i = 1; i <= 3; i++) {
-      s.balanceRepository.updateBalance(i); // 1 つ目を書いている間に、2 つ目・3 つ目が並ぶ
-      await Future<void>.delayed(const Duration(milliseconds: 1));
-    }
+    // 1 つ目を書いている間に、2 つ目・3 つ目が並ぶ（時間ではなく、書く直前の合図で重ねる）
+    (bool, Object?)? betweenSaves;
+    b.storage.before['saved_pending_write'] = () async {
+      s.balanceRepository.updateBalance(2);
+      s.balanceRepository.updateBalance(3);
+      b.storage.before['saved_pending_write'] = () async => betweenSaves = (s.store.hasUnsaved, balanceIn(b));
+    };
+    s.balanceRepository.updateBalance(1);
     while (s.store.hasUnsaved) {
-      sizes.add(balanceIn(b) as int? ?? 0);
       await Future<void>.delayed(Duration.zero);
     }
     expect((balanceIn(b), b.storage['saved_pending_write']), (3, null));
-    expect(sizes, contains(1)); // 1 つ目が入っても、まだ「ある」
+    expect(betweenSaves, (true, 1)); // 1 つ目が入っても、まだ「ある」
 
     b.storage.failing.add('saved_pending_write');
     s.balanceRepository.updateBalance(4);

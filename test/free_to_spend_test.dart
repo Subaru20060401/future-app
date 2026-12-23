@@ -94,6 +94,7 @@ void main() {
       final lines = [
         for (var i = r.nextInt(12); i > 0; i--)
           ForecastLine(
+            key: '$i',
             kind: ForecastKind.oneTime,
             label: '$i',
             group: 'g',

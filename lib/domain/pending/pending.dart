@@ -191,7 +191,8 @@ class PendingQueue with HouseholdView {
         if (!inWindow(date)) continue;
         final ym = monthKey(m); // 請求の月
         if (bankDone.contains('$card|$ym')) continue; // 事前お知らせ優先
-        final amount = forecast.cardBillAmountOf(card, m);
+        // ⚠️ カード払いの定期も足す（予想では別の行で引いている。足さないと、処理したときに定期の分が残高からも予想からも消える）
+        final amount = forecast.cardBillAmountOf(card, m) + forecast.cardSubscriptionTotalOf(card, m);
         if (amount <= 0) continue;
         // ⚠️ ID は「請求の月」。休みで翌月にずれた引落（10/31→11/2 など）も、翌月分と別の ID になる。
         //   ずれていない引落は以前と同じ ID（引落日の月＝請求の月）なので、処理済みの記録はそのまま効く。
@@ -206,7 +207,7 @@ class PendingQueue with HouseholdView {
     }
 
     // ② 口座振替＋手動払いの定期支払い（直近3か月ぶんを確認）。
-    //   カード払いはカード請求に含まれるので対象外。
+    //   カード払いはカード請求に含まれるので対象外（①' の額に足してある）。
     //   一度「引く」か「スキップ」した月は handledDrawIds に入り、二度と出ない。
     for (final sub in subscriptions.where((e) => !e.isCardPayment)) {
       for (var back = 0; back < 3; back++) {
