@@ -11,16 +11,19 @@ import 'dart:async';
 // 💡 取り込み中は家計データの変更を受け付けない。
 //   ⚠️ 受け付けてから取り込みの失敗で巻き戻すと「入力できたのに消えた」になる。変更は始める前に断る。
 class DataLockedException implements Exception {
-  DataLockedException(this.label);
+  DataLockedException(this.label, {this.message});
   final String label; // いま何をしているか（「ドライブから取り込んでいます」など）
+  final String? message; // 終わりを待っても変更できるようにならないとき（別のタブで開いている）の説明
   @override
-  String toString() => '$label。終わるまで変更できません';
+  String toString() => message ?? '$label。終わるまで変更できません';
 }
 
 /// 取り込みの間だけ持つ鍵。持っている処理（取り込み本体）だけが家計データを書き換えられる。
 class DataLock {
-  DataLock._(this.label);
+  DataLock._(this.label, this.message);
   final String label;
+  final String? message;
+  DataLockedException get _exception => DataLockedException(label, message: message);
 }
 
 class ImportGate {
@@ -41,10 +44,10 @@ class ImportGate {
   bool holds(DataLock lock) => identical(lock, _lock);
 
   /// 鍵を取る。もう取り込み中なら DataLockedException（二重の取り込みを断る）。
-  DataLock acquire(String label) {
+  DataLock acquire(String label, {String? message}) {
     final held = _lock;
-    if (held != null) throw DataLockedException(held.label);
-    final lock = _lock = DataLock._(label);
+    if (held != null) throw held._exception;
+    final lock = _lock = DataLock._(label, message);
     _generation++;
     _unlocked = Completer<void>();
     return lock;
@@ -73,6 +76,6 @@ class ImportGate {
   /// 取り込み中なら DataLockedException（変更を始める前に断る）
   void ensureEditable() {
     final held = _lock;
-    if (held != null) throw DataLockedException(held.label);
+    if (held != null) throw held._exception;
   }
 }

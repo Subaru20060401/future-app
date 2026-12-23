@@ -1360,5 +1360,26 @@ AppState の中身を `lib/app` の部品へ移し、AppState はそれを指す
 **気づいたこと（直していない）**: 「その他（手動入力）」のシフトは、次の起動で既定（25 日払い）の勤務先が作られてつながる。以前からの動きで、
 金額は「前の月の合計を 25 日に」と同じになるが、起動の前後で一覧が変わる
 
+## Phase 6 の記録（自動更新・同期）
+
+順番は `docs/phase6-risks.md` §5: 6a タブの排他 → 6b ドライブの版の ID での判定 → 6c Gmail の空の変更をなくす → 6d 自動の処理。
+
+### 6a 複数タブの排他（2026-12-23）
+設計と、変えたところの理由は `docs/architecture-plan.md` §15 S2。
+
+| 変えたこと | 場所 |
+|---|---|
+| 端末の保存に印（増える番号・タブ・変更時刻の控え）を付け、保存の直前に確かめる。違えば 1 つも書かない | `lib/data/stores/tab_coordinator.dart`・`persistence_engine.dart` |
+| ほかのタブの書き込みを直接読む・Web Locks・storage イベント（端末アプリでは何もしない） | `lib/data/services/tab_storage*.dart` |
+| 引き継がれたタブを止めて画面を覆う・「このタブで続ける」で読み直す | `household_session.dart`・`data_lock_overlay.dart` |
+| 画面に戻ってきたときにも確かめる（止まっていたタブには知らせが届かないことがある） | `app_gate.dart` |
+
+- テスト: `test/tabs_test.dart`（知らせが届かない・Web Locks が無い・保存の途中で落ちる・以前の版のタブが書く・3 つのタブの乱数の操作）と、
+  `test/known_risks_test.dart` の P4（skip を外した）。偽のブラウザは `test/support/fake_browser.dart`
+- 確かめたこと（2026-12-23）: 全テスト UTC・東京とも通る（1,560 件）。守りを 1 つずつ外した 25 通りのうち 24 通りでテストが落ちる
+  （残る 1 つは、読み直している間に保存が頼まれたときの二重の守り。起こす経路が無いので残した）。Web のビルドを実際の Chromium の
+  2 つのタブで開き、先のタブが止まる・「このタブで続ける」で入れ替わることを見た。**確かめていない**: Safari・実機
+- `test/architecture_test.dart`: 読込の終わりの保存は `saveData` ではなく Store の `commit` を呼ぶ（鍵を持ったまま読み直すため）。検査もそれに合わせた
+
 ## 次の作業
-Phase 6 から順に。いまの作業と再開の手順は `docs/resume.md`。
+いまの作業と再開の手順は `docs/resume.md`。

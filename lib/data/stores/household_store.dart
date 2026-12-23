@@ -20,10 +20,12 @@ import '../services/key_value_store.dart';
 import 'import_gate.dart';
 import 'persistence_engine.dart';
 import 'startup_recovery.dart';
+import 'tab_coordinator.dart';
 
 export 'import_gate.dart' show DataLock, DataLockedException, ImportGate;
 export 'persistence_engine.dart' show StorageIssue, StorageWriteFailure, PersistenceEngine;
 export 'startup_recovery.dart' show PersistedReader;
+export 'tab_coordinator.dart' show TabCoordinator, TabTakenOverException;
 export '../../domain/household/household_data.dart' show HouseholdData;
 export '../../domain/household/household_state.dart' show HouseholdState;
 
@@ -83,9 +85,11 @@ class HouseholdStore {
     required this.clock,
     required this.onChanged,
     KeyValueStore storage = const KeyValueStore(),
-  }) {
+    TabCoordinator? tabs,
+  }) : tabs = tabs ?? TabCoordinator() {
     _engine = PersistenceEngine(
       storage: storage,
+      tabs: this.tabs,
       onWriteSucceeded: _onWriteSucceeded,
       onWriteFailed: _onWriteFailed,
     );
@@ -94,6 +98,9 @@ class HouseholdStore {
   final DateTime Function() clock;
   final void Function() onChanged; // 家計データ・保存の状態が変わったとき（画面への通知）
   late final PersistenceEngine _engine;
+
+  /// 複数のタブのうち、編集・保存してよいのはどれか（lib/data/stores/tab_coordinator.dart）
+  final TabCoordinator tabs;
 
   // ───── 家計データの正本 ─────
   // ⚠️ 正本になった入れ物は書き換えない（変えるときは写しを作って差し替える）。例外は変更時刻だけ（commit）
@@ -275,7 +282,8 @@ class HouseholdStore {
     }
   }
 
-  void _onWriteFailed() {
+  void _onWriteFailed(Object error) {
+    if (error is TabTakenOverException) return; // 保存先の失敗ではない（このタブを止める＝TabCoordinator.onLost）
     // 回復待ち・回復不能のときはそのまま（保存の失敗より重い状態）
     if (storageIssue == null) {
       storageIssue = StorageIssue.saveFailed;
@@ -286,8 +294,17 @@ class HouseholdStore {
   // ───── 起動 ─────
 
   /// 端末の保存を開いて読み取り口を返す。前回の保存・取り込みが途中で止まっていたら、先に整った状態へ戻す。
+  /// 💡 ここで、端末の保存をこのタブが引き受ける（ほかのタブは止まる）。
+  ///   ⚠️ 開いた写し（SharedPreferences）は前に作られたものかもしれないので、排他の中で読み直す。読み直さないと、
+  ///     その間に別のタブが保存した内容を知らないまま引き受けて、古い中身で上書きする
   Future<PersistedReader> openForLoad() async {
-    final r = await StartupRecovery.run(await _engine.open());
+    final kv = await _engine.open();
+    final r = await tabs.exclusive(() async {
+      await tabs.refresh(kv);
+      final r = await StartupRecovery.run(kv);
+      await tabs.claim(kv);
+      return r;
+    });
     storageIssue = r.issue;
     if (r.recovered) recoveredOnStartup = true;
     return r.reader;
@@ -308,6 +325,9 @@ class HouseholdStore {
 
   /// 走っている保存・並んでいる保存が全部終わるまで待つ（取り込みの鍵を持っている間に呼ぶ）
   Future<void> drain() => _engine.drain();
+
+  /// 別のタブが端末の保存を引き受けていないかを確かめる（画面に戻ってきたとき）
+  Future<void> checkOtherTabs() async => tabs.checkWith(await _engine.open());
 
   /// 端末ごとの記録（家計データではない印。一度きりの移行の済み印など）を書く。false も失敗。
   /// ⚠️ 家計データのキーはここで書かない（保存の列を飛ばすと古い値で上書きされる）
@@ -337,6 +357,8 @@ class HouseholdStore {
     try {
       await _engine.restoreValues(before, added: after.keys.where((k) => !before.containsKey(k)));
       storageIssue = null;
+    } on TabTakenOverException {
+      // 端末の保存は、引き受けたタブが復旧点から整える（StartupRecovery）。このタブは触らない
     } catch (_) {
       storageIssue = StorageIssue.recoveryPending;
     }

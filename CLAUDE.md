@@ -186,6 +186,10 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   待っている間に外へ作ったもの（カレンダーの予定）は、取り込んだ中身でも要るかを判定してから記録し、要らなければ消す
   画面は `DataLockOverlay` が覆い、背後からフォーカスも外す（タップだけ止めると Enter で押せる）。
   ドライブの取り込みは取得の前から鍵を持つ（`runWithDataLock`）
+- **編集・保存できるのは 1 つのタブだけ**（`lib/data/stores/tab_coordinator.dart`。Phase 6a）。端末の保存に付けた印（`saved_store_revision`）を
+  読込のときと保存のたびに書き、保存・復旧点・書き戻しの直前に「自分の知っている印か」を確かめる。違えば書かずに `TabTakenOverException`。
+  引き継がれたタブは取り込みと同じ鍵を持ったままにして止める（「このタブで続ける」で読み直す）。⚠️ 端末の保存を書く経路を足すときは
+  `tabs.exclusive` と `ensureOwned` を通す。「いまの値」は `readNow` で読む（SharedPreferences の写しには、ほかのタブの変更が出ない）
 - **家計データのキーを書く入口は `saveData` だけ**（カード設定も含む）。SharedPreferences に直接書くと保存の列を飛ばして、
   古い値で上書きされる。保存・削除の戻り値 false も失敗として扱う（`_checked`）
 - 変更時刻・同期の基準時刻は `issueStamp()`（必ず増える）。発行するのは編集のときだけ、**書くのは毎回**（保存のやり直しで抜くと、

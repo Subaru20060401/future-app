@@ -32,6 +32,9 @@ class HouseholdLoadReport {
 class HouseholdCodec {
   const HouseholdCodec._();
 
+  /// 家計データの変更時刻のキー（読むだけ。複数のタブの判定で使う。書くのは保存の列だけ）
+  static const String updatedAtKey = 'saved_data_updated_at';
+
   // 初回起動時にだけ配る初期カード（以後はただのデータ。削除も同期もできる）
   static const Map<String, int> kSeedCardPaymentDays = {
     '三井OLIVE': 26,
@@ -102,14 +105,14 @@ class HouseholdCodec {
       };
 
   /// 家計データの保存キーの全部
-  static List<String> get storageKeys => ['saved_data_updated_at', ...toStorage(HouseholdState().view()).keys];
+  static List<String> get storageKeys => [updatedAtKey, ...toStorage(HouseholdState().view()).keys];
 
   /// 書き出し（バックアップ・ドライブ）に入れていない項目だけを端末の保存から読む（家計データを読めないときの、取り込みの土台）。
   /// 読めない項目は既定値のまま（例外にしない）
   static HouseholdState readUnexported(StoredValues pv) {
     final s = HouseholdState();
     try {
-      s.dataUpdatedAt = DateTime.tryParse(pv.getString('saved_data_updated_at') ?? '');
+      s.dataUpdatedAt = DateTime.tryParse(pv.getString(updatedAtKey) ?? '');
       s.calendarAutoSync = pv.getBool('saved_calendar_autosync') ?? s.calendarAutoSync;
     } catch (_) {}
     return s;
@@ -306,7 +309,7 @@ class HouseholdCodec {
     s.cardClosingDays.addAll(_storedMap<int>(pv, 'saved_card_closing_days'));
 
     s.gmailFirstSyncDone = pv.getBool('saved_first_sync') ?? false;
-    s.dataUpdatedAt = _storedDate(pv, 'saved_data_updated_at');
+    s.dataUpdatedAt = _storedDate(pv, updatedAtKey);
 
     return HouseholdLoadReport(reassignedIds: reassignedIds, seededCards: seededCards);
   }

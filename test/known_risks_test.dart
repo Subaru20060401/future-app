@@ -7,6 +7,7 @@ import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/gmail_service.dart' show GoogleAccessState;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_browser.dart';
 import 'support/household_harness.dart';
 import 'support/test_app.dart';
 
@@ -81,27 +82,23 @@ void main() {
     });
   }, skip: 'P2: Phase 6 の自動の取得を足す前に直す案。判断待ち');
 
-  group('P4. 2 つのタブで開いていると、後から保存した方の古い中身で、先の変更が消える', () {
+  // 直した（2026-12-23・Phase 6a）: 編集・保存できるのは 1 つのタブだけ（test/tabs_test.dart）
+  group('P4. 2 つのタブで開いていても、後から保存した方の古い中身で、先の変更が消えない', () {
     test('タブ 1 で直した残高が、タブ 2 の別の編集のあとも残る', () async {
-      final now = DateTime(2026, 12, 10, 9);
-      final tab1 = await clockApp(() => now);
-      await tab1.store.drain();
-      SharedPreferences.resetStatic(); // 別のタブ＝別の読み込み。端末の保存先は同じ
-      final tab2 = HouseholdHarness(clock: () => now);
-      await tab2.ready;
+      final b = FakeBrowser(events: false); // 知らせが届かない、いちばん気づきにくい場合
+      final tab2 = await b.open(testClock);
+      final tab1 = await b.open(testClock);
       tab1.balanceRepository.updateBalance(5000);
       await tab1.store.drain();
-      // タブ 2 は 5,000 円を知らないまま、関係のない予定入金を足す（全部の項目を書く）
-      try {
-        tab2.balanceRepository.addPlannedIncome(title: 'x', amount: 1, date: DateTime(2027));
-        await tab2.store.drain();
-      } catch (_) {} // 直したあとは、断る（読み直しを促す）
-      SharedPreferences.resetStatic();
-      final again = HouseholdHarness(clock: () => now);
-      await again.ready;
-      expect(again.currentBalance, 5000);
+      // タブ 2 は 5,000 円を知らないまま、関係のない予定入金を足す（全部の項目を書く）→ 書く直前に断る
+      tab2.balanceRepository.addPlannedIncome(title: 'x', amount: 1, date: DateTime(2027));
+      await tab2.store.drain();
+      expect(tab2.stoppedForOtherTab, isTrue);
+      final again = await b.open(testClock);
+      expect(again.store.state.currentBalance, 5000);
+      expect(again.store.state.plannedIncomes, isEmpty);
     });
-  }, skip: 'P4: Phase 6 の複数タブの排他（architecture-plan §15 S2）で直す案。判断待ち');
+  });
 
   // 直した（2026-12-23）: 関係するデータがある勤務先は削除できない。退職済みにする（test/workplace_archive_test.dart）
   group('P3. 勤務先を削除しようとしても、まだ受け取っていない給料と、入力した実給料は消えない', () {

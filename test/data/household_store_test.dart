@@ -38,13 +38,15 @@ void main() {
   });
 
   group('保存の列', () {
-    test('一時保存 → 全キー → 一時保存と復旧点を消す、の順に書く', () async {
+    test('一時保存 → 全キー → 保存した印 → 一時保存と復旧点を消す、の順に書く', () async {
       final s = await useStore();
       final store = newStore();
       await store.write({'saved_a': 'x', 'saved_n': 3, 'saved_l': ['p', 'q'], 'saved_b': true});
       expect(s.keys, [
         f(PersistenceEngine.kPendingWriteKey),
         f('saved_a'), f('saved_n'), f('saved_l'), f('saved_b'),
+        // 💡 ほかのタブに「保存した」と知らせる印（Phase 6a）。全部のキーの後・一時保存を消す前に書く
+        f(TabCoordinator.kRevisionKey),
         '-${f(PersistenceEngine.kPendingWriteKey)}',
         '-${f(PersistenceEngine.kRestorePointKey)}',
       ]);

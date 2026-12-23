@@ -10,12 +10,12 @@
 
 ## 位置
 - ブランチ `claude/zen-heisenberg-xq1194`・下書き PR https://github.com/Subaru20060401/future-app/pull/4 ・公開中の版 `58d564a`
-- 完了: Phase 0〜5、GPT の指摘 R1〜R5、勤務先の退職済み
-- **作業中: Phase 6a（複数タブの排他）**
+- 完了: Phase 0〜5、GPT の指摘 R1〜R5、勤務先の退職済み、6a 複数タブの排他
+- **作業中: Phase 6b（ドライブを版の ID と系譜で判定する）**
 - 未完了: 6b ドライブの版の ID での判定 → 6c Gmail の空の変更 → 6d 自動更新（SyncCoordinator）→ 7 新機能 → 8 UI/UX → 9 性能・総合テスト → 10 最終レビュー
 
 ## 次に行うこと
-Phase 6a: 別のタブが保存した内容を、古い中身で上書きしない。設計は `docs/architecture-plan.md` §15 S2、問題は `docs/phase6-risks.md` P4。
+Phase 6b: 時刻ではなく版の ID で、どちらが変わったかを決める。設計は `docs/architecture-plan.md` §15 S3・A7、問題は `docs/phase6-risks.md` P1。
 
 ## 再開時に読むもの
 `CLAUDE.md` → この文書 → `git status`・`git log -5` → `docs/migration-progress.md` の最後の章 → 作業中の Phase の設計

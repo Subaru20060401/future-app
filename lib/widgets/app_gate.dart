@@ -47,6 +47,8 @@ class _AppGateState extends ConsumerState<AppGate> with WidgetsBindingObserver {
     // 戻ってきたら猶予時間を過ぎている場合だけロックし直す
     if (state == AppLifecycleState.resumed) {
       LockService.instance.onResume();
+      // 💡 止まっていたタブには、別のタブの保存の知らせが届かないことがあるので、戻ってきたときに確かめる
+      ref.read(householdSessionProvider).checkOtherTabs().ignore();
       // 💡 アクセストークンは1時間で切れる。
       //   ⚠️ iOSのホーム画面アプリは、戻ってきてもページを読み込み直さないことがある。
       //     起動時だけの取り直しでは「数時間空けたら未連携」が直らないので、

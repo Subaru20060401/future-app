@@ -21,6 +21,9 @@ class KeyValueSession {
   KeyValueSession(this._prefs);
   final SharedPreferences _prefs;
 
+  /// 端末の保存を読み直す（開いてからほかのタブが書いた値を取り込む）
+  Future<void> reload() => _prefs.reload();
+
   /// 値（文字列のリストは `List<String>` にそろえる）。無ければ null。
   Object? get(String key) {
     final v = _prefs.get(key);

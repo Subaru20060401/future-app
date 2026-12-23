@@ -17,6 +17,7 @@ import '../data/repositories/calendar_item_repository_local.dart';
 import '../data/repositories/card_repository_local.dart';
 import '../data/repositories/commitment_repository_local.dart';
 import '../data/repositories/shift_repository_local.dart';
+import '../data/services/key_value_store.dart';
 import '../data/stores/household_store.dart';
 import '../domain/household/backup_format.dart';
 import '../domain/household/household_calc.dart';
@@ -43,20 +44,25 @@ export '../domain/household/backup_format.dart' show BackupFormatException, Back
 class HouseholdSession extends ChangeNotifier {
   /// [clock]: 今の日時（テストで固定する）。⚠️ 計算・判定は必ずこれを使う（DateTime.now() を直接読まない）。
   /// [_backupDirectory]・[_backupSupported]: 自動バックアップの書く場所と、書ける端末か（テストで差し替える）
-  HouseholdSession({DateTime Function()? clock, this._backupDirectory, this._backupSupported})
-      : clock = clock ?? DateTime.now;
+  /// [_tabs]・[_storage]: ほかのタブとの関係と、端末の保存の開き方（テストで 2 つのタブを再現するときに差し替える）
+  HouseholdSession({DateTime Function()? clock, this._backupDirectory, this._backupSupported, this._tabs, this._storage = const KeyValueStore()})
+      : clock = clock ?? DateTime.now {
+    store.tabs.onLost = _stopForOtherTab;
+  }
 
   /// 今の日時（注入した時計）
   final DateTime Function() clock;
   final Future<Directory> Function()? _backupDirectory;
   final bool? _backupSupported;
+  final TabCoordinator? _tabs;
+  final KeyValueStore _storage;
 
   // ════════════════ 部品 ════════════════
 
   // 💡 家計データの正本・保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・変更時刻（lib/data/stores。Phase 4-4・4-6a）。
   //   保存する値・読み方・書き出しの形は HouseholdCodec（lib/domain/household/household_codec.dart）。
   //   ⚠️ 自動バックアップは関数で包む（ここで autoBackup を作ると、端末の設定 → store と循環して初期化できない）
-  late final HouseholdStore store = HouseholdStore(clock: clock, onChanged: notifyListeners)
+  late final HouseholdStore store = HouseholdStore(clock: clock, onChanged: notifyListeners, tabs: _tabs, storage: _storage)
     ..afterCommitSucceeded = () => autoBackup.runIfDue(); // 成功したら自動バックアップを予約
 
   // 💡 家計データを変える窓口（Phase 4-6。Store の取引を使う）。
@@ -297,6 +303,57 @@ class HouseholdSession extends ChangeNotifier {
     }
   }
 
+  // ════════════════ 別のタブで開いているとき（Phase 6a） ════════════════
+  // 💡 端末の保存は全部のタブで共有。編集・保存・同期できるのは 1 つのタブだけにする（lib/data/stores/tab_coordinator.dart）。
+  //   別のタブが引き受けたら、取り込みと同じ鍵を持ったままにする。だから、変更は断り、自動の処理は待ち、
+  //   ドライブへの保存・自動バックアップはせず、画面は全体を覆う（取り込み中の仕組みをそのまま使う）。
+  DataLock? _otherTabLock;
+
+  /// 別のタブで開いているので、このタブを止めているか
+  bool get stoppedForOtherTab => _otherTabLock != null;
+
+  static const String kOtherTabMessage = '別のタブで開いているため、このタブでは変更できません';
+
+  void _stopForOtherTab() {
+    // 取り込みの途中なら、それが終わる（端末には書けずに元へ戻る）のを待ってから止める
+    unawaited(store.gate.runWhenEditable(() {
+      if (!store.tabs.lost || _otherTabLock != null) return; // 待っている間に、このタブが引き受け直した
+      _otherTabLock = store.gate.acquire('別のタブで開いています', message: kOtherTabMessage);
+      _lockSnapshot = store.copyState();
+      _importSucceededUnderLock = false;
+      notifyListeners();
+    }));
+  }
+
+  /// 画面に戻ってきたときに、別のタブが引き受けていないかを確かめる
+  Future<void> checkOtherTabs() => store.checkOtherTabs();
+
+  /// 「このタブで続ける」: 別のタブが保存した最新の中身を読み直してから、このタブが引き受ける（別のタブは止まる）。
+  /// ⚠️ このタブで保存できていなかった変更は捨てる（古い中身の上の変更なので、重ねると別のタブの変更を消す）
+  Future<void> continueInThisTab() async {
+    final lock = _otherTabLock;
+    if (lock == null || _loading != null) return;
+    await store.drain(); // 断られる保存が残っていれば、終わらせてから読む
+    try {
+      await (_loading = _reload().whenComplete(() => _loading = null));
+    } finally {
+      _otherTabLock = null;
+      releaseDataLock(lock);
+    }
+  }
+
+  // 読み直し（鍵を持ったまま）。読めるまで今の中身を正本にしておく（読めなければ読込の失敗の画面へ）
+  Future<void> _reload() async {
+    _loadError = null;
+    try {
+      await _loadDataInner();
+    } catch (e) {
+      _loadError = e;
+      store.markLoadFailed();
+      rethrow;
+    }
+  }
+
   /// 自動の処理の変更は、取り込みが終わるまで待ってから行う（断らずに保留する）。
   Future<T> runWhenEditable<T>(T Function() action) => store.gate.runWhenEditable(action);
 
@@ -462,8 +519,12 @@ class HouseholdSession extends ChangeNotifier {
     // ── ここまで全部読めたら、正本にする ──
     store.replaceState(next);
     store.markLoaded();
+    // 💡 「このタブで続ける」の読み直しは鍵を持ったまま行う（安全網で古い中身へ巻き戻さない）
+    if (dataLocked) _lockSnapshot = store.copyState();
     if (repaired) {
-      final saved = saveData(); // 直した＝この端末での変更（以前と同じ。自動バックアップの予約も含む）
+      // 直した＝この端末での変更（以前と同じ。自動バックアップの予約も含む）。
+      // ⚠️ saveData ではなく commit（saveData は鍵を持っている間の変更を断る）
+      final saved = store.commit();
       if (firstWrite) await _afterFirstWrite(saved, salaryMigration: salaryMigration);
     } else if (firstWrite) {
       // 💡 初回の書き込みは「この端末での編集」に数えない（変更時刻を変えない。以前の直接の書き込みと同じ）。

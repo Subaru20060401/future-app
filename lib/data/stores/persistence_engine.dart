@@ -14,6 +14,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../services/key_value_store.dart';
+import 'tab_coordinator.dart';
 
 /// 保存の状態（null＝正常）。正常でない間は、ドライブへの保存・自動バックアップを止める（uploadsBlocked）。
 enum StorageIssue {
@@ -34,14 +35,18 @@ class PersistenceEngine {
   PersistenceEngine({
     required this.onWriteSucceeded,
     required this.onWriteFailed,
+    required this.tabs,
     this.storage = const KeyValueStore(),
   });
+
+  /// 書いてよいタブか（別のタブが端末の保存を引き受けていたら、何も書かずに TabTakenOverException）
+  final TabCoordinator tabs;
 
   final KeyValueStore storage;
 
   /// 1 回の保存が成功・失敗したとき（HouseholdStore が保存の状態に反映する）
   final void Function() onWriteSucceeded;
-  final void Function() onWriteFailed;
+  final void Function(Object error) onWriteFailed;
 
   static const String kPendingWriteKey = 'saved_pending_write';
   // 💡 取り込み（ドライブ・バックアップ・貼り付け）の前の状態。取り込みの保存が終わる前に止まったら、
@@ -86,7 +91,7 @@ class PersistenceEngine {
         await f;
         onWriteSucceeded();
       } catch (e, st) {
-        onWriteFailed();
+        onWriteFailed(e);
         error = e;
         stack = st;
       } finally {
@@ -122,14 +127,22 @@ class PersistenceEngine {
   }
 
   // 一時保存 → 全キー → 一時保存を消す。成功したら、残っていた復旧点も消す（端末の保存＝いまの状態になったため）。
+  // 💡 確認から最後の印までを 1 つの排他の中で行う（別のタブの保存・読み込みと混ざらない）
   Future<void> _writeValues(Map<String, Object> values) async {
     final kv = await storage.open();
+    return tabs.exclusive(() => _writeAll(kv, values));
+  }
+
+  Future<void> _writeAll(KeyValueSession kv, Map<String, Object> values) async {
+    tabs.ensureOwned(kv); // ⚠️ 一時保存を書く前（別のタブの一時保存も上書きしない）
+    final updatedAt = values[TabCoordinator.kUpdatedAtKey];
     try {
       await _putRecord(kv, kPendingWriteKey, jsonEncode({'v': 1, 'values': values}));
     } catch (e) {
       throw StorageWriteFailure('一時保存', e); // ⚠️ 既存のキーは何も書き換えていない
     }
     try {
+      tabs.willWrite(updatedAt);
       for (final e in values.entries) {
         await kv.put(e.key, e.value);
       }
@@ -138,6 +151,7 @@ class PersistenceEngine {
       for (final k in _keysAddedByFailedImport(kv, values)) {
         await kv.remove(k);
       }
+      await tabs.stamp(kv, updatedAt); // 全部のキーがそろった後
       await kv.remove(kPendingWriteKey);
       await kv.remove(kRestorePointKey);
     } catch (e) {
@@ -183,15 +197,20 @@ class PersistenceEngine {
   Future<void> writeRestorePoint({required Map<String, Object> before, required Map<String, Object> after}) async {
     try {
       final kv = await storage.open();
-      await _putRecord(
-          kv,
-          kRestorePointKey,
-          jsonEncode({
-            'v': 1,
-            'before': before,
-            'afterKeys': after.keys.toList(),
-            'afterHash': fingerprint(after),
-          }));
+      await tabs.exclusive(() {
+        tabs.ensureOwned(kv);
+        return _putRecord(
+            kv,
+            kRestorePointKey,
+            jsonEncode({
+              'v': 1,
+              'before': before,
+              'afterKeys': after.keys.toList(),
+              'afterHash': fingerprint(after),
+            }));
+      });
+    } on TabTakenOverException {
+      rethrow;
     } catch (e) {
       throw StorageWriteFailure('復旧点の保存', e);
     }
@@ -200,14 +219,20 @@ class PersistenceEngine {
   /// 端末の保存を [values] に書き戻し（[added]＝その後に増えたキーは消す）、一時保存と復旧点を消す（失敗したら例外。記録は残る）。
   Future<void> restoreValues(Map<String, Object> values, {Iterable<String> added = const []}) async {
     final kv = await storage.open();
-    for (final e in values.entries) {
-      await kv.put(e.key, e.value);
-    }
-    for (final k in added) {
-      await kv.remove(k);
-    }
-    await kv.remove(kPendingWriteKey);
-    await kv.remove(kRestorePointKey);
+    await tabs.exclusive(() async {
+      tabs.ensureOwned(kv);
+      final updatedAt = values[TabCoordinator.kUpdatedAtKey];
+      tabs.willWrite(updatedAt);
+      for (final e in values.entries) {
+        await kv.put(e.key, e.value);
+      }
+      for (final k in added) {
+        await kv.remove(k);
+      }
+      await tabs.stamp(kv, updatedAt);
+      await kv.remove(kPendingWriteKey);
+      await kv.remove(kRestorePointKey);
+    });
   }
 
   // ───── 記録の形 ─────

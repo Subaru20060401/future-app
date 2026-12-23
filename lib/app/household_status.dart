@@ -91,6 +91,28 @@ class DataLockLabelNotifier extends Notifier<String?> {
   }
 }
 
+/// 別のタブで開いているので、このタブを止めているか（画面全体の覆いが見る）
+final stoppedForOtherTabProvider =
+    NotifierProvider<StoppedForOtherTabNotifier, bool>(StoppedForOtherTabNotifier.new);
+
+class StoppedForOtherTabNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    final session = ref.watch(householdSessionProvider);
+    void onChange() => state = session.stoppedForOtherTab;
+    session.addListener(onChange);
+    ref.onDispose(() => session.removeListener(onChange));
+    return session.stoppedForOtherTab;
+  }
+
+  /// 「このタブで続ける」。読めなければ起動の段階が失敗になり、読込の失敗の画面が出る
+  Future<void> continueHere() async {
+    try {
+      await ref.read(householdSessionProvider).continueInThisTab();
+    } catch (_) {} // 理由はセッションが持つ
+  }
+}
+
 /// この端末に自分のデータ（シフトか明細）があるか。ログインの画面で「この端末のデータで続ける」を出すかに使う
 final hasLocalDataProvider = Provider<bool>((ref) {
   ref.watch(householdRevisionProvider);

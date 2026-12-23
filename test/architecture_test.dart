@@ -8,6 +8,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/domain/household/household_codec.dart';
 
 void main() {
   group('検査の道具（Windows でも同じに動く）', () {
@@ -62,10 +63,17 @@ void main() {
       if (owners.contains(f.path)) continue;
       expect(codeOf(f).contains('saveData('), isFalse, reason: '${f.path} が saveData を呼んでいる（Repository を通す）');
     }
-    final callers = _saveDataCallers('lib/app/household_session.dart');
-    expect(callers.difference({'saveData', 'retryStorage', '_loadDataInner'}), isEmpty,
-        reason: 'saveData を直接呼んでいるメソッド');
-    expect(callers, containsAll(['_loadDataInner', 'retryStorage']));
+    final callers = _callersOf('saveData(', 'lib/app/household_session.dart');
+    expect(callers.difference({'saveData', 'retryStorage'}), isEmpty, reason: 'saveData を直接呼んでいるメソッド');
+    expect(callers, contains('retryStorage'));
+    // 💡 Phase 6a から、読込の終わりの保存は Store の commit を直接呼ぶ（「このタブで続ける」は鍵を持ったまま読み直すので、
+    //   saveData だと鍵で断られる）。commit は鍵を見ないので、呼んでよいのはこの 2 つだけ
+    expect(_callersOf('store.commit(', 'lib/app/household_session.dart'), {'saveData', '_loadDataInner'},
+        reason: 'Store の commit を直接呼んでいるメソッド');
+    for (final f in dartFiles('lib')) {
+      if (owners.contains(f.path) || f.path == 'lib/data/stores/household_store.dart') continue;
+      expect(codeOf(f).contains('store.commit('), isFalse, reason: '${f.path} が commit を直接呼んでいる');
+    }
   });
 
   // ───────────────────────────────────────────────
@@ -358,6 +366,8 @@ void main() {
         .toSet();
     expect(keys, contains('saved_payments'));
     expect(keys.length, greaterThan(40));
+    // 変更時刻は、複数のタブの判定で読むためにキーの名前だけを出している（対応表の書くキーと同じこと）
+    expect(keys, contains(HouseholdCodec.updatedAtKey));
 
     // ① 対応表（codec）は値を作って読むだけで、端末に直接書かない
     //   💡 Phase 2 で見つけた例外 2 つ（読込の途中の一度きりの移行・初回の既定のカード）は、
@@ -412,13 +422,13 @@ List<String> _unguardedSaves(String path, String className, Set<String> allowed)
 }
 
 /// [path] の中で saveData を呼んでいるメンバーの名前
-Set<String> _saveDataCallers(String path) {
+Set<String> _callersOf(String call, String path) {
   final callers = <String>{};
   String? current;
   for (final l in File(path).readAsLinesSync()) {
     if (_member.hasMatch(l)) current = _memberName.firstMatch(l)?.group(1);
     if (l.trimLeft().startsWith('//')) continue;
-    if (l.contains('saveData(') && current != null) callers.add(current);
+    if (l.contains(call) && current != null) callers.add(current);
   }
   return callers;
 }

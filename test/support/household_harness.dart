@@ -215,8 +215,10 @@ class HouseholdHarness extends ChangeNotifier {
   /// [clock] は必ず渡す（渡さないと実行した日で結果が変わる。architecture_test で検出する）
   /// 端末の保存を使わないテストは、読み終えるのを待たずに準備・操作できる（読み終えると、読んだ中身に差し替わる）。
   /// 起動の段階そのものを見るテストだけ [startsLoading] を渡す（本番と同じく、読み終えるまで変更を断る）
-  HouseholdHarness({DateTime Function()? clock, bool startsLoading = false}) : session = HouseholdSession(clock: clock) {
-    session.addListener(notifyListeners);
+  /// [session] を渡すと、それを使う（2 つのタブの再現など、部品を差し替えたいとき）
+  HouseholdHarness({DateTime Function()? clock, bool startsLoading = false, HouseholdSession? session})
+      : session = session ?? HouseholdSession(clock: clock) {
+    this.session.addListener(notifyListeners);
     loadData().ignore(); // 待たない（main.dart と同じ。読み終えるのは ready。失敗は phase に出る）
     if (!startsLoading) store.markLoaded();
   }
