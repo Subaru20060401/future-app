@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_counter_app/app/undo.dart';
 import 'package:my_counter_app/app/providers.dart';
 import '../../support/household_harness.dart';
 import 'package:my_counter_app/domain/shifts/shift_calendar_ocr.dart';
@@ -215,8 +216,8 @@ void main() {
       rows = c.read(provider).candidates!;
       expect([for (final r in rows) r.selected], [false, true]);
 
-      final out = vm(c).register()!;
-      expect((out.added, out.dupSkipped), (1, 1));
+      expect(vm(c).register(), 1);
+      expect(c.read(undoProvider)!.message, '1件のシフトを登録しました（重複1件は外しました）');
       expect(app.shifts['2026-11-05'], hasLength(1), reason: '重複は二重に入れない');
       expect(app.shifts['2026-11-06'], hasLength(1));
     });
@@ -284,13 +285,14 @@ void main() {
         {'day': 5, 'start': '9:00', 'end': '17:00', 'breakMinutes': 0},
         {'day': 7, 'start': '18:00', 'end': '23:00', 'breakMinutes': 0},
       ]);
-      final out = vm(c).register()!;
-      expect(out.added, 2);
+      expect(vm(c).register(), 2);
       expect(app.shifts.keys.toSet(), {'2026-11-05', '2026-11-07'});
       expect(app.shifts['2026-11-07']!.single.hourlyWage, 1100);
-      expect(out.undo(), 2);
+      final undo = c.read(undoProvider.notifier), offer = c.read(undoProvider)!;
+      expect(undo.undo(offer), isNull);
       expect(app.shifts, isEmpty);
-      expect(out.undo(), 0, reason: '2 回押しても何も起きない');
+      expect(undo.undo(offer), UndoNotifier.changedSince, reason: '2 回押しても何も起きない');
+      expect(app.shifts, isEmpty);
     });
   });
 }

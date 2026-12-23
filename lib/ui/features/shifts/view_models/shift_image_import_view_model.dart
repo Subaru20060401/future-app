@@ -10,9 +10,9 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../app/shift_image_reader.dart';
 import '../../../../domain/household/household_calc.dart';
-import '../../../../domain/models/shift.dart';
 import '../../../../domain/rules/value_limits.dart';
 import '../../../../domain/shifts/shift_image_import.dart';
 import '../../../core/command.dart';
@@ -197,9 +197,6 @@ class ShiftImageImportState {
         review,
       );
 }
-
-/// 登録の結果（「元に戻す」は画面を閉じた後に押されるので、取り消しの関数を返す）
-typedef RegisterOutcome = ({int added, int dupSkipped, int Function() undo});
 
 /// 引数: 最初に選ぶ年月（カレンダーで選んだ日など。null＝今月）
 final shiftImageImportViewModelProvider = NotifierProvider.autoDispose
@@ -450,18 +447,18 @@ class ShiftImageImportViewModel extends Notifier<ShiftImageImportState> {
     _emit();
   }
 
-  /// 選んだ候補を登録する（給与は勤務先の設定でスナップショット）。登録できない状態なら null
-  RegisterOutcome? register() {
+  /// 選んだ候補を登録する（給与は勤務先の設定でスナップショット）。登録した件数。登録できない状態なら null
+  int? register() {
     final calc = ref.read(householdCalcProvider);
     final w = calc.income.workplaceById(_workplaceId);
     final candidates = _candidates;
     if (w == null || candidates == null || state.review?.blocked != false) return null;
     final chosen = candidates.where((c) => c.selected).toList();
     final dupSkipped = candidates.where((c) => c.duplicate && !c.selected).length;
-    final actions = ref.read(calendarLinkedActionsProvider);
-    final List<({String dateKey, ShiftData shift})> added = actions.addShiftsBatch(w, [
-      for (final c in chosen) (date: c.date, start: c.start, end: c.end, breakMinutes: c.breakMinutes ?? 0),
-    ]);
-    return (added: added.length, dupSkipped: dupSkipped, undo: () => actions.undoShiftsBatch(added));
+    return ref.read(undoProvider.notifier).offerFor(
+        (n) => '$n件のシフトを登録しました${dupSkipped > 0 ? '（重複$dupSkipped件は外しました）' : ''}',
+        () => ref.read(calendarLinkedActionsProvider).addShiftsBatch(w, [
+              for (final c in chosen) (date: c.date, start: c.start, end: c.end, breakMinutes: c.breakMinutes ?? 0),
+            ]));
   }
 }

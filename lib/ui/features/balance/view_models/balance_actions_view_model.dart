@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/income/income.dart';
 import '../../../../domain/models/money.dart' show DepositNotice;
@@ -16,6 +17,7 @@ import '../../../../domain/pending/pending.dart' show StraySalary, UnresolvedSal
 import '../../../../domain/repositories/balance_repository.dart';
 import '../../../../domain/rules/date_keys.dart';
 import '../../../../domain/rules/value_limits.dart';
+import '../../../../money_format.dart';
 
 export '../../../../domain/pending/pending.dart' show DrawReflection, PendingDraw;
 
@@ -312,6 +314,7 @@ class BalanceActions {
 
   HouseholdCalc get _calc => _ref.read(householdCalcProvider);
   BalanceRepository get _repo => _ref.read(balanceRepositoryProvider);
+  UndoNotifier get _undo => _ref.read(undoProvider.notifier);
 
   /// 金額の入力を読む（カンマ・前後の空白は無視）。読めなければ null
   static int? amountOf(String text) => parseIntInput(text);
@@ -349,20 +352,27 @@ class BalanceActions {
   static const String drawChanged = '残高は変えていません。処理済みか、開いている間に内容が変わりました。もう一度確認してください';
 
   /// 「残高はそのまま（確認した）」。状態を変えたら true（処理済み・内容が変わったなら false）
-  bool skipDraw(PendingDraw seen) => _repo.skipDraw(seen);
+  bool skipDraw(PendingDraw seen) => _undo.offer('「${seen.label}」を確認済みにしました（残高はそのまま）', () => _repo.skipDraw(seen));
 
   /// 残高から引く。実際に引いたら true（処理済み・内容が変わったなら何もせず false）。
   /// [reflection] は画面が見せた「残高に含まれているか」。[amount] が見込みの額と違えば、利用者が入力した実際の額として扱う
-  bool applyDraw(PendingDraw seen, int amount, {required DrawReflection reflection}) =>
-      _repo.applyDraw(seen, reflection: reflection, actual: amount == seen.amount ? null : amount);
+  bool applyDraw(PendingDraw seen, int amount, {required DrawReflection reflection}) => _undo.offer(
+      '「${seen.label}」${yen(amount)} を残高から引きました',
+      () => _repo.applyDraw(seen, reflection: reflection, actual: amount == seen.amount ? null : amount));
 
   /// 確認の画面に並べた、まだ残高に入っていない見込みのもの（[DrawSheetState.notIncluded]）をまとめて引く。
   /// 引けなかったものがあれば知らせる言葉を返す（全部引けたら null）
-  String? applyNotIncluded(List<PendingDraw> seen) =>
-      _missedText(seen.length, _repo.applyDraws(seen, reflection: DrawReflection.likelyNotIncluded).count, '引きました');
+  String? applyNotIncluded(List<PendingDraw> seen) => _missedText(
+      seen.length,
+      _undo
+          .offerFor((r) => '${r.count}件（${yen(r.amount)}）を残高から引きました',
+              () => _repo.applyDraws(seen, reflection: DrawReflection.likelyNotIncluded))
+          .count,
+      '引きました');
 
   /// 確認の画面に出したものを、すべて確認済みにする（残高はそのまま）。できなかったものがあれば知らせる言葉を返す
-  String? skipAll(List<PendingDraw> seen) => _missedText(seen.length, _repo.skipDraws(seen), '確認済みにしました');
+  String? skipAll(List<PendingDraw> seen) => _missedText(
+      seen.length, _undo.offerFor((n) => '$n件を確認済みにしました（残高はそのまま）', () => _repo.skipDraws(seen)), '確認済みにしました');
 
   static String? _missedText(int asked, int done, String verb) => done == asked
       ? null
@@ -373,7 +383,7 @@ class BalanceActions {
     final amount = amountOf(amountText) ?? 0;
     if (amount <= 0) return '金額を入力してください';
     if (yenProblem(amount) case final problem?) return problem;
-    _repo.subtractFromBalance(amount);
+    _undo.offer('${yen(amount)} を残高から引きました', () => _repo.subtractFromBalance(amount));
     return null;
   }
 
@@ -442,7 +452,7 @@ class BalanceActions {
       [for (final c in _calc.income.otherSalariesFor(date)) SalaryChoice._of(c)];
 
   /// 入金のお知らせを「スキップ」（残高は変えない。同じお知らせは二度と出さない）
-  void skipDeposit(String sourceId) => _repo.skipDepositNotice(sourceId);
+  void skipDeposit(String sourceId) => _undo.offer('入金のお知らせをスキップしました', () => _repo.skipDepositNotice(sourceId));
 
   /// 開いている間にほかの操作（取り込み・別のお知らせ・シフトの変更）で処理が済んだか内容が変わり、残高に足さなかったときの知らせ。
   /// ⚠️ これが返ったら、選択肢・見込みの額が古いのでダイアログを閉じる（入力の直しではない）
@@ -463,10 +473,12 @@ class BalanceActions {
     final amount = amountOf(amountText) ?? 0;
     if (amount <= 0) return '入金額を入力してください';
     if (yenProblem(amount) ?? _targetProblem(target) case final problem?) return problem;
-    return _repo.applyDepositNotice(sourceId, amount,
-            salary: _salaryOf(target),
-            transferId: target is TransferDeposit ? target.transferId : null,
-            prefilled: prefilled)
+    return _undo.offer(
+            '${yen(amount)} を残高に足しました',
+            () => _repo.applyDepositNotice(sourceId, amount,
+                salary: _salaryOf(target),
+                transferId: target is TransferDeposit ? target.transferId : null,
+                prefilled: prefilled))
         ? null
         : alreadyReceived;
   }
@@ -476,7 +488,9 @@ class BalanceActions {
     final amount = amountOf(amountText) ?? 0;
     if (amount <= 0) return '入金額を入力してください';
     if (yenProblem(amount) ?? _targetProblem(target) case final problem?) return problem;
-    return _repo.addDeposit(amount, salary: _salaryOf(target)) ? null : alreadyReceived;
+    return _undo.offer('${yen(amount)} を残高に足しました', () => _repo.addDeposit(amount, salary: _salaryOf(target)))
+        ? null
+        : alreadyReceived;
   }
 
   // ───── 給料 ─────
@@ -492,11 +506,12 @@ class BalanceActions {
   /// 給料を受け取った → 残高に足して、その月の給料を受け取り済みにする（実給料にも記録）。
   /// もう受け取り済み・給料日や見込みが変わったなら何もせず false。
   /// [amount] が見込みの額と違えば、利用者が入力した実際の額として扱う（見込みが変わっていても、入力した額で受け取る）
-  bool receiveSalary(SalaryDue s, int amount) =>
-      _repo.receiveSalary(_seen(s), actual: amount == s.amount ? null : amount);
+  bool receiveSalary(SalaryDue s, int amount) => _undo.offer('「${s.workplaceName}」の給料 ${yen(amount)} を残高に足しました',
+      () => _repo.receiveSalary(_seen(s), actual: amount == s.amount ? null : amount));
 
   /// 給料はもう入力した残高に入っている → 残高は変えず、受け取り済みにする。receiveSalary と同じ条件で false
-  bool markSalaryIncluded(SalaryDue s) => _repo.markSalaryIncluded(_seen(s));
+  bool markSalaryIncluded(SalaryDue s) => _undo.offer(
+      '「${s.workplaceName}」の給料を受け取り済みにしました（残高はそのまま）', () => _repo.markSalaryIncluded(_seen(s)));
 
   static SeenSalary _seen(SalaryDue s) =>
       (workplaceId: s.workplaceId, payMonth: s.payMonth, payDate: s.payDate, amount: s.amount);

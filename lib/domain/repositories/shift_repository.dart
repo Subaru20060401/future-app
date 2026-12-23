@@ -9,13 +9,8 @@ abstract interface class ShiftRepository {
   /// その日のシフトを 1 件足す
   void addShift(DateTime date, ShiftData shift);
 
-  /// 何日ぶんかのシフトをまとめて足す（保存と通知は 1 回）。足したもの（日付のキーとシフト）を返す（取り消しに使う）。
-  /// 空なら何もしない
-  List<({String dateKey, ShiftData shift})> addShifts(Iterable<({DateTime date, ShiftData shift})> entries);
-
-  /// まとめて足したものだけを取り消す。⚠️ 位置ではなく、そのシフト自体で探す（元からあったシフトを巻き込まない）。
-  /// 消したシフトを返す（カレンダーの予定を消すため）。1 件も無ければ何もしない
-  List<ShiftData> removeAddedShifts(List<({String dateKey, ShiftData shift})> added);
+  /// 何日ぶんかのシフトをまとめて足す（保存と通知は 1 回）。空なら何もしない
+  void addShifts(Iterable<({DateTime date, ShiftData shift})> entries);
 
   /// その日の [index] 番目のシフトを消す。消したシフトを返す（その日のシフトが無ければ null。そのときも保存する＝以前と同じ。
   /// 位置がもう無ければ、何もしないで null）

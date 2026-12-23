@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals, mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/models/models.dart';
 import '../../../../domain/rules/date_keys.dart';
@@ -270,15 +271,21 @@ class CalendarViewModel extends Notifier<CalendarState> {
   /// 選んだ日のシフトを消す（カレンダーの予定も消す）
   void removeShift(String id) {
     final day = dayKey(_selected!);
-    final i = (ref.read(householdCalcProvider).shifts[day] ?? const <ShiftData>[]).indexWhere((s) => s.id == id);
-    if (i >= 0) ref.read(calendarLinkedActionsProvider).removeShift(day, i);
+    final list = ref.read(householdCalcProvider).shifts[day] ?? const <ShiftData>[];
+    final i = list.indexWhere((s) => s.id == id);
+    if (i < 0) return;
+    ref.read(undoProvider.notifier).offer('「${list[i].workplace}」のシフトを削除しました',
+        () => ref.read(calendarLinkedActionsProvider).removeShift(day, i));
   }
 
   /// 選んだ日の予定を消す（カレンダーの予定も消す）
   void removeEvent(String id) {
     final day = dayKey(_selected!);
-    final i = (ref.read(householdCalcProvider).events[day] ?? const <EventData>[]).indexWhere((e) => e.id == id);
-    if (i >= 0) ref.read(calendarLinkedActionsProvider).removeEvent(day, i);
+    final list = ref.read(householdCalcProvider).events[day] ?? const <EventData>[];
+    final i = list.indexWhere((e) => e.id == id);
+    if (i < 0) return;
+    ref.read(undoProvider.notifier).offer(
+        '「${list[i].title}」を削除しました', () => ref.read(calendarLinkedActionsProvider).removeEvent(day, i));
   }
 
   CalendarState _stateOf(HouseholdCalc calc) {

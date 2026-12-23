@@ -8,9 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/device_settings.dart';
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/forecast/forecast.dart';
 import '../../../../domain/models/money.dart' show Payment;
 import '../../../../domain/rules/value_limits.dart';
+import '../../../../money_format.dart';
 
 export '../../../../domain/forecast/forecast.dart' show Certainty;
 
@@ -444,7 +446,9 @@ class HomeActions {
     final v = amountOf(text);
     if (v == null) return '金額を数字で入力してください';
     if (yenProblem(v) case final problem?) return problem;
-    _ref.read(balanceRepositoryProvider).updateBalance(v);
+    _ref
+        .read(undoProvider.notifier)
+        .offer('口座の残高を ${yen(v)} にしました', () => _ref.read(balanceRepositoryProvider).updateBalance(v));
     return null;
   }
 
@@ -453,7 +457,9 @@ class HomeActions {
     final v = amountOf(text);
     if (v == null) return '金額を数字で入力してください';
     if (yenProblem(v) case final problem?) return problem;
-    _ref.read(balanceRepositoryProvider).updateWalletCash(v);
+    _ref
+        .read(undoProvider.notifier)
+        .offer('財布の現金を ${yen(v)} にしました', () => _ref.read(balanceRepositoryProvider).updateWalletCash(v));
     return null;
   }
 

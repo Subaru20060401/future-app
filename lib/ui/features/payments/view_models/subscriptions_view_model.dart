@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/models/money.dart' show kManualPayMethod;
 import '../../../../domain/rules/value_limits.dart';
 
@@ -159,11 +160,18 @@ class SubscriptionsViewModel extends Notifier<SubscriptionsState> {
 
   /// 支払い方法・開始月（null は未設定＝どの月にも載せる）・終了月（null は終了しない）を変える。
   /// 入力に問題があれば理由を返す（保存しない）
-  String? edit(String id, {required String method, required DateTime? startMonth, required DateTime? endMonth}) {
+  String? edit(SubscriptionLine line, {required String method, required DateTime? startMonth, required DateTime? endMonth}) {
     if (_periodProblem(startMonth, endMonth) case final problem?) return problem;
-    ref.read(commitmentRepositoryProvider).editSubscription(id, method: method, startMonth: startMonth, endMonth: endMonth);
+    _undo.offer(
+        '「${line.title}」を変更しました',
+        () => ref
+            .read(commitmentRepositoryProvider)
+            .editSubscription(line.id, method: method, startMonth: startMonth, endMonth: endMonth));
     return null;
   }
 
-  void remove(String id) => ref.read(commitmentRepositoryProvider).removeSubscription(id);
+  UndoNotifier get _undo => ref.read(undoProvider.notifier);
+
+  void remove(SubscriptionLine line) =>
+      _undo.offer('「${line.title}」を削除しました', () => ref.read(commitmentRepositoryProvider).removeSubscription(line.id));
 }

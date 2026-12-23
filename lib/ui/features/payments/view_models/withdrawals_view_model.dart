@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/rules/value_limits.dart';
+import '../../../../money_format.dart';
 
 @immutable
 class WithdrawalLine {
@@ -66,5 +68,6 @@ class WithdrawalsViewModel extends Notifier<WithdrawalsState> {
   }
 
   /// 消す（登録したときに動かした分だけ口座と財布を戻す）
-  void remove(String id) => ref.read(balanceRepositoryProvider).removeWithdrawal(id);
+  void remove(WithdrawalLine line) => ref.read(undoProvider.notifier).offer('${yen(line.amount)} の引き出しを削除しました',
+      () => ref.read(balanceRepositoryProvider).removeWithdrawal(line.id));
 }

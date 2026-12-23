@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import 'shift_form_view_model.dart';
 
 /// 定型 1 つ（表示に要る値だけ）
@@ -78,6 +79,8 @@ class ShiftTemplatesViewModel extends Notifier<List<ShiftTemplateRow>> {
       start: t.start,
       end: t.end,
     );
-    ref.read(calendarLinkedActionsProvider).addShift(d, shift);
+    ref
+        .read(undoProvider.notifier)
+        .offer('「${shift.workplace}」のシフトを追加しました', () => ref.read(calendarLinkedActionsProvider).addShift(d, shift));
   }
 }

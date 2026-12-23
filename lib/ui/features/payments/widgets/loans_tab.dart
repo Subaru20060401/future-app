@@ -26,7 +26,7 @@ class LoansTab extends ConsumerWidget {
         for (final l in s.lines)
           SwipeToDelete(
             itemKey: ValueKey('loan_${l.id}'),
-            onDelete: () => ref.read(loansViewModelProvider.notifier).remove(l.id),
+            onDelete: () => ref.read(loansViewModelProvider.notifier).remove(l),
             child: Card(
               child: ListTile(
                 leading: const Icon(Icons.account_balance, color: Colors.indigo),

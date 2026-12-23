@@ -213,6 +213,10 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   ⚠️ 読み直す・ページを移動する処理は、その前に `HouseholdStore.hasUnsaved`（保存できていない変更があるか）を見る。あれば本人に決めてもらう
 - 入力・確認の画面（根の画面の上に開いているもの全部）が開いている間は、ドライブの自動の取り込みを待つ。**見るだけの画面は `viewRoute` で開く**
   （`lib/ui/core/routes.dart`。入力欄・確認がある画面には使わない）
+- **「元に戻す」**: ViewModel の操作を `ref.read(undoProvider.notifier).offer('◯◯を削除しました', () => repo.x())` で包む（`lib/app/undo.dart`）。
+  操作の前後の差を逆向きに当てる（`lib/domain/household/household_change.dart`）ので、逆の操作を書かない。足したら `test/undo_operations_test.dart` の表にも足す。
+  `HouseholdState` に項目を足したら `_parts` にも足す（足し忘れるとテストが落ちる）。取り込み・復元・ゴミ箱を空にする・カードをまとめる・
+  勤務先の削除には使わず、実行の前に確認を出す。案内は SnackBar にしない（下から出るシートの後ろに隠れる。`lib/widgets/undo_bar.dart`）
 - **編集画面を足したら `EditCheck` を付ける**（`lib/widgets/edit_check.dart`。開くときに作り、保存の直前に `confirm`）。別のタブで変えたものを、
   開いたままの画面の古い値で黙って戻さないため。値を 1 つ書き直すダイアログは `EditCheck.value`。`test/edit_check_test.dart` の表にも足す
 - 画面ロックは `LockGate`（`MaterialApp.builder` の中＝Navigator の上）。画面の中に置くと、開いているダイアログ・画面が隠れない

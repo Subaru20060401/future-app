@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/rules/value_limits.dart';
+import '../../../../money_format.dart';
 
 @immutable
 class PlannedExpenseLine {
@@ -109,20 +111,26 @@ class PlannedExpensesViewModel extends Notifier<PlannedExpensesState> {
     }
     // ⚠️ 編集中に別の画面・端末から消されていたら、保存しない（以前は例外で止まった）
     if (!ref.read(householdCalcProvider).plannedExpenses.any((e) => e.id == id)) return 'この予定支出は削除されています';
-    repo.updatePlannedExpense(id, title: title.trim(), amount: amount, date: date, monthly: monthly);
+    _undo.offer('「${title.trim()}」を変更しました',
+        () => repo.updatePlannedExpense(id, title: title.trim(), amount: amount, date: date, monthly: monthly));
     return null;
   }
 
-  void remove(String id) => ref.read(commitmentRepositoryProvider).removePlannedExpense(id);
+  UndoNotifier get _undo => ref.read(undoProvider.notifier);
+
+  void remove(PlannedExpenseLine line) => _undo.offer(
+      '「${line.title}」を削除しました', () => ref.read(commitmentRepositoryProvider).removePlannedExpense(line.id));
 
   /// 残高を動かさなかったときの知らせ
   static const String changed = '払い済みにしていません。処理済みか、予定の内容が変わりました。もう一度確認してください';
 
   /// [line] の [date] の回を払い済みにする。[subtract] が true なら残高から引く（false＝もう残高に入っている）。どちらも予想からは外れる。
   /// もう処理済み・消した・確認の画面で見せた額や日付から変わったなら何もせず false
-  bool pay(PlannedExpenseLine line, DateTime date, {required bool subtract}) =>
-      ref.read(balanceRepositoryProvider).payPlannedExpense(line.id, line.amount, date, subtract: subtract);
+  bool pay(PlannedExpenseLine line, DateTime date, {required bool subtract}) => _undo.offer(
+      subtract ? '「${line.title}」${yen(line.amount)} を残高から引きました' : '「${line.title}」を払い済みにしました',
+      () => ref.read(balanceRepositoryProvider).payPlannedExpense(line.id, line.amount, date, subtract: subtract));
 
   /// 払い済みを取り消す
-  void unmarkPaid(String id, DateTime date) => ref.read(balanceRepositoryProvider).unmarkPlannedExpensePaid(id, date);
+  void unmarkPaid(PlannedExpenseLine line) => _undo.offer('「${line.title}」の払い済みを取り消しました',
+      () => ref.read(balanceRepositoryProvider).unmarkPlannedExpensePaid(line.id, line.date));
 }

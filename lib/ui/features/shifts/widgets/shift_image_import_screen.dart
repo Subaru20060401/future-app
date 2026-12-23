@@ -58,22 +58,7 @@ class _ShiftImageImportScreenState extends ConsumerState<ShiftImageImportScreen>
   }
 
   void _register() {
-    final out = _vm.register();
-    if (out == null) return;
-    final messenger = ScaffoldMessenger.of(context);
-    Navigator.pop(context);
-    messenger.showSnackBar(SnackBar(
-      content: Text('${out.added}件のシフトを登録しました'
-          '${out.dupSkipped > 0 ? '（重複${out.dupSkipped}件は外しました）' : ''}'),
-      duration: const Duration(seconds: 8),
-      action: SnackBarAction(
-        label: '元に戻す',
-        onPressed: () {
-          final n = out.undo();
-          messenger.showSnackBar(SnackBar(content: Text('$n件の登録を取り消しました')));
-        },
-      ),
-    ));
+    if (_vm.register() != null) Navigator.pop(context); // 件数は「元に戻す」の帯に出る
   }
 
   @override

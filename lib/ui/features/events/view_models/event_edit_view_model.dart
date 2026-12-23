@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/models/calendar_items.dart';
 
 /// 予定の入力の値
@@ -146,7 +147,8 @@ class EventEditViewModel extends Notifier<EventEditState> {
       notifyMinutesBefore: d.notifyMinutesBefore,
       calendarEventId: existing?.calendarEventId,
     );
-    ref.read(calendarLinkedActionsProvider).upsertEvent(e);
+    void write() => ref.read(calendarLinkedActionsProvider).upsertEvent(e);
+    existing == null ? write() : ref.read(undoProvider.notifier).offer('「${e.title}」を変更しました', write);
     return null;
   }
 }

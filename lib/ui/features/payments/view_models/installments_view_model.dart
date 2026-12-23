@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/rules/billing_rules.dart';
 import '../../../../domain/rules/installment_rules.dart' as installment_rules;
 import '../../../../domain/rules/value_limits.dart';
@@ -168,12 +169,18 @@ class InstallmentsViewModel extends Notifier<InstallmentsState> {
     if (countProblemOf(count) case final problem?) return problem;
     if (card == null) return 'カードを選んでください';
     // ⚠️ 開いている間に消えていたら（ほかの端末の同期・取り込みなど）、何も変えずに知らせる
-    if (!ref.read(householdCalcProvider).installments.any((e) => e.id == id)) {
-      return 'この分割払いは削除されています';
-    }
-    ref.read(commitmentRepositoryProvider).editInstallment(id, count: count, cardName: card, interestFree: interestFree);
+    final inst = ref.read(householdCalcProvider).installments.where((e) => e.id == id).firstOrNull;
+    if (inst == null) return 'この分割払いは削除されています';
+    _undo.offer(
+        '「${inst.name}」を変更しました',
+        () => ref
+            .read(commitmentRepositoryProvider)
+            .editInstallment(id, count: count, cardName: card, interestFree: interestFree));
     return null;
   }
 
-  void remove(String id) => ref.read(commitmentRepositoryProvider).removeInstallment(id);
+  UndoNotifier get _undo => ref.read(undoProvider.notifier);
+
+  void remove(InstallmentLine line) =>
+      _undo.offer('「${line.name}」を削除しました', () => ref.read(commitmentRepositoryProvider).removeInstallment(line.id));
 }

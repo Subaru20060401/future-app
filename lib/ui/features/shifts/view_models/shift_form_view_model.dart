@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/models/shift.dart';
 import '../../../../domain/rules/date_keys.dart';
@@ -219,7 +220,9 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
     }
     final i = _indexOf(calc);
     if (i == null) return 'このシフトは削除されています';
-    actions.updateShift(dayKey(_day), i, shift);
+    ref
+        .read(undoProvider.notifier)
+        .offer('「${shift.workplace}」のシフトを変更しました', () => actions.updateShift(dayKey(_day), i, shift));
     return null;
   }
 }

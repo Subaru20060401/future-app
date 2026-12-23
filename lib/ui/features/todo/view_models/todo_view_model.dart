@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/models/calendar_items.dart';
 
 /// やることの入力の値（追加・変更のダイアログ）
@@ -193,23 +194,28 @@ class TodoViewModel extends Notifier<TodoViewState> {
       ));
     } else {
       // 💡 書き換えは取引の中で当てる（取り込み中なら当てずに断る）
-      repo.updateTodo(
-          original.dateKey,
-          original.id,
-          (t) => t.copyWith(
-              title: d.title,
-              description: d.description,
-              deadline: d.deadline,
-              priority: d.priority,
-              repeatType: d.repeatType,
-              label: d.label.trim(),
-              reminderDaysBefore: reminders,
-              hasTime: d.hasTime));
+      _undo.offer(
+          '「${d.title}」を変更しました',
+          () => repo.updateTodo(
+              original.dateKey,
+              original.id,
+              (t) => t.copyWith(
+                  title: d.title,
+                  description: d.description,
+                  deadline: d.deadline,
+                  priority: d.priority,
+                  repeatType: d.repeatType,
+                  label: d.label.trim(),
+                  reminderDaysBefore: reminders,
+                  hasTime: d.hasTime)));
     }
     return true;
   }
 
   void toggle(String id) => ref.read(calendarItemRepositoryProvider).toggleTodo(id);
 
-  void remove(TodoRow row) => ref.read(calendarItemRepositoryProvider).removeTodo(row.dateKey, row.id);
+  UndoNotifier get _undo => ref.read(undoProvider.notifier);
+
+  void remove(TodoRow row) => _undo.offer(
+      '「${row.title}」を削除しました', () => ref.read(calendarItemRepositoryProvider).removeTodo(row.dateKey, row.id));
 }

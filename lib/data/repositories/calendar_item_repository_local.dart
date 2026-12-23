@@ -103,6 +103,18 @@ class CalendarItemRepositoryLocal implements CalendarItemRepository {
   bool recordEventCalendarId(EventData event, String calendarId) => _store.transact('予定の ID',
       (tx) => _replaceIdentical(tx, tx.data.events, event, () => event.copyWith(calendarEventId: calendarId)));
 
+  @override
+  ShiftData? forgetShiftCalendarId(ShiftData shift) {
+    final next = shift.copyWith(calendarEventId: null);
+    return _store.transact('シフトの予定の ID を外す', (tx) => _replaceIdentical(tx, tx.data.shifts, shift, () => next)) ? next : null;
+  }
+
+  @override
+  EventData? forgetEventCalendarId(EventData event) {
+    final next = event.copyWith(calendarEventId: null);
+    return _store.transact('予定の ID を外す', (tx) => _replaceIdentical(tx, tx.data.events, event, () => next)) ? next : null;
+  }
+
   static bool _replaceIdentical<T>(HouseholdTx tx, Map<String, List<T>> boxes, T item, T Function() next) {
     for (final list in boxes.values) {
       final i = list.indexWhere((x) => identical(x, item));

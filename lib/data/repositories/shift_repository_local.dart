@@ -23,42 +23,15 @@ class ShiftRepositoryLocal implements ShiftRepository {
       });
 
   @override
-  List<({String dateKey, ShiftData shift})> addShifts(Iterable<({DateTime date, ShiftData shift})> entries) {
+  void addShifts(Iterable<({DateTime date, ShiftData shift})> entries) {
     final list = entries.toList();
-    if (list.isEmpty) return [];
-    return _store.transact('シフトをまとめて追加', (tx) {
-      final added = <({String dateKey, ShiftData shift})>[];
+    if (list.isEmpty) return;
+    _store.transact('シフトをまとめて追加', (tx) {
       for (final e in list) {
-        final key = dayKey(e.date);
-        tx.data.shifts.putIfAbsent(key, () => []).add(e.shift);
-        added.add((dateKey: key, shift: e.shift));
+        tx.data.shifts.putIfAbsent(dayKey(e.date), () => []).add(e.shift);
       }
-      return added;
     });
   }
-
-  @override
-  List<ShiftData> removeAddedShifts(List<({String dateKey, ShiftData shift})> added) =>
-      _store.transact('まとめて追加したシフトを取り消す', (tx) {
-        final shifts = tx.data.shifts;
-        final removed = <ShiftData>[];
-        for (final a in added) {
-          final list = shifts[a.dateKey];
-          if (list == null) continue;
-          // 💡 追加したそのものを消す（同じ中身の元からの 1 件を巻き込まない）。
-          //   追加した後にカレンダーの予定の ID が付くと別の 1 件に差し替わるので、「ID が付いただけのもの」も追加したものとみなす
-          //   （後から時刻などを変えたシフトは消さない）
-          var i = list.indexWhere((x) => identical(x, a.shift));
-          if (i < 0 && a.shift.calendarEventId == null) {
-            i = list.lastIndexWhere((x) => x.calendarEventId != null && x.sameExceptCalendar(a.shift));
-          }
-          if (i < 0) continue;
-          removed.add(list.removeAt(i));
-          if (list.isEmpty) shifts.remove(a.dateKey);
-        }
-        if (removed.isEmpty) tx.unchanged();
-        return removed;
-      });
 
   @override
   ShiftData? removeShift(String dateKey, int index) => _store.transact('シフトを削除', (tx) {

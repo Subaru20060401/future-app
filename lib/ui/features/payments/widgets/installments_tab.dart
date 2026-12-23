@@ -34,7 +34,7 @@ class InstallmentsTab extends ConsumerWidget {
     final style = i.cardName.isNotEmpty ? cardStyleOf(i.cardName) : null;
     return SwipeToDelete(
       itemKey: ValueKey('inst_${index}_${i.id}'),
-      onDelete: () => ref.read(installmentsViewModelProvider.notifier).remove(i.id),
+      onDelete: () => ref.read(installmentsViewModelProvider.notifier).remove(i),
       child: Card(
         child: ListTile(
           leading: Icon(i.done ? Icons.check_circle : Icons.calendar_view_month,

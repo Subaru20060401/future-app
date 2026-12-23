@@ -7,8 +7,10 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/models/money.dart' show PlannedIncome;
 import '../../../../domain/rules/value_limits.dart';
+import '../../../../money_format.dart';
 
 @immutable
 class PlannedIncomeLine {
@@ -97,20 +99,24 @@ class PlannedIncomesViewModel extends Notifier<PlannedIncomesState> {
     }
     // ⚠️ 編集中に消されていたら、保存しない（以前は何も起きずに閉じた）
     if (!ref.read(householdCalcProvider).plannedIncomes.any((e) => e.id == id)) return 'この予定入金は削除されています';
-    repo.updatePlannedIncome(id, title: title.trim(), amount: amount, date: date, monthly: monthly);
+    _undo.offer('「${title.trim()}」を変更しました',
+        () => repo.updatePlannedIncome(id, title: title.trim(), amount: amount, date: date, monthly: monthly));
     return null;
   }
 
-  void remove(String id) => ref.read(balanceRepositoryProvider).removePlannedIncome(id);
+  UndoNotifier get _undo => ref.read(undoProvider.notifier);
+
+  void remove(PlannedIncomeLine line) => _undo.offer(
+      '「${line.title}」を削除しました', () => ref.read(balanceRepositoryProvider).removePlannedIncome(line.id));
 
   /// 残高を動かさなかったときの知らせ
   static const String changed = '残高には足していません。受け取り済みか、予定の内容が変わりました。もう一度確認してください';
 
   /// 受け取った（その回の金額を残高に足し、受け取り済みにする）。もう処理済み・消した・額か日付が変わったなら何もせず false
-  bool receive(PlannedIncomeLine due) =>
-      ref.read(balanceRepositoryProvider).receivePlannedIncome(due.id, due.amount, due.date);
+  bool receive(PlannedIncomeLine due) => _undo.offer('「${due.title}」${yen(due.amount)} を残高に足しました',
+      () => ref.read(balanceRepositoryProvider).receivePlannedIncome(due.id, due.amount, due.date));
 
   /// 今回は無し（残高は変えず、その回を受け取り済みにする）。receive と同じ条件で false
-  bool skip(PlannedIncomeLine due) =>
-      ref.read(balanceRepositoryProvider).skipPlannedIncome(due.id, due.amount, due.date);
+  bool skip(PlannedIncomeLine due) => _undo.offer('「${due.title}」を今回は無しにしました',
+      () => ref.read(balanceRepositoryProvider).skipPlannedIncome(due.id, due.amount, due.date));
 }

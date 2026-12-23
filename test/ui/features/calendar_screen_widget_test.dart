@@ -39,6 +39,7 @@ void main() {
     await t.pumpWidget(hostApp(
       app,
       const MaterialApp(
+        builder: withUndoBar,
         locale: Locale('ja'),
         localizationsDelegates: [
           GlobalMaterialLocalizations.delegate,
@@ -103,7 +104,7 @@ void main() {
     expect(find.text('12月18日 にシフト追加'), findsOneWidget);
     await t.tap(find.text('10:00 - 15:00  カフェ'));
     await t.pumpAndSettle();
-    expect(find.text('シフトを追加しました'), findsOneWidget);
+    expect(find.text('「カフェ」のシフトを追加しました'), findsOneWidget);
     final s = app.shifts['2026-12-18']!.single;
     expect((s.workplaceId, s.start, s.end), ('w1', DateTime(2026, 12, 18, 10), DateTime(2026, 12, 18, 15)));
   });

@@ -117,7 +117,7 @@ class _PlannedIncomeSheet extends ConsumerWidget {
                             IconButton(
                               visualDensity: VisualDensity.compact,
                               icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
-                              onPressed: () => vm.remove(p.id),
+                              onPressed: () => vm.remove(p),
                             ),
                           ],
                         ),

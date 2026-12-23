@@ -26,6 +26,7 @@ import 'widgets/data_lock_overlay.dart';
 import 'widgets/editing_route_observer.dart';
 import 'widgets/lock_gate.dart';
 import 'widgets/sync_host.dart';
+import 'widgets/undo_bar.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -178,7 +179,7 @@ class _MyAppState extends ConsumerState<MyApp> {
             ),
             // 💡 取り込み中は全体を覆って操作を止める（成功・失敗のどちらでも、終われば消える）
             // 💡 画面ロックはその上。開いている画面・ダイアログごと隠す
-            child: LockGate(child: DataLockOverlay(child: inner!)),
+            child: LockGate(child: DataLockOverlay(child: UndoBar(child: inner!))),
           );
         },
       ),

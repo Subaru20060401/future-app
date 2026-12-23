@@ -292,7 +292,7 @@ class HouseholdHarness extends ChangeNotifier {
   // ───── シフト ─────
   void addShift(DateTime date, ShiftData shift) => _calendarExport.addShift(date, shift);
 
-  List<({String dateKey, ShiftData shift})> addShiftsBatch(
+  int addShiftsBatch(
     Workplace w,
     Iterable<({DateTime date, DateTime start, DateTime end, int breakMinutes})> items,
   ) =>
@@ -300,8 +300,6 @@ class HouseholdHarness extends ChangeNotifier {
 
   bool recordShiftCalendarId(ShiftData s, String calendarId) => _calendarExport.recordShiftCalendarId(s, calendarId);
   bool recordEventCalendarId(EventData e, String calendarId) => _calendarExport.recordEventCalendarId(e, calendarId);
-
-  int undoShiftsBatch(List<({String dateKey, ShiftData shift})> added) => _calendarExport.undoShiftsBatch(added);
 
   void removeShift(String dateKey, int index) => _calendarExport.removeShift(dateKey, index);
 

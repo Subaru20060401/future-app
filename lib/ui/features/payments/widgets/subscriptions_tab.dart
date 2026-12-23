@@ -25,7 +25,7 @@ class SubscriptionsTab extends ConsumerWidget {
         for (final sub in s.lines)
           SwipeToDelete(
             itemKey: Key(sub.id),
-            onDelete: () => ref.read(subscriptionsViewModelProvider.notifier).remove(sub.id),
+            onDelete: () => ref.read(subscriptionsViewModelProvider.notifier).remove(sub),
             child: Card(
               child: ListTile(
                 leading: Icon(sub.ended ? Icons.event_busy : Icons.subscriptions,
@@ -198,7 +198,7 @@ class _SubscriptionDialogState extends ConsumerState<_SubscriptionDialog> {
           onPressed: () async {
             if (!await _check.confirm(context) || !context.mounted) return;
             final err = edit != null
-                ? vm.edit(edit.id, method: _method, startMonth: _startMonth, endMonth: _endMonth)
+                ? vm.edit(edit, method: _method, startMonth: _startMonth, endMonth: _endMonth)
                 : vm.add(
                     title: _title.text,
                     amountText: _amount.text,

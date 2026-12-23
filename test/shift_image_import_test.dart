@@ -21,7 +21,7 @@ import 'package:my_counter_app/gemini_client.dart';
 import 'package:my_counter_app/ui/features/shifts/view_models/shift_image_import_view_model.dart';
 import 'package:my_counter_app/ui/features/shifts/widgets/shift_image_import_screen.dart';
 import 'support/fake_shift_image_reader.dart';
-import 'support/test_app.dart' show hostApp, testClock;
+import 'support/test_app.dart' show hostApp, testClock, withUndoBar;
 
 String reply(List<Map<String, Object?>> shifts,
         {List<String> warnings = const [], bool personFound = true}) =>
@@ -318,7 +318,7 @@ void main() {
           breakMinutes: 60,
         ),
       ]);
-      expect(added, hasLength(1));
+      expect(added, 1);
       final s = app.shifts['2026-11-05']!.single;
       expect(s.hourlyWage, 1200);
       expect(s.transportPerDay, 300);
@@ -334,7 +334,8 @@ void main() {
       final before = app.buildShiftFromWorkplace(
           w, DateTime(2026, 11, 5), DateTime(2026, 11, 5, 9), DateTime(2026, 11, 5, 17));
       app.addShift(DateTime(2026, 11, 5), before);
-      final added = app.addShiftsBatch(w, [
+      final store = app.session.store;
+      final change = store.track(() => app.addShiftsBatch(w, [
         (
           date: DateTime(2026, 11, 5),
           start: DateTime(2026, 11, 5, 9),
@@ -347,14 +348,14 @@ void main() {
           end: DateTime(2026, 11, 6, 17),
           breakMinutes: 0,
         ),
-      ]);
+      ])).change!;
       expect(app.shifts['2026-11-05'], hasLength(2));
 
-      expect(app.undoShiftsBatch(added), 2);
+      expect(store.revert(change), isNotNull);
       expect(app.shifts['2026-11-05'], [same(before)]);
       expect(app.shifts.containsKey('2026-11-06'), isFalse);
       // 2回押しても何も起きない
-      expect(app.undoShiftsBatch(added), 0);
+      expect(store.revert(change), isNull);
       expect(app.shifts['2026-11-05'], [same(before)]);
     });
   });
@@ -378,6 +379,7 @@ void main() {
       await t.pumpWidget(hostApp(
         app,
         MaterialApp(
+          builder: withUndoBar,
           home: Builder(
             builder: (context) => Scaffold(
               body: Center(

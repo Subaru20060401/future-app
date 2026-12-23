@@ -56,32 +56,16 @@ void main() {
       expect(await saved(), isTrue);
     });
 
-    test('まとめて足す: 保存は 1 回、足したものを返す。空なら何もしない', () async {
+    test('まとめて足す: 保存は 1 回。空なら何もしない', () async {
       final repo = _shiftRepo(store);
       final a = shift(DateTime(2026, 12, 20, 9));
       final b = shift(DateTime(2026, 12, 21, 9));
-      final added = repo.addShifts([(date: DateTime(2026, 12, 20), shift: a), (date: DateTime(2026, 12, 21), shift: b)]);
-      expect(added.map((e) => e.dateKey), ['2026-12-20', '2026-12-21']);
+      repo.addShifts([(date: DateTime(2026, 12, 20), shift: a), (date: DateTime(2026, 12, 21), shift: b)]);
+      expect(store.state.shifts.keys, ['2026-12-20', '2026-12-21']);
       expect(store.revision, 1);
-      expect(repo.addShifts(const []), isEmpty);
+      repo.addShifts(const []);
       expect(store.revision, 1);
       expect(notified, 1);
-    });
-
-    test('まとめて足したものの取り消しは、そのシフト自体で探す（同じ中身の元からあるシフトを巻き込まない）', () async {
-      final repo = _shiftRepo(store);
-      final day = DateTime(2026, 12, 20);
-      final original = shift(DateTime(2026, 12, 20, 9), id: 'same');
-      repo.addShift(day, original);
-      final twin = shift(DateTime(2026, 12, 20, 9), id: 'same', calId: 'cal-1');
-      final added = repo.addShifts([(date: day, shift: twin)]);
-      final removed = repo.removeAddedShifts(added);
-      expect(removed, [same(twin)]);
-      expect(store.state.shifts['2026-12-20'], [same(original)]);
-      // もう無い → 何もしない（保存もしない）
-      final r = store.revision;
-      expect(repo.removeAddedShifts(added), isEmpty);
-      expect(store.revision, r);
     });
 
     test('消す: 消したシフトを返し、その日が空になればキーも消す', () {
@@ -403,7 +387,6 @@ void main() {
     final calls = <String, void Function()>{
       'addShift': () => shifts.addShift(DateTime(2026, 12, 21), shift(DateTime(2026, 12, 21, 9))),
       'addShifts': () => shifts.addShifts([(date: DateTime(2026, 12, 21), shift: shift(DateTime(2026, 12, 21, 9)))]),
-      'removeAddedShifts': () => shifts.removeAddedShifts([(dateKey: '2026-12-20', shift: s)]),
       'removeShift': () => shifts.removeShift('2026-12-20', 0),
       'updateShift': () => shifts.updateShift('2026-12-20', 0, shift(DateTime(2026, 12, 20, 13))),
       'addWorkplace': () => shifts.addWorkplace(Workplace(id: 'wp-2', name: '本屋')),

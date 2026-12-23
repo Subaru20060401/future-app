@@ -24,7 +24,7 @@ class WithdrawalsTab extends ConsumerWidget {
         for (final w in s.lines)
           SwipeToDelete(
             itemKey: Key(w.id),
-            onDelete: () => ref.read(withdrawalsViewModelProvider.notifier).remove(w.id),
+            onDelete: () => ref.read(withdrawalsViewModelProvider.notifier).remove(w),
             child: Card(
               child: ListTile(
                 leading: const Icon(Icons.atm, color: Colors.brown),

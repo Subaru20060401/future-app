@@ -14,6 +14,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../domain/household/backup_format.dart' show unrestorableAt;
+import '../../domain/household/household_change.dart';
 import '../../domain/household/household_codec.dart';
 import '../../domain/household/household_data.dart';
 import '../../domain/household/household_state.dart';
@@ -27,6 +28,7 @@ export 'import_gate.dart' show DataLock, DataLockedException, ImportGate;
 export 'persistence_engine.dart' show StorageIssue, StorageWriteFailure, PersistenceEngine;
 export 'startup_recovery.dart' show PersistedReader;
 export 'tab_coordinator.dart' show TabCoordinator, TabTakenOverException;
+export '../../domain/household/household_change.dart' show RevertedCalendarRows;
 export '../../domain/household/household_data.dart' show HouseholdData;
 export '../../domain/household/household_state.dart' show HouseholdState;
 
@@ -79,6 +81,13 @@ class HouseholdTx {
 
   /// 何も変えなかった（保存・リビジョン・通知をしない）。⚠️ 書き換えたあとに呼ぶと、その書き換えは捨てる
   void unchanged() => _unchanged = true;
+}
+
+/// 元に戻せる 1 回の操作（HouseholdStore.track で覚え、HouseholdStore.revert で戻す）
+class UndoableChange {
+  UndoableChange._(this._change, this._generation);
+  final HouseholdChange _change;
+  final int _generation; // 操作をしたときの、取り込みの世代
 }
 
 class HouseholdStore {
@@ -232,6 +241,27 @@ class HouseholdStore {
     final saved = r.saved;
     return saved == null ? Future.value(r.result) : saved.then((_) => r.result);
   }
+
+  /// [action]（画面の 1 回の操作。同期で終わるもの）が変えた分を、あとで元に戻せるように覚える（「元に戻す」。Phase 7d）。
+  /// change は、家計データが変わらなければ null
+  ({T result, UndoableChange? change}) track<T>(T Function() action) {
+    final before = _state;
+    final result = action();
+    if (result is Future) throw StateError('元に戻せる操作は同期で終わらせてください');
+    final changed = !identical(before, _state);
+    return (
+      result: result,
+      change: changed ? UndoableChange._(HouseholdChange(before, _state), gate.generation) : null,
+    );
+  }
+
+  /// [c] で変えた分だけを元に戻す（新しい変更として保存・同期する）。
+  /// 戻せなければ null: 変えた所がそのあとで変わった・取り込みで中身が置き換わった・もう戻した
+  RevertedCalendarRows? revert(UndoableChange c) => transact('元に戻す', (tx) {
+        final reverted = c._generation == gate.generation ? c._change.revertIn(tx.data) : null;
+        if (reverted == null) tx.unchanged();
+        return reverted;
+      });
 
   bool _inTransaction = false;
 

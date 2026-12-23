@@ -28,14 +28,11 @@ abstract interface class CalendarLinkedActions {
   /// 複数日のシフトをまとめて足す（繰り返しの入力。保存は 1 回）
   void addShiftsBulk(Iterable<({DateTime date, ShiftData shift})> entries);
 
-  /// 画像から読み取ったシフトをまとめて足す（給与は勤務先の設定でスナップショット）。戻り値は「元に戻す」に使う
-  List<({String dateKey, ShiftData shift})> addShiftsBatch(
+  /// 画像から読み取ったシフトをまとめて足す（給与は勤務先の設定でスナップショット）。足した件数を返す
+  int addShiftsBatch(
     Workplace w,
     Iterable<({DateTime date, DateTime start, DateTime end, int breakMinutes})> items,
   );
-
-  /// まとめて足したものだけを取り消す（元からあったシフトは巻き込まない）。消した件数を返す
-  int undoShiftsBatch(List<({String dateKey, ShiftData shift})> added);
 
   /// シフトを置き換える（ID・書き出した予定の ID は引き継ぐ）
   void updateShift(String dateKey, int index, ShiftData shift);

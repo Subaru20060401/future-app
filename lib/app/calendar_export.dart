@@ -350,47 +350,29 @@ class CalendarExport implements CalendarLinkedActions {
 
   // 💡 画像から読み取ったシフトをまとめて登録する（確認画面で選んだものだけ）。
   //   給与は勤務先の設定でスナップショットする（AIには計算させない）。
-  //   保存と画面の更新は最後に1回。戻り値は「元に戻す」に使う。
+  //   保存と画面の更新は最後に1回。
   //   ⚠️ 取り込み中は断る（以前は断る確認が無く、保存の安全網で巻き戻されたシフトの予定までカレンダーに書いていた）
   @override
-  List<({String dateKey, ShiftData shift})> addShiftsBatch(
+  int addShiftsBatch(
     Workplace w,
     Iterable<({DateTime date, DateTime start, DateTime end, int breakMinutes})> items,
   ) {
     final income = _calc().income;
-    final added = _shiftRepo.addShifts([
+    final entries = [
       for (final it in items)
         (
           date: it.date,
           shift: income.buildShiftFromWorkplace(w, it.date, it.start, it.end, breakMinutes: it.breakMinutes),
         ),
-    ]);
-    if (autoSync) {
-      for (final a in added) {
-        hook?.upsertShift(DateTime.parse(a.dateKey), a.shift);
-      }
-    }
-    return added;
-  }
-
-  // 💡 まとめて登録したものだけを取り消す。
-  //   ⚠️ 位置（index）ではなく、そのシフト自体で探す（元からあったシフトを巻き込まない）。
-  @override
-  int undoShiftsBatch(List<({String dateKey, ShiftData shift})> added) {
-    final removed = _shiftRepo.removeAddedShifts(added);
-    if (autoSync) {
-      for (final s in removed) {
-        final id = s.calendarEventId;
-        if (id != null) hook?.deleteEvent(id);
-      }
-    }
-    return removed.length;
+    ];
+    addShiftsBulk(entries);
+    return entries.length;
   }
 
   @override
   void removeShift(String dateKey, int index) {
     final calId = _shiftRepo.removeShift(dateKey, index)?.calendarEventId;
-    if (autoSync && calId != null) hook?.deleteEvent(calId);
+    if (autoSync && calId != null) _delete(calId);
   }
 
   @override
@@ -457,6 +439,37 @@ class CalendarExport implements CalendarLinkedActions {
   @override
   void removeEvent(String dateKey, int index) {
     final calId = _items.removeEvent(dateKey, index)?.calendarEventId;
-    if (autoSync && calId != null) hook?.deleteEvent(calId);
+    if (autoSync && calId != null) _delete(calId);
+  }
+
+  // ───── 元に戻す（lib/app/undo.dart） ─────
+  // 💡 消すように頼んだシフト・予定の、カレンダーの予定の ID → カレンダーから消えたか
+  final Map<String, Future<bool>> _deletions = {};
+
+  void _delete(String calendarId) {
+    final h = hook;
+    if (h != null) _deletions[calendarId] = h.deleteEvent(calendarId);
+  }
+
+  /// 元に戻したシフト・予定を、カレンダーにも書き直す。
+  /// ⚠️ 消した予定の ID を使い回さない（消えた予定を書き換えても、カレンダーには出てこない）。消えたのを確かめてから ID を外し、
+  ///   作り直す。消えていなければ（通信の失敗など）、残っている予定を書き直す（外すと同じ予定が 2 つになる）
+  void writeReverted(RevertedCalendarRows rows) {
+    if (!autoSync || hook == null) return;
+    rows.removedCalendarIds.forEach(_delete);
+    for (final r in rows.shifts) {
+      _rewrite(r.shift, r.shift.calendarEventId, _items.forgetShiftCalendarId,
+          (s) => hook?.upsertShift(DateTime.parse(r.dateKey), s));
+    }
+    for (final e in rows.events) {
+      _rewrite(e, e.calendarEventId, _items.forgetEventCalendarId, (e) => hook?.upsertEvent(e));
+    }
+  }
+
+  Future<void> _rewrite<T>(T row, String? calendarId, T? Function(T row) forget, void Function(T row) write) async {
+    final gone = await (_deletions[calendarId] ?? Future.value(false)).catchError((_) => false);
+    // 取り込み中なら、終わるまで待ってから外す。null は、待っている間に変わった・消えた（変えた側が書き出す）
+    final current = gone ? await runWhenEditable(() => forget(row)) : row;
+    if (current != null) write(current);
   }
 }

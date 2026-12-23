@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/household/keys.dart' show isAmazonSourceId;
 import '../../../../domain/models/money.dart';
@@ -210,7 +211,11 @@ class CardPaymentsViewModel extends Notifier<CardPaymentsState> {
   void togglePaid(String id) => ref.read(cardRepositoryProvider).togglePaid(id);
 
   /// 削除＝ゴミ箱へ（ゴミ箱から戻せる。取り込み直しても復活しない）
-  void remove(String id) => ref.read(cardRepositoryProvider).removePayment(id);
+  /// 💡 確認は出さない（すぐ元に戻せて、ゴミ箱にも残る）
+  void remove(String id) =>
+      _undo.offer('明細をゴミ箱に移しました', () => ref.read(cardRepositoryProvider).removePayment(id));
+
+  UndoNotifier get _undo => ref.read(undoProvider.notifier);
 
   /// Amazon の明細の付け替え先（「その他」は選ばせない）
   List<String> amazonTargets() => [
@@ -220,7 +225,8 @@ class CardPaymentsViewModel extends Notifier<CardPaymentsState> {
 
   /// Amazon の明細を実際に使ったカードへ付け替える。付け替え先に同じ日・同じ金額の明細があれば
   /// 二重になるので記録のみにして false を返す
-  bool moveAmazon(String id, String card) => ref.read(cardRepositoryProvider).moveAmazonPaymentTo(id, card);
+  bool moveAmazon(String id, String card) => _undo.offerFor(
+      (moved) => moved ? '$card の支出に計上しました' : null, () => ref.read(cardRepositoryProvider).moveAmazonPaymentTo(id, card));
 
   /// その明細がどの引き落としに入るか（明細の詳細に出す）。銀行の確定・記録のみは null
   ({DateTime? drawDate, String closingLabel})? drawOf(PaymentLine p) {
@@ -242,7 +248,8 @@ class CardPaymentsViewModel extends Notifier<CardPaymentsState> {
   /// 明細を分割払いへ変える（2 回以上。明細はカードの請求から外し、分割としてカードの請求に足す）
   void convertToInstallment(String id, int count) {
     if (countProblemOf(count) != null) return;
-    ref.read(commitmentRepositoryProvider).convertPaymentToInstallment(id, count);
+    _undo.offer('明細を$count回の分割払いに変えました',
+        () => ref.read(commitmentRepositoryProvider).convertPaymentToInstallment(id, count));
   }
 
   CardPaymentsState _stateOf(HouseholdCalc calc) {

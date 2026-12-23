@@ -57,7 +57,7 @@ class RecordingCalendarActions implements CalendarLinkedActions {
   }
 
   @override
-  List<({String dateKey, ShiftData shift})> addShiftsBatch(
+  int addShiftsBatch(
     Workplace w,
     Iterable<({DateTime date, DateTime start, DateTime end, int breakMinutes})> items,
   ) {
@@ -77,12 +77,6 @@ class RecordingCalendarActions implements CalendarLinkedActions {
     ];
     calls.add('addShiftsBatch:${added.length}');
     shifts.addAll(added);
-    return added;
-  }
-
-  @override
-  int undoShiftsBatch(List<({String dateKey, ShiftData shift})> added) {
-    calls.add('undoShiftsBatch:${added.length}');
     return added.length;
   }
 

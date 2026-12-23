@@ -120,11 +120,7 @@ void showAddShiftSheet(BuildContext hostContext, DateTime selectedDay) {
                             onTap: () {
                               // ⚠️ 閉じる前に足す（閉じたシートの ref は使えない）
                               ref.read(shiftTemplatesViewModelProvider.notifier).addFrom(t, selectedDay);
-                              final messenger = ScaffoldMessenger.of(context);
                               Navigator.pop(context);
-                              messenger.showSnackBar(
-                                const SnackBar(content: Text('シフトを追加しました')),
-                              );
                             },
                           ),
                         );
@@ -482,7 +478,7 @@ class _RecurringShiftDialogState extends ConsumerState<RecurringShiftDialog> {
               messenger.showSnackBar(SnackBar(content: Text(problem)));
               return;
             }
-            final r = vm.add(
+            final problem = vm.add(
               ShiftDraft(
                 workplaceId: selected,
                 manualName: _title.text,
@@ -495,12 +491,11 @@ class _RecurringShiftDialogState extends ConsumerState<RecurringShiftDialog> {
               rangeStart: _rangeStart,
               rangeEnd: _rangeEnd,
             );
-            if (r.error != null) {
-              messenger.showSnackBar(SnackBar(content: Text(r.error!)));
+            if (problem != null) {
+              messenger.showSnackBar(SnackBar(content: Text(problem)));
               return;
             }
-            Navigator.pop(context);
-            messenger.showSnackBar(SnackBar(content: Text('${r.count}件のシフトを追加しました')));
+            Navigator.pop(context); // 件数は「元に戻す」の帯に出る
           },
           child: const Text('まとめて追加'),
         ),

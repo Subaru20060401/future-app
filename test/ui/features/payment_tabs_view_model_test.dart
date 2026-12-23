@@ -115,7 +115,7 @@ void main() {
       expect(vm.edit('i1', count: 1, card: '楽天カード'), '2回以上を入力してください');
       expect(vm.edit('i1', count: 1201, card: '楽天カード'), '1200回までで入力してください');
       expect(vm.edit('i1', count: 6, card: null), 'カードを選んでください');
-      vm.remove('i1');
+      vm.remove(c.read(installmentsViewModelProvider).lines.firstWhere((l) => l.id == 'i1'));
       final rev = c.read(householdRevisionProvider);
       expect(vm.edit('i1', count: 6, card: '楽天カード'), 'この分割払いは削除されています');
       expect(c.read(householdRevisionProvider), rev);
@@ -172,11 +172,12 @@ void main() {
     });
 
     test('設定の変更（支払い方法・開始月を未設定に）と削除', () async {
-      final (app, _, vm) = await open();
-      expect(vm.edit('s1', method: 'テストカード', startMonth: null, endMonth: null), isNull);
+      final (app, c, vm) = await open();
+      SubscriptionLine line(String id) => c.read(subscriptionsViewModelProvider).lines.firstWhere((l) => l.id == id);
+      expect(vm.edit(line('s1'), method: 'テストカード', startMonth: null, endMonth: null), isNull);
       final s1 = app.subscriptions.firstWhere((e) => e.id == 's1');
       expect((s1.method, s1.startMonth), ('テストカード', null));
-      vm.remove('s2');
+      vm.remove(line('s2'));
       expect([for (final s in app.subscriptions) s.id], ['s1']);
     });
   });
@@ -299,7 +300,7 @@ void main() {
           ('車（新）', 500000, 50, 1.5, 1, 11000, ''));
       expect((l2.downPayment, l2.downPaymentDate), (100000, DateTime(2025, 12, 20)));
 
-      vm.remove('l2');
+      vm.remove(c.read(loansViewModelProvider).lines.firstWhere((l) => l.id == 'l2'));
       final rev = c.read(householdRevisionProvider);
       expect(vm.save('l2', input), 'このローンは削除されています');
       expect(c.read(householdRevisionProvider), rev);
@@ -334,7 +335,7 @@ void main() {
       final added = c.read(withdrawalsViewModelProvider).lines.first;
       expect((added.amount, added.memo), (20000, '買い物'));
 
-      vm.remove(added.id);
+      vm.remove(added);
       expect((app.currentBalance, app.walletCash - wallet), (100000, 0));
     });
   });

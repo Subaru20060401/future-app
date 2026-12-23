@@ -283,7 +283,7 @@ void main() {
       expect(a.currentBalance, 120000);
       var car = c.read(plannedExpensesViewModelProvider).lines.singleWhere((l) => l.id == 'car');
       expect((car.paidOnce, car.next), (true, null));
-      vm.unmarkPaid('car', DateTime(2026, 12, 20));
+      vm.unmarkPaid(car);
       expect(a.currentBalance, 200000);
       car = c.read(plannedExpensesViewModelProvider).lines.singleWhere((l) => l.id == 'car');
       expect((car.paidOnce, car.next), (false, DateTime(2026, 12, 20)));
@@ -313,7 +313,7 @@ void main() {
       final car = a.plannedExpenses.singleWhere((e) => e.id == 'car');
       expect((car.title, car.amount, car.date), ('車検（見積）', 90000, DateTime(2026, 12, 21)));
 
-      vm.remove('past');
+      vm.remove(line(c, 'past'));
       final rev2 = c.read(householdRevisionProvider);
       expect(vm.save('past', title: '過去', amountText: '1000', date: d, monthly: false), 'この予定支出は削除されています');
       expect(c.read(householdRevisionProvider), rev2);
@@ -362,7 +362,7 @@ void main() {
       expect(vm.save(null, title: ' 返金 ', amountText: '2,500', date: d, monthly: false), isNull);
       final added = a.plannedIncomes.singleWhere((e) => e.title == '返金');
       expect((added.amount, added.date), (2500, d));
-      vm.remove('ticket');
+      vm.remove(c.read(plannedIncomesViewModelProvider).lines.singleWhere((l) => l.id == 'ticket'));
       final rev = c.read(householdRevisionProvider);
       expect(vm.save('ticket', title: 'チケット', amountText: '11000', date: d, monthly: false), 'この予定入金は削除されています');
       expect(c.read(householdRevisionProvider), rev);

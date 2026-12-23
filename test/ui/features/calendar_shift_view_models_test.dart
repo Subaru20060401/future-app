@@ -3,6 +3,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/providers.dart';
+import 'package:my_counter_app/app/undo.dart';
 import '../../support/household_harness.dart';
 import 'package:my_counter_app/ui/features/calendar/view_models/calendar_view_model.dart';
 import 'package:my_counter_app/ui/features/shifts/view_models/recurring_shift_view_model.dart';
@@ -269,7 +270,7 @@ void main() {
       final vm = c.read(recurringShiftViewModelProvider(day).notifier);
 
       final none = vm.add(s.initial, weekdays: {}, rangeStart: DateTime(2026, 12, 1), rangeEnd: DateTime(2026, 12, 14));
-      expect(none, (error: '曜日を選んでください', count: 0));
+      expect(none, '曜日を選んでください');
       expect(actions.calls, isEmpty);
 
       // 12/1（火）〜12/14（月）の月・水: 12/2（水）・12/7（月）・12/9（水）・12/14（月）の 4 件（終わりの日も含む）
@@ -286,7 +287,8 @@ void main() {
         rangeStart: DateTime(2026, 12, 1),
         rangeEnd: DateTime(2026, 12, 14),
       );
-      expect(r, (error: null, count: 4));
+      expect(r, isNull);
+      expect(c.read(undoProvider), isNull, reason: 'この偽物は家計データを変えないので、案内も出さない');
       expect(actions.calls, ['addShiftsBulk:4']);
       expect([for (final a in actions.shifts) a.dateKey], ['2026-12-02', '2026-12-07', '2026-12-09', '2026-12-14']);
       expect(actions.shifts.first.shift.start, DateTime(2026, 12, 2, 17));

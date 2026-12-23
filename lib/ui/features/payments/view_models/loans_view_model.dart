@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/models/money.dart';
 import '../../../../domain/rules/billing_rules.dart';
 import '../../../../domain/rules/value_limits.dart';
@@ -308,25 +309,30 @@ class LoansViewModel extends Notifier<LoansState> {
     // ⚠️ 開いている間に消えていたら（ほかの端末の同期・取り込みなど）、何も変えずに知らせる
     if (!ref.read(householdCalcProvider).loans.any((l) => l.id == id)) return 'このローンは削除されています';
     // 💡 書き換えは取引の中で当てる（以前の画面と同じ値を入れる）
-    repo.updateLoan(
-        id,
-        (l) => l.copyWith(
-            name: input.name.trim(),
-            principal: v.principal,
-            totalCount: v.count,
-            startMonth: start,
-            interestRate: v.rate,
-            payDay: v.payDay,
-            method: input.method,
-            monthlyOverride: v.override,
-            firstPaymentAmount: v.first,
-            downPayment: v.down,
-            downPaymentDate: input.downDate,
-            downPaymentMethod: input.downMethod));
+    _undo.offer(
+        '「${input.name.trim()}」を変更しました',
+        () => repo.updateLoan(
+            id,
+            (l) => l.copyWith(
+                name: input.name.trim(),
+                principal: v.principal,
+                totalCount: v.count,
+                startMonth: start,
+                interestRate: v.rate,
+                payDay: v.payDay,
+                method: input.method,
+                monthlyOverride: v.override,
+                firstPaymentAmount: v.first,
+                downPayment: v.down,
+                downPaymentDate: input.downDate,
+                downPaymentMethod: input.downMethod)));
     return null;
   }
 
-  void remove(String id) => ref.read(commitmentRepositoryProvider).removeLoan(id);
+  UndoNotifier get _undo => ref.read(undoProvider.notifier);
+
+  void remove(LoanLine line) =>
+      _undo.offer('「${line.name}」を削除しました', () => ref.read(commitmentRepositoryProvider).removeLoan(line.id));
 
   // 💡 空欄は 0（返済日は 27 日）。読めない・範囲の外の欄があれば [problem]（見込みの計算では 0 として扱い、保存はしない）。
   //   ⚠️ 以前は読めない欄も黙って 0 で保存していた（元金を「1,000,000」と打つと 0 円のローンになった）

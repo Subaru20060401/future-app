@@ -77,7 +77,7 @@ class _PlannedExpenseSheet extends ConsumerWidget {
                       IconButton(
                         tooltip: '払い済みを取り消す',
                         icon: const Icon(Icons.undo, color: Colors.grey),
-                        onPressed: () => vm.unmarkPaid(e.id, e.date),
+                        onPressed: () => vm.unmarkPaid(e),
                       )
                     else if (e.next != null)
                       IconButton(
@@ -95,7 +95,7 @@ class _PlannedExpenseSheet extends ConsumerWidget {
                       ),
                     IconButton(
                       icon: const Icon(Icons.delete_outline, color: Colors.grey),
-                      onPressed: () => vm.remove(e.id),
+                      onPressed: () => vm.remove(e),
                     ),
                   ],
                 ),

@@ -280,29 +280,10 @@ class _CardPaymentsTabState extends ConsumerState<CardPaymentsTab> with Automati
   PaymentActions _actionsFor(PaymentLine p) => PaymentActions(
         onEditNote: () => _editNote(p),
         onTogglePaid: () => _vm.togglePaid(p.id),
-        onDelete: () => _confirmDelete(p),
+        onDelete: () => _vm.remove(p.id),
         onMoveCard: p.canMoveCard ? () => _moveAmazon(p) : null,
         onInstallment: p.canInstallment ? () => _convertToInstallment(p) : null,
       );
-
-  Future<void> _confirmDelete(PaymentLine p) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('この明細を削除'),
-        content: Text('${p.cardName}  ${formatYen(p.amount)}\n'
-            'ゴミ箱に移します（右上のゴミ箱から戻せます）。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('キャンセル')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('削除', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
-    if (ok == true && mounted) _vm.remove(p.id);
-  }
 
   // 💡 行をタップしたときの詳細。省略された名前・利用先の全文と、状態の意味、操作を出す。
   //   （以前は行タップ＝利用先の編集だった。編集は詳細の中のボタンから）
@@ -439,10 +420,9 @@ class _CardPaymentsTabState extends ConsumerState<CardPaymentsTab> with Automati
       ),
     );
     if (picked == null || !mounted || !await check.confirm(context) || !mounted) return;
-    final ok = _vm.moveAmazon(p.id, picked);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(ok ? '$picked の支出に計上しました' : '$picked に同じ日・同じ金額の明細があるため、記録のみに戻しました'),
-    ));
+    if (_vm.moveAmazon(p.id, picked)) return; // 「元に戻す」の帯に出る
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('$picked に同じ日・同じ金額の明細があるため、記録のみに戻しました')));
   }
 
   // 💡 「これ何の支払いだっけ」を後から書けるように。

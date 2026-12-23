@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals, setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/models/shift.dart';
 import 'shift_form_view_model.dart';
@@ -82,13 +83,13 @@ class RecurringShiftViewModel extends Notifier<RecurringShiftState> {
       _wageOf(ref.read(householdCalcProvider), workplaceId, rangeStart);
 
   /// 期間の中の選んだ曜日に足す。曜日を選んでいなければ理由を返す（足さない）。足した件数を返す
-  ({String? error, int count}) add(
+  String? add(
     ShiftDraft d, {
     required Set<int> weekdays,
     required DateTime rangeStart,
     required DateTime rangeEnd,
   }) {
-    if (weekdays.isEmpty) return (error: '曜日を選んでください', count: 0);
+    if (weekdays.isEmpty) return '曜日を選んでください';
     final calc = ref.read(householdCalcProvider);
     final entries = <({DateTime date, ShiftData shift})>[];
     final last = DateTime(rangeEnd.year, rangeEnd.month, rangeEnd.day);
@@ -110,7 +111,9 @@ class RecurringShiftViewModel extends Notifier<RecurringShiftState> {
         ),
       ));
     }
-    ref.read(calendarLinkedActionsProvider).addShiftsBulk(entries);
-    return (error: null, count: entries.length);
+    ref
+        .read(undoProvider.notifier)
+        .offer('${entries.length}件のシフトを追加しました', () => ref.read(calendarLinkedActionsProvider).addShiftsBulk(entries));
+    return null;
   }
 }

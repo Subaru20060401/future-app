@@ -64,21 +64,6 @@ class ShiftData {
         calendarEventId: identical(calendarEventId, _keep) ? this.calendarEventId : calendarEventId as String?,
       );
 
-  /// カレンダーの予定の ID のほかは同じか（ID・勤務の中身。予定を書き出した後に付く ID だけの違いは無視する）
-  bool sameExceptCalendar(ShiftData o) =>
-      o.id == id &&
-      o.workplace == workplace &&
-      o.workplaceId == workplaceId &&
-      o.hourlyWage == hourlyWage &&
-      o.start == start &&
-      o.end == end &&
-      o.breakMinutes == breakMinutes &&
-      o.transportPerDay == transportPerDay &&
-      o.transportMonthlyCap == transportMonthlyCap &&
-      o.nightMultiplier == nightMultiplier &&
-      o.overtimeMultiplier == overtimeMultiplier &&
-      o.holidayMultiplier == holidayMultiplier;
-
   static String newShiftId() => Ids.next('sh');
 
   // 実働時間（時間）

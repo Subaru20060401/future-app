@@ -44,6 +44,11 @@ abstract interface class CalendarItemRepository {
   /// 予定に書き出した予定の ID を記録する。その予定がもうデータに無ければ何もしないで false
   bool recordEventCalendarId(EventData event, String calendarId);
 
+  /// シフト・予定から、書き出した予定の ID を外す（カレンダーから消えたのを確かめたあと。次の書き出しで作り直す）。
+  /// 外したものを返す。もうデータに無い・そのあとで変わったなら、何もしないで null
+  ShiftData? forgetShiftCalendarId(ShiftData shift);
+  EventData? forgetEventCalendarId(EventData event);
+
   /// 給料日・残高不足などの予定の記録（キー → 予定の ID と、置いた日付・内容）。
   /// [sig] が null なら内容の記録を消す（取り込みで中身が変わった＝やり直しで決め直す）
   void recordSpecialEvent(String key, String calendarId, String? sig);

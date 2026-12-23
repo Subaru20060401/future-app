@@ -177,7 +177,7 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
       return;
     }
-    _close('¥${yenNum(BalanceActions.amountOf(_amount.text) ?? 0)} を口座残高に追加しました');
+    _close(); // 足した額は「元に戻す」の帯に出る
   }
 
   @override
@@ -414,10 +414,7 @@ class _ManualDepositDialogState extends ConsumerState<_ManualDepositDialog> {
       return;
     }
     _closed = true;
-    Navigator.pop(context);
-    messenger.showSnackBar(
-      SnackBar(content: Text('¥${yenNum(BalanceActions.amountOf(_amount.text) ?? 0)} を口座残高に追加しました')),
-    );
+    Navigator.pop(context); // 足した額は「元に戻す」の帯に出る
   }
 
   @override
@@ -543,11 +540,7 @@ Future<void> showDrawDialog(BuildContext context, PendingDraw draw) async {
   final ok = await confirmSubtract(context,
       items: [(label: draw.label, date: draw.date, amount: result.amount)], reflection: reflection);
   if (!ok || !context.mounted) return;
-  if (_actions(context).applyDraw(draw, result.amount, reflection: reflection)) {
-    _toast(context, '¥${yenNum(result.amount)} を口座残高から引きました');
-  } else {
-    _toast(context, BalanceActions.drawChanged);
-  }
+  if (!_actions(context).applyDraw(draw, result.amount, reflection: reflection)) _toast(context, BalanceActions.drawChanged);
 }
 
 class _DrawDialog extends StatefulWidget {
@@ -778,14 +771,12 @@ class _ManualSubtractRowState extends ConsumerState<_ManualSubtractRow> {
 
   void _subtract() {
     final messenger = ScaffoldMessenger.of(context);
-    final amount = BalanceActions.amountOf(_ctrl.text) ?? 0;
     final err = ref.read(balanceActionsProvider).subtract(_ctrl.text);
     if (err != null) {
       messenger.showSnackBar(SnackBar(content: Text(err)));
       return;
     }
-    _ctrl.clear();
-    messenger.showSnackBar(SnackBar(content: Text('¥${yenNum(amount)} を口座残高から引きました')));
+    _ctrl.clear(); // 引いた額は「元に戻す」の帯に出る
   }
 
   @override
