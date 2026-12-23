@@ -307,19 +307,19 @@ class LoansViewModel extends Notifier<LoansState> {
     // 💡 書き換えは取引の中で当てる（以前の画面と同じ値を入れる）
     repo.updateLoan(
         id,
-        (l) => l
-          ..name = input.name.trim()
-          ..principal = v.principal
-          ..totalCount = v.count
-          ..startMonth = start
-          ..interestRate = v.rate
-          ..payDay = v.payDay.clamp(1, 31)
-          ..method = input.method
-          ..monthlyOverride = v.override
-          ..firstPaymentAmount = v.first
-          ..downPayment = v.down
-          ..downPaymentDate = input.downDate
-          ..downPaymentMethod = input.downMethod);
+        (l) => l.copyWith(
+            name: input.name.trim(),
+            principal: v.principal,
+            totalCount: v.count,
+            startMonth: start,
+            interestRate: v.rate,
+            payDay: v.payDay.clamp(1, 31),
+            method: input.method,
+            monthlyOverride: v.override,
+            firstPaymentAmount: v.first,
+            downPayment: v.down,
+            downPaymentDate: input.downDate,
+            downPaymentMethod: input.downMethod));
     return null;
   }
 

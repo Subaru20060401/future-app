@@ -2,15 +2,19 @@
 //   ① パスコードロック（他人が端末を触ったときの目隠し）
 //   ② Googleログイン（ログインしたらドライブから自分のデータが降りてくる）
 //   どちらも設定でONにしたときだけ働く。
+//   ③ 端末の保存データを読み終えたか。⚠️ 読めなかったら、ふだんの画面は出さない（空の家計簿を正しいものとして見せず、
+//     起動時の同期・自動保存も始めない）。読み直し・復元の画面だけを出す
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/drive_link.dart';
+import '../app/household_status.dart';
 import '../app/providers.dart';
 import '../gmail_service.dart';
 import '../lock_service.dart';
 import '../screens/lock_screen.dart';
 import '../screens/login_screen.dart';
+import '../ui/features/startup/widgets/startup_failed_screen.dart';
 
 class AppGate extends ConsumerStatefulWidget {
   const AppGate({super.key, required this.child});
@@ -99,6 +103,16 @@ class _AppGateState extends ConsumerState<AppGate> with WidgetsBindingObserver {
         GmailService.instance.tryRestoreSilently();
         setState(() {});
       });
+    }
+
+    // 💡 読めなかったときは、ログインを求めるより先に復旧の画面を出す（ドライブからの復元もここからできる）
+    switch (ref.watch(startupPhaseProvider)) {
+      case StartupPhase.loading:
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      case StartupPhase.failed:
+        return const StartupFailedScreen();
+      case StartupPhase.ready || StartupPhase.recovery:
+        break;
     }
 
     final required = ref.watch(driveSyncSettingsProvider.select((s) => s.requireGoogleLogin));

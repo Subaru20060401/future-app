@@ -5,13 +5,15 @@
 import '../models/models.dart';
 
 abstract interface class CalendarItemRepository {
-  /// 予定を足す・置き換える（ID で照合。開始日が変わったら入れる日も移す。開始日が無ければ今日）
-  void upsertEvent(EventData event);
+  /// 予定を足す・置き換える（ID で照合。開始日が変わったら入れる日も移す。開始日が無ければ今日）。
+  /// 保存した予定を返す（カレンダーの予定の ID は、渡した方に無ければ前のものを引き継ぐ）
+  EventData upsertEvent(EventData event);
 
   /// 新しい予定の ID を採る（保存はしない）
   String newEventId();
 
-  /// その日の [index] 番目の予定を消す。消した予定を返す（その日の予定が無ければ null。そのときも保存する＝以前と同じ）
+  /// その日の [index] 番目の予定を消す。消した予定を返す（その日の予定が無ければ null。そのときも保存する＝以前と同じ。
+  /// 位置がもう無ければ、何もしないで null）
   EventData? removeEvent(String dateKey, int index);
 
   /// やることを期限の日に足す
@@ -25,9 +27,9 @@ abstract interface class CalendarItemRepository {
   void toggleTodo(String id);
 
   /// [oldKey] の日にある [id] のやることに [edit] を当て、（期限が変わったら）新しい期限の日へ移す（保存は 1 回）。
-  /// 💡 [edit] は取引の中で呼ぶ（取り込み中なら呼ばずに断る）。画面はやることを直接書き換えない（Phase 4-7）。
+  /// 💡 [edit] は変えた写し（copyWith）を返す。取引の中で呼ぶ（取り込み中なら呼ばずに断る）。
   /// そのやることがもう無ければ（取り込みで置き換わった・消された）何もしない（保存しない）
-  void updateTodo(String oldKey, String id, void Function(TodoData todo) edit);
+  void updateTodo(String oldKey, String id, TodoData Function(TodoData todo) edit);
 
   /// その日の同じ ID のやることを消す
   void removeTodo(String dateKey, String id);

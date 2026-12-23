@@ -67,6 +67,7 @@ class _EditInstallmentDialog extends ConsumerStatefulWidget {
 class _EditInstallmentDialogState extends ConsumerState<_EditInstallmentDialog> {
   late final _count = TextEditingController(text: widget.line.count.toString());
   late String? _card = ref.read(installmentsViewModelProvider.notifier).initialCardOf(widget.line);
+  late bool _free = ref.read(installmentsViewModelProvider.notifier).initialInterestFreeOf(widget.line);
   String? _error;
 
   @override
@@ -107,12 +108,16 @@ class _EditInstallmentDialogState extends ConsumerState<_EditInstallmentDialog> 
             decoration: const InputDecoration(labelText: '分割回数（2回以上）'),
             onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 8),
+          _InterestFreeSwitch(value: _free, onChanged: (v) => setState(() => _free = v)),
           if (!valid)
             const Text('2回以上を入力してください', style: TextStyle(color: Colors.red, fontSize: 12))
           else
             // 💡 選び直したカードで見込みを出す。保存も同じカードで計算する
-            InstallmentPlanPreview(plan: vm.planOf(card, line.totalAmount, count), cardName: card, count: count),
+            InstallmentPlanPreview(
+                plan: vm.planOf(card, line.totalAmount, count, interestFree: _free),
+                cardName: card,
+                count: count,
+                interestFree: _free),
           if (_error != null) FormErrorLine(_error!),
         ],
       ),
@@ -121,7 +126,7 @@ class _EditInstallmentDialogState extends ConsumerState<_EditInstallmentDialog> 
         ElevatedButton(
           onPressed: valid
               ? () {
-                  final err = vm.edit(line.id, count: count, card: card);
+                  final err = vm.edit(line.id, count: count, card: card, interestFree: _free);
                   if (err != null) return setState(() => _error = err);
                   Navigator.pop(context);
                 }
@@ -146,6 +151,7 @@ class _AddInstallmentDialogState extends ConsumerState<_AddInstallmentDialog> {
   final _count = TextEditingController(text: '12');
   String? _card;
   bool _cardPicked = false;
+  bool _free = false; // この買い物は手数料なし（店の無金利の分割など）
   String? _error;
 
   @override
@@ -162,9 +168,9 @@ class _AddInstallmentDialogState extends ConsumerState<_AddInstallmentDialog> {
     final vm = ref.read(installmentsViewModelProvider.notifier);
     // 💡 最初は一覧の先頭のカードを選んでおく（以前と同じ）
     final card = _cardPicked && s.cards.contains(_card) ? _card : (s.cards.isNotEmpty ? s.cards.first : null);
-    void clearError() {
-      if (_error != null) setState(() => _error = null);
-    }
+    final plan = card == null ? null : vm.planOfInput(card, _total.text, _count.text, interestFree: _free);
+    // 💡 入力が変わったら、エラーを消して月額の見込みも出し直す
+    void clearError() => setState(() => _error = null);
 
     return AlertDialog(
       title: const Text('分割払いを追加'),
@@ -201,6 +207,10 @@ class _AddInstallmentDialogState extends ConsumerState<_AddInstallmentDialog> {
             ),
             const Text('選んだカードの引き落とし日に、この月額が含まれて落ちます。',
                 style: TextStyle(fontSize: 12, color: AppColors.subtle)),
+            _InterestFreeSwitch(value: _free, onChanged: (v) => setState(() => _free = v)),
+            if (plan != null)
+              InstallmentPlanPreview(
+                  plan: plan, cardName: card!, count: int.parse(_count.text.trim()), interestFree: _free),
             if (_error != null) FormErrorLine(_error!),
           ],
         ),
@@ -211,7 +221,8 @@ class _AddInstallmentDialogState extends ConsumerState<_AddInstallmentDialog> {
           onPressed: card == null
               ? null
               : () {
-                  final err = vm.add(name: _name.text, totalText: _total.text, countText: _count.text, card: card);
+                  final err = vm.add(
+                      name: _name.text, totalText: _total.text, countText: _count.text, card: card, interestFree: _free);
                   if (err != null) return setState(() => _error = err);
                   Navigator.pop(context);
                 },
@@ -220,4 +231,23 @@ class _AddInstallmentDialogState extends ConsumerState<_AddInstallmentDialog> {
       ],
     );
   }
+}
+
+/// 「この買い物は手数料なし」。💡 金利はふつうカードの設定から決まる。店の無金利の分割だけ、ここで 0% にする
+class _InterestFreeSwitch extends StatelessWidget {
+  const _InterestFreeSwitch({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: value,
+        onChanged: (v) => onChanged(v ?? false),
+        title: const Text('手数料なし（金利0%）', style: AppText.body),
+        subtitle: const Text('外すと、カードの設定の金利で計算します', style: AppText.caption),
+      );
 }

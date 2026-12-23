@@ -60,6 +60,8 @@ class BalanceRepositoryLocal implements BalanceRepository {
     required int amount,
     String? workplaceId,
     String? sourceKey,
+    String? paidSalaryKey,
+    String? receivedPlannedKey,
   }) {
     s.balanceHistory.insert(
       0,
@@ -72,6 +74,8 @@ class BalanceRepositoryLocal implements BalanceRepository {
         balanceAfter: s.currentBalance,
         workplaceId: workplaceId,
         sourceKey: sourceKey,
+        paidSalaryKey: paidSalaryKey,
+        receivedPlannedKey: receivedPlannedKey,
       ),
     );
     // 履歴が増えすぎないよう直近300件まで
@@ -101,9 +105,10 @@ class BalanceRepositoryLocal implements BalanceRepository {
     // バイトの給料として入力された場合は、その労働月の実給料にも反映する
     final income = _calc(s).income;
     final w = income.workplaceById(workplaceId);
+    final paidKey = w == null ? null : salaryPaidKey(w.id, d);
     if (w != null) {
       _putWorkplaceSalary(s, income.workMonthForPayday(w, d), w.id, amount);
-      s.paidSalaryKeys.add(salaryPaidKey(w.id, d)); // この月はもう受け取った
+      s.paidSalaryKeys.add(paidKey!); // この月はもう受け取った
     }
     _record(
       s,
@@ -112,12 +117,19 @@ class BalanceRepositoryLocal implements BalanceRepository {
       amount: amount,
       workplaceId: w?.id,
       sourceKey: sourceKey,
+      paidSalaryKey: paidKey,
     );
   }
 
-  // 実際に処理したら true。⚠️ 処理済みなら何もしない（二重に引かない）
+  // 💡 その勤務先の、その月に払われる給料をもう受け取った記録がある（同じ月の給料を、もう一度は足さない）。
+  //   ⚠️ 記録（paidSalaryKeys）だけを見る。「この月までは受け取り済みとして扱う」（salaryPaidThroughMonth。以前の版からの移行）は
+  //     受け取った記録ではないので、過去の月の入金を後から入れるのは断らない
+  bool _salaryAlreadyPaid(HouseholdState s, String? workplaceId, DateTime payDate) =>
+      workplaceId != null && s.paidSalaryKeys.contains(salaryPaidKey(workplaceId, payDate));
+
+  // 実際に処理したら true。⚠️ 処理済み・元の支払いが消えていたら何もしない（二重に引かない・古い画面から引かない）
   bool _applyDraw(HouseholdState s, String id, int amount, String? label) {
-    if (s.handledDrawIds.contains(id)) return false;
+    if (s.handledDrawIds.contains(id) || _drawSourceGone(s, id)) return false;
     if (amount != 0) {
       _foldDebits(s);
       s.currentBalance -= amount;
@@ -129,6 +141,21 @@ class BalanceRepositoryLocal implements BalanceRepository {
     final planned = plannedKeyOfDrawId(id);
     if (planned != null) s.paidPlannedExpenseKeys.add(planned);
     return true;
+  }
+
+  // 引き落としの元（予定支出・定期支払い・ローン）が、もう無い。
+  // 💡 確認待ちには元があるものしか出ないので、無いのは開いたままの画面・ダイアログからの操作（後で消した・取り込みで置き換わった）
+  static bool _drawSourceGone(HouseholdState s, String drawId) {
+    bool gone(String prefix, Iterable<String> ids) {
+      if (!drawId.startsWith(prefix)) return false;
+      final rest = drawId.substring(prefix.length); // ID か「ID:yyyy-MM」
+      return !ids.any((id) => rest == id || rest.startsWith('$id:'));
+    }
+
+    return gone('plan:', s.plannedExpenses.map((e) => e.id)) ||
+        gone('sub:', s.subscriptions.map((e) => e.id)) ||
+        gone('loan:', s.loans.map((e) => e.id)) ||
+        gone('down:', s.loans.map((e) => e.id));
   }
 
   // 状態を変えたら true
@@ -170,14 +197,31 @@ class BalanceRepositoryLocal implements BalanceRepository {
       // PayPayの出金を受け取り済みにしていたら、未着に戻す（予想にまた入る）
       s.receivedTransfers.removeWhere((_, src) => src == key);
     }
-    // 給料入金の取り消しなら「受け取り済み」も解除
-    // ⚠️ 履歴の時刻（at）は入金を記録した時刻で給料日ではないので、1 つ目は当たらないことがある。2 つ目はその勤務先の
-    //   全部の月の受け取り済みを外す（以前からの動き。docs/migration-progress.md の 4-6e の記録）
+    // 給料・予定入金の取り消しなら、その月の「受け取り済み」だけを外す（予想と確認待ちに戻る）
+    // ⚠️ 以前はその勤務先の全部の月を外していた（前の月までの給料が、確認待ちと予想にもう一度出た。GPT 第 2 回レビュー）
+    s.receivedPlannedKeys.remove(e.receivedPlannedKey);
+    s.paidSalaryKeys.remove(e.paidSalaryKey ?? _oldEntrySalaryKey(s, e));
+  }
+
+  // 💡 どの月の給料かの記録が無い、以前の版の行。残っている証拠から 1 つに決まるときだけ返す（決まらなければ null＝印は残す）。
+  //   受け取ると「その月の実給料」に同じ額を記録していたので、受け取り済みの月のうち、実給料がこの行の額と同じ月を探す。
+  //   同じ額の月がいくつもあれば、記録した月（給料日の後すぐに記録するのがふつう）を選ぶ
+  String? _oldEntrySalaryKey(HouseholdState s, BalanceEntry e) {
     final wp = e.workplaceId;
-    if (wp != null) {
-      s.paidSalaryKeys.remove(salaryPaidKey(wp, e.at));
-      s.paidSalaryKeys.removeWhere((k) => k.startsWith('$wp|'));
+    if (wp == null) return null;
+    final income = _calc(s).income;
+    final w = income.workplaceById(wp);
+    final recordedMonth = salaryPaidKey(wp, e.at);
+    final sameAmount = <String>[];
+    for (final k in s.paidSalaryKeys) {
+      if (w == null || !k.startsWith('$wp|')) continue;
+      final payMonth = DateTime.tryParse('${k.substring(wp.length + 1)}-01');
+      if (payMonth == null) continue;
+      if (income.actualSalaryOfWorkplace(income.workMonthForPayday(w, payMonth), wp) == e.amount) sameAmount.add(k);
     }
+    if (sameAmount.length == 1) return sameAmount.single;
+    // 額では決まらない（同じ額の月が複数・後から実給料を直した・勤務先を消した）→ 記録した月に印があれば、それ
+    return s.paidSalaryKeys.contains(recordedMonth) ? recordedMonth : null;
   }
 
   // ════════════ 残高・財布 ════════════
@@ -269,19 +313,33 @@ class BalanceRepositoryLocal implements BalanceRepository {
       });
 
   @override
-  void undoBalanceEntry(String entryId) => _store.transact('入出金を取り消す', (tx) {
-        final i = tx.data.balanceHistory.indexWhere((e) => e.id == entryId);
-        if (i < 0) return tx.unchanged();
-        _undoEntryAt(tx.data, i);
+  UndoOutcome undoBalanceEntry(String entryId) => _store.transact('入出金を取り消す', (tx) {
+        final s = tx.data;
+        final i = s.balanceHistory.indexWhere((e) => e.id == entryId);
+        if (i < 0) {
+          tx.unchanged();
+          return UndoOutcome.notFound;
+        }
+        final e = s.balanceHistory[i];
+        final isSalary = !e.recordOnly && e.workplaceId != null;
+        final marksBefore = s.paidSalaryKeys.length;
+        _undoEntryAt(s, i);
+        return isSalary && s.paidSalaryKeys.length == marksBefore
+            ? UndoOutcome.doneSalaryStillMarked
+            : UndoOutcome.done;
       });
 
   // ════════════ 入金 ════════════
 
   @override
-  void addDeposit(int amount, {String? workplaceId, DateTime? date, String? sourceKey, String? label}) =>
+  bool addDeposit(int amount, {String? workplaceId, DateTime? date, String? sourceKey, String? label}) =>
       _store.transact('入金', (tx) {
-        if (amount == 0) return tx.unchanged();
+        if (amount == 0 || _salaryAlreadyPaid(tx.data, workplaceId, date ?? _now())) {
+          tx.unchanged();
+          return false;
+        }
         _deposit(tx.data, amount, workplaceId: workplaceId, date: date, sourceKey: sourceKey, label: label);
+        return true;
       });
 
   @override
@@ -304,11 +362,19 @@ class BalanceRepositoryLocal implements BalanceRepository {
       });
 
   @override
-  void applyDepositNotice(String sourceId, int amount, {String? workplaceId, String? transferId}) =>
+  bool applyDepositNotice(String sourceId, int amount, {String? workplaceId, String? transferId}) =>
       _store.transact('入金通知を反映', (tx) {
         final s = tx.data;
         final idx = s.pendingDeposits.indexWhere((e) => e.sourceId == sourceId);
         final date = idx >= 0 ? s.pendingDeposits[idx].date : _now();
+        // ⚠️ 同じお知らせは一度だけ。選んだ給料・PayPay の出金を、別のお知らせでもう受け取っていたら足さない
+        //   （開いたままのダイアログの金額は、その給料・出金の見込みが入っている。開き直すと「その他」を選べる）
+        if (s.handledDepositIds.contains(sourceId) ||
+            (transferId != null && s.receivedTransfers.containsKey(transferId)) ||
+            (amount != 0 && _salaryAlreadyPaid(s, workplaceId, date))) {
+          tx.unchanged();
+          return false;
+        }
         if (idx >= 0) s.pendingDeposits.removeAt(idx);
         s.handledDepositIds.add(sourceId);
         // 💡 PayPayの出金の着金なら「受け取り済み」にする。
@@ -322,12 +388,15 @@ class BalanceRepositoryLocal implements BalanceRepository {
               sourceKey: sourceId,
               label: transferId != null ? 'PayPayからの入金' : null);
         }
+        return true;
       });
 
   @override
   void skipDepositNotice(String sourceId) => _store.transact('入金通知を飛ばす', (tx) {
+        final before = tx.data.pendingDeposits.length;
         tx.data.pendingDeposits.removeWhere((e) => e.sourceId == sourceId);
-        tx.data.handledDepositIds.add(sourceId);
+        final marked = tx.data.handledDepositIds.add(sourceId);
+        if (!marked && tx.data.pendingDeposits.length == before) tx.unchanged();
       });
 
   // 💡 口座として追っているのは三井住友銀行だけ（それ以外への出金は残高に関係しない）
@@ -349,7 +418,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
         final oldest = _now().subtract(const Duration(days: 120));
         final before = s.paypayTransfers.length;
         s.paypayTransfers.removeWhere((t) => t.scheduledDate.isBefore(oldest));
-        // ⚠️ 受け取り済みの記録の掃除だけでは保存しない（以前と同じ。次に保存するときに一緒に書かれる）
+        // ⚠️ 受け取り済みの記録の掃除だけでは保存しない（掃除も捨てる。次に足すものがあるときに一緒に行う）
         s.receivedTransfers.removeWhere((id, _) => !s.paypayTransfers.any((t) => t.id == id));
         if (!changed && before == s.paypayTransfers.length) tx.unchanged();
       });
@@ -439,17 +508,34 @@ class BalanceRepositoryLocal implements BalanceRepository {
   // ════════════ 給料・予定入金 ════════════
 
   @override
-  void receiveSalary(String workplaceId, DateTime payDate, int amount) => _store.transact('給料を受け取った', (tx) {
+  bool receiveSalary(String workplaceId, DateTime payDate, int amount) => _store.transact('給料を受け取った', (tx) {
+        if (!_canReceiveSalary(tx.data, workplaceId, payDate)) {
+          tx.unchanged();
+          return false;
+        }
         if (amount <= 0) {
           tx.data.paidSalaryKeys.add(salaryPaidKey(workplaceId, payDate));
-          return;
+          return true;
         }
         _deposit(tx.data, amount, workplaceId: workplaceId, date: payDate);
+        return true;
       });
 
   @override
-  void markSalaryIncluded(String workplaceId, DateTime payDate) =>
-      _store.transact('給料は残高に入っている', (tx) => tx.data.paidSalaryKeys.add(salaryPaidKey(workplaceId, payDate)));
+  bool markSalaryIncluded(String workplaceId, DateTime payDate) => _store.transact('給料は残高に入っている', (tx) {
+        if (!_canReceiveSalary(tx.data, workplaceId, payDate)) {
+          tx.unchanged();
+          return false;
+        }
+        tx.data.paidSalaryKeys.add(salaryPaidKey(workplaceId, payDate));
+        return true;
+      });
+
+  // 💡 給料は勤務先ごとに月 1 回。もう受け取った月・消した勤務先（開いたままの画面から）は受け取れない
+  bool _canReceiveSalary(HouseholdState s, String workplaceId, DateTime payDate) {
+    final income = _calc(s).income;
+    return income.workplaceById(workplaceId) != null && !income.isSalaryPaid(workplaceId, payDate);
+  }
 
   @override
   void setActualSalaryOfWorkplace(DateTime month, String wpKey, int? amount) =>
@@ -467,11 +553,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
         final list = tx.data.plannedIncomes;
         final i = list.indexWhere((e) => e.id == id);
         if (i < 0) return tx.unchanged();
-        final p = list[i];
-        if (title != null) p.title = title;
-        if (amount != null) p.amount = amount;
-        if (date != null) p.date = date;
-        if (monthly != null) p.monthly = monthly;
+        list[i] = list[i].copyWith(title: title, amount: amount, date: date, monthly: monthly);
       });
 
   @override
@@ -481,21 +563,45 @@ class BalanceRepositoryLocal implements BalanceRepository {
       });
 
   // 予定入金を受け取った → 残高に加算して履歴に残す
+  // ⚠️ 同じ回（予定入金の ID と月）は一度だけ。判定は画面ではなくここ（取引の中）で行う
+  //   （連打・開いたままの画面・再起動後・保存に失敗した後のやり直しで二重に足さない。GPT 第 2 回レビュー）
   @override
-  void receivePlannedIncome(String id, int amount, DateTime date) => _store.transact('予定入金を受け取った', (tx) {
+  bool receivePlannedIncome(String id, int amount, DateTime date) => _store.transact('予定入金を受け取った', (tx) {
         final s = tx.data;
-        final p = s.plannedIncomes.firstWhere((e) => e.id == id,
-            orElse: () => PlannedIncome(id: '', title: '入金', amount: 0, date: date));
-        s.receivedPlannedKeys.add(plannedIncomeKey(id, date));
+        final p = _plannedIncomeToReceive(s, id, date);
+        if (p == null) {
+          tx.unchanged();
+          return false;
+        }
+        final key = plannedIncomeKey(id, date);
+        s.receivedPlannedKeys.add(key);
         if (amount > 0) {
           _foldDebits(s);
           s.currentBalance += amount;
           s.balanceUpdatedAt = _now();
-          _record(s, kind: BalanceEntryKind.deposit, label: p.title.isEmpty ? '予定入金' : p.title, amount: amount);
+          _record(s,
+              kind: BalanceEntryKind.deposit,
+              label: p.title.isEmpty ? '予定入金' : p.title,
+              amount: amount,
+              receivedPlannedKey: key);
         }
+        return true;
       });
 
   @override
-  void skipPlannedIncome(String id, DateTime date) =>
-      _store.transact('予定入金を受け取らなかった', (tx) => tx.data.receivedPlannedKeys.add(plannedIncomeKey(id, date)));
+  bool skipPlannedIncome(String id, DateTime date) => _store.transact('予定入金を受け取らなかった', (tx) {
+        if (_plannedIncomeToReceive(tx.data, id, date) == null) {
+          tx.unchanged();
+          return false;
+        }
+        tx.data.receivedPlannedKeys.add(plannedIncomeKey(id, date));
+        return true;
+      });
+
+  // まだ受け取っていない回の予定入金。消した・受け取り済み（スキップ済み）・日付を変えてその月には無いなら null
+  static PlannedIncome? _plannedIncomeToReceive(HouseholdState s, String id, DateTime date) {
+    if (s.receivedPlannedKeys.contains(plannedIncomeKey(id, date))) return null;
+    final p = s.plannedIncomes.where((e) => e.id == id).firstOrNull;
+    return p?.dateIn(DateTime(date.year, date.month)) == null ? null : p;
+  }
 }

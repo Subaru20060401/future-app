@@ -33,8 +33,7 @@ class CardRepositoryLocal implements CardRepository {
         // ⚠️ 画面に出した後で取り込み直し・削除で消えた明細なら何もしない（以前は firstWhere で例外になった）
         final i = tx.data.payments.indexWhere((e) => e.id == id);
         if (i < 0) return tx.unchanged();
-        final p = tx.data.payments[i];
-        p.paid = !p.paid;
+        tx.data.payments[i] = tx.data.payments[i].copyWith(paid: !tx.data.payments[i].paid);
       });
 
   // 削除＝ゴミ箱へ退避＋墓石を記録（更新で復活しない）。
@@ -74,8 +73,7 @@ class CardRepositoryLocal implements CardRepository {
         final s = tx.data;
         final i = s.payments.indexWhere((p) => p.id == paymentId);
         if (i < 0) return tx.unchanged();
-        final p = s.payments[i];
-        p.note = note.trim();
+        final p = s.payments[i] = s.payments[i].copyWith(note: note.trim());
         if (p.sourceId.isNotEmpty) {
           if (p.note.isEmpty) {
             s.paymentNotes.remove(p.sourceId);
@@ -103,13 +101,11 @@ class CardRepositoryLocal implements CardRepository {
         if (hasRealChargeLike(s.payments, cardName, p.paymentDate, p.amount, exceptId: p.id)) {
           // カード会社の通知で既に計上済み。付け替えを取り消して情報のみに戻す。
           s.amazonCardOverrides.remove(p.sourceId);
-          p.cardName = kAmazonDefaultCard;
-          p.infoOnly = true;
+          s.payments[i] = p.copyWith(cardName: kAmazonDefaultCard, infoOnly: true);
           return false;
         }
         s.amazonCardOverrides[p.sourceId] = cardName;
-        p.cardName = cardName;
-        p.infoOnly = false;
+        s.payments[i] = p.copyWith(cardName: cardName, infoOnly: false);
         return true;
       });
 
@@ -147,20 +143,14 @@ class CardRepositoryLocal implements CardRepository {
         if (s.cardAliases[k] == from) s.cardAliases[k] = target;
       }
 
-      for (final p in s.payments) {
-        if (p.cardName == from) p.cardName = target;
-      }
-      for (final i in s.installments) {
-        if (i.cardName == from) i.cardName = target;
-      }
-      for (final sub in s.subscriptions) {
-        if (sub.method == from) sub.method = target;
-      }
+      String renamed(String name) => name == from ? target : name;
+      s.payments = [for (final p in s.payments) p.cardName == from ? p.copyWith(cardName: target) : p];
+      s.installments = [for (final i in s.installments) i.cardName == from ? i.copyWith(cardName: target) : i];
+      s.subscriptions = [for (final sub in s.subscriptions) sub.method == from ? sub.copyWith(method: target) : sub];
       // ローンは「カード払い」のときだけカード名を持つ（'' は口座払い）
-      for (final l in s.loans) {
-        if (l.method == from) l.method = target;
-        if (l.downPaymentMethod == from) l.downPaymentMethod = target;
-      }
+      s.loans = [
+        for (final l in s.loans) l.copyWith(method: renamed(l.method), downPaymentMethod: renamed(l.downPaymentMethod)),
+      ];
       // Amazon明細の付け替え先
       for (final k in s.amazonCardOverrides.keys.toList()) {
         if (s.amazonCardOverrides[k] == from) s.amazonCardOverrides[k] = target;

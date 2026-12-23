@@ -1,7 +1,7 @@
 // 💡 自己修復（lib/domain/household/repair.dart）を AppState を通さずに試す（Phase 4-4）。
 //   守ること: 何度走らせても同じ・失った情報を推測で作らない・ID と予定の ID を引き継ぐ・手動の明細は消さない。
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/domain/household/household_data.dart';
+import 'package:my_counter_app/domain/household/household_state.dart';
 import 'package:my_counter_app/domain/household/repair.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:my_counter_app/domain/rules/billing_rules.dart';
@@ -30,44 +30,11 @@ class Messy {
       handledDrawIds: handledDrawIds,
       paidPlannedExpenseKeys: paidPlannedExpenseKeys);
 
-  BillingRules get billing => BillingRules(HouseholdData(
-        shifts: shifts,
-        events: const {},
-        workplaces: workplaces,
-        cardPaymentDays: const {},
-        cardClosingDays: const {},
-        cardInterestRates: const {},
-        cardIcons: const {},
-        payments: payments,
-        trashedPayments: const [],
-      todos: const {},
-        installments: installments,
-        subscriptions: const [],
-        loans: loans,
-        plannedExpenses: const [],
-        paidPlannedExpenseKeys: const {},
-        withdrawals: const [],
-        currentBalance: 0,
-        balanceUpdatedAt: null,
-        balanceEnteredAt: null,
-        foldedDebitKeys: const {},
-        cardAliases: const {},
-        bankBillMonths: const {},
-        plannedIncomes: const [],
-        receivedPlannedKeys: const {},
-        paidSalaryKeys: const {},
-        salaryPaidThroughMonth: null,
-        pendingDeposits: const [],
-        paypayTransfers: const [],
-        receivedTransfers: const {},
-        handledDrawIds: const {},
-        balanceHistory: const [],
-        budgets: const {},
-        goalAmount: 0,
-        goalDate: null,
-        actualSalaries: const {},
-        actualSalariesByWp: const {},
-      ));
+  BillingRules get billing => BillingRules((HouseholdState()
+        ..payments = payments
+        ..installments = installments
+        ..loans = loans)
+      .view());
 
   bool repair() => repairHousehold(target, billing: billing, workplacePalette: palette, newWorkplaceId: newId);
 }

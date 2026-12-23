@@ -1,7 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
-import 'domain/household/household_state.dart';
+import 'domain/household/household_data.dart';
 import 'money_format.dart';
 
 // 💡 ローカル通知を一手に管理するサービス
@@ -77,7 +77,7 @@ class NotificationService {
   }
 
   // 💡 全データから通知を組み立て直す（変更のたびに呼ぶ）。[state]: 家計データの正本（HouseholdStore.state。読むだけ）
-  Future<void> rescheduleAll(HouseholdState state) async {
+  Future<void> rescheduleAll(HouseholdData state) async {
     await init();
     await _plugin.cancelAll();
     int id = 0;

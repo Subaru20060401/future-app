@@ -27,7 +27,7 @@ void main() {
     app.events['2026-12-18'] = [
       EventData(id: 'e1', title: '歯医者', start: DateTime(2026, 12, 18, 14), end: DateTime(2026, 12, 18, 15)),
     ];
-    app.store.bumpRevision();
+    app.store.debugBumpRevision();
     return app;
   }
 

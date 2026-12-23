@@ -177,11 +177,14 @@ class PersistenceEngine {
     }
   }
 
-  /// 端末の保存を [values] に書き戻し、一時保存と復旧点を消す（失敗したら例外。記録は残る）。
-  Future<void> restoreValues(Map<String, Object> values) async {
+  /// 端末の保存を [values] に書き戻し（[added]＝その後に増えたキーは消す）、一時保存と復旧点を消す（失敗したら例外。記録は残る）。
+  Future<void> restoreValues(Map<String, Object> values, {Iterable<String> added = const []}) async {
     final kv = await storage.open();
     for (final e in values.entries) {
       await kv.put(e.key, e.value);
+    }
+    for (final k in added) {
+      await kv.remove(k);
     }
     await kv.remove(kPendingWriteKey);
     await kv.remove(kRestorePointKey);

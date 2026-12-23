@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/models/money.dart' show BalanceEntryKind;
+import '../../../../domain/repositories/balance_repository.dart' show UndoOutcome;
 
 enum LedgerFilter { all, deposits, draws }
 
@@ -128,11 +129,17 @@ class BalanceHistoryViewModel extends Notifier<BalanceHistoryState> {
     return null;
   }
 
-  /// 履歴を取り消す（残高を戻し、元の通知・確認待ちを未処理に戻す。記録だけの行は消すだけ）。デビットの行は何もしない
-  void undo(LedgerItem row) {
+  /// 履歴を取り消す（残高を戻し、元の通知・確認待ちを未処理に戻す。記録だけの行は消すだけ）。デビットの行は何もしない。
+  /// 戻り値は画面に出す知らせ
+  String? undo(LedgerItem row) {
     final id = row.entryId;
-    if (id == null) return;
-    ref.read(balanceRepositoryProvider).undoBalanceEntry(id);
+    if (id == null) return null;
+    return switch (ref.read(balanceRepositoryProvider).undoBalanceEntry(id)) {
+      UndoOutcome.done => '取り消しました',
+      UndoOutcome.doneSalaryStillMarked =>
+        '残高を戻しました。どの月の給料だったか記録が無いので、給料は「受け取り済み」のままです。入れ直すときは「口座に入金」を使ってください',
+      UndoOutcome.notFound => 'この記録はもう取り消されています',
+    };
   }
 
   BalanceHistoryState _stateOf(HouseholdCalc calc) {

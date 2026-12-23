@@ -1,4 +1,5 @@
 // 💡 勤務先・時給の履歴・給料日の調整。保存の JSON の形を変えないこと。
+//   💡 不変。変えるときは copyWith（money.dart の冒頭）。
 import '../rules/japanese_holidays.dart';
 
 // ───────────────────────── 勤務先マスタ ─────────────────────────
@@ -119,15 +120,15 @@ extension PaydayAdjustLabel on PaydayAdjust {
 
 class Workplace {
   final String id;
-  String name; // 勤務先名（必須）
-  int colorValue; // 表示色（ARGB）
-  String genre; // ジャンル（情報用）
-  String location; // 場所（情報用）
-  int closingDay; // 締日（1〜28、31=月末）
-  int paydayMonthOffset; // 給料日：当月0/翌月1/翌々月2
-  int paydayDay; // 給料日（日）
-  PaydayAdjust paydayAdjust; // 給料日が土日祝のときの扱い
-  List<WagePeriod> wagePeriods; // 給料情報（effectiveFrom昇順）
+  final String name; // 勤務先名（必須）
+  final int colorValue; // 表示色（ARGB）
+  final String genre; // ジャンル（情報用）
+  final String location; // 場所（情報用）
+  final int closingDay; // 締日（1〜28、31=月末）
+  final int paydayMonthOffset; // 給料日：当月0/翌月1/翌々月2
+  final int paydayDay; // 給料日（日）
+  final PaydayAdjust paydayAdjust; // 給料日が土日祝のときの扱い
+  final List<WagePeriod> wagePeriods; // 給料情報（effectiveFrom昇順）
 
   Workplace({
     required this.id,
@@ -140,7 +141,31 @@ class Workplace {
     this.paydayDay = 25,
     this.paydayAdjust = PaydayAdjust.before,
     List<WagePeriod>? wagePeriods,
-  }) : wagePeriods = wagePeriods ?? [];
+  }) : wagePeriods = List.unmodifiable(wagePeriods ?? const []);
+
+  Workplace copyWith({
+    String? name,
+    int? colorValue,
+    String? genre,
+    String? location,
+    int? closingDay,
+    int? paydayMonthOffset,
+    int? paydayDay,
+    PaydayAdjust? paydayAdjust,
+    List<WagePeriod>? wagePeriods,
+  }) =>
+      Workplace(
+        id: id,
+        name: name ?? this.name,
+        colorValue: colorValue ?? this.colorValue,
+        genre: genre ?? this.genre,
+        location: location ?? this.location,
+        closingDay: closingDay ?? this.closingDay,
+        paydayMonthOffset: paydayMonthOffset ?? this.paydayMonthOffset,
+        paydayDay: paydayDay ?? this.paydayDay,
+        paydayAdjust: paydayAdjust ?? this.paydayAdjust,
+        wagePeriods: wagePeriods ?? this.wagePeriods,
+      );
 
   // 💡 指定月の実際の給料日（土日祝を設定に応じて前後にズラす）
   DateTime paydayIn(DateTime payMonth) {
@@ -183,14 +208,14 @@ class Workplace {
     }
   }
 
-  // effectiveFrom 昇順に並べ替える（null＝最古を先頭）
-  void sortWagePeriods() {
-    wagePeriods.sort((a, b) {
-      if (a.effectiveFrom == null) return -1;
-      if (b.effectiveFrom == null) return 1;
-      return a.effectiveFrom!.compareTo(b.effectiveFrom!);
-    });
-  }
+  /// 給料情報を effectiveFrom の昇順に並べたもの（null＝最古を先頭）
+  Workplace withSortedWagePeriods() => copyWith(
+        wagePeriods: [...wagePeriods]..sort((a, b) {
+            if (a.effectiveFrom == null) return -1;
+            if (b.effectiveFrom == null) return 1;
+            return a.effectiveFrom!.compareTo(b.effectiveFrom!);
+          }),
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,

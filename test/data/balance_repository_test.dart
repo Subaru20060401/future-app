@@ -24,18 +24,20 @@ void main() {
   var n = 0;
   setUp(() async {
     await useCountingStore({});
-    store = HouseholdStore(clock: () => now, onChanged: () {});
+    store = HouseholdStore(clock: () => now, onChanged: () {})..markLoaded();
     repo = BalanceRepositoryLocal(store, () => 'id${n++}');
-    store.state
+    store.debugMutableState
       ..currentBalance = 100000
       ..balanceUpdatedAt = DateTime(2026, 12, 10, 9)
       ..balanceEnteredAt = DateTime(2026, 12, 10, 9);
   });
 
-  HouseholdState s() => store.state;
+  HouseholdState s() => store.debugMutableState;
 
   group('確認待ちの引き落とし', () {
     test('引く: 同じ ID は一度だけ（2 回目は何もせず保存もしない）。予定支出なら払い済みにもする', () {
+      // 💡 元の予定支出を置く（2026-12-23 から、消えた予定の引き落としは引かない）
+      s().plannedExpenses.add(PlannedExpense(id: 'e1', title: '車検', amount: 30000, date: DateTime(2026, 12, 5)));
       final id = plannedDrawId('e1', DateTime(2026, 12, 5));
       expect(repo.applyDraw(id, 30000, label: '車検（予定支出）'), isTrue);
       expect(repo.applyDraw(id, 30000, label: '車検（予定支出）'), isFalse);
@@ -214,7 +216,7 @@ void main() {
   });
 
   group('入金・給料', () {
-    setUp(() => store.state.workplaces.add(Workplace(id: 'wp1', name: 'カフェ'))); // 翌月 25 日払い
+    setUp(() => store.debugMutableState.workplaces.add(Workplace(id: 'wp1', name: 'カフェ'))); // 翌月 25 日払い
 
     test('給料の入金: 残高・労働月の実給料・受け取り済み・履歴を 1 回の保存で', () {
       repo.receiveSalary('wp1', DateTime(2026, 12, 25), 150000);
@@ -225,15 +227,15 @@ void main() {
       expect(store.revision, 1);
     });
 
-    test('給料 0 円は受け取り済みにだけする。履歴から取り消すと受け取り済みも外す', () {
+    test('給料 0 円は受け取り済みにだけする。履歴から取り消すと、その月の受け取り済みだけを外す', () {
       repo.receiveSalary('wp1', DateTime(2026, 11, 25), 0);
       expect(s().currentBalance, 100000);
       repo.receiveSalary('wp1', DateTime(2026, 12, 25), 150000);
       expect(s().paidSalaryKeys, hasLength(2));
       repo.undoBalanceEntry(s().balanceHistory.single.id);
       expect(s().currentBalance, 100000);
-      // ⚠️ 以前からの動き: その勤務先の受け取り済みは全部の月で外れる（履歴に給料日が無いため。4-6e の記録）
-      expect(s().paidSalaryKeys, isEmpty);
+      // 💡 期待値を変えた（2026-12-23）: 以前はその勤務先の全部の月が外れ、受け取った 11 月の給料が確認待ちと予想に戻っていた
+      expect(s().paidSalaryKeys, {salaryPaidKey('wp1', DateTime(2026, 11))});
     });
 
     test('入金通知: PayPay の出金の着金なら受け取り済みにする。取り消すと戻る', () {
@@ -285,7 +287,8 @@ void main() {
     });
 
     test('予定入金: 受け取ったら残高に足して題名で履歴に残す。0 円は受け取り済みにだけする。消すと記録も消える', () {
-      repo.addPlannedIncome(title: '返金', amount: 3000, date: DateTime(2026, 12, 20));
+      // 💡 毎月の入金にする（一度きりの予定に、別の月の回は無い。2026-12-23 から、無い回は受け取れない）
+      repo.addPlannedIncome(title: '返金', amount: 3000, date: DateTime(2026, 12, 20), monthly: true);
       final id = s().plannedIncomes.single.id;
       repo.receivePlannedIncome(id, 3200, DateTime(2026, 12, 20));
       expect(s().currentBalance, 103200);
@@ -304,7 +307,7 @@ void main() {
     s().withdrawals.add(Withdrawal(id: 'w1', date: now, amount: 1, movedToWallet: true));
     s().balanceHistory.add(BalanceEntry(id: 'h1', kind: BalanceEntryKind.draw, label: 'x', amount: 1, at: now, balanceAfter: 0));
     s().pendingDeposits.add(DepositNotice(sourceId: 'mail#1', date: now));
-    final before = store.persistedValues(includeUpdatedAt: true);
+    final before = store.persistedValues();
     store.gate.acquire('取り込み');
     final calls = <String, Object? Function()>{
       'updateBalance': () => repo.updateBalance(1),
@@ -338,7 +341,7 @@ void main() {
     for (final c in calls.entries) {
       expect(c.value, throwsA(isA<DataLockedException>()), reason: c.key);
     }
-    expect(store.persistedValues(includeUpdatedAt: true), before);
+    expect(store.persistedValues(), before);
     expect(store.revision, 0);
   });
 }

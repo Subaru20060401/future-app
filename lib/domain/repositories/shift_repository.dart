@@ -17,12 +17,13 @@ abstract interface class ShiftRepository {
   /// 消したシフトを返す（カレンダーの予定を消すため）。1 件も無ければ何もしない
   List<ShiftData> removeAddedShifts(List<({String dateKey, ShiftData shift})> added);
 
-  /// その日の [index] 番目のシフトを消す。消したシフトを返す（その日のシフトが無ければ null。そのときも保存する＝以前と同じ）
+  /// その日の [index] 番目のシフトを消す。消したシフトを返す（その日のシフトが無ければ null。そのときも保存する＝以前と同じ。
+  /// 位置がもう無ければ、何もしないで null）
   ShiftData? removeShift(String dateKey, int index);
 
   /// その日の [index] 番目のシフトを置き換える。カレンダーの予定 ID とシフトの ID は前のものを引き継ぐ
-  /// （メール由来の変更・取消が当てられるように）。置き換えたら true（位置が無ければ何もしないで false）
-  bool updateShift(String dateKey, int index, ShiftData newShift);
+  /// （編集しても同じシフト）。保存したシフトを返す（位置が無ければ何もしないで null）
+  ShiftData? updateShift(String dateKey, int index, ShiftData newShift);
 
   /// 新しい勤務先の ID を採る（保存はしない）
   String newWorkplaceId();

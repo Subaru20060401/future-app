@@ -196,15 +196,15 @@ class TodoViewModel extends Notifier<TodoViewState> {
       repo.updateTodo(
           original.dateKey,
           original.id,
-          (t) => t
-            ..title = d.title
-            ..description = d.description
-            ..deadline = d.deadline
-            ..priority = d.priority
-            ..repeatType = d.repeatType
-            ..label = d.label.trim()
-            ..reminderDaysBefore = reminders
-            ..hasTime = d.hasTime);
+          (t) => t.copyWith(
+              title: d.title,
+              description: d.description,
+              deadline: d.deadline,
+              priority: d.priority,
+              repeatType: d.repeatType,
+              label: d.label.trim(),
+              reminderDaysBefore: reminders,
+              hasTime: d.hasTime));
     }
     return true;
   }

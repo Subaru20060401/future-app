@@ -84,12 +84,16 @@ void main() {
       expect(c.read(householdRevisionProvider), rev, reason: '断ったときは保存しない');
     });
 
-    test('追加: カンマ付きの総額も読む。月額＝48,000÷4＝12,000（手入力の追加は金利 0。以前と同じ）', () async {
+    // 💡 期待値を変えた（2026-12-23）: 以前は金利を渡しておらず、手入力の分割だけ 0%（月 12,000）になっていた。
+    //   楽天カードは設定が無いので既定の 15%: 手数料 48,000×0.15×4÷12＝2,400 → (48,000＋2,400)÷4＝12,600
+    test('追加: カンマ付きの総額も読む。金利はカードの設定から（見込みと保存が同じ）', () async {
       final (app, c, vm) = await open();
       expect(vm.add(name: ' 自転車 ', totalText: '48,000', countText: '4', card: '楽天カード'), isNull);
       final added = app.installments.last;
       expect((added.name, added.cardName, added.totalAmount, added.installmentCount, added.monthlyAmount),
-          ('自転車', '楽天カード', 48000, 4, 12000));
+          ('自転車', '楽天カード', 48000, 4, 12600));
+      expect(added.interestRate, 15.0);
+      expect(vm.planOfInput('楽天カード', '48,000', '4', interestFree: false)!.monthly, 12600);
       expect(added.startDate, testClock());
       expect(c.read(installmentsViewModelProvider).lines.length, 3);
     });

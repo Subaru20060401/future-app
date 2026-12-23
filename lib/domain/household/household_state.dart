@@ -1,10 +1,9 @@
-// 💡 家計データの正本（Phase 4-6a。設計 §4.1）。端末に保存し、書き出し・ドライブ同期する家計データの全項目を 1 つにまとめる。
-//   持ち主は HouseholdStore（lib/data/stores）。変えるのは Repository の取引だけ。
-//   計算（lib/domain の各計算）は view() で作る読み取り専用の見え方（HouseholdData）だけを読む。
-//   ⚠️ 書き換えられる入れ物（Phase 4-7 で不変にしないと決めた。docs/migration-progress.md）。書き換えるのは Store の取引（transact）の中
-//     （Repository）と、読込・取り込み・自己修復だけ。画面から直接書き換えない（書き換えは Repository に関数で渡して取引の中で当てる）。
-//   ⚠️ 項目を足したら household_codec.dart の 3 つの形（端末の保存・読込・書き出しと取り込み）にも足す。
-//     足し忘れると、保存しても次の起動で消える・別の端末へ届かない（test/persistence_test.dart の往復テストが落ちる）。
+// 💡 家計データの入れ物（Phase 4-6a。設計 §4.1）。端末に保存し、書き出し・ドライブ同期する家計データの全項目を 1 つにまとめる。
+//   正本は HouseholdStore（lib/data/stores）が 1 つ持ち、外には読み取り専用の見え方（view() ＝ HouseholdData）だけを渡す。
+//   ⚠️ 書き換えられるのは「まだ正本でない写し」だけ: Store の取引（copy() に当てて、成功したら差し替える）と、読込・取り込み
+//     （新しい入れ物に読み、確かめてから差し替える）。正本になったものは書き換えない（途中で失敗した変更が残らない）。
+//   ⚠️ 項目を足したら copy()・view() と household_codec.dart の 3 つの形（端末の保存・読込・書き出しと取り込み）にも足す。
+//     足し忘れると、次の変更で消える・保存しても次の起動で消える・別の端末へ届かない（test/domain/household_codec_test.dart が落ちる）。
 //   💡 端末ごとの設定（通知・表示・ドライブ同期の記録・自動バックアップ）は家計データではないので、ここに入れない。
 import '../models/models.dart';
 import 'household_data.dart';
@@ -78,7 +77,62 @@ class HouseholdState {
   int goalAmount = 0; // 0 = 未設定
   DateTime? goalDate; // 目標年月（その月末までに達成したい）
 
-  /// 計算に渡す読み取り専用の見え方。数値・日時はこの時点の値、コレクションは包むだけで写さない。
+  /// 写し（取引・取り込みで変えるため）。リスト・表は作り直し、中の 1 件ずつは同じもの（不変なので共有してよい）
+  HouseholdState copy() => HouseholdState()
+    ..dataUpdatedAt = dataUpdatedAt
+    ..shifts.addAll(_copyBoxes(shifts))
+    ..workplaces.addAll(workplaces)
+    ..actualSalaries.addAll(actualSalaries)
+    ..actualSalariesByWp.addAll(actualSalariesByWp)
+    ..paidSalaryKeys.addAll(paidSalaryKeys)
+    ..salaryPaidThroughMonth = salaryPaidThroughMonth
+    ..events.addAll(_copyBoxes(events))
+    ..todos.addAll(_copyBoxes(todos))
+    ..calendarAutoSync = calendarAutoSync
+    ..specialCalendarIds.addAll(specialCalendarIds)
+    ..specialCalendarSigs.addAll(specialCalendarSigs)
+    ..cardPaymentDays = {...cardPaymentDays}
+    ..cardClosingDays = {...cardClosingDays}
+    ..cardIcons = {...cardIcons}
+    ..cardInterestRates.addAll(cardInterestRates)
+    ..cardAliases.addAll(cardAliases)
+    ..bankBillMonths.addAll(bankBillMonths)
+    ..paymentNotes.addAll(paymentNotes)
+    ..amazonCardOverrides.addAll(amazonCardOverrides)
+    ..payments = [...payments]
+    ..installments = [...installments]
+    ..subscriptions = [...subscriptions]
+    ..loans = [...loans]
+    ..foldedDebitKeys.addAll(foldedDebitKeys)
+    ..convertedPaymentKeys.addAll(convertedPaymentKeys)
+    ..convertedSourceIds.addAll(convertedSourceIds)
+    ..trashedPayments = [...trashedPayments]
+    ..deletedSourceIds.addAll(deletedSourceIds)
+    ..deletedDupKeys.addAll(deletedDupKeys)
+    ..gmailFirstSyncDone = gmailFirstSyncDone
+    ..plannedExpenses = [...plannedExpenses]
+    ..paidPlannedExpenseKeys.addAll(paidPlannedExpenseKeys)
+    ..plannedIncomes = [...plannedIncomes]
+    ..receivedPlannedKeys.addAll(receivedPlannedKeys)
+    ..pendingDeposits = [...pendingDeposits]
+    ..handledDepositIds.addAll(handledDepositIds)
+    ..paypayTransfers.addAll(paypayTransfers)
+    ..receivedTransfers.addAll(receivedTransfers)
+    ..withdrawals = [...withdrawals]
+    ..currentBalance = currentBalance
+    ..walletCash = walletCash
+    ..balanceUpdatedAt = balanceUpdatedAt
+    ..balanceEnteredAt = balanceEnteredAt
+    ..handledDrawIds.addAll(handledDrawIds)
+    ..balanceHistory = [...balanceHistory]
+    ..budgets.addAll(budgets)
+    ..goalAmount = goalAmount
+    ..goalDate = goalDate;
+
+  static Map<String, List<T>> _copyBoxes<T>(Map<String, List<T>> m) =>
+      {for (final e in m.entries) e.key: [...e.value]};
+
+  /// 読み取り専用の見え方。数値・日時はこの時点の値、コレクションは包むだけで写さない。
   HouseholdData view() => HouseholdData(
         shifts: shifts,
         events: events,
@@ -116,5 +170,18 @@ class HouseholdState {
         goalDate: goalDate,
         actualSalaries: actualSalaries,
         actualSalariesByWp: actualSalariesByWp,
+        dataUpdatedAt: dataUpdatedAt,
+        calendarAutoSync: calendarAutoSync,
+        specialCalendarIds: specialCalendarIds,
+        specialCalendarSigs: specialCalendarSigs,
+        walletCash: walletCash,
+        paymentNotes: paymentNotes,
+        amazonCardOverrides: amazonCardOverrides,
+        convertedPaymentKeys: convertedPaymentKeys,
+        convertedSourceIds: convertedSourceIds,
+        deletedSourceIds: deletedSourceIds,
+        deletedDupKeys: deletedDupKeys,
+        handledDepositIds: handledDepositIds,
+        gmailFirstSyncDone: gmailFirstSyncDone,
       );
 }

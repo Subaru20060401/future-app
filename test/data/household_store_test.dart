@@ -15,7 +15,7 @@ Future<CountingPrefsStore> useStore([Map<String, Object> data = const {}]) => us
 void main() {
   final t = DateTime(2026, 12, 18, 10);
   late int notified;
-  HouseholdStore newStore() => HouseholdStore(clock: () => t, onChanged: () => notified++);
+  HouseholdStore newStore() => HouseholdStore(clock: () => t, onChanged: () => notified++)..markLoaded();
   setUp(() => notified = 0);
 
   group('変更時刻（issueStamp）', () {
@@ -30,7 +30,7 @@ void main() {
 
     test('時計が戻っても前の値より後になる', () {
       var now = t;
-      final store = HouseholdStore(clock: () => now, onChanged: () {});
+      final store = HouseholdStore(clock: () => now, onChanged: () {})..markLoaded();
       final a = store.issueStamp();
       now = t.subtract(const Duration(hours: 1));
       expect(store.issueStamp().isAfter(a), isTrue);
@@ -198,7 +198,7 @@ void main() {
       final s = await useStore({'saved_a': 'half'});
       final store = newStore()..storageIssue = StorageIssue.saveFailed;
       await store.writeRestorePoint(before: {'saved_a': 'before'}, after: {'saved_a': 'after'});
-      await store.rollbackFailedImport({'saved_a': 'before'});
+      await store.rollbackFailedImport(before: {'saved_a': 'before'}, after: {'saved_a': 'after'});
       expect(store.storageIssue, isNull);
       final all = await s.getAll();
       expect(all[f('saved_a')], 'before');
@@ -210,7 +210,7 @@ void main() {
       final store = newStore()..storageIssue = StorageIssue.saveFailed;
       await store.writeRestorePoint(before: {'saved_a': 'before'}, after: {'saved_a': 'after'});
       s.failFrom = s.keys.length;
-      await store.rollbackFailedImport({'saved_a': 'before'});
+      await store.rollbackFailedImport(before: {'saved_a': 'before'}, after: {'saved_a': 'after'});
       expect(store.storageIssue, StorageIssue.recoveryPending);
       expect((await s.getAll()).containsKey(f(PersistenceEngine.kRestorePointKey)), isTrue);
     });
@@ -218,7 +218,7 @@ void main() {
     test('回復不能のときは書き戻さない（元が混ざっている可能性）', () async {
       final s = await useStore({'saved_a': 'half'});
       final store = newStore()..storageIssue = StorageIssue.unrecoverable;
-      await store.rollbackFailedImport({'saved_a': 'before'});
+      await store.rollbackFailedImport(before: {'saved_a': 'before'}, after: {'saved_a': 'after'});
       expect(store.storageIssue, StorageIssue.unrecoverable);
       expect((await s.getAll())[f('saved_a')], 'half');
     });

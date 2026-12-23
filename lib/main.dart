@@ -64,7 +64,8 @@ void main() async {
   // 💡 家計の部品（Store・Repository など）はここで 1 つだけ作り、根の ProviderScope で渡す。
   //   ⚠️ 読込は待たない（読み終えるまでホームは待つ。起動時の同期も ready を待つ）
   final session = HouseholdSession();
-  unawaited(session.load());
+  //   ⚠️ 読めなかったら、理由はセッションが持ち、読込の失敗の画面が出る（lib/widgets/app_gate.dart）。ここでは握りつぶすだけ
+  unawaited(session.load().catchError((Object _) {}));
   // 💡 カレンダー連携はGoogleカレンダー経由にする。
   //   iPhone/Macの純正カレンダーには、端末側でGoogleアカウントを追加すれば届く。
   //   端末アプリ専用だった device_calendar と違い、Web版でも動く。
@@ -75,6 +76,7 @@ void main() async {
   if (!kIsWeb) {
     // 💡 データが変わるたびに通知を組み立て直す
     session.addListener(() {
+      if (!session.isLoaded) return; // 読み終えていない・読めなかった（空の中身で、組んである通知を消さない）
       NotificationService.instance.rescheduleAll(session.store.state);
     });
   }
@@ -193,7 +195,7 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
       // ⚠️ 端末のデータを読み終えるまで待つ。読み終える前に同期を始めると、
       //   空の状態（明細なし）の上に取り込みや同期を重ねることになる。
       await session.ready;
-      if (!mounted) return;
+      if (!mounted || !session.isLoaded) return; // 読めなかった（この画面は出ていないはずだが、念のため同期を始めない）
       // 💡 まずドライブと突き合わせる（他の端末の変更を先に取り込むため）。
       //   両方変わっていたらダイアログで選ばせる＝勝手に消さない。
       if (session.driveSyncRecord.enabled) {

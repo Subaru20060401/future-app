@@ -150,9 +150,7 @@ void main() {
           totalCount: 60,
           startMonth: DateTime(2026, 10),
         );
-      a.loans.single
-        ..downPayment = 300000
-        ..downPaymentDate = DateTime(2026, 9, 20);
+      a.loans[0] = a.loans.single.copyWith(downPayment: 300000, downPaymentDate: DateTime(2026, 9, 20));
 
       // 月ズレしない（9月の出費として9月に引く）
       final sep = a.oneTimeExpensesIn(DateTime(2026, 9));
@@ -170,10 +168,8 @@ void main() {
           totalCount: 60,
           startMonth: DateTime(2026, 10),
         );
-      a.loans.single
-        ..downPayment = 300000
-        ..downPaymentDate = DateTime(2026, 9, 20)
-        ..downPaymentMethod = '三井OLIVE';
+      a.loans[0] = a.loans.single
+          .copyWith(downPayment: 300000, downPaymentDate: DateTime(2026, 9, 20), downPaymentMethod: '三井OLIVE');
 
       expect(a.oneTimeExpensesIn(DateTime(2026, 9)), isEmpty); // 口座からは出ない
       final sep = a.expenseBreakdownOf(DateTime(2026, 9));

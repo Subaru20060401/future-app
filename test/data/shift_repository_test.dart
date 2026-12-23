@@ -34,7 +34,7 @@ void main() {
   setUp(() async {
     prefs = await useCountingStore({});
     notified = 0;
-    store = HouseholdStore(clock: () => now, onChanged: () => notified++);
+    store = HouseholdStore(clock: () => now, onChanged: () => notified++)..markLoaded();
   });
 
   Future<bool> saved() async {
@@ -99,14 +99,15 @@ void main() {
       final repo = _shiftRepo(store);
       repo.addShift(DateTime(2026, 12, 20), shift(DateTime(2026, 12, 20, 9), id: 'sh-1', calId: 'cal-1'));
       final r = store.revision;
-      final next = shift(DateTime(2026, 12, 20, 13));
-      expect(repo.updateShift('2026-12-20', 0, next), isTrue);
+      // 💡 渡した物は書き換えず、入れた物を返す（モデルは不変。GPT 第 2 回レビュー A2）
+      final next = repo.updateShift('2026-12-20', 0, shift(DateTime(2026, 12, 20, 13)))!;
       expect(next.id, 'sh-1');
       expect(next.calendarEventId, 'cal-1');
+      expect(next.start, DateTime(2026, 12, 20, 13));
       expect(store.state.shifts['2026-12-20'], [same(next)]);
       expect(store.revision, r + 1);
-      expect(repo.updateShift('2026-12-20', 5, shift(DateTime(2026, 12, 20, 13))), isFalse);
-      expect(repo.updateShift('2026-12-30', 0, shift(DateTime(2026, 12, 30, 13))), isFalse);
+      expect(repo.updateShift('2026-12-20', 5, shift(DateTime(2026, 12, 20, 13))), isNull);
+      expect(repo.updateShift('2026-12-30', 0, shift(DateTime(2026, 12, 30, 13))), isNull);
       expect(store.revision, r + 1);
     });
   });
@@ -114,14 +115,15 @@ void main() {
   group('勤務先', () {
     test('消すと、その勤務先の実給料・受け取り済み・給料日の予定の記録だけを消し、予定の記録を返す', () {
       final repo = _shiftRepo(store);
-      final s = store.state;
       repo.addWorkplace(Workplace(id: 'wp-1', name: 'カフェ'));
       repo.addWorkplace(Workplace(id: 'wp-10', name: '本屋'));
+      var s = store.debugMutableState;
       s.actualSalariesByWp.addAll({'2026-11|wp-1': 50000, '2026-11|wp-10': 30000});
       s.paidSalaryKeys.addAll({'wp-1|2026-11', 'wp-10|2026-11'});
       s.specialCalendarIds.addAll({'payday_wp-1_202612': 'c1', 'payday_wp-10_202612': 'c10', 'shortfall_20261220': 'cs'});
       s.specialCalendarSigs.addAll({'payday_wp-1_202612': '2026-12-25|給料', 'payday_wp-10_202612': '2026-12-25|給料'});
       final removed = repo.removeWorkplace('wp-1');
+      s = store.debugMutableState; // 取引のたびに入れ物が差し替わる
       expect(removed, [(calendarId: 'c1', sig: '2026-12-25|給料')]);
       expect(s.workplaces.map((w) => w.id), ['wp-10']);
       expect(s.actualSalariesByWp.keys, ['2026-11|wp-10']);
@@ -139,7 +141,7 @@ void main() {
         WagePeriod(effectiveFrom: DateTime(2026, 4), hourlyWage: 1200),
       ]);
       repo.addWorkplace(w);
-      expect(w.wagePeriods.map((p) => p.hourlyWage), [1200, 1300]);
+      expect(store.state.workplaces.single.wagePeriods.map((p) => p.hourlyWage), [1200, 1300]);
       expect(repo.updateWorkplace(Workplace(id: 'wp-1', name: 'カフェ（新）')), isTrue);
       expect(store.state.workplaces.single.name, 'カフェ（新）');
     });
@@ -165,20 +167,24 @@ void main() {
       final t = TodoData(id: 'td-1', title: '振込', deadline: DateTime(2026, 12, 20));
       repo.addTodo(t);
       final r = store.revision;
-      repo.updateTodo('2026-12-20', 'td-1', (t) => t
-        ..title = '家賃の振込'
-        ..deadline = DateTime(2026, 12, 24));
+      repo.updateTodo('2026-12-20', 'td-1', (t) => t.copyWith(title: '家賃の振込', deadline: DateTime(2026, 12, 24)));
       expect(store.revision, r + 1);
       expect(store.state.todos.keys, ['2026-12-24']);
       final moved = store.state.todos['2026-12-24']!.single;
-      expect((moved.id, moved.title, identical(moved, t)), ('td-1', '家賃の振込', true));
+      expect((moved.id, moved.title), ('td-1', '家賃の振込'));
+      // 💡 モデルは不変（GPT 第 2 回レビュー A2）。以前は「同じ物を書き換えた」ことを見ていたが、
+      //   今は渡した元の物が書き換わらないことを見る
+      expect((t.title, t.deadline), ('振込', DateTime(2026, 12, 20)));
       // 無いやること（取り込みで置き換わった・消された）には書き換えを当てず、保存もしない
       var called = false;
-      repo.updateTodo('2026-12-20', 'td-1', (_) => called = true);
+      repo.updateTodo('2026-12-20', 'td-1', (t) {
+        called = true;
+        return t;
+      });
       expect(called, isFalse);
       expect(store.revision, r + 1);
       repo.toggleTodo('td-1');
-      expect(moved.completed, isTrue);
+      expect(store.state.todos['2026-12-24']!.single.completed, isTrue);
       expect(store.revision, r + 2);
       repo.toggleTodo('nope'); // 無いやることは何もしない（保存しない）
       expect(store.revision, r + 2);
@@ -268,7 +274,7 @@ void main() {
       expect(copy.calendarEventId, isNull);
       expect(store.revision, r);
       expect(items.recordShiftCalendarId(s, 'cal-1'), isTrue);
-      expect(s.calendarEventId, 'cal-1');
+      expect(store.state.shifts['2026-12-20']!.single.calendarEventId, 'cal-1');
       expect(store.revision, r + 1);
 
       final e = EventData(id: 'ev-1', title: '面談', start: DateTime(2026, 12, 21, 15));
@@ -276,7 +282,7 @@ void main() {
       expect(store.revision, r + 1);
       items.upsertEvent(e);
       expect(items.recordEventCalendarId(e, 'cal-2'), isTrue);
-      expect(e.calendarEventId, 'cal-2');
+      expect(store.state.events['2026-12-21']!.single.calendarEventId, 'cal-2');
     });
 
     test('給料日などの記録: 内容が null なら内容の記録を消す。消すものが無ければ保存しない', () {
@@ -325,7 +331,7 @@ void main() {
       'removeEvent': () => items.removeEvent('2026-12-20', 0),
       'addTodo': () => items.addTodo(TodoData(id: 'td-2', title: 'x', deadline: DateTime(2026, 12, 20))),
       'toggleTodo': () => items.toggleTodo('td-1'),
-      'updateTodo': () => items.updateTodo('2026-12-20', 'td-1', (t) => t.title = 'y'),
+      'updateTodo': () => items.updateTodo('2026-12-20', 'td-1', (t) => t.copyWith(title: 'y')),
       'removeTodo': () => items.removeTodo('2026-12-20', 'td-1'),
       'setCalendarAutoSync': () => items.setCalendarAutoSync(true),
       'recordShiftCalendarId': () => items.recordShiftCalendarId(s, 'cal-x'),

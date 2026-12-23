@@ -4,7 +4,8 @@
 //   ・何度走らせても結果が同じ（2回目は何も変えず false を返す）
 //   ・失った情報を推測で作らない（例: 消えた予定のIDは戻さない）
 //   ・時計を読まない（ID は呼び出し側から受け取る）
-//   ⚠️ モデルは変更できるクラスなので、渡されたコレクションをその場で直す（Phase 4-7 で不変にしないと決めた）。
+//   ⚠️ 渡されたコレクションをその場で直す（中の 1 件は不変なので、直した 1 件と差し替える）。渡すのは「まだ正本でない写し」だけ
+//     （読込・取り込みの新しい入れ物・取引の写し。HouseholdState の冒頭）。
 import '../models/money.dart';
 import '../models/shift.dart';
 import '../models/workplace.dart';
@@ -13,7 +14,7 @@ import '../rules/billing_rules.dart';
 import '../rules/date_keys.dart';
 import '../rules/japanese_holidays.dart';
 
-/// 自己修復で書き換える家計データ（Store が持っている実物を渡す）
+/// 自己修復で書き換える家計データ（写しのコレクションを渡す）
 class RepairTarget {
   RepairTarget({
     required this.shifts,
@@ -46,23 +47,25 @@ bool repairHousehold(
 }) {
   // 💡 「三井住友」は「三井OLIVE」に統合
   var changed = false;
-  for (final p in target.payments) {
-    if (p.cardName == '三井住友') {
-      p.cardName = '三井OLIVE';
+  final payments = target.payments;
+  for (var i = 0; i < payments.length; i++) {
+    if (payments[i].cardName == '三井住友') {
+      payments[i] = payments[i].copyWith(cardName: '三井OLIVE');
       changed = true;
     }
   }
-  for (final i in target.installments) {
-    if (i.cardName == '三井住友') {
-      i.cardName = '三井OLIVE';
+  final installments = target.installments;
+  for (var i = 0; i < installments.length; i++) {
+    if (installments[i].cardName == '三井住友') {
+      installments[i] = installments[i].copyWith(cardName: '三井OLIVE');
       changed = true;
     }
     // 旧データ: startDate が無ければ名前内の日付 "(2026-03-11)" から復元
-    if (i.startDate == null) {
-      final m = RegExp(r'(\d{4})-(\d{1,2})-(\d{1,2})').firstMatch(i.name);
+    if (installments[i].startDate == null) {
+      final m = RegExp(r'(\d{4})-(\d{1,2})-(\d{1,2})').firstMatch(installments[i].name);
       if (m != null) {
-        i.startDate =
-            DateTime(int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!));
+        installments[i] = installments[i].copyWith(
+            startDate: DateTime(int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!)));
         changed = true;
       }
     }
@@ -152,7 +155,7 @@ bool repairLoanBillingLinks(List<Payment> payments, List<Loan> loans, {required 
     final downMatches = l.hasDownPayment && l.isDownPaymentFromAccount &&
         nextBusinessDay(l.downPaymentDate!) == actualDate && l.downPayment == p.amount;
     if (!repaymentMatches && !downMatches) continue;
-    l.bankBillingNames.add(name);
+    loans[loans.indexWhere((x) => identical(x, l))] = l.copyWith(bankBillingNames: [...l.bankBillingNames, name]);
     changed = true;
   }
   return changed;
@@ -210,22 +213,7 @@ bool migrateWorkplaces(
       if (w == null) continue;
       // ⚠️ ID と予定のIDを引き継ぐ。以前は作り直しで新しいIDになり、予定IDも消えていた
       //   （カレンダーに同じ予定が二重にでき、メールの予定提案との対応も外れる＝B2）。
-      list[i] = ShiftData(
-        id: s.id,
-        legacyId: s.legacyId,
-        calendarEventId: s.calendarEventId,
-        workplace: s.workplace,
-        workplaceId: w.id,
-        hourlyWage: s.hourlyWage,
-        start: s.start,
-        end: s.end,
-        breakMinutes: s.breakMinutes,
-        transportPerDay: s.transportPerDay,
-        transportMonthlyCap: s.transportMonthlyCap,
-        nightMultiplier: s.nightMultiplier,
-        overtimeMultiplier: s.overtimeMultiplier,
-        holidayMultiplier: s.holidayMultiplier,
-      );
+      list[i] = s.copyWith(workplaceId: w.id);
       changed = true;
     }
   });

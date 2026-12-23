@@ -112,37 +112,61 @@ class InstallmentsViewModel extends Notifier<InstallmentsState> {
   /// 編集の最初に選んでおくカード。カードが空・選べないカード（「その他」など）なら null（選び直してもらう）
   String? initialCardOf(InstallmentLine line) => state.cards.contains(line.cardName) ? line.cardName : null;
 
-  /// そのカード・回数で分割したときの見込み（金利・手数料無料か・月額）。保存も同じ規則で計算する
-  InstallmentPlan planOf(String card, int principal, int count) =>
-      installment_rules.installmentPlanOf(ref.read(householdCalcProvider).cardInterestRates, card, principal, count);
+  /// そのカード・回数で分割したときの見込み（金利・手数料無料か・月額）。保存も同じ規則で計算する。
+  /// [interestFree] は「手数料なし（金利 0%）」を選んだとき
+  InstallmentPlan planOf(String card, int principal, int count, {bool interestFree = false}) =>
+      installment_rules.installmentPlanOf(ref.read(householdCalcProvider).cardInterestRates, card, principal, count,
+          interestFree: interestFree);
+
+  /// 追加の入力の見込み（総額・回数が読めないうちは null）
+  InstallmentPlan? planOfInput(String card, String totalText, String countText, {required bool interestFree}) {
+    final total = _parseYen(totalText), count = int.tryParse(countText.trim()) ?? 0;
+    return total <= 0 || count < 2 ? null : planOf(card, total, count, interestFree: interestFree);
+  }
+
+  /// 編集の最初に「手数料なし」を選んでおくか: カードの規則では金利が付くのに 0% で登録してあるもの。
+  /// ⚠️ 選んでおかないと、回数を直しただけで、店の無金利の分割にカードの金利が付く。
+  ///   以前の版で手入力した分割は、選んでいなくても 0% になっていた（正しい 0% と見分けられないので自動では直さない）。
+  ///   直すときは、ここで選択を外して保存する
+  bool initialInterestFreeOf(InstallmentLine line) =>
+      line.interestRate == 0 && planOf(line.cardName, line.totalAmount, line.count).rate != 0;
 
   /// 分割払いを足す。入力に問題があれば理由を返す（保存しない）
   /// 💡 以前は総額 0 円・回数 1 回（空欄）のまま保存できた（予想に 0 円の分割が残る）
-  String? add({required String name, required String totalText, required String countText, required String? card}) {
+  String? add(
+      {required String name,
+      required String totalText,
+      required String countText,
+      required String? card,
+      bool interestFree = false}) {
     final total = _parseYen(totalText);
     final count = int.tryParse(countText.trim()) ?? 0;
     if (name.trim().isEmpty) return '品名を入力してください';
     if (total <= 0) return '総額を入力してください';
     if (count < 2) return '回数は2回以上を入力してください';
     if (card == null) return 'カードを選んでください';
-    ref.read(commitmentRepositoryProvider).addInstallment(
+    // 💡 金利はカードの設定から（編集・明細からの変換と同じ規則。Amazon の 2・3 回は 0%、設定で 0% にしたカードも 0%）。
+    //   ⚠️ 以前は渡していなくて、手で足した分割だけが金利 0% になり、月額が画面の見込みより少なかった
+    final added = ref.read(commitmentRepositoryProvider).addInstallment(
           name: name.trim(),
           totalAmount: total,
           count: count,
           cardName: card,
+          interestRate: planOf(card, total, count, interestFree: interestFree).rate,
         );
-    return null;
+    // ⚠️ 以前は何も言わずに閉じていた（登録できたように見えた）
+    return added ? null : '同じカード・総額・回数の分割払いを、今日もう登録しています';
   }
 
   /// 回数・カードを変える（金利と月額は新しいカードの規則で計算し直す）。入力に問題があれば理由を返す
-  String? edit(String id, {required int count, required String? card}) {
+  String? edit(String id, {required int count, required String? card, bool interestFree = false}) {
     if (count < 2) return '2回以上を入力してください';
     if (card == null) return 'カードを選んでください';
     // ⚠️ 開いている間に消えていたら（ほかの端末の同期・取り込みなど）、何も変えずに知らせる
     if (!ref.read(householdCalcProvider).installments.any((e) => e.id == id)) {
       return 'この分割払いは削除されています';
     }
-    ref.read(commitmentRepositoryProvider).editInstallment(id, count: count, cardName: card);
+    ref.read(commitmentRepositoryProvider).editInstallment(id, count: count, cardName: card, interestFree: interestFree);
     return null;
   }
 

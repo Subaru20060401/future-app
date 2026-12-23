@@ -17,20 +17,35 @@ class CalendarItemRepositoryLocal implements CalendarItemRepository {
   String newEventId() => 'ev-${_newId()}';
 
   @override
-  void upsertEvent(EventData event) => _store.transact('予定を保存', (tx) {
+  EventData upsertEvent(EventData event) => _store.transact('予定を保存', (tx) {
         final events = tx.data.events;
+        // 💡 編集を開いてから保存するまでの間にカレンダーの予定の ID が付いていたら、引き継ぐ
+        //   （画面が持っているのは開いたときの中身。失うと、カレンダーに同じ予定がもう 1 つできる）
+        final placedId = [
+          for (final list in events.values)
+            for (final x in list)
+              if (x.id == event.id) x.calendarEventId,
+        ].nonNulls.firstOrNull;
+        final saved = event.calendarEventId == null && placedId != null ? event.copyWith(calendarEventId: placedId) : event;
         // 既存idを全バケットから除去
         events.forEach((k, list) => list.removeWhere((x) => x.id == event.id));
         events.removeWhere((k, list) => list.isEmpty);
         final d = event.start ?? _store.clock();
-        events.putIfAbsent(dayKey(d), () => []).add(event);
+        events.putIfAbsent(dayKey(d), () => []).add(saved);
+        return saved;
       });
 
   @override
   EventData? removeEvent(String dateKey, int index) => _store.transact('予定を削除', (tx) {
         final events = tx.data.events;
-        final removed = events[dateKey]?.removeAt(index);
-        if (events[dateKey]?.isEmpty ?? true) events.remove(dateKey);
+        final list = events[dateKey];
+        if (list == null) return null;
+        if (index < 0 || index >= list.length) {
+          tx.unchanged(); // 開いたままの画面から（もう消えている）。何もしない
+          return null;
+        }
+        final removed = list.removeAt(index);
+        if (list.isEmpty) events.remove(dateKey);
         return removed;
       });
 
@@ -43,26 +58,25 @@ class CalendarItemRepositoryLocal implements CalendarItemRepository {
   @override
   void toggleTodo(String id) => _store.transact('やることの済みを切り替え', (tx) {
         for (final list in tx.data.todos.values) {
-          for (final t in list) {
-            if (t.id == id) {
-              t.completed = !t.completed;
-              return;
-            }
+          final i = list.indexWhere((t) => t.id == id);
+          if (i >= 0) {
+            list[i] = list[i].copyWith(completed: !list[i].completed);
+            return;
           }
         }
         tx.unchanged();
       });
 
   @override
-  void updateTodo(String oldKey, String id, void Function(TodoData todo) edit) => _store.transact('やることを変更', (tx) {
+  void updateTodo(String oldKey, String id, TodoData Function(TodoData todo) edit) => _store.transact('やることを変更', (tx) {
         final todos = tx.data.todos;
         final list = todos[oldKey];
         final i = list?.indexWhere((t) => t.id == id) ?? -1;
         if (i < 0) return tx.unchanged();
-        final todo = list!.removeAt(i);
+        final edited = edit(list![i]);
+        list.removeAt(i);
         if (list.isEmpty) todos.remove(oldKey);
-        edit(todo);
-        _add(tx.data, todo);
+        _add(tx.data, edited);
       });
 
   @override
@@ -79,26 +93,27 @@ class CalendarItemRepositoryLocal implements CalendarItemRepository {
   void setCalendarAutoSync(bool on) =>
       _store.transact('カレンダーへの自動書き出し', (tx) => tx.data.calendarAutoSync = on);
 
-  // 💡 そのシフト・予定そのもの（identical）で探す。同じ中身の別のシフトに付けない
+  // 💡 そのシフト・予定そのもの（identical）で探す。同じ中身の別のシフトに付けない。
+  //   1 件は不変なので、identical なら「書き出しを始めてから変わっていない」も分かる（変わっていたら false＝書き出し直す）
   @override
-  bool recordShiftCalendarId(ShiftData shift, String calendarId) => _store.transact('シフトの予定の ID', (tx) {
-        if (!tx.data.shifts.values.any((l) => l.any((x) => identical(x, shift)))) {
-          tx.unchanged();
-          return false;
-        }
-        shift.calendarEventId = calendarId;
-        return true;
-      });
+  bool recordShiftCalendarId(ShiftData shift, String calendarId) => _store.transact('シフトの予定の ID',
+      (tx) => _replaceIdentical(tx, tx.data.shifts, shift, () => shift.copyWith(calendarEventId: calendarId)));
 
   @override
-  bool recordEventCalendarId(EventData event, String calendarId) => _store.transact('予定の ID', (tx) {
-        if (!tx.data.events.values.any((l) => l.any((x) => identical(x, event)))) {
-          tx.unchanged();
-          return false;
-        }
-        event.calendarEventId = calendarId;
+  bool recordEventCalendarId(EventData event, String calendarId) => _store.transact('予定の ID',
+      (tx) => _replaceIdentical(tx, tx.data.events, event, () => event.copyWith(calendarEventId: calendarId)));
+
+  static bool _replaceIdentical<T>(HouseholdTx tx, Map<String, List<T>> boxes, T item, T Function() next) {
+    for (final list in boxes.values) {
+      final i = list.indexWhere((x) => identical(x, item));
+      if (i >= 0) {
+        list[i] = next();
         return true;
-      });
+      }
+    }
+    tx.unchanged();
+    return false;
+  }
 
   @override
   void recordSpecialEvent(String key, String calendarId, String? sig) => _store.transact('カレンダーの予定の記録', (tx) {

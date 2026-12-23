@@ -5,7 +5,7 @@
 //   ・同日・同額で付け替え先のカード通知と重複したAmazon明細は記録のみ残す
 //   ・支払済み(paid)は引き継ぎ、手動追加(manual)・変換済みは保持
 //   ⚠️ 1 件でも取得に失敗したら呼ばない（決めるのは呼び出し側の gmail_sync.dart）。ここは渡された結果を正本として作り直す。
-//   ⚠️ モデルは変更できるクラスなので、渡された家計データをその場で直す（repair.dart と同じ。呼ぶのは取引の中だけ）。
+//   ⚠️ 渡された家計データをその場で作り直す（repair.dart と同じ。渡すのは取引の写しだけ）。
 //   時計を読まない（明細の ID は呼び出し側から受け取る）。
 import '../household/household_state.dart';
 import '../household/keys.dart';
@@ -153,11 +153,12 @@ const String kAmazonDefaultCard = 'Amazonマスター';
 
   // 💡 期間外として保持したAmazon明細も、今回届いたカード通知と突き合わせる。
   //   付け替え時と同じ判定を使い、重複分は記録だけ残す。
-  for (final p in payments.where(isAmazonPayment)) {
+  for (var i = 0; i < payments.length; i++) {
+    final p = payments[i];
+    if (!isAmazonPayment(p)) continue;
     if (hasRealChargeLike(payments, p.cardName, p.paymentDate, p.amount, exceptId: p.id)) {
       s.amazonCardOverrides.remove(p.sourceId);
-      p.cardName = kAmazonDefaultCard;
-      p.infoOnly = true;
+      payments[i] = p.copyWith(cardName: kAmazonDefaultCard, infoOnly: true);
     }
   }
   repair.cleanupInstallmentDuplicates(payments, s.installments); // 分割へ移した決済が残っていれば取り除く

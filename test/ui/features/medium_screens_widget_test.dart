@@ -34,7 +34,7 @@ void main() {
       monthlyAmount: 4000,
       startDate: DateTime(2026, 12, 1),
     ));
-    app.store.bumpRevision();
+    app.store.debugBumpRevision();
     return app;
   }
 

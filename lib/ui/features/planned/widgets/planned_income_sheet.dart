@@ -60,7 +60,11 @@ class _PlannedIncomeSheet extends ConsumerWidget {
                         onPressed: () async {
                           // ⚠️ 受け取りも残高の基準日を進める。未処理の引き落としを先に
                           if (!await confirmDrawsBeforeDeposit(context)) return;
-                          vm.receive(e);
+                          // ⚠️ 引き落としを確かめている間に処理されていたら、二重に足さない（判定は取引の中）
+                          if (!vm.receive(e) && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('この入金は処理済みです（二重には足していません）')));
+                          }
                         },
                         child: const Text('受け取った'),
                       ),

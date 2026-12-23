@@ -1,7 +1,6 @@
 // 💡 シフトと勤務先の Repository（Phase 4-6b。AppState の同じ名前のメソッドの本文を移した）。
 //   家計データは Store の取引（transact）の中でだけ変える（取り込み中は始める前に断る・保存の列・通知・リビジョン）。
-//   💡 保存するかどうかは以前と同じにした（以前は保存していた呼び出しで、今も保存する）。画面が先に 1 件ずつの中身を
-//     書き換えてから保存を頼む使い方もありうるため、「何も変わっていないように見える」呼び出しでも勝手に保存をやめない。
+//   💡 保存するかどうかは以前と同じにした（以前は保存していた呼び出しで、今も保存する）。
 import '../../domain/models/models.dart';
 import '../../domain/repositories/shift_repository.dart';
 import '../../domain/rules/date_keys.dart';
@@ -45,7 +44,13 @@ class ShiftRepositoryLocal implements ShiftRepository {
         for (final a in added) {
           final list = shifts[a.dateKey];
           if (list == null) continue;
-          final i = list.indexWhere((x) => identical(x, a.shift));
+          // 💡 追加したそのものを消す（同じ中身の元からの 1 件を巻き込まない）。
+          //   追加した後にカレンダーの予定の ID が付くと別の 1 件に差し替わるので、「ID が付いただけのもの」も追加したものとみなす
+          //   （後から時刻などを変えたシフトは消さない）
+          var i = list.indexWhere((x) => identical(x, a.shift));
+          if (i < 0 && a.shift.calendarEventId == null) {
+            i = list.lastIndexWhere((x) => x.calendarEventId != null && x.sameExceptCalendar(a.shift));
+          }
           if (i < 0) continue;
           removed.add(list.removeAt(i));
           if (list.isEmpty) shifts.remove(a.dateKey);
@@ -58,23 +63,26 @@ class ShiftRepositoryLocal implements ShiftRepository {
   ShiftData? removeShift(String dateKey, int index) => _store.transact('シフトを削除', (tx) {
         final shifts = tx.data.shifts;
         final list = shifts[dateKey];
-        final removed = list?.removeAt(index);
-        if (shifts[dateKey]?.isEmpty ?? true) shifts.remove(dateKey);
+        if (list == null) return null;
+        if (index < 0 || index >= list.length) {
+          tx.unchanged(); // 開いたままの画面から（もう消えている）。何もしない
+          return null;
+        }
+        final removed = list.removeAt(index);
+        if (list.isEmpty) shifts.remove(dateKey);
         return removed;
       });
 
   @override
-  bool updateShift(String dateKey, int index, ShiftData newShift) => _store.transact('シフトを変更', (tx) {
+  ShiftData? updateShift(String dateKey, int index, ShiftData newShift) => _store.transact('シフトを変更', (tx) {
         final list = tx.data.shifts[dateKey];
         if (list == null || index < 0 || index >= list.length) {
           tx.unchanged();
-          return false;
+          return null;
         }
         final old = list[index];
-        newShift.calendarEventId = old.calendarEventId;
-        newShift.id = old.id; // 💡 編集しても同じシフト（メール由来の変更・取消が当てられるように）
-        list[index] = newShift;
-        return true;
+        // 💡 編集しても同じシフト（ID と、カレンダーの予定の ID を引き継ぐ）
+        return list[index] = newShift.copyWith(id: old.id, calendarEventId: old.calendarEventId);
       });
 
   @override
@@ -82,8 +90,7 @@ class ShiftRepositoryLocal implements ShiftRepository {
 
   @override
   void addWorkplace(Workplace w) => _store.transact('勤務先を追加', (tx) {
-        w.sortWagePeriods();
-        tx.data.workplaces.add(w);
+        tx.data.workplaces.add(w.withSortedWagePeriods());
       });
 
   @override
@@ -94,8 +101,7 @@ class ShiftRepositoryLocal implements ShiftRepository {
           tx.unchanged();
           return false;
         }
-        w.sortWagePeriods();
-        workplaces[i] = w;
+        workplaces[i] = w.withSortedWagePeriods();
         return true;
       });
 

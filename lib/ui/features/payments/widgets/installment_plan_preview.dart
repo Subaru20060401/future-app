@@ -5,18 +5,27 @@ import 'package:flutter/material.dart';
 import '../../../../money_format.dart';
 
 class InstallmentPlanPreview extends StatelessWidget {
-  const InstallmentPlanPreview({super.key, required this.plan, required this.cardName, required this.count});
+  const InstallmentPlanPreview(
+      {super.key, required this.plan, required this.cardName, required this.count, this.interestFree = false});
   final ({double rate, bool free, int monthly}) plan;
   final String cardName;
   final int count;
+
+  /// 本人が「手数料なし」を選んだ
+  final bool interestFree;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(plan.free ? '金利: 無料（$cardNameの2・3回）' : '金利(年率): ${plan.rate.toStringAsFixed(1)}%',
-            style: TextStyle(fontSize: 12, color: plan.free ? Colors.green : Colors.grey)),
+        Text(
+            interestFree
+                ? '金利: なし（0%）'
+                : plan.free
+                    ? '金利: 無料（$cardNameの2・3回）'
+                    : '金利(年率): ${plan.rate.toStringAsFixed(1)}%',
+            style: TextStyle(fontSize: 12, color: plan.free || interestFree ? Colors.green : Colors.grey)),
         const SizedBox(height: 4),
         Text('月額 ¥${yenNum(plan.monthly)} × $count回',
             style: const TextStyle(fontWeight: FontWeight.bold)),

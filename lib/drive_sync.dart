@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 
 import 'app/household_session.dart';
+import 'domain/household/backup_format.dart';
 import 'data/services/google/drive_backup_file.dart';
 import 'gmail_service.dart';
 // 💡 ドライブのファイルの読み書きは lib/data/services/google/drive_backup_file.dart（Phase 4-5）。今までどおり使えるよう再 export する
@@ -89,6 +90,7 @@ DriveSyncState decideSyncState({
 // 💡 同期の失敗は原因が分かれば自分で直せるものが多いので、
 //   生のAPIエラーではなく「次に何をすればいいか」を返す。
 String describeDriveError(String raw) {
+  if (raw.startsWith(_unreadableRemote)) return raw; // ドライブの中身が取り込めない理由（そのまま読める言葉）
   final lower = raw.toLowerCase();
   if (lower.contains('has not been used') || lower.contains('is disabled')) {
     return 'ドライブの利用が有効になっていません。'
@@ -108,6 +110,8 @@ String describeDriveError(String raw) {
   }
   return '同期に失敗: $raw';
 }
+
+const String _unreadableRemote = 'ドライブの内容を取り込めません';
 
 // 💡 最後に分かった同期の状態（開いている間だけ。保存しない）。
 //   競合・失敗のときは自動保存が止まるので、ホームに出して「選ぶ」「やり直す」を押せるようにする。
@@ -138,6 +142,10 @@ class DriveSync {
   }
 
   Future<DriveSyncResult> _check(HouseholdSession session) async {
+    // ⚠️ 家計データを読めていない間は、どちらが新しいかを決められない（変更時刻も読めていない）
+    if (!session.isLoaded) {
+      return const DriveSyncResult(DriveSyncState.error, error: 'この端末の保存データを読み込めていません');
+    }
     try {
       // 💡 「連携したことがある」ではなく「いま本当に叩けるか」で判定する。
       final localAt = session.store.state.dataUpdatedAt;
@@ -152,6 +160,9 @@ class DriveSync {
       if (remote == null) {
         return DriveSyncResult(DriveSyncState.noRemote, localAtCheck: localAt);
       }
+      // ⚠️ 新しい版のアプリが書いた内容は、この版では読めない項目があるかもしれない。取り込まないだけでなく、
+      //   この端末の内容で自動的に上書きもしない（判定を「失敗」にして、自動保存を止める）
+      if (isNewerBackupFormat(remote.json)) throw newerBackupFormat();
 
       return DriveSyncResult(
         decideSyncState(
@@ -171,6 +182,9 @@ class DriveSync {
   // 💡 失敗の振り分け。トークン拒否はエラー文ではなく「連携の更新」を案内する。
   //   ⚠️ 取り直したトークンまで拒否されたら、捨ててここで止める（繰り返さない）。
   Future<DriveSyncResult> _failure(Object e) async {
+    if (e is BackupFormatException) {
+      return DriveSyncResult(DriveSyncState.error, error: '$_unreadableRemote。${e.message}');
+    }
     if (e is GoogleAuthRejected) {
       return DriveSyncResult(e.state == GoogleAccessState.redirecting
           ? DriveSyncState.restoringAuth

@@ -127,10 +127,11 @@ void main() {
     await save(t);
     expect(find.text('分割払いを追加'), findsNothing);
     final i = app.installments.single;
-    // 回数の初期値 12 回 → 36,000÷12＝3,000
-    expect((i.name, i.totalAmount, i.installmentCount, i.monthlyAmount), ('PC', 36000, 12, 3000));
+    // 💡 期待値を変えた（2026-12-23）: 以前は手入力の分割だけ金利が 0%（月 3,000）になっていた。カードの設定の金利を使う。
+    //   設定なし＝15%・回数の初期値 12 回: 手数料 36,000×0.15×12÷12＝5,400 → (36,000＋5,400)÷12＝3,450
+    expect((i.name, i.totalAmount, i.installmentCount, i.monthlyAmount), ('PC', 36000, 12, 3450));
     expect(i.cardName, isNotEmpty);
-    expect(find.text('月¥3,000'), findsOneWidget);
+    expect(find.text('月¥3,450'), findsOneWidget);
   });
 
   testWidgets('定期支払いを追加: 支払日が 1〜31 でなければ理由を出す', (t) async {

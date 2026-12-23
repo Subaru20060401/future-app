@@ -7,6 +7,7 @@ import 'package:my_counter_app/domain/expense/expense.dart';
 import 'package:my_counter_app/domain/forecast/forecast.dart';
 import 'package:my_counter_app/domain/household/household_calc.dart';
 import 'package:my_counter_app/domain/household/household_data.dart';
+import 'package:my_counter_app/domain/household/household_state.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:my_counter_app/domain/rules/date_keys.dart';
 
@@ -22,44 +23,17 @@ HouseholdData household({
   DateTime? balanceUpdatedAt,
   Set<String>? handledDrawIds,
 }) =>
-    HouseholdData(
-      shifts: shifts ?? {},
-      events: events ?? {},
-      workplaces: [],
-      cardPaymentDays: cardPaymentDays ?? {},
-      cardClosingDays: {},
-      cardInterestRates: const {},
-      cardIcons: const {},
-      payments: payments ?? [],
-      trashedPayments: const [],
-      todos: const {},
-      installments: [],
-      subscriptions: [],
-      loans: loans ?? [],
-      plannedExpenses: [],
-      paidPlannedExpenseKeys: {},
-      withdrawals: [],
-      currentBalance: currentBalance,
-      balanceUpdatedAt: balanceUpdatedAt,
-      balanceEnteredAt: null,
-      foldedDebitKeys: {},
-      cardAliases: {},
-      bankBillMonths: {},
-      plannedIncomes: [],
-      receivedPlannedKeys: {},
-      paidSalaryKeys: {},
-      salaryPaidThroughMonth: null,
-      pendingDeposits: [],
-      paypayTransfers: [],
-      receivedTransfers: {},
-      handledDrawIds: handledDrawIds ?? {},
-      balanceHistory: balanceHistory ?? [],
-      budgets: {},
-      goalAmount: 0,
-      goalDate: null,
-      actualSalaries: {},
-      actualSalariesByWp: {},
-    );
+    (HouseholdState()
+          ..shifts.addAll(shifts ?? {})
+          ..events.addAll(events ?? {})
+          ..cardPaymentDays = cardPaymentDays ?? {}
+          ..payments = payments ?? []
+          ..loans = loans ?? []
+          ..currentBalance = currentBalance
+          ..balanceUpdatedAt = balanceUpdatedAt
+          ..handledDrawIds.addAll(handledDrawIds ?? {})
+          ..balanceHistory = balanceHistory ?? [])
+        .view();
 
 Payment usage(String card, int amount, DateTime date) =>
     Payment(id: 'p-$card-$amount', cardName: card, amount: amount, paymentDate: date, source: PaymentSource.usage);

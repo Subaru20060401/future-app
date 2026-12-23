@@ -42,7 +42,7 @@ Future<HouseholdHarness> data() async {
     EventData(id: 'e1', title: '歯医者', start: DateTime(2026, 12, 18, 14), end: DateTime(2026, 12, 18, 15)),
   ];
   app.plannedIncomes.add(PlannedIncome(id: 'p1', title: 'お祝い', amount: 10000, date: DateTime(2026, 12, 20)));
-  app.store.bumpRevision();
+  app.store.debugBumpRevision();
   return app;
 }
 
@@ -193,7 +193,7 @@ void main() {
         start: DateTime(2026, 12, 1, 9),
         end: DateTime(2026, 12, 1, 12),
       ));
-      app.store.bumpRevision();
+      app.store.debugBumpRevision();
       final actions = RecordingCalendarActions();
       final c = withActions(app, actions);
       c.listen(shiftTemplatesViewModelProvider, (_, _) {});

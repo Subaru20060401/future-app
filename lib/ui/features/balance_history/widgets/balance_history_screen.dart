@@ -299,11 +299,9 @@ class BalanceHistoryScreen extends ConsumerWidget {
       ),
     );
     if (ok == true) {
-      vm.undo(e);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('取り消しました')),
-        );
+      final message = vm.undo(e);
+      if (message != null && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
       }
     }
   }

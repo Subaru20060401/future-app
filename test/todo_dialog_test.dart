@@ -1,5 +1,5 @@
 // やることの編集の画面（Phase 4-7）: 画面はやることを直接書き換えず、書き換えを Repository の取引の中で当てる。
-//   ・同じやること（そのもの）が変わり、期限が変われば新しい日へ移る。保存は 1 回
+//   ・同じやること（同じ ID の行）が変わり、期限が変われば新しい日へ移る。保存は 1 回
 //   ・開いている間に取り込みで置き換わった・消されたやることには当てない（以前は消えたものを足し直していた）
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,7 +40,8 @@ void main() {
     await t.tap(find.widgetWithText(ElevatedButton, '保存'));
     await t.pumpAndSettle();
     expect(app.allTodos.single.title, '家賃の振込');
-    expect(identical(app.allTodos.single, todo), isTrue);
+    // 💡 モデルは不変（GPT 第 2 回レビュー A2）。同じ ID の行が差し替わり、前に受け取った物は変わらない
+    expect((app.allTodos.single.id, todo.title), (todo.id, '振込'));
     expect(app.revision, r + 1);
   });
 

@@ -101,7 +101,7 @@ void main() {
   group('自動バックアップ', () {
     test('書く: フォルダを作り、時刻の名前で全データの JSON を書き、書いた時刻を残す', () async {
       final s = await session();
-      s.store.state.currentBalance = 85000;
+      s.store.debugMutableState.currentBalance = 85000;
       await s.autoBackup.run();
       expect(names(), ['pocket_maid_20261218_103000.json']);
       final json = jsonDecode(File('${backups.path}/pocket_maid_20261218_103000.json').readAsStringSync()) as Map;
@@ -177,7 +177,7 @@ void main() {
 
     test('取り込みが保存まで成功したら、鍵を外したあとに書く（鍵を持っている間は見送る）', () async {
       final source = await session(prefs: {'saved_auto_backup_enabled': false});
-      source.store.state.currentBalance = 42000;
+      source.store.debugMutableState.currentBalance = 42000;
       final text = source.exportJson();
       final s = await session(prefs: {'saved_last_backup_at': DateTime(2026, 12, 17).toIso8601String()});
       await s.importJson(text);
@@ -190,11 +190,11 @@ void main() {
     test('ON にしたらその場で書く。一覧は新しい順で、そこから復元できる', () async {
       var t = now;
       final s = await session(prefs: {'saved_auto_backup_enabled': false}, clock: () => t);
-      s.store.state.currentBalance = 1000;
+      s.store.debugMutableState.currentBalance = 1000;
       await s.setAutoBackupEnabled(true);
       await written();
       t = DateTime(2026, 12, 19, 8);
-      s.store.state.currentBalance = 2000;
+      s.store.debugMutableState.currentBalance = 2000;
       await s.autoBackup.run();
       final files = await s.autoBackup.list();
       expect([for (final f in files) f.path.split('/').last],
@@ -229,7 +229,7 @@ void main() {
 
     test('読み終えたかは、まとめる側を写す', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = HouseholdHarness(clock: () => now);
+      final app = HouseholdHarness(clock: () => now, startsLoading: true);
       final c = containerFor(app);
       addTearDown(c.dispose);
       final seen = <bool>[];
@@ -305,17 +305,17 @@ void main() {
       final t = c.read(dataTransferProvider);
       expect(t, isA<SessionDataTransfer>());
 
-      s.store.state.currentBalance = 30000;
+      s.store.debugMutableState.currentBalance = 30000;
       final text = t.exportJson();
       expect(text, s.exportJson());
-      s.store.state.currentBalance = 1;
+      s.store.debugMutableState.currentBalance = 1;
       await t.importJson(text);
       expect(s.store.state.currentBalance, 30000);
 
       final w = Workplace(id: 'wp1', name: 'カフェ');
-      s.store.state.workplaces.add(w);
+      s.store.debugMutableState.workplaces.add(w);
       final start = DateTime(2026, 12, 10, 9);
-      s.store.state.shifts[dateKey(start)] = [shiftAt(w, start, DateTime(2026, 12, 10, 13))];
+      s.store.debugMutableState.shifts[dateKey(start)] = [shiftAt(w, start, DateTime(2026, 12, 10, 13))];
       final csv = t.exportShiftsCsv();
       expect(csv, contains('カフェ'));
       final kept = t.importShiftsCsv(csv, replace: false);
@@ -327,7 +327,7 @@ void main() {
       await s.autoBackup.run();
       final list = await t.listBackups();
       expect(list, [BackupFile(path: '${backups.path}/pocket_maid_20261218_103000.json', name: 'pocket_maid_20261218_103000.json')]);
-      s.store.state.currentBalance = 7;
+      s.store.debugMutableState.currentBalance = 7;
       await t.restoreBackup(list.single);
       expect(s.store.state.currentBalance, 30000);
     });

@@ -22,7 +22,7 @@ void main() {
   var n = 0;
   setUp(() async {
     prefs = await useCountingStore({});
-    store = HouseholdStore(clock: () => now, onChanged: () {});
+    store = HouseholdStore(clock: () => now, onChanged: () {})..markLoaded();
     repo = CardRepositoryLocal(store, () => 'id${n++}');
   });
 
@@ -39,7 +39,7 @@ void main() {
 
   test('削除はゴミ箱へ移して墓石を残す。戻すと墓石も外す。完全に消しても墓石は残す', () {
     final p = mail('p1', 'A', 500, sourceId: 'gmail#1');
-    store.state.payments.add(p);
+    store.debugMutableState.payments.add(p);
     final dup = paymentDupKey('A', 500, p.paymentDate, PaymentSource.usage);
     repo.removePayment('p1');
     expect(store.state.payments, isEmpty);
@@ -61,7 +61,7 @@ void main() {
     repo.restorePayment('nope');
     repo.setPaymentNote('nope', 'x');
     expect(repo.moveAmazonPaymentTo('nope', 'B'), isFalse);
-    store.state.payments.add(mail('p1', 'A', 500, sourceId: 'gmail#1'));
+    store.debugMutableState.payments.add(mail('p1', 'A', 500, sourceId: 'gmail#1'));
     expect(repo.moveAmazonPaymentTo('p1', 'B'), isFalse, reason: 'Amazon の明細ではない');
     repo.renameOrMergeCard('A', 'A');
     repo.renameOrMergeCard('A', '  ');
@@ -69,7 +69,7 @@ void main() {
   });
 
   test('メール由来の明細のメモは sourceId でも覚え、空にすると忘れる', () {
-    store.state.payments.add(mail('p1', 'A', 500, sourceId: 'gmail#1'));
+    store.debugMutableState.payments.add(mail('p1', 'A', 500, sourceId: 'gmail#1'));
     repo.setPaymentNote('p1', ' 本 ');
     expect(store.state.paymentNotes, {'gmail#1': '本'});
     repo.setPaymentNote('p1', '');
@@ -78,14 +78,15 @@ void main() {
 
   test('Amazon の付け替え: そのカードに同じ日・同じ額の本物の明細があれば記録のみに戻す', () {
     final az = mail('az', 'Amazonマスター', 3000, sourceId: '${amazonSourcePrefix}o1');
-    store.state.payments.add(az);
+    store.debugMutableState.payments.add(az);
     expect(repo.moveAmazonPaymentTo('az', 'B'), isTrue);
-    expect(az.cardName, 'B');
+    Payment stored() => store.state.payments.firstWhere((p) => p.id == 'az'); // 行は差し替わる（モデルは不変。GPT 第 2 回レビュー A2）
+    expect(stored().cardName, 'B');
     expect(store.state.amazonCardOverrides, {'${amazonSourcePrefix}o1': 'B'});
-    store.state.payments.add(mail('real', 'C', 3000));
+    store.debugMutableState.payments.add(mail('real', 'C', 3000));
     expect(repo.moveAmazonPaymentTo('az', 'C'), isFalse);
-    expect(az.cardName, 'Amazonマスター');
-    expect(az.infoOnly, isTrue);
+    expect(stored().cardName, 'Amazonマスター');
+    expect(stored().infoOnly, isTrue);
     expect(store.state.amazonCardOverrides, isEmpty);
     expect(store.revision, 2, reason: '見送ったときも記録のみに戻したので保存する');
   });
@@ -99,7 +100,7 @@ void main() {
   });
 
   test('締め日は 1〜31 に収める。カードを外しても明細は残す', () {
-    store.state.payments.add(mail('p1', 'A', 500));
+    store.debugMutableState.payments.add(mail('p1', 'A', 500));
     repo.setCardPaymentDay('A', 27);
     repo.setCardClosingDay('A', 40);
     expect(store.state.cardClosingDays['A'], 31);
@@ -132,7 +133,7 @@ void main() {
         );
 
     test('1 回の取引で作り直す（保存・リビジョン 1 回）。確認できたメールの明細は入れ替え、手入力は残す', () async {
-      store.state.payments
+      store.debugMutableState.payments
         ..add(mail('old', 'A', 500, sourceId: 'msg1#0'))
         ..add(Payment(id: 'm1', cardName: 'A', amount: 900, paymentDate: DateTime(2026, 12, 9), source: PaymentSource.manual));
       // 💡 受信日時はメールの ID（sourceId の # より前）ごと
@@ -149,8 +150,8 @@ void main() {
     });
 
     test('削除した明細（墓石）・分割へ移した明細は戻さない', () {
-      store.state.deletedSourceIds.add('gmail#1');
-      store.state.convertedSourceIds.add('gmail#2');
+      store.debugMutableState.deletedSourceIds.add('gmail#1');
+      store.debugMutableState.convertedSourceIds.add('gmail#2');
       final r = repo.reconcilePayments([item(500, 'gmail#1'), item(600, 'gmail#2'), item(700, 'gmail#3')]);
       expect(r, (added: 1, removed: 0));
       expect(store.state.payments.single.sourceId, 'gmail#3');
@@ -176,9 +177,9 @@ void main() {
 
   test('取り込み中はどの変更も始める前に断る（何も変えない）', () async {
     final p = mail('p1', 'A', 500, sourceId: 'gmail#1');
-    store.state.payments.add(p);
-    store.state.trashedPayments.add(mail('t1', 'A', 100));
-    store.state.cardPaymentDays['A'] = 27;
+    store.debugMutableState.payments.add(p);
+    store.debugMutableState.trashedPayments.add(mail('t1', 'A', 100));
+    store.debugMutableState.cardPaymentDays['A'] = 27;
     final before = HouseholdStoreSnapshot.of(store);
     store.gate.acquire('取り込み');
     final calls = <String, Object? Function()>{
@@ -211,5 +212,5 @@ void main() {
 
 /// 取り込み中に何も変わっていないことを見るための写し（保存する形で比べる）
 class HouseholdStoreSnapshot {
-  static Map<String, Object> of(HouseholdStore s) => s.persistedValues(includeUpdatedAt: true);
+  static Map<String, Object> of(HouseholdStore s) => s.persistedValues();
 }

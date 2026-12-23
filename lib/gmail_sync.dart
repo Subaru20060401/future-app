@@ -147,6 +147,8 @@ Future<GmailSyncResult> _syncGmail(
   GmailSyncSource gmail, {
   bool full = false,
 }) async {
+  // ⚠️ 家計データを読めていない間は反映しない（空の中身の上に明細を作り直さない）
+  if (!session.isLoaded) return GmailSyncResult(error: '保存データを読み込めていません');
   // ⚠️ ここで isSignedIn（GoogleのJSライブラリのログイン状態）を見てはいけない。
   //   リダイレクト認証ではそれが成立しないため、保存したトークンがあっても
   //   必ず「未連携」で止まってしまう。

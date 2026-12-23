@@ -1,28 +1,22 @@
-// 💡 計算・画面が読む見え方（HouseholdData）に、家計データ（HouseholdState）のどの項目を出しているか（Phase 5）。
-//   ViewModel は見え方だけを読む（正本を直接読まない）。画面を移すときに要る項目を足していく。
-//   ⚠️ 見え方に足すときは、下の「まだ出していない」から消す（出し忘れ・消し忘れをこのテストで気づく）
+// 💡 読み取り専用の見え方（HouseholdData）に、家計データ（HouseholdState）の全項目を出しているか。
+//   2026-12-23（GPT 第 2 回レビュー A2）から、Store の外に出るのは見え方だけ（保存・書き出しもここから作る）。
+//   ⚠️ HouseholdState に項目を足して見え方に足し忘れると、その項目が保存されない
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('家計データの項目のうち、見え方にまだ出していないものは決めたものだけ', () {
+  test('家計データの全項目が見え方に出ている', () {
     final state = File('lib/domain/household/household_state.dart').readAsStringSync().split('class HouseholdState')[1];
     final stateFields = {
       for (final m in RegExp(r'^  (?:final |late )?[\w<>, ?]+ (\w+)(?: =|;)', multiLine: true).allMatches(state)) m.group(1)!,
     };
     final data = File('lib/domain/household/household_data.dart').readAsStringSync();
     final viewFields = {
-      for (final m in RegExp(r'^  final [\w<>, ?]+ (\w+);', multiLine: true).allMatches(data)) m.group(1)!,
+      for (final m in RegExp(r'^  final [\w<>, ?]+ ([a-z]\w+);', multiLine: true).allMatches(data)) m.group(1)!,
     };
     expect(viewFields.difference(stateFields), isEmpty, reason: '見え方にだけある項目');
-    const notYet = {
-      'dataUpdatedAt', // 変更時刻（同期の判定。Phase 5-7・6）
-      'calendarAutoSync', 'specialCalendarIds', 'specialCalendarSigs', // カレンダーへの書き出し（Phase 5-4）
-      'paymentNotes', 'amazonCardOverrides', 'convertedPaymentKeys', 'convertedSourceIds', // 明細の記録（Phase 5-5）
-      'deletedSourceIds', 'deletedDupKeys', 'gmailFirstSyncDone', // Gmail の作り直しの記録（画面では使わない）
-      'handledDepositIds', 'walletCash', // 入金のお知らせ・財布（Phase 5-5・5-6）
-    };
-    expect(stateFields.difference(viewFields), notYet);
+    expect(stateFields.difference(viewFields), isEmpty, reason: '見え方に出していない項目');
+    expect(stateFields.length, 49);
   });
 }

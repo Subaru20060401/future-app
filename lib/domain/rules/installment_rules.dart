@@ -29,12 +29,14 @@ double effectiveInstallmentRate(Map<String, double> rates, String card, int coun
     isInstallmentInterestFree(card, count) ? 0.0 : cardInterestRateOf(rates, card);
 
 /// そのカード・回数で分割したときの条件（金利・手数料無料か・月額）。
-/// 💡 画面に出す見込みと、保存（変換・編集）の両方がこれを使う。
+/// [interestFree] は「この買い物は手数料なし」と本人が選んだとき（店の無金利の分割など。カードの金利より優先）。
+/// 💡 画面に出す見込みと、保存（追加・変換・編集）の両方がこれを使う。
 ///   ⚠️ 以前は「分割払いを編集」の見込みが元のカードの金利で計算していて、
 ///     カードを変えると保存後の月額（新しいカードの金利）と食い違っていた。
 ({double rate, bool free, int monthly}) installmentPlanOf(
-    Map<String, double> rates, String cardName, int principal, int count) {
-  final rate = effectiveInstallmentRate(rates, cardName, count);
+    Map<String, double> rates, String cardName, int principal, int count,
+    {bool interestFree = false}) {
+  final rate = interestFree ? 0.0 : effectiveInstallmentRate(rates, cardName, count);
   return (
     rate: rate,
     free: isInstallmentInterestFree(cardName, count),

@@ -18,6 +18,7 @@ import '../data/repositories/card_repository_local.dart';
 import '../data/repositories/commitment_repository_local.dart';
 import '../data/repositories/shift_repository_local.dart';
 import '../data/stores/household_store.dart';
+import '../domain/household/backup_format.dart';
 import '../domain/household/household_calc.dart';
 import '../domain/household/household_codec.dart';
 import '../domain/household/repair.dart' as repair;
@@ -33,6 +34,9 @@ import 'auto_backup.dart';
 import 'calendar_export.dart';
 import 'device_settings.dart';
 import 'drive_sync_record.dart';
+
+export '../data/stores/household_store.dart' show HouseholdNotReadyException, StartupPhase;
+export '../domain/household/backup_format.dart' show BackupFormatException, BackupProblem;
 
 class HouseholdSession extends ChangeNotifier {
   /// [clock]: 今の日時（テストで固定する）。⚠️ 計算・判定は必ずこれを使う（DateTime.now() を直接読まない）。
@@ -92,7 +96,7 @@ class HouseholdSession extends ChangeNotifier {
   );
 
   /// 家計データの計算の入口（呼ぶたびに今の値で作る。⚠️ 取引の外で持ち続けない）
-  HouseholdCalc get calc => HouseholdCalc(store.state.view(), clock());
+  HouseholdCalc get calc => HouseholdCalc(store.state, clock());
 
   // 💡 一括追加でも衝突しないユニークID（マイクロ秒＋連番）。
   //   ID の採番は時計と無関係に一意であればよいので DateTime.now() のまま（テストで固定した時計だと重なる）
@@ -133,47 +137,53 @@ class HouseholdSession extends ChangeNotifier {
   // ════════════════ 書き出し・取り込み ════════════════
 
   // 全データを1つのJSON文字列に書き出す（機種変・バックアップ用）。
+  // ⚠️ 読み終えていない間（読込中・読込の失敗）は断る。空の中身が「正しい形のバックアップ」として残り、
+  //   ドライブや正常なバックアップを置き換えてしまうため
   String exportJson() {
+    if (!store.isLoaded) throw HouseholdNotReadyException(store.phase);
     final map = {
-      'version': 1,
+      'version': kBackupVersion,
       'exportedAt': clock().toIso8601String(),
       ...HouseholdCodec.toExport(store.state),
     };
     return const JsonEncoder.withIndent('  ').convert(map);
   }
 
-  // エクスポートしたJSONを取り込んで全データを置き換える。
+  // エクスポートしたJSONを取り込んで全データを置き換える（貼り付け・ファイル・自動バックアップ・ドライブの全部がここを通る）。
   // 💡 保存が終わるまで待つ（Future）。呼び出し側（ドライブの取り込み・復元）は、
   //   保存まで成功したときだけ「同期済み」「復元しました」にする。
   //   手順:
-  //   1) メモリで読み込む（壊れていたらメモリを戻して終わり。端末には何も書かない）
-  //   2) 取り込む前の全キーを「復旧点」に書く。⚠️ 書けなければ上書きを始めない（メモリを戻して例外）
+  //   1) バックアップの形式・項目・型を確かめ（parseHouseholdBackup）、いまのデータとは別の入れ物に読んで自己修復する。
+  //      だめなら BackupFormatException（いまのデータ・端末の保存・同期の記録には何も触っていない）
+  //   2) メモリの中身を差し替え、取り込む前の全キーを「復旧点」に書く。⚠️ 書けなければ上書きを始めない（中身を戻して例外）
   //   3) 取り込んだ状態を保存（一時保存 → 全キー）。成功で一時保存と復旧点を消す
   //   4) 3 が失敗したら、メモリを戻し、復旧点の値で端末も戻す。それも失敗したら「回復待ち」にして、
   //      次の起動で復旧点から戻す（復旧点は消さずに残る）
+  //   💡 端末の保存を読めなかったとき（StartupPhase.failed）も取り込める。復旧点には、読めなかった値をそのまま残す
   //   ⚠️ 取り込みの間は家計データの変更を断る（DataLock）。成功しても失敗しても最後に外す。
   //   [lock]: 呼び出し側が先に鍵を取っているとき（ドライブ: 取得から取り込みまでを 1 つの処理にする）
   Future<void> importJson(String text, {DataLock? lock, String label = 'データを取り込んでいます'}) {
-    if (lock != null) {
-      if (!store.gate.holds(lock)) {
-        return Future.error(StateError('取り込みの鍵が有効ではありません'));
-      }
-      return _importJsonLocked(text);
+    if (lock != null && !store.gate.holds(lock)) {
+      return Future.error(StateError('取り込みの鍵が有効ではありません'));
     }
-    // 💡 JSON として読めないものは、鍵を取る前に断る（何も変えない・表示も切り替えない）
+    // 💡 取り込めないものは、鍵を取る前に断る（何も変えない・表示も切り替えない）
+    final HouseholdState next;
     try {
-      if (jsonDecode(text) is! Map) throw const FormatException('取り込むデータの形が違います');
+      if (store.phase == StartupPhase.loading) throw HouseholdNotReadyException(store.phase);
+      next = parseHouseholdBackup(text).toState(store.isLoaded ? store.copyState() : _unexportedFromStorage);
+      _repair(next); // 起動時と同じ自己修復（B8）。保存はこの後まとめて行う
     } catch (e) {
       return Future.error(e);
     }
+    if (lock != null) return _replaceAll(next);
     final DataLock own;
     try {
       own = acquireDataLock(label);
     } catch (e) {
       return Future.error(e); // 二重の取り込み → 後から来た方を断る（先の取り込みはそのまま続く）
     }
-    // 💡 鍵の取得とメモリでの読み込みは同じ同期区間で行う（間に他の変更が入らない）
-    return _importJsonLocked(text).whenComplete(() => releaseDataLock(own));
+    // 💡 中身の確認から差し替えまでは同じ同期区間で行う（間に他の変更が入らない）
+    return _replaceAll(next).whenComplete(() => releaseDataLock(own));
   }
 
   /// 自動バックアップのファイルから全データを置き換える
@@ -182,18 +192,13 @@ class HouseholdSession extends ChangeNotifier {
     await importJson(text, label: 'バックアップから復元しています');
   }
 
-  Future<void> _importJsonLocked(String text) async {
-    final beforeJson = exportJson();
-    final beforeValues = store.persistedValues(includeUpdatedAt: true);
-    try {
-      _importJson(text);
-    } catch (_) {
-      _importJson(beforeJson, repair: false);
-      rethrow;
-    }
-    _lockSnapshot = exportJson();
-    // 💡 成功した取り込みも「この端末での編集」には数えない（更新時刻は変えない）
-    final afterValues = store.persistedValues(includeUpdatedAt: false);
+  Future<void> _replaceAll(HouseholdState next) async {
+    // 💡 成功した取り込みも「この端末での編集」には数えない（変更時刻はいまの値のまま書く）
+    final afterValues = HouseholdCodec.toStorage(next.view());
+    final loadedValues = store.isLoaded ? store.persistedValues() : null;
+    final previous = store.replaceState(next);
+    _lockSnapshot = store.copyState();
+    final Map<String, Object> beforeValues;
     // ⚠️ 取り込み前に始まっていた保存を終わらせてから復旧点を書く。
     //   走っている保存は成功すると復旧点を消すので、先に書くと「戻す先」が消えて、
     //   取り込みの保存が途中で止まったときに取り込む前の状態へ戻せなくなる。
@@ -201,39 +206,33 @@ class HouseholdSession extends ChangeNotifier {
     //    失敗しても、取り込む前の状態は beforeValues として復旧点に入る）
     await store.drain();
     try {
+      // ⚠️ 読めなかった端末の保存は、メモリ（空）ではなく、端末にある値をそのまま「取り込む前」とする
+      beforeValues = loadedValues ?? await store.rawStoredValues();
       await store.writeRestorePoint(before: beforeValues, after: afterValues);
     } catch (_) {
-      _importJson(beforeJson, repair: false);
+      store.replaceState(previous);
       rethrow; // StorageWriteFailure（復旧点の保存）。⚠️ 上書きは始めていない
     }
     try {
-      await saveData(markModified: false);
+      await store.writeImported(afterValues);
     } catch (_) {
-      _importJson(beforeJson, repair: false);
+      store.replaceState(previous);
       // 端末も取り込む前へ戻す。戻せなければ回復待ち（復旧点が残る → 次の起動で戻す）。
       // ⚠️ 回復不能（元が混ざっている可能性）なら書き戻さず、そのまま
-      await store.rollbackFailedImport(beforeValues);
+      await store.rollbackFailedImport(before: beforeValues, after: afterValues);
       rethrow;
     }
     store.markImportSaved(); // 💡 取り込み直し・復元が保存まで成功した＝整った状態になった
+    _loadError = null; // 読めなかった端末の保存も、確かめた中身で置き換わった
     _importSucceededUnderLock = true;
     // 💡 画面への通知は、鍵を外すとき（releaseDataLock）にまとめて行う
-  }
-
-  // [repair]: 取り込んだ後に自己修復するか。⚠️ 失敗時の巻き戻しでは修復しない（元の状態にそのまま戻す）
-  void _importJson(String text, {bool repair = true}) {
-    final map = jsonDecode(text) as Map<String, dynamic>;
-    // 💡 置き換え（マージしない）。中身は HouseholdCodec.readExport（lib/domain/household/household_codec.dart）
-    HouseholdCodec.readExport(store.state, map);
-    store.bumpRevision();
-    if (repair) repairData(); // 起動時と同じ自己修復（B8）。保存は importJson がまとめて行う
   }
 
   // ════════════════ 取り込み中の変更の停止 ════════════════
   // 💡 鍵と世代は HouseholdStore.gate（lib/data/stores/import_gate.dart。取り込み中は変更を断る・自動の処理は待つ）。
   //   ここは家計データの側（鍵を持っている間の正しい中身・画面への通知・終わったあとの自動バックアップ）を持つ。
   //   ⚠️ 変更を受け付けてから巻き戻すと、入力した内容が黙って消える（GPT 再レビューの残件）。
-  String? _lockSnapshot; // 鍵を持っている間の正しい中身（安全網の巻き戻し用）
+  HouseholdState? _lockSnapshot; // 鍵を持っている間の正しい中身（安全網の巻き戻し用）
   bool _importSucceededUnderLock = false;
 
   /// 取り込み中なら true（画面はこれで全体を覆う）
@@ -245,7 +244,7 @@ class HouseholdSession extends ChangeNotifier {
   /// 鍵を取る。もう取り込み中なら DataLockedException（二重の取り込みを断る）。
   DataLock acquireDataLock(String label) {
     final lock = store.gate.acquire(label);
-    _lockSnapshot = exportJson();
+    _lockSnapshot = store.copyState();
     _importSucceededUnderLock = false;
     notifyListeners();
     return lock;
@@ -275,14 +274,14 @@ class HouseholdSession extends ChangeNotifier {
   /// 自動の処理の変更は、取り込みが終わるまで待ってから行う（断らずに保留する）。
   Future<T> runWhenEditable<T>(T Function() action) => store.gate.runWhenEditable(action);
 
-  /// 取り込み中なら DataLockedException（保存する操作の最初に呼ぶ）
-  void ensureEditable() => store.gate.ensureEditable();
+  /// 取り込み中なら DataLockedException、読み終えていなければ HouseholdNotReadyException（保存する操作の最初に呼ぶ）
+  void ensureEditable() => store.ensureEditable();
 
   // ════════════════ 保存 ════════════════
   // 💡 保存は「全部そろったときだけ有効」にする（一時保存 → 全キー → 一時保存を消す）。
   //   仕組みは HouseholdStore（lib/data/stores/persistence_engine.dart・startup_recovery.dart）。
 
-  /// 保存データが整っていない可能性がある間は、正常なコピー（ドライブ・バックアップ）を上書きしない
+  /// 保存データが整っていない可能性がある間・読めていない間は、正常なコピー（ドライブ・バックアップ・カレンダー）を上書きしない
   bool get uploadsBlocked => store.uploadsBlocked;
 
   // 💡 廃止した機能（メールから予定を探す。2026-12 に削除）の保存キー。
@@ -304,10 +303,17 @@ class HouseholdSession extends ChangeNotifier {
       final label = dataLockLabel!;
       final snap = _lockSnapshot;
       if (snap != null) {
-        _importJson(snap, repair: false);
+        store.replaceState(snap);
+        _lockSnapshot = store.copyState();
         notifyListeners();
       }
       final f = Future<void>.error(DataLockedException(label));
+      f.catchError((_) {});
+      return f;
+    }
+    if (!store.isLoaded) {
+      // ⚠️ 読み終えていない・読めなかった。空の中身で端末の保存を上書きしない
+      final f = Future<void>.error(HouseholdNotReadyException(store.phase));
       f.catchError((_) {});
       return f;
     }
@@ -320,6 +326,7 @@ class HouseholdSession extends ChangeNotifier {
   /// 保存をやり直す（保存に失敗・回復待ちのとき、画面のボタンから）。成功したら true。
   Future<bool> retryStorage() async {
     if (dataLocked) return false; // 取り込み中は取り込みの保存を待つ
+    // 💡 変更時刻は新しくしないが、いまの値（保存に失敗した変更の時刻）は必ず一緒に書く（HouseholdStore.commit）
     try {
       await saveData(markModified: false);
       return true;
@@ -329,24 +336,46 @@ class HouseholdSession extends ChangeNotifier {
   }
 
   // ════════════════ 起動時の読込 ════════════════
-
-  // 💡 端末に保存したデータを読み終えたか。
+  // 💡 起動の段階（StartupPhase。lib/data/stores/household_store.dart）: 読込中 → 正常・回復待ち／読めなかった。
   // ⚠️ 読み終える前の画面は初期値（残高0円・明細なし）なので、そのまま出すと
-  //   「0円→実際の金額」と一瞬切り替わって見える。ホームは読み終えるまで待つ。
+  //   「0円→実際の金額」と一瞬切り替わって見える。読み終えるまで待つ。
   //   起動時の同期（Gmail・ドライブ）も、読み終えてから始める（空の状態に重ねないため）。
-  bool _isLoaded = false;
-  bool get isLoaded => _isLoaded;
-  final Completer<void> _loaded = Completer<void>();
-  Future<void> get ready => _loaded.future;
+  // ⚠️ 読めなかったときは「読み終えた」にしない（GPT 第 2 回レビュー。以前は途中の例外でも正常として起動し、
+  //   次の 1 回の変更で、読めなかった項目を空の値で端末とドライブに上書きできた）。
+  //   画面は読込の失敗の画面だけを出し（lib/widgets/app_gate.dart）、読み直し・復元・診断ができる。
 
-  Future<void> load() async {
+  StartupPhase get phase => store.phase;
+
+  /// 家計データを読めているか（正常・回復待ち）
+  bool get isLoaded => store.isLoaded;
+
+  /// 読めなかった理由（読めたら null）。⚠️ 値が混じることがあるので、そのまま画面に出さない（種類だけ使う）
+  Object? get loadError => _loadError;
+  Object? _loadError;
+
+  final Completer<void> _firstLoad = Completer<void>();
+
+  /// 最初の読込が終わるまで待つ。⚠️ 読めなくても必ず終わる（待っている側が止まったままにならない）。
+  /// 読めたかは [isLoaded] で確かめる
+  Future<void> get ready => _firstLoad.future;
+
+  Future<void>? _loading;
+
+  /// 端末の保存を読む。起動時と、読めなかったときの「もう一度読み込む」で呼ぶ。読めなければ例外（段階は failed になる）
+  Future<void> load() => _loading ??= _load().whenComplete(() => _loading = null);
+
+  Future<void> _load() async {
+    if (dataLocked) throw DataLockedException(dataLockLabel!); // 取り込みの途中で読み直さない
+    store.beginLoad();
+    _loadError = null;
     try {
       await _loadDataInner();
+    } catch (e) {
+      _loadError = e;
+      store.markLoadFailed();
+      rethrow;
     } finally {
-      // ⚠️ 読み込みの途中で例外が出ても「読み終えた」にする。
-      //   そうしないとホームがずっと読み込み中のまま止まり、起動時の同期も始まらない。
-      _isLoaded = true;
-      if (!_loaded.isCompleted) _loaded.complete();
+      if (!_firstLoad.isCompleted) _firstLoad.complete();
       notifyListeners();
     }
   }
@@ -354,50 +383,64 @@ class HouseholdSession extends ChangeNotifier {
   // 💡 一度きりの移行（2026-08 までの給料を受け取り済みにする）の済み印。端末ごとの印で、家計データではない
   static const String _kSalaryMigrationFlag = 'migrated_salary_paid_through_202608';
 
+  // 読めなかったときに取り込む土台（バックアップに入れていない項目＝変更時刻・カレンダーへの自動書き出しだけを、読めれば読む）
+  HouseholdState _unexportedFromStorage = HouseholdState();
+
   Future<void> _loadDataInner() async {
     // 💡 前回の保存・取り込みが途中で止まっていたら、まず整った状態へ戻す（HouseholdStore.openForLoad）
     final pv = await store.openForLoad();
+    // ── 端末ごとの設定・ドライブ同期の記録（家計データではない。書き出し・ドライブ同期に入らない） ──
+    // 💡 家計データより先に読む（家計データを読めなくても、ドライブからの復元で同期の設定を既定値で上書きしない）。
+    //   ⚠️ これが読めなくても家計データは読む（既定値のまま。設定の値 1 つで家計簿を開けなくしない）
+    for (final read in [deviceSettings.load, driveSyncRecord.load]) {
+      try {
+        read(pv);
+      } catch (_) {}
+    }
+    _unexportedFromStorage = HouseholdCodec.readUnexported(pv);
+    // ⚠️ 出したことのある時刻より前の変更時刻を出さない（端末の時計が戻っていると、変更が「同期済み」に見える）
+    store.seedStamp(_unexportedFromStorage.dataUpdatedAt);
+    store.seedStamp(driveSyncRecord.syncedAt);
+
     // ⚠️ 読込の途中では保存しない。保存する値はその瞬間の全項目なので、読み終える前に保存すると
     //   まだ読んでいない項目（残高・定期支払いなど）を空の値で端末に書いてしまう（2026-12-18 に見つけた。
     //   ID が重なった旧データの振り直しで、再起動すると残高が 0 円になった。test/data/startup_writes_test.dart）。
     //   直したもの・初回の書き込みは印だけ付けて、読み終えてから 1 回だけ保存する。
+    // 💡 新しい入れ物に読む（途中で例外になっても、正本に読みかけの中身が残らない）
+    final next = HouseholdState();
     var repaired = false; // 直した（＝この端末での変更として保存する）
     var firstWrite = false; // 初回の既定のカード・一度きりの移行（変更時刻は変えずに保存する）
     var salaryMigration = false;
 
     // 💡 家計データ（HouseholdCodec.readStorage）。ここでは保存しない（直したこと・初回の書き込みは印だけ）
-    final report = HouseholdCodec.readStorage(store.state, pv, newId: newId);
+    final report = HouseholdCodec.readStorage(next, pv, newId: newId);
     if (report.reassignedIds) repaired = true; // 旧データの重複した明細の ID を振り直した
     if (report.seededCards) firstWrite = true; // 初回起動: 既定のカードを書き込んだ
     // 💡 一度だけの移行: 2026年8月までの給料は受け取り済みとして扱う
     //   （既存ユーザーは8月分まで入金済みのため、9月分から選択肢に出す）
     //   ⚠️ 家計のキーは保存の列で書く（以前は直接書いていて、一時保存を飛ばしていた）。済み印は保存が成功してから書く
     if (!(pv.getBool(_kSalaryMigrationFlag) ?? false)) {
-      store.state.salaryPaidThroughMonth ??= DateTime(2026, 8);
+      next.salaryPaidThroughMonth ??= DateTime(2026, 8);
       firstWrite = true;
       salaryMigration = true;
     }
 
-    // ── 端末ごとの設定・ドライブ同期の記録（家計データではない。書き出し・ドライブ同期に入らない） ──
-    deviceSettings.load(pv);
-    driveSyncRecord.load(pv);
-    store.bumpRevision();
-
-    if (repairData()) repaired = true;
+    if (_repair(next)) repaired = true;
     // 💡 IDの無い旧シフトに採番したIDを保存する（次の起動で別のIDにならないように）
-    //   ⚠️ legacyId は読み込んだ時点の印なので、起動時だけ見る（repairData に入れると冪等でなくなる）
-    if (store.state.shifts.values.any((l) => l.any((s) => s.legacyId))) repaired = true;
+    //   ⚠️ legacyId は読み込んだ時点の印なので、起動時だけ見る（自己修復に入れると冪等でなくなる）
+    if (next.shifts.values.any((l) => l.any((s) => s.legacyId))) repaired = true;
+
+    // ── ここまで全部読めたら、正本にする ──
+    store.replaceState(next);
+    store.markLoaded();
     if (repaired) {
       final saved = saveData(); // 直した＝この端末での変更（以前と同じ。自動バックアップの予約も含む）
       if (firstWrite) await _afterFirstWrite(saved, salaryMigration: salaryMigration);
     } else if (firstWrite) {
       // 💡 初回の書き込みは「この端末での編集」に数えない（変更時刻を変えない。以前の直接の書き込みと同じ）。
       //   自動バックアップも予約しない（空のデータでその日のバックアップを使い切らないため）
-      await _afterFirstWrite(store.write(store.persistedValues(includeUpdatedAt: false)),
-          salaryMigration: salaryMigration);
+      await _afterFirstWrite(store.write(store.persistedValues()), salaryMigration: salaryMigration);
     }
-
-    notifyListeners();
   }
 
   // 初回の書き込みの保存が終わるまで待つ（読み終える前に済ませる。以前も直接の書き込みを待っていた）。
@@ -410,28 +453,60 @@ class HouseholdSession extends ChangeNotifier {
     } catch (_) {}
   }
 
-  // 💡 自己修復（古いデータの形をいまの形にそろえる）。中身は lib/domain/household/repair.dart（Phase 4-4）。
-  //   起動時の読込と、取り込み（ドライブ・バックアップ）の両方でここを通す（B8）。
+  // ───── 読めなかったときの診断・退避 ─────
+
+  /// 読めなかった保存データの説明（どの項目が読めないか・大きさ）。⚠️ 中身（金額・名前）は入れない
+  Future<String> startupDiagnosis() async {
+    final sb = StringBuffer()
+      ..writeln('起動の状態: ${phase.name}')
+      ..writeln('読めなかった理由の種類: ${_loadError == null ? 'なし' : _loadError.runtimeType}');
+    try {
+      final stored = await store.rawStoredValues();
+      sb.writeln('端末にある家計データの項目: ${stored.length} 件');
+      final unreadable = HouseholdCodec.unreadableKeys(stored);
+      sb.writeln(unreadable.isEmpty ? '読めない項目: なし' : '読めない項目:');
+      for (final k in unreadable) {
+        sb.writeln('  $k（${'${stored[k]}'.length} 文字）');
+      }
+    } catch (e) {
+      sb.writeln('端末の保存を開けません（${e.runtimeType}）');
+    }
+    return sb.toString();
+  }
+
+  /// 端末にある保存データを、読み解かずにそのまま書き出す（直す・調べるための退避。
+  /// ⚠️ バックアップの形ではないので、このアプリでは取り込めない）
+  Future<String> exportRawStorage() async => const JsonEncoder.withIndent('  ')
+      .convert({'rawStorageOf': 'pocket_maid', 'savedAt': clock().toIso8601String(), 'values': await store.rawStoredValues()});
+
+  // ───── 自己修復 ─────
+  // 💡 古いデータの形をいまの形にそろえる。中身は lib/domain/household/repair.dart（Phase 4-4）。
+  //   起動時の読込と、取り込み（ドライブ・バックアップ）の両方でここを通す（B8）。どちらも、まだ正本でない入れ物に当てる。
   //   ・何度走らせても結果が同じ（2回目は何も変えず false を返す）
   //   ・失った情報を推測で作らない（例: 消えた予定のIDは戻さない）
   //   戻り値: 何か直したら true（呼び出し側が保存する）
-  @visibleForTesting // このクラスの外から呼ぶのはテストだけ
+  bool _repair(HouseholdState h) => repair.repairHousehold(
+        repair.RepairTarget(
+          shifts: h.shifts,
+          workplaces: h.workplaces,
+          payments: h.payments,
+          installments: h.installments,
+          loans: h.loans,
+          plannedExpenses: h.plannedExpenses,
+          handledDrawIds: h.handledDrawIds,
+          paidPlannedExpenseKeys: h.paidPlannedExpenseKeys,
+        ),
+        billing: HouseholdCalc(h.view(), clock()).billing,
+        workplacePalette: _workplacePalette,
+        newWorkplaceId: newWorkplaceId,
+      );
+
+  /// いまの家計データに自己修復を当てる（テスト用。起動・取り込みと同じ中身）
+  @visibleForTesting
   bool repairData() {
-    final h = store.state;
-    return repair.repairHousehold(
-      repair.RepairTarget(
-        shifts: h.shifts,
-        workplaces: h.workplaces,
-        payments: h.payments,
-        installments: h.installments,
-        loans: h.loans,
-        plannedExpenses: h.plannedExpenses,
-        handledDrawIds: h.handledDrawIds,
-        paidPlannedExpenseKeys: h.paidPlannedExpenseKeys,
-      ),
-      billing: calc.billing,
-      workplacePalette: _workplacePalette,
-      newWorkplaceId: newWorkplaceId,
-    );
+    final next = store.copyState();
+    final changed = _repair(next);
+    if (changed) store.replaceState(next);
+    return changed;
   }
 }

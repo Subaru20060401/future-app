@@ -205,9 +205,12 @@ class HouseholdHarness extends ChangeNotifier {
   Set<String> get deletedDupKeys => _h.deletedDupKeys;
 
   /// [clock] は必ず渡す（渡さないと実行した日で結果が変わる。architecture_test で検出する）
-  HouseholdHarness({DateTime Function()? clock}) : session = HouseholdSession(clock: clock) {
+  /// 端末の保存を使わないテストは、読み終えるのを待たずに準備・操作できる（読み終えると、読んだ中身に差し替わる）。
+  /// 起動の段階そのものを見るテストだけ [startsLoading] を渡す（本番と同じく、読み終えるまで変更を断る）
+  HouseholdHarness({DateTime Function()? clock, bool startsLoading = false}) : session = HouseholdSession(clock: clock) {
     session.addListener(notifyListeners);
-    loadData(); // 待たない（main.dart と同じ。読み終えるのは ready）
+    loadData().ignore(); // 待たない（main.dart と同じ。読み終えるのは ready。失敗は phase に出る）
+    if (!startsLoading) store.markLoaded();
   }
 
   /// 家計の部品をまとめる側（Riverpod の Provider もここから Store・Repository を取る）
@@ -234,7 +237,8 @@ class HouseholdHarness extends ChangeNotifier {
   BudgetRepository get budgetRepository => _budgetRepo;
 
   // 💡 家計データの正本（Store が持つ。Phase 4-6a）。上の同じ名前の項目はここを指す
-  HouseholdState get _h => _store.state;
+  //   ⚠️ 本番の画面・計算が見るのは読み取り専用の store.state。ここだけは、テストの準備のために正本そのものを指す
+  HouseholdState get _h => _store.debugMutableState;
 
   /// 家計データが変わるたびに増える番号（取引・取り込み・読込。画面だけの通知では増えない）
   int get revision => _store.revision;
@@ -328,8 +332,8 @@ class HouseholdHarness extends ChangeNotifier {
 
   void toggleTodo(TodoData todo) => _calendarItemRepo.toggleTodo(todo.id);
 
-  // 💡 [edit] は取引の中で当てる（画面はやることを直接書き換えない。Phase 4-7）
-  void updateTodo(String oldKey, String id, void Function(TodoData todo) edit) =>
+  // 💡 [edit] は取引の中で当てる（変えた写しを返す）
+  void updateTodo(String oldKey, String id, TodoData Function(TodoData todo) edit) =>
       _calendarItemRepo.updateTodo(oldKey, id, edit);
 
   void removeTodo(String dateKey, String id) => _calendarItemRepo.removeTodo(dateKey, id);
@@ -842,8 +846,8 @@ class HouseholdHarness extends ChangeNotifier {
           downPaymentDate: downPaymentDate,
           downPaymentMethod: downPaymentMethod);
 
-  // 💡 [edit] は取引の中で当てる（画面はローンを直接書き換えない。Phase 4-7）
-  void updateLoan(String id, void Function(Loan loan) edit) => _commitmentRepo.updateLoan(id, edit);
+  // 💡 [edit] は取引の中で当てる（変えた写しを返す）
+  void updateLoan(String id, Loan Function(Loan loan) edit) => _commitmentRepo.updateLoan(id, edit);
 
   // ───── 予定支出（一時的な出費）─────
   // 💡 ローンの月々や定期支払いと違い、決まった日に一度だけ出ていく。

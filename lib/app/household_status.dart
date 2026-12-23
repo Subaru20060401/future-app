@@ -4,9 +4,42 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/stores/persistence_engine.dart';
+import '../data/stores/household_store.dart' show StartupPhase, StorageIssue;
 import 'household_session.dart';
 import 'providers.dart';
+
+export '../data/stores/household_store.dart' show StartupPhase;
+
+/// 起動の段階（読込中・正常・回復待ち・読めなかった）。起動の門（AppGate）と、読めなかったときの画面が見る
+final startupPhaseProvider = NotifierProvider<StartupPhaseNotifier, StartupPhase>(StartupPhaseNotifier.new);
+
+class StartupPhaseNotifier extends Notifier<StartupPhase> {
+  @override
+  StartupPhase build() {
+    final session = ref.watch(householdSessionProvider);
+    void onChange() => state = session.phase;
+    session.addListener(onChange);
+    ref.onDispose(() => session.removeListener(onChange));
+    return session.phase;
+  }
+
+  /// 端末の保存をもう一度読む。読めたら true
+  Future<bool> reload() async {
+    final session = ref.read(householdSessionProvider);
+    try {
+      await session.load();
+    } catch (_) {
+      return false; // 理由はセッションが持つ（診断で種類だけ出す）
+    }
+    return session.isLoaded;
+  }
+
+  /// 読めない理由の説明（値は入らない）
+  Future<String> diagnosis() => ref.read(householdSessionProvider).startupDiagnosis();
+
+  /// 端末の保存データを、読めないまま書き出す
+  Future<String> exportRaw() => ref.read(householdSessionProvider).exportRawStorage();
+}
 
 /// 端末への保存の状態。[issue]: 保存の失敗・回復待ち・回復不能（無ければ null）。
 /// [recoveredOnStartup]: 前回止まった保存を、起動時に整った状態へ戻した（一度知らせる）

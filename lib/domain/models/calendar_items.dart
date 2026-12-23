@@ -1,5 +1,9 @@
 // 💡 予定・やることのデータ型。保存の JSON の形を変えないこと（既存データとドライブ同期の互換）。
+//   💡 すべて不変。変えるときは copyWith（money.dart の冒頭）。
 import '../ids.dart';
+
+// copyWith で「渡さなかった」と「null にする」を区別する印
+const Object _keep = Object();
 
 // ───────────────────────── 列挙型 ─────────────────────────
 enum Priority { high, middle, low }
@@ -9,16 +13,16 @@ enum RepeatType { none, daily, weekly, monthly }
 // ───────────────────────── 予定 ─────────────────────────
 class EventData {
   final String id;
-  String title;
-  String location;
-  String url;
-  String memo;
-  int colorValue; // 色タグ（ARGB）
-  bool allDay; // 終日
-  DateTime? start; // 開始日時（allDay時は日付のみ意味を持つ）
-  DateTime? end; // 終了日時
-  int? notifyMinutesBefore; // 通知（開始の何分前。null=なし）
-  String? calendarEventId; // Appleカレンダー連携で作成したイベントID
+  final String title;
+  final String location;
+  final String url;
+  final String memo;
+  final int colorValue; // 色タグ（ARGB）
+  final bool allDay; // 終日
+  final DateTime? start; // 開始日時（allDay時は日付のみ意味を持つ）
+  final DateTime? end; // 終了日時
+  final int? notifyMinutesBefore; // 通知（開始の何分前。null=なし）
+  final String? calendarEventId; // Appleカレンダー連携で作成したイベントID
 
   EventData({
     required this.id,
@@ -33,6 +37,33 @@ class EventData {
     this.notifyMinutesBefore,
     this.calendarEventId,
   });
+
+  EventData copyWith({
+    String? title,
+    String? location,
+    String? url,
+    String? memo,
+    int? colorValue,
+    bool? allDay,
+    Object? start = _keep,
+    Object? end = _keep,
+    Object? notifyMinutesBefore = _keep,
+    Object? calendarEventId = _keep,
+  }) =>
+      EventData(
+        id: id,
+        title: title ?? this.title,
+        location: location ?? this.location,
+        url: url ?? this.url,
+        memo: memo ?? this.memo,
+        colorValue: colorValue ?? this.colorValue,
+        allDay: allDay ?? this.allDay,
+        start: identical(start, _keep) ? this.start : start as DateTime?,
+        end: identical(end, _keep) ? this.end : end as DateTime?,
+        notifyMinutesBefore:
+            identical(notifyMinutesBefore, _keep) ? this.notifyMinutesBefore : notifyMinutesBefore as int?,
+        calendarEventId: identical(calendarEventId, _keep) ? this.calendarEventId : calendarEventId as String?,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -67,15 +98,15 @@ class EventData {
 // ───────────────────────── Todo ─────────────────────────
 class TodoData {
   final String id;
-  String title;
-  String description;
-  DateTime deadline; // 締切（日時。時刻も通知に使う）
-  bool completed;
-  Priority priority;
-  RepeatType repeatType;
-  String label; // ラベル（学校/就活/イベント等。空=なし）
-  List<int> reminderDaysBefore; // 何日前に通知するか（0=当日/締切時刻）。空=通知なし
-  bool hasTime; // 締切に時刻指定があるか（false=日付のみ→通知は9:00）
+  final String title;
+  final String description;
+  final DateTime deadline; // 締切（日時。時刻も通知に使う）
+  final bool completed;
+  final Priority priority;
+  final RepeatType repeatType;
+  final String label; // ラベル（学校/就活/イベント等。空=なし）
+  final List<int> reminderDaysBefore; // 何日前に通知するか（0=当日/締切時刻）。空=通知なし
+  final bool hasTime; // 締切に時刻指定があるか（false=日付のみ→通知は9:00）
 
   TodoData({
     required this.id,
@@ -88,7 +119,31 @@ class TodoData {
     this.label = '',
     List<int>? reminderDaysBefore,
     this.hasTime = false,
-  }) : reminderDaysBefore = reminderDaysBefore ?? const [1, 0];
+  }) : reminderDaysBefore = List.unmodifiable(reminderDaysBefore ?? const [1, 0]);
+
+  TodoData copyWith({
+    String? title,
+    String? description,
+    DateTime? deadline,
+    bool? completed,
+    Priority? priority,
+    RepeatType? repeatType,
+    String? label,
+    List<int>? reminderDaysBefore,
+    bool? hasTime,
+  }) =>
+      TodoData(
+        id: id,
+        title: title ?? this.title,
+        description: description ?? this.description,
+        deadline: deadline ?? this.deadline,
+        completed: completed ?? this.completed,
+        priority: priority ?? this.priority,
+        repeatType: repeatType ?? this.repeatType,
+        label: label ?? this.label,
+        reminderDaysBefore: reminderDaysBefore ?? this.reminderDaysBefore,
+        hasTime: hasTime ?? this.hasTime,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,

@@ -7,6 +7,7 @@
 import 'dart:convert';
 
 import '../models/models.dart';
+import 'household_data.dart';
 import 'household_state.dart';
 
 /// 端末の保存の読み取り口（lib/data/stores の PersistedReader が実装する）
@@ -43,10 +44,11 @@ class HouseholdCodec {
   // ════════════ ① 端末の保存 ════════════
 
   /// 保存する全キーと値（この瞬間の状態）。キー・型は以前の saveData と同じ。
-  /// [includeUpdatedAt]: 変更時刻も書くか（この端末での変更のときだけ）
-  static Map<String, Object> toStorage(HouseholdState s, {required bool includeUpdatedAt}) => {
-        if (includeUpdatedAt && s.dataUpdatedAt != null)
-          'saved_data_updated_at': s.dataUpdatedAt!.toIso8601String(),
+  /// 💡 変更時刻は、あれば必ず書く（この端末での変更でない保存でも、いまの値をそのまま書く。新しくするのは Store の取引だけ）。
+  ///   ⚠️ 以前は「変更の保存」のときだけ書いていた。保存に失敗した後のやり直しで変更時刻だけが端末に残らず、再起動すると
+  ///     その変更が「同期済み」に見えた（GPT 第 2 回レビュー。別の端末の内容で黙って置き換わるおそれ）
+  static Map<String, Object> toStorage(HouseholdData s) => {
+        if (s.dataUpdatedAt != null) 'saved_data_updated_at': s.dataUpdatedAt!.toIso8601String(),
         'saved_shifts': jsonEncode(s.shifts),
         'saved_payment_notes': jsonEncode(s.paymentNotes),
         'saved_amazon_overrides': jsonEncode(s.amazonCardOverrides),
@@ -98,7 +100,37 @@ class HouseholdCodec {
         'saved_card_icons': jsonEncode(s.cardIcons),
       };
 
+  /// 家計データの保存キーの全部
+  static List<String> get storageKeys => ['saved_data_updated_at', ...toStorage(HouseholdState().view()).keys];
+
+  /// 書き出し（バックアップ・ドライブ）に入れていない項目だけを端末の保存から読む（家計データを読めないときの、取り込みの土台）。
+  /// 読めない項目は既定値のまま（例外にしない）
+  static HouseholdState readUnexported(StoredValues pv) {
+    final s = HouseholdState();
+    try {
+      s.dataUpdatedAt = DateTime.tryParse(pv.getString('saved_data_updated_at') ?? '');
+      s.calendarAutoSync = pv.getBool('saved_calendar_autosync') ?? s.calendarAutoSync;
+    } catch (_) {}
+    return s;
+  }
+
+  /// [stored]（端末にある値）のうち、読めない項目のキー（診断用。1 つずつ読んで確かめる）
+  static List<String> unreadableKeys(Map<String, Object> stored) => [
+        for (final e in stored.entries)
+          if (!_readable(e.key, e.value)) e.key,
+      ];
+
+  static bool _readable(String key, Object value) {
+    try {
+      readStorage(HouseholdState(), _OneValue(key, value), newId: () => '');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 端末の保存から読む（起動時。新しい空の入れ物に読む）。
+  /// ⚠️ 読めない値があれば例外（黙って捨てない。捨てると次の保存で上書きする）。
   /// ⚠️ ここでは保存しない（読込の途中で保存すると、まだ読んでいない項目を空の値で書く）。
   ///   直したこと・初回の書き込みは戻り値で知らせ、呼び出し側が読み終えてから 1 回だけ保存する。
   /// [newId]: 重複した明細の ID を振り直すときの採番
@@ -113,31 +145,13 @@ class HouseholdCodec {
       });
     }
 
-    final actualSalStr = pv.getString('saved_actual_salaries');
-    if (actualSalStr != null) {
-      (jsonDecode(actualSalStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is int) s.actualSalaries[k] = v;
-      });
-    }
-    final actualSalWpStr = pv.getString('saved_actual_salaries_by_wp');
-    if (actualSalWpStr != null) {
-      (jsonDecode(actualSalWpStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is int) s.actualSalariesByWp[k] = v;
-      });
-    }
-    final buaStr = pv.getString('saved_balance_updated_at');
-    s.balanceUpdatedAt = (buaStr != null && buaStr.isNotEmpty) ? DateTime.tryParse(buaStr) : null;
-    final beaStr = pv.getString('saved_balance_entered_at');
-    s.balanceEnteredAt = (beaStr != null && beaStr.isNotEmpty) ? DateTime.tryParse(beaStr) : null;
+    s.actualSalaries.addAll(_storedMap<int>(pv, 'saved_actual_salaries'));
+    s.actualSalariesByWp.addAll(_storedMap<int>(pv, 'saved_actual_salaries_by_wp'));
+    s.balanceUpdatedAt = _storedDate(pv, 'saved_balance_updated_at');
+    s.balanceEnteredAt = _storedDate(pv, 'saved_balance_entered_at');
     s.goalAmount = pv.getInt('saved_goal_amount') ?? 0;
-    final goalStr = pv.getString('saved_goal_date');
-    s.goalDate = (goalStr != null && goalStr.isNotEmpty) ? DateTime.tryParse(goalStr) : null;
-    final budgetsStr = pv.getString('saved_budgets');
-    if (budgetsStr != null) {
-      (jsonDecode(budgetsStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is int) s.budgets[k] = v;
-      });
-    }
+    s.goalDate = _storedDate(pv, 'saved_goal_date');
+    s.budgets.addAll(_storedMap<int>(pv, 'saved_budgets'));
 
     final workplacesStr = pv.getString('saved_workplaces');
     if (workplacesStr != null) {
@@ -165,9 +179,9 @@ class HouseholdCodec {
       s.payments = (jsonDecode(paymentsStr) as List).map((e) => Payment.fromJson(e)).toList();
       // 旧データの重複IDを振り直し（Keyの衝突・巻き込み削除を防ぐ）
       final seen = <String>{};
-      for (final p in s.payments) {
-        if (!seen.add(p.id)) {
-          p.id = newId();
+      for (var i = 0; i < s.payments.length; i++) {
+        if (!seen.add(s.payments[i].id)) {
+          s.payments[i] = s.payments[i].copyWith(id: newId());
           reassignedIds = true;
         }
       }
@@ -204,8 +218,14 @@ class HouseholdCodec {
     s.currentBalance = pv.getInt('saved_balance') ?? 0;
     s.walletCash = pv.getInt('saved_wallet_cash') ?? 0;
     final ptStr = pv.getString('saved_paypay_transfers');
-    final rtStr = pv.getString('saved_received_transfers');
-    _readTransfers(s, ptStr == null ? null : jsonDecode(ptStr), rtStr == null ? null : jsonDecode(rtStr));
+    if (ptStr != null) {
+      s.paypayTransfers.addAll([
+        for (final e in jsonDecode(ptStr) as List)
+          PayPayTransfer.fromJson(e as Map<String, dynamic>) ??
+              (throw const FormatException('saved_paypay_transfers の値の型が違います')),
+      ]);
+    }
+    s.receivedTransfers.addAll(_storedMap<String>(pv, 'saved_received_transfers'));
     final pdStr = pv.getString('saved_pending_deposits');
     if (pdStr != null) {
       s.pendingDeposits = (jsonDecode(pdStr) as List).map((e) => DepositNotice.fromJson(e)).toList();
@@ -230,8 +250,7 @@ class HouseholdCodec {
     s.receivedPlannedKeys
       ..clear()
       ..addAll(pv.getStringList('saved_received_planned_keys') ?? const []);
-    final sptStr = pv.getString('saved_salary_paid_through');
-    s.salaryPaidThroughMonth = (sptStr != null && sptStr.isNotEmpty) ? DateTime.tryParse(sptStr) : null;
+    s.salaryPaidThroughMonth = _storedDate(pv, 'saved_salary_paid_through');
 
     final ratesStr = pv.getString('saved_card_rates');
     if (ratesStr != null) {
@@ -261,8 +280,7 @@ class HouseholdCodec {
       ..addAll(pv.getStringList('saved_deleted_dup_keys') ?? const []);
     s.calendarAutoSync = pv.getBool('saved_calendar_autosync') ?? false;
 
-    final cpdStr = pv.getString('saved_card_payment_days');
-    if (cpdStr == null) {
+    if (pv.getString('saved_card_payment_days') == null) {
       // 初回起動：種をデータとして書き込む（以後はここを通らない）。⚠️ 保存は呼び出し側が読み終えてから
       s.cardPaymentDays = Map<String, int>.from(kSeedCardPaymentDays);
       seededCards = true;
@@ -270,69 +288,47 @@ class HouseholdCodec {
       // 保存済みの内容で「置き換える」。消したカードが復活しないように。
       s.cardPaymentDays
         ..clear()
-        ..addAll({
-          for (final e in (jsonDecode(cpdStr) as Map<String, dynamic>).entries)
-            if (e.value is int) e.key: e.value as int
-        });
+        ..addAll(_storedMap<int>(pv, 'saved_card_payment_days'));
     }
-    final bbmStr = pv.getString('saved_bank_bill_months');
-    if (bbmStr != null) {
-      (jsonDecode(bbmStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String) s.bankBillMonths[k] = v;
-      });
-    }
-    final caStr = pv.getString('saved_card_aliases');
-    if (caStr != null) {
-      (jsonDecode(caStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String) s.cardAliases[k] = v;
-      });
-    }
-    for (final (key, target) in [
-      ('saved_special_calendar_ids', s.specialCalendarIds),
-      ('saved_special_calendar_sigs', s.specialCalendarSigs),
-    ]) {
-      final str = pv.getString(key);
-      if (str == null) continue;
-      (jsonDecode(str) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String) target[k] = v;
-      });
-    }
-    final aoStr = pv.getString('saved_amazon_overrides');
-    if (aoStr != null) {
-      (jsonDecode(aoStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String) s.amazonCardOverrides[k] = v;
-      });
-    }
-    final pnStr = pv.getString('saved_payment_notes');
-    if (pnStr != null) {
-      (jsonDecode(pnStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String) s.paymentNotes[k] = v;
-      });
-    }
-    final iconStr = pv.getString('saved_card_icons');
-    if (iconStr != null) {
-      (jsonDecode(iconStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is String && v.isNotEmpty) s.cardIcons[k] = v;
-      });
-    }
-    final ccdStr = pv.getString('saved_card_closing_days');
-    if (ccdStr != null) {
-      (jsonDecode(ccdStr) as Map<String, dynamic>).forEach((k, v) {
-        if (v is int) s.cardClosingDays[k] = v;
-      });
-    }
+    s.bankBillMonths.addAll(_storedMap<String>(pv, 'saved_bank_bill_months'));
+    s.cardAliases.addAll(_storedMap<String>(pv, 'saved_card_aliases'));
+    s.specialCalendarIds.addAll(_storedMap<String>(pv, 'saved_special_calendar_ids'));
+    s.specialCalendarSigs.addAll(_storedMap<String>(pv, 'saved_special_calendar_sigs'));
+    s.amazonCardOverrides.addAll(_storedMap<String>(pv, 'saved_amazon_overrides'));
+    s.paymentNotes.addAll(_storedMap<String>(pv, 'saved_payment_notes'));
+    s.cardIcons.addAll(_storedMap<String>(pv, 'saved_card_icons')..removeWhere((_, v) => v.isEmpty));
+    s.cardClosingDays.addAll(_storedMap<int>(pv, 'saved_card_closing_days'));
 
     s.gmailFirstSyncDone = pv.getBool('saved_first_sync') ?? false;
-    final duaStr = pv.getString('saved_data_updated_at');
-    s.dataUpdatedAt = (duaStr == null || duaStr.isEmpty) ? null : DateTime.tryParse(duaStr);
+    s.dataUpdatedAt = _storedDate(pv, 'saved_data_updated_at');
 
     return HouseholdLoadReport(reassignedIds: reassignedIds, seededCards: seededCards);
+  }
+
+  // 💡 アプリが書いた値だけが入っているはずなので、型の違う値・読めない日付は「壊れている」とみなして例外にする。
+  //   ⚠️ 以前は黙って捨てていた。捨てると、残りだけで計算し（残高の日付が消えると二重計上ゲートが外れる）、次の保存で
+  //     元の値を上書きしていた（GPT 第 2 回レビュー S3 の横断確認）。例外にすれば、起動の段階が failed になり、端末の値は残る
+
+  /// 表（キーは文字）。無ければ空
+  static Map<String, T> _storedMap<T>(StoredValues pv, String key) {
+    final str = pv.getString(key);
+    if (str == null) return {};
+    return {
+      for (final e in (jsonDecode(str) as Map<String, dynamic>).entries)
+        e.key: e.value is T ? e.value as T : throw FormatException('$key の値の型が違います'),
+    };
+  }
+
+  /// 日付（無い・空の文字は null）
+  static DateTime? _storedDate(StoredValues pv, String key) {
+    final str = pv.getString(key);
+    return str == null || str.isEmpty ? null : DateTime.parse(str);
   }
 
   // ════════════ ② 書き出し・ドライブ同期の JSON ════════════
 
   /// 書き出しの中身（'version'・'exportedAt' は呼び出し側が先頭に付ける。キーの順は以前と同じ）
-  static Map<String, Object?> toExport(HouseholdState s) => {
+  static Map<String, Object?> toExport(HouseholdData s) => {
         'shifts': s.shifts.map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList())),
         'workplaces': s.workplaces.map((e) => e.toJson()).toList(),
         'actualSalaries': s.actualSalaries,
@@ -386,7 +382,7 @@ class HouseholdCodec {
 
   /// 書き出した JSON で置き換える（マージしない。別の端末で消したものが復活するため）。
   /// 古いバックアップに無い項目は空になる（currentBalance・walletCash・gmailFirstSyncDone・cardPaymentDays は今の値のまま）。
-  /// ⚠️ 自己修復は呼び出し側（HouseholdSession.repairData）。失敗の巻き戻しでは修復しないため
+  /// ⚠️ 形式・型は先に parseHouseholdBackup（backup_format.dart）で確かめる。自己修復は呼び出し側（HouseholdSession）
   static void readExport(HouseholdState s, Map<String, dynamic> map) {
     s.shifts.clear();
     (map['shifts'] as Map?)?.forEach((k, v) => s.shifts[k] = (v as List).map((e) => ShiftData.fromJson(e)).toList());
@@ -520,7 +516,7 @@ class HouseholdCodec {
     });
   }
 
-  // 💡 PayPay の出金は保存・書き出しの両方で同じ読み方（置き換え。古いバックアップには項目が無いので空になる）
+  // 💡 PayPay の出金（置き換え。古いバックアップには項目が無いので空になる）
   static void _readTransfers(HouseholdState s, Object? list, Object? received) {
     s.paypayTransfers
       ..clear()
@@ -535,4 +531,22 @@ class HouseholdCodec {
           for (final e in received.entries) '${e.key}': '${e.value}',
       });
   }
+}
+
+/// 1 つの項目だけがある端末の保存（unreadableKeys 用）
+class _OneValue implements StoredValues {
+  _OneValue(this._key, this._value);
+  final String _key;
+  final Object _value;
+
+  Object? _get(String k) => k == _key ? _value : null;
+
+  @override
+  String? getString(String k) => _get(k) as String?;
+  @override
+  int? getInt(String k) => _get(k) as int?;
+  @override
+  bool? getBool(String k) => _get(k) as bool?;
+  @override
+  List<String>? getStringList(String k) => (_get(k) as List?)?.cast<String>().toList();
 }

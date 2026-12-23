@@ -58,13 +58,13 @@ void main() {
 
   setUp(() async {
     await useCountingStore({});
-    store = HouseholdStore(clock: () => now, onChanged: () {});
+    store = HouseholdStore(clock: () => now, onChanged: () {})..markLoaded();
     final items = CalendarItemRepositoryLocal(store, () => 'id');
     export = CalendarExport(
       store: store,
       shifts: ShiftRepositoryLocal(store, newWorkplaceId: () => 'wp', workplacePalette: const [0xFF112233]),
       items: items,
-      calc: () => HouseholdCalc(store.state.view(), now),
+      calc: () => HouseholdCalc(store.state, now),
       clock: () => now,
       shiftReminder: () => reminder,
       shortfallAlerts: () => true,
@@ -76,7 +76,7 @@ void main() {
 
   test('勤務先を足すと給料日の予定を書き出し、ID を記録する（HouseholdHarness なしで動く）', () async {
     final w = Workplace(id: 'w1', name: 'カフェ', paydayDay: 25, paydayMonthOffset: 1, paydayAdjust: PaydayAdjust.none);
-    store.state.shifts['2026-10-05'] = [
+    store.debugMutableState.shifts['2026-10-05'] = [
       ShiftData(workplace: 'カフェ', workplaceId: 'w1', hourlyWage: 1100, start: DateTime(2026, 10, 5, 9), end: DateTime(2026, 10, 5, 17)),
     ];
     export.addWorkplace(w); // 給料日の書き出しを始める（待たない。以前と同じ）
@@ -102,10 +102,10 @@ void main() {
   });
 
   test('シフトの通知を変えたら、まだ始まっていないシフトだけ書き直す。通知の分は設定から', () async {
-    store.state.shifts['2026-10-14'] = [
+    store.debugMutableState.shifts['2026-10-14'] = [
       ShiftData(workplace: 'A', hourlyWage: 1000, start: DateTime(2026, 10, 14, 9), end: DateTime(2026, 10, 14, 12)),
     ];
-    store.state.shifts['2026-10-16'] = [
+    store.debugMutableState.shifts['2026-10-16'] = [
       ShiftData(workplace: 'A', hourlyWage: 1000, start: DateTime(2026, 10, 16, 9), end: DateTime(2026, 10, 16, 12)),
     ];
     reminder = ShiftReminder.hourBefore;

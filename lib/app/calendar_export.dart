@@ -67,11 +67,17 @@ class CalendarExport implements CalendarLinkedActions {
   /// 書き出し先（Google カレンダー）。テストでは null か偽物
   CalendarSyncHook? hook;
 
-  HouseholdState get _s => _store.state;
+  HouseholdData get _s => _store.state;
   int get _dataGeneration => _store.gate.generation;
 
-  /// カレンダーへ自動で書き出すか（家計の設定。ON/OFF の記録は予定とやることの Repository）
-  bool get autoSync => _s.calendarAutoSync;
+  /// カレンダーへ自動で書き出すか（家計の設定。ON/OFF の記録は予定とやることの Repository）。
+  /// ⚠️ 家計データを読み終えていない・読めなかった間は書き出さない（空の中身で、置いてある予定を変えない・消さない）
+  bool get autoSync => _store.isLoaded && _s.calendarAutoSync;
+
+  // 💡 いまの中身から「要る予定・要らない予定」を決める自動の書き出し（給料日・残高不足・通知の時刻）をしてよいか。
+  //   ⚠️ 端末の保存が混ざっているかもしれない間（uploadsBlocked）は、正しい予定を動かす・消すおそれがあるのでしない。
+  //     直れば次の起動・次の変更でそろう。1 件ずつの操作（シフトの追加・削除など）はその場で書き出す
+  bool get _canSyncAll => autoSync && !_store.uploadsBlocked;
 
   Map<String, List<ShiftData>> get shifts => _s.shifts;
   Map<String, List<EventData>> get events => _s.events;
@@ -123,7 +129,7 @@ class CalendarExport implements CalendarLinkedActions {
   static DateTime? sigDate(String? sig) => sig == null ? null : DateTime.tryParse(sig.split('|').first);
 
   Future<void> syncPaydays({DateTime? now}) async {
-    if (!autoSync || hook == null) return;
+    if (!_canSyncAll || hook == null) return;
     // ⚠️ 同時に2回走ると、どちらも「まだ無い」と判断して同じ給料日を2つ作る。
     //   走っている間に頼まれたら、終わってからもう一度だけ回す。
     if (_paydaySyncRunning) {
@@ -218,7 +224,7 @@ class CalendarExport implements CalendarLinkedActions {
   //   設定そのものの保存は呼ぶ側（端末の設定）
   Future<void> rewriteUpcomingShifts() async {
     final sync = hook;
-    if (!autoSync || sync == null) return;
+    if (!_canSyncAll || sync == null) return;
     final now = _clock();
     for (final entry in _s.shifts.entries) {
       final d = DateTime.tryParse(entry.key);
@@ -240,7 +246,7 @@ class CalendarExport implements CalendarLinkedActions {
   bool _shortfallSyncAgain = false;
 
   Future<void> syncShortfalls({DateTime? now}) async {
-    if (!autoSync || hook == null) return;
+    if (!_canSyncAll || hook == null) return;
     // ⚠️ 同時に2回走ると同じ日の予定を2つ作る。走っている間は後でもう一度だけ回す。
     if (_shortfallSyncRunning) {
       _shortfallSyncAgain = true;
@@ -372,10 +378,12 @@ class CalendarExport implements CalendarLinkedActions {
 
   @override
   void updateShift(String dateKey, int index, ShiftData newShift) {
-    if (!_shiftRepo.updateShift(dateKey, index, newShift)) return;
+    // 💡 書き出すのは保存した方（ID と、カレンダーの予定の ID を引き継いだもの。渡した方で書くと予定が 2 つになる）
+    final saved = _shiftRepo.updateShift(dateKey, index, newShift);
+    if (saved == null) return;
     if (autoSync) {
       final date = DateTime.tryParse(dateKey) ?? _clock();
-      hook?.upsertShift(date, newShift);
+      hook?.upsertShift(date, saved);
     }
   }
 
@@ -423,8 +431,8 @@ class CalendarExport implements CalendarLinkedActions {
   // 予定の追加/更新（idで照合）。開始日が変わってもバケットを移動する。
   @override
   void upsertEvent(EventData event) {
-    _items.upsertEvent(event);
-    if (autoSync) hook?.upsertEvent(event);
+    final saved = _items.upsertEvent(event); // 💡 書き出すのは保存した方（カレンダーの予定の ID を引き継いだもの）
+    if (autoSync) hook?.upsertEvent(saved);
   }
 
   @override

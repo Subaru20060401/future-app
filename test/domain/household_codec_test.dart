@@ -90,16 +90,16 @@ HouseholdState fullState() {
   return s;
 }
 
-String exportText(HouseholdState s) => jsonEncode(HouseholdCodec.toExport(s));
+String exportText(HouseholdState s) => jsonEncode(HouseholdCodec.toExport(s.view()));
 
 void main() {
   test('全項目が端末の保存で往復して変わらない', () {
-    final values = HouseholdCodec.toStorage(fullState(), includeUpdatedAt: true);
+    final values = HouseholdCodec.toStorage(fullState().view());
     final back = HouseholdState();
     final r = HouseholdCodec.readStorage(back, MapValues(values), newId: () => fail('ID は重なっていない'));
     expect(r.reassignedIds, isFalse);
     expect(r.seededCards, isFalse);
-    expect(HouseholdCodec.toStorage(back, includeUpdatedAt: true), values);
+    expect(HouseholdCodec.toStorage(back.view()), values);
     // 端末の保存から読んだものは、書き出しの形でも元と同じ（保存に入っていない項目が無い）
     expect(exportText(back), exportText(fullState()));
   });
@@ -112,15 +112,20 @@ void main() {
     // 💡 変更時刻とカレンダーの自動書き出しは、書き出しに入れない（以前と同じ。端末ごとに決める）
     expect(back.dataUpdatedAt, isNull);
     expect(back.calendarAutoSync, isFalse);
-    final a = HouseholdCodec.toStorage(back, includeUpdatedAt: false)..remove('saved_calendar_autosync');
-    final b = HouseholdCodec.toStorage(fullState(), includeUpdatedAt: false)..remove('saved_calendar_autosync');
-    expect(a, b);
+    Map<String, Object> shared(HouseholdState s) => HouseholdCodec.toStorage(s.view())
+      ..remove('saved_calendar_autosync')
+      ..remove('saved_data_updated_at');
+    expect(shared(back), shared(fullState()));
   });
 
-  test('変更時刻は、この端末での変更のときだけ書く', () {
+  // 💡 以前は「この端末での変更のときだけ書く」で、保存のやり直しでは書かなかった。そのため、保存に失敗した変更を
+  //   やり直すと変更時刻だけが端末に残らず、再起動後に「同期済み」に見えた（GPT 第 2 回レビュー S4）。
+  //   新しい時刻を出すか（取引・commit）と、いまの時刻を書くか（ここ）は別のこと
+  test('変更時刻は、あれば必ず書く。無ければ書かない（空の値で上書きしない）', () {
     final s = fullState();
-    expect(HouseholdCodec.toStorage(s, includeUpdatedAt: true)['saved_data_updated_at'], '2026-12-01T08:00:00.000');
-    expect(HouseholdCodec.toStorage(s, includeUpdatedAt: false).containsKey('saved_data_updated_at'), isFalse);
+    expect(HouseholdCodec.toStorage(s.view())['saved_data_updated_at'], '2026-12-01T08:00:00.000');
+    s.dataUpdatedAt = null;
+    expect(HouseholdCodec.toStorage(s.view()).containsKey('saved_data_updated_at'), isFalse);
   });
 
   // ⚠️ HouseholdState に項目を足して対応表に足し忘れると、保存しても次の起動で消える・別の端末へ届かない。
@@ -141,14 +146,13 @@ void main() {
       '書き出し（toExport）': part('static Map<String, Object?> toExport(', 'static void readExport('),
       '取り込み（readExport）': part('static void readExport(', 'static void _readTransfers('),
     };
-    // 💡 PayPay の出金の 2 項目は、読込・取り込みとも _readTransfers で読む
+    // 💡 PayPay の出金の 2 項目は、取り込みでは _readTransfers で読む
     const viaTransfers = {'paypayTransfers', 'receivedTransfers'};
     // 💡 書き出しに入れない項目（端末ごと）
     const notExported = {'dataUpdatedAt', 'calendarAutoSync'};
     for (final f in fields) {
       for (final e in parts.entries) {
-        final reads = e.key.startsWith('読込') || e.key.startsWith('取り込み');
-        if (reads && viaTransfers.contains(f)) continue;
+        if (e.key.startsWith('取り込み') && viaTransfers.contains(f)) continue;
         if ((e.key.startsWith('書き出し') || e.key.startsWith('取り込み')) && notExported.contains(f)) continue;
         expect(e.value.contains('s.$f'), isTrue, reason: '$f が ${e.key} に無い');
       }

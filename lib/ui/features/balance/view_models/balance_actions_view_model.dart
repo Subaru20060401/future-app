@@ -262,12 +262,17 @@ class BalanceActions {
   /// 入金のお知らせを「スキップ」（残高は変えない。同じお知らせは二度と出さない）
   void skipDeposit(String sourceId) => _repo.skipDepositNotice(sourceId);
 
-  /// 入金のお知らせに金額を入れて残高へ足す。入力に問題があれば理由を返す（保存しない）
+  /// 開いている間にほかの操作（取り込み・別のお知らせ）で処理が済んでいて、残高に足さなかったときの知らせ。
+  /// ⚠️ これが返ったら、選択肢が古いのでダイアログを閉じる（入力の直しではない）
+  static const String alreadyReceived = '残高には足していません。この入金か、選んだ給料・出金は受け取り済みです';
+
+  /// 入金のお知らせに金額を入れて残高へ足す。足さなかったら理由を返す（入力の問題か [alreadyReceived]）
   String? applyDeposit(String sourceId, String amountText, {String? workplaceId, String? transferId}) {
     final amount = amountOf(amountText) ?? 0;
     if (amount <= 0) return '入金額を入力してください';
-    _repo.applyDepositNotice(sourceId, amount, workplaceId: workplaceId, transferId: transferId);
-    return null;
+    return _repo.applyDepositNotice(sourceId, amount, workplaceId: workplaceId, transferId: transferId)
+        ? null
+        : alreadyReceived;
   }
 
   /// 手入力の入金で選べる勤務先（今日の時点でまだ受け取っていない勤務先）
@@ -279,12 +284,11 @@ class BalanceActions {
     ];
   }
 
-  /// 手入力で入金する。入力に問題があれば理由を返す（保存しない）
+  /// 手入力で入金する。足さなかったら理由を返す（入力の問題か [alreadyReceived]）
   String? addDeposit(String amountText, {String? workplaceId}) {
     final amount = amountOf(amountText) ?? 0;
     if (amount <= 0) return '入金額を入力してください';
-    _repo.addDeposit(amount, workplaceId: workplaceId);
-    return null;
+    return _repo.addDeposit(amount, workplaceId: workplaceId) ? null : alreadyReceived;
   }
 
   // ───── 給料 ─────
@@ -297,9 +301,10 @@ class BalanceActions {
     return v;
   }
 
-  /// 給料を受け取った → 残高に足して、その月の給料を受け取り済みにする（実給料にも記録）
-  void receiveSalary(SalaryDue s, int amount) => _repo.receiveSalary(s.workplaceId, s.payDate, amount);
+  /// 給料を受け取った → 残高に足して、その月の給料を受け取り済みにする（実給料にも記録）。
+  /// もう受け取り済みなら何もせず false（二重に足さない）
+  bool receiveSalary(SalaryDue s, int amount) => _repo.receiveSalary(s.workplaceId, s.payDate, amount);
 
-  /// 給料はもう入力した残高に入っている → 残高は変えず、受け取り済みにする
-  void markSalaryIncluded(SalaryDue s) => _repo.markSalaryIncluded(s.workplaceId, s.payDate);
+  /// 給料はもう入力した残高に入っている → 残高は変えず、受け取り済みにする。もう受け取り済みなら何もせず false
+  bool markSalaryIncluded(SalaryDue s) => _repo.markSalaryIncluded(s.workplaceId, s.payDate);
 }

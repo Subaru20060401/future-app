@@ -139,22 +139,30 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
     if (est > 0) _amount.text = '$est';
   }
 
-  void _save() {
+  // ⚠️ 閉じるアニメーションの間にもう一度押されても、2 回保存・2 回閉じるをしない（下の画面まで閉じてしまう）
+  bool _closed = false;
+
+  void _close([String? message]) {
+    _closed = true;
     final messenger = ScaffoldMessenger.of(context);
+    Navigator.pop(context);
+    if (message != null) messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _save() {
+    if (_closed) return;
     final err = _actions.applyDeposit(
       widget.notice.sourceId,
       _amount.text,
       workplaceId: _workplaceId,
       transferId: _useTransfer ? _setup.transfer?.id : null,
     );
+    if (err == BalanceActions.alreadyReceived) return _close(err);
     if (err != null) {
-      messenger.showSnackBar(SnackBar(content: Text(err)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
       return;
     }
-    Navigator.pop(context);
-    messenger.showSnackBar(
-      SnackBar(content: Text('¥${yenNum(BalanceActions.amountOf(_amount.text) ?? 0)} を口座残高に追加しました')),
-    );
+    _close('¥${yenNum(BalanceActions.amountOf(_amount.text) ?? 0)} を口座残高に追加しました');
   }
 
   @override
@@ -276,8 +284,9 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
       actions: [
         TextButton(
           onPressed: () {
+            if (_closed) return;
             _actions.skipDeposit(notice.sourceId);
-            Navigator.pop(context);
+            _close();
           },
           child: const Text('スキップ'),
         ),
@@ -318,13 +327,21 @@ class _ManualDepositDialogState extends ConsumerState<_ManualDepositDialog> {
     super.dispose();
   }
 
+  // ⚠️ 手入力の入金には「同じ入金か」を見分ける印が無い（同じ額の別の入金もある）ので、1 回開いたら 1 回だけ保存する
+  bool _closed = false;
+
   void _save() {
+    if (_closed) return;
     final messenger = ScaffoldMessenger.of(context);
     final err = ref.read(balanceActionsProvider).addDeposit(_amount.text, workplaceId: _workplaceId);
     if (err != null) {
       messenger.showSnackBar(SnackBar(content: Text(err)));
+      if (err != BalanceActions.alreadyReceived) return;
+      _closed = true;
+      Navigator.pop(context);
       return;
     }
+    _closed = true;
     Navigator.pop(context);
     messenger.showSnackBar(
       SnackBar(content: Text('¥${yenNum(BalanceActions.amountOf(_amount.text) ?? 0)} を口座残高に追加しました')),
@@ -743,12 +760,14 @@ Future<void> showSalaryDialog(BuildContext context, SalaryDue salary) async {
   );
   if (result == null || !context.mounted) return;
   if (result.included) {
-    _actions(context).markSalaryIncluded(salary);
+    if (!_actions(context).markSalaryIncluded(salary)) _toast(context, 'この給料は受け取り済みです');
     return;
   }
   if (!await confirmDrawsBeforeDeposit(context)) return;
   if (!context.mounted) return;
-  _actions(context).receiveSalary(salary, result.amount);
+  if (!_actions(context).receiveSalary(salary, result.amount)) {
+    _toast(context, 'この給料は受け取り済みです（二重には足していません）');
+  }
 }
 
 class _SalaryDialog extends StatefulWidget {

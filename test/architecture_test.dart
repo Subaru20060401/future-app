@@ -2,11 +2,41 @@
 //   保存・画面・外部サービス・Flutter に依存しない（それら → domain の一方向）。
 //   破ると「部品を直したら状態や画面まで巻き込まれる」形に戻ってしまう。
 //   2026-12: lib/models・lib/finance を lib/domain へ移した（Phase 4-2）。規則は下の「新しい層の依存の向き」。
+// 💡 Windows でも同じ検査をする（GPT 第 2 回レビュー A3。以前は Windows の区切り「\」のままパスを比べて 15 件落ちた）。
+//   パスは dartFiles・subDirs の出口で「/」にそろえる（normalizePath）。検査の側は「/」だけを考えればよい。
+//   ⚠️ 対象のファイルが 0 件の検査は失敗にする（フォルダの名前の間違い・区切りの違いで「何も見ずに成功」しないように）
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('検査の道具（Windows でも同じに動く）', () {
+    test('パスの区切りをそろえる（Windows の一覧は「/」と「\\」が混ざる）', () {
+      expect(normalizePath(r'lib\app\household_session.dart'), 'lib/app/household_session.dart');
+      expect(normalizePath(r'lib/domain\models\money.dart'), 'lib/domain/models/money.dart');
+      expect(normalizePath('lib/main.dart'), 'lib/main.dart');
+    });
+
+    test('import 先の解決は、読んだ側のパスの区切りに左右されない', () {
+      for (final from in ['lib/ui/features/home/widgets/a.dart', r'lib/ui/features\home\widgets\a.dart']) {
+        expect(resolveImport(from, '../../../../app/providers.dart'), 'lib/app/providers.dart');
+        expect(resolveImport(from, 'b.dart'), 'lib/ui/features/home/widgets/b.dart');
+        expect(resolveImport(from, 'package:my_counter_app/data/x.dart'), 'lib/data/x.dart');
+      }
+    });
+
+    test('一覧のパスは「/」区切りで、実際のファイルを指す。0 件なら失敗にする', () {
+      final files = dartFiles('lib');
+      expect(files.length, greaterThan(100));
+      for (final f in files) {
+        expect(f.path, startsWith('lib/'));
+        expect(f.path, isNot(contains(r'\')));
+        expect(f.existsSync(), isTrue);
+      }
+      expect(() => dartFiles('lib/no_such_layer'), throwsA(isA<TestFailure>()));
+    });
+  });
+
   // 💡 取り込み中は家計データの変更を断る（GPT 再レビューの残件）。
   //   HouseholdSession の公開メソッドで保存するもの（saveData を呼ぶもの）は、始める前に ensureEditable で断る。
   //   ⚠️ 足し忘れると、取り込み中に受け付けた変更が、取り込みの失敗の巻き戻しで黙って消える
@@ -23,23 +53,23 @@ void main() {
   });
 
   // 💡 家計データを変える入口は Repository（Store の取引）だけ（Phase 4-6f で全部移した）。
-  //   saveData を直接呼ぶのは、読込・取り込み・保存のやり直し（HouseholdSession の中の手順。Phase 5-7b で AppState から移した）だけにする。
+  //   saveData を直接呼ぶのは、読込・保存のやり直し（HouseholdSession の中の手順。Phase 5-7b で AppState から移した）だけにする。
   //   ⚠️ 外から saveData を呼ぶと、取り込み中の断り・リビジョン・保存の判断が取引と別の経路になる（4-6 で寄せたものが戻る）。
-  test('saveData を呼ぶのは HouseholdSession の読込・取り込み・保存のやり直しだけ（ほかは Repository の取引）', () {
+  // 💡 取り込みの保存は 2026-12-23 から Store の writeImported（読めなかった端末の保存を、確かめたバックアップで置き換えられるように）
+  test('saveData を呼ぶのは HouseholdSession の読込・保存のやり直しだけ（ほかは Repository の取引）', () {
     const owners = {'lib/app/household_session.dart'};
     for (final f in dartFiles('lib')) {
       if (owners.contains(f.path)) continue;
       expect(codeOf(f).contains('saveData('), isFalse, reason: '${f.path} が saveData を呼んでいる（Repository を通す）');
     }
     final callers = _saveDataCallers('lib/app/household_session.dart');
-    expect(callers.difference({'saveData', 'retryStorage', '_importJsonLocked', '_loadDataInner'}), isEmpty,
+    expect(callers.difference({'saveData', 'retryStorage', '_loadDataInner'}), isEmpty,
         reason: 'saveData を直接呼んでいるメソッド');
-    expect(callers, containsAll(['_importJsonLocked', '_loadDataInner', 'retryStorage']));
+    expect(callers, containsAll(['_loadDataInner', 'retryStorage']));
   });
 
   // ───────────────────────────────────────────────
   // 💡 2026-12 の全面刷新（docs/architecture-plan.md §1・§15 A2）の依存の向き。
-  //   まだ無い層はファイルが 0 件なので素通りする（作った時点から効く）。
   // ───────────────────────────────────────────────
   group('新しい層の依存の向き', () {
     test('lib/domain は dart:* と lib/domain だけを import する（Flutter・Riverpod・data・ui は不可）', () {
@@ -129,8 +159,8 @@ void main() {
     });
 
     test('View（lib/ui/features/*/widgets）は Repository・Store・UseCase を import しない', () {
-      for (final dir in subDirs('lib/ui/features')) {
-        expectImports('$dir/widgets',
+      for (final dir in featureDirs('widgets')) {
+        expectImports(dir,
             (to, _) => !_startsWithAny(to, ['lib/data/', 'lib/domain/use_cases/']));
       }
     });
@@ -142,14 +172,45 @@ void main() {
     // 💡 Phase 5 の MVVM（docs/migration-progress.md「Phase 5 の進め方」）。View は ViewModel の状態を出し、操作を
     //   ViewModel に渡すだけ。結線（lib/app）は見ない。
     test('View（lib/ui/features/*/widgets）は結線（lib/app）を import しない', () {
-      for (final dir in subDirs('lib/ui/features')) {
+      for (final dir in featureDirs('widgets')) {
         expectImports(
-            '$dir/widgets',
+            dir,
             (to, _) => !to.startsWith('lib/app/'));
       }
     });
 
     // 💡 5-8 で AppState（全部入りの入口）と provider パッケージを外した。戻さない
+    // 💡 家計データの正本（書き換えられる入れ物）は Store の外に出さない（GPT 第 2 回レビュー A2）。
+    //   テストの準備用の出口（debugMutableState・debugBumpRevision）を本番のコードから使わない
+    test('正本を直接書き換える出口（debugMutableState など）は本番のコードから使わない', () {
+      for (final f in dartFiles('lib')) {
+        if (f.path == 'lib/data/stores/household_store.dart') continue;
+        final code = codeOf(f);
+        for (final banned in ['debugMutableState', 'debugBumpRevision']) {
+          expect(code.contains(banned), isFalse, reason: '${f.path} が $banned を使っている');
+        }
+      }
+    });
+
+    // 💡 モデルは不変（全項目 final。変えるときは copyWith）。1 つでも書き換えられると、読み取り専用の見え方・計算の結果を
+    //   通して正本を書き換えられる（リストだけを変更不能にしても防げない）
+    test('家計データのモデル（lib/domain/models）は書き換えられる項目を持たない', () {
+      // クラスの直下の「型 名前;」「型 名前 = …;」で final・static・const の付かないもの（トップレベルの関数の中は見ない）
+      final classBody = RegExp(r'^class .*?^}', multiLine: true, dotAll: true);
+      final mutable = RegExp(
+          r'^  (?! |final |static |const |factory |late final )[\w<>?, ]+ \w+(?: = [^;]*)?;$',
+          multiLine: true);
+      var classes = 0;
+      for (final f in dartFiles('lib/domain/models')) {
+        for (final c in classBody.allMatches(codeOf(f).replaceAll('\r', ''))) {
+          classes++;
+          expect([for (final m in mutable.allMatches(c.group(0)!)) m.group(0)], isEmpty, reason: f.path);
+          expect(RegExp(r'^  set ', multiLine: true).hasMatch(c.group(0)!), isFalse, reason: f.path);
+        }
+      }
+      expect(classes, greaterThan(10));
+    });
+
     test('AppState・provider パッケージを本番のコードに戻さない', () {
       expect(File('lib/app_state.dart').existsSync(), isFalse);
       expectImports('lib', (to, _) => !to.startsWith('package:provider/'));
@@ -185,9 +246,7 @@ void main() {
 
     // 💡 ViewModel は画面の部品（色・Widget）を持たない。状態は不変の値で、計算は domain（householdCalcProvider 経由）
     test('ViewModel（lib/ui/features/*/view_models）は画面の部品・画面を import しない', () {
-      final dirs = [for (final d in subDirs('lib/ui/features')) '$d/view_models'];
-      expect(dirs.where((d) => dartFiles(d).isNotEmpty), isNotEmpty);
-      for (final dir in dirs) {
+      for (final dir in featureDirs('view_models')) {
         expectImports(
             dir,
             (to, _) => !_startsWithAny(to, [
@@ -344,22 +403,37 @@ Set<String> _saveDataCallers(String path) {
   return callers;
 }
 
-/// [dir] の下の .dart ファイル（無ければ空）
-List<File> dartFiles(String dir) {
+/// パスの区切りを「/」にそろえる（Windows の一覧は「lib/domain\\models\\money.dart」のように混ざって返る）
+String normalizePath(String path) => path.replaceAll(r'\', '/');
+
+/// [dir] の下の .dart ファイル（パスは「/」区切り）。
+/// ⚠️ 1 件も無ければ失敗にする（検査したつもりで何も見ていない、を防ぐ）。無くてもよいときだけ [mayBeEmpty]
+List<File> dartFiles(String dir, {bool mayBeEmpty = false}) {
   final d = Directory(dir);
-  if (!d.existsSync()) return const [];
-  return d
-      .listSync(recursive: true)
-      .whereType<File>()
-      .where((f) => f.path.endsWith('.dart'))
-      .toList();
+  final files = [
+    if (d.existsSync())
+      for (final f in d.listSync(recursive: true).whereType<File>())
+        if (f.path.endsWith('.dart')) File(normalizePath(f.path)),
+  ];
+  if (!mayBeEmpty) expect(files, isNotEmpty, reason: '$dir に検査する .dart が無い');
+  return files;
 }
 
-/// [dir] の直下のフォルダ（無ければ空）
+/// [dir] の直下のフォルダ（パスは「/」区切り）。1 つも無ければ失敗にする
 List<String> subDirs(String dir) {
-  final d = Directory(dir);
-  if (!d.existsSync()) return const [];
-  return [for (final e in d.listSync().whereType<Directory>()) e.path];
+  final dirs = [for (final e in Directory(dir).listSync().whereType<Directory>()) normalizePath(e.path)];
+  expect(dirs, isNotEmpty, reason: '$dir に検査するフォルダが無い');
+  return dirs;
+}
+
+/// 機能（lib/ui/features/*）ごとの [part]（widgets・view_models）のフォルダ。無い機能は飛ばすが、合わせて 0 件なら失敗にする
+List<String> featureDirs(String part) {
+  final dirs = [
+    for (final d in subDirs('lib/ui/features'))
+      if (dartFiles('$d/$part', mayBeEmpty: true).isNotEmpty) '$d/$part',
+  ];
+  expect(dirs, isNotEmpty, reason: 'lib/ui/features/*/$part に検査する .dart が無い');
+  return dirs;
 }
 
 /// コメント行を除いたコード
@@ -373,7 +447,7 @@ String resolveImport(String fromPath, String uri) {
   if (uri.startsWith('dart:')) return uri;
   if (uri.startsWith('package:my_counter_app/')) return 'lib/${uri.substring('package:my_counter_app/'.length)}';
   if (uri.startsWith('package:')) return uri;
-  final parts = fromPath.split('/')..removeLast();
+  final parts = normalizePath(fromPath).split('/')..removeLast();
   for (final seg in uri.split('/')) {
     if (seg == '..') {
       parts.removeLast();

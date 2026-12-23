@@ -37,7 +37,7 @@ void main() {
       monthlyAmount: 10000,
       startDate: DateTime(2026, 12, 1),
     ));
-    app.store.bumpRevision();
+    app.store.debugBumpRevision();
     return app;
   }
 
@@ -89,7 +89,7 @@ void main() {
       expect(s.rows.single.workHours, 2.0);
       expect(vm.detailsOf('カフェ'), [(title: '11/20（2.0h）', subtitle: '9:00〜11:00', amount: 2000)]);
       // 💡 家計データが変わっても、選んだ月のまま
-      app.store.bumpRevision();
+      app.store.debugBumpRevision();
       expect(c.read(breakdownViewModelProvider(BreakdownKind.income)).month, DateTime(2026, 11));
       // 年は同じなので年収も同じ（11,000）
       expect(s.yearValue, 11000);

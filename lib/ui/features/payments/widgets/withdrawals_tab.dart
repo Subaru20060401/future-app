@@ -54,6 +54,7 @@ class _AddWithdrawalDialogState extends ConsumerState<_AddWithdrawalDialog> {
   final _memo = TextEditingController();
   DateTime? _date;
   String? _error;
+  bool _saved = false;
 
   @override
   void dispose() {
@@ -105,8 +106,10 @@ class _AddWithdrawalDialogState extends ConsumerState<_AddWithdrawalDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
         ElevatedButton(
           onPressed: () {
+            if (_saved) return; // ⚠️ 閉じるまでの間にもう一度押されても、口座から 2 回引かない
             final err = vm.add(date: date, amountText: _amount.text, memo: _memo.text);
             if (err != null) return setState(() => _error = err);
+            _saved = true;
             Navigator.pop(context);
           },
           child: const Text('保存'),

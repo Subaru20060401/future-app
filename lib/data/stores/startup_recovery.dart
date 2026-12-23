@@ -13,13 +13,15 @@ import 'persistence_engine.dart';
 /// 💡 戻すべき記録（一時保存・復旧点）を端末に書き戻せなかったときは、その記録の値を優先して読む
 ///   （混ざった保存を正常なデータとして読まない）。
 class PersistedReader implements StoredValues {
-  PersistedReader(this._kv, this._overlay);
+  PersistedReader(this._kv, this._overlay, [this._added = const {}]);
   final KeyValueSession _kv;
   final Map<String, Object>? _overlay;
+  final Set<String> _added; // 途中で止まった取り込みが増やしたキー（取り込む前には無かった＝無いものとして読む）
 
   Object? _read(String k) {
     final o = _overlay;
-    return o != null && o.containsKey(k) ? o[k] : _kv.get(k);
+    if (o != null && o.containsKey(k)) return o[k];
+    return _added.contains(k) ? null : _kv.get(k);
   }
 
   @override
@@ -50,6 +52,7 @@ class StartupRecovery {
     final walRaw = kv.getString(PersistenceEngine.kPendingWriteKey);
     if (rpRaw == null && walRaw == null) return StartupRecoveryResult(PersistedReader(kv, null));
     Map<String, Object> target;
+    var added = const <String>{};
     try {
       if (rpRaw != null) {
         final rp = jsonDecode(rpRaw) as Map<String, dynamic>;
@@ -61,6 +64,7 @@ class StartupRecovery {
           return StartupRecoveryResult(PersistedReader(kv, null));
         }
         target = PersistenceEngine.decodeValues(rp['before']);
+        added = {for (final k in afterKeys) if (!target.containsKey(k)) k};
       } else {
         target = PersistenceEngine.decodeValues((jsonDecode(walRaw!) as Map<String, dynamic>)['values']);
       }
@@ -72,11 +76,14 @@ class StartupRecovery {
       for (final e in target.entries) {
         await kv.put(e.key, e.value);
       }
+      for (final k in added) {
+        await kv.remove(k);
+      }
       await kv.remove(PersistenceEngine.kPendingWriteKey);
       await kv.remove(PersistenceEngine.kRestorePointKey);
       return StartupRecoveryResult(PersistedReader(kv, null), recovered: true);
     } catch (_) {
-      return StartupRecoveryResult(PersistedReader(kv, target), issue: StorageIssue.recoveryPending);
+      return StartupRecoveryResult(PersistedReader(kv, target, added), issue: StorageIssue.recoveryPending);
     }
   }
 

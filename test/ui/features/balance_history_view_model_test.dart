@@ -47,7 +47,7 @@ void main() {
     s = c.read(balanceHistoryViewModelProvider);
     expect([for (final r in s.rows) r.label], ['Aデビット（パン）', 'カードB']);
     // 💡 家計データが変わっても絞り込みはそのまま
-    app.store.bumpRevision();
+    app.store.debugBumpRevision();
     expect(c.read(balanceHistoryViewModelProvider).filter, LedgerFilter.draws);
     await settle();
   });

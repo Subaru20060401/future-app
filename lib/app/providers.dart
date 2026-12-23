@@ -101,12 +101,12 @@ class HouseholdRevisionNotifier extends Notifier<int> {
 
 /// 家計データの計算の入口（予想・確認待ち・支出・収入・請求の規則）。
 /// 💡 リビジョンか「今」（分）が変わったときだけ作り直し、全画面で共有する（以前はホームを 1 回描くたびに予想を 6 回計算していた）。
-/// ⚠️ 受け取った HouseholdCalc を取引の外で持ち続けない（中のリストは正本と同じもの。後の変更が混ざる）。
+/// ⚠️ 受け取った HouseholdCalc を持ち続けない（作った時点の中身のまま。後の変更は入らない）。
 ///   ViewModel は build の中で必要な値を取り出して、不変の状態にする
 final householdCalcProvider = Provider<HouseholdCalc>((ref) {
   ref.watch(householdRevisionProvider);
   final now = ref.watch(nowProvider);
-  return HouseholdCalc(ref.watch(householdStoreProvider).state.view(), now);
+  return HouseholdCalc(ref.watch(householdStoreProvider).state, now);
 });
 
 // ───── Repository（家計データを変える窓口。取引は Repository の中） ─────

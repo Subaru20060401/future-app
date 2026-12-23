@@ -1,24 +1,30 @@
 // 💡 お金のデータ型（明細・分割・ローン・定期・予定の入出金・残高の記録）。
 //   保存の JSON の形を変えないこと（既存データとドライブ同期の互換）。
 //   ⚠️ ここから Store・画面を参照しない（依存はそれら → models の一方向）。
+//   💡 すべて不変（項目は final、中のリストも変更できない）。変えるときは copyWith で新しい 1 件を作り、Store の取引の中で
+//     リストの中身と差し替える。以前は書き換えられるクラスで、計算の入口から読んだ 1 件を書き換えると、取引を通らずに
+//     正本が変わり、次の保存で端末に残った（GPT 第 2 回レビュー。test/architecture_test.dart で final でない項目を禁じる）。
+
+// copyWith で「渡さなかった」と「null にする」を区別する印
+const Object _keep = Object();
 
 // 支払いの出所: 手動 / 利用通知 / カード請求予定 / 銀行引落確定
 enum PaymentSource { manual, usage, billing, bank }
 
 // ───────────────────────── カード支払い ─────────────────────────
 class Payment {
-  String id;
-  String cardName;
-  int amount;
-  DateTime paymentDate;
-  bool paid;
-  PaymentSource source;
-  String sourceId; // メール由来の一意キー（自動取り込みの識別用）
-  DateTime? mailReceivedAt; // 💡 検索範囲の判定用。旧データは再取得できたときに補完する
-  String note; // 利用先（店舗名）など
+  final String id;
+  final String cardName;
+  final int amount;
+  final DateTime paymentDate;
+  final bool paid;
+  final PaymentSource source;
+  final String sourceId; // メール由来の一意キー（自動取り込みの識別用）
+  final DateTime? mailReceivedAt; // 💡 検索範囲の判定用。旧データは再取得できたときに補完する
+  final String note; // 利用先（店舗名）など
   // 💡 「記録として残すが、金額は合計に足さない」明細。
   //   同じ買い物がカード会社の通知からも入ってきたときだけ立てる。
-  bool infoOnly;
+  final bool infoOnly;
 
   Payment({
     required this.id,
@@ -32,6 +38,31 @@ class Payment {
     this.note = '',
     this.infoOnly = false,
   });
+
+  Payment copyWith({
+    String? id,
+    String? cardName,
+    int? amount,
+    DateTime? paymentDate,
+    bool? paid,
+    PaymentSource? source,
+    String? sourceId,
+    Object? mailReceivedAt = _keep,
+    String? note,
+    bool? infoOnly,
+  }) =>
+      Payment(
+        id: id ?? this.id,
+        cardName: cardName ?? this.cardName,
+        amount: amount ?? this.amount,
+        paymentDate: paymentDate ?? this.paymentDate,
+        paid: paid ?? this.paid,
+        source: source ?? this.source,
+        sourceId: sourceId ?? this.sourceId,
+        mailReceivedAt: identical(mailReceivedAt, _keep) ? this.mailReceivedAt : mailReceivedAt as DateTime?,
+        note: note ?? this.note,
+        infoOnly: infoOnly ?? this.infoOnly,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -63,14 +94,14 @@ class Payment {
 // ───────────────────────── 分割払い ─────────────────────────
 class Installment {
   final String id;
-  String name;
-  String cardName; // 紐づくクレカ
-  int totalAmount; // 元金
-  int installmentCount;
-  int remainingMonths;
-  int monthlyAmount; // 金利込みの月額
-  double interestRate; // 年率(%)
-  DateTime? startDate; // 利用日（残回数の自動計算に使用）
+  final String name;
+  final String cardName; // 紐づくクレカ
+  final int totalAmount; // 元金
+  final int installmentCount;
+  final int remainingMonths;
+  final int monthlyAmount; // 金利込みの月額
+  final double interestRate; // 年率(%)
+  final DateTime? startDate; // 利用日（残回数の自動計算に使用）
 
   Installment({
     required this.id,
@@ -83,6 +114,28 @@ class Installment {
     this.interestRate = 0,
     this.startDate,
   });
+
+  Installment copyWith({
+    String? name,
+    String? cardName,
+    int? totalAmount,
+    int? installmentCount,
+    int? remainingMonths,
+    int? monthlyAmount,
+    double? interestRate,
+    Object? startDate = _keep,
+  }) =>
+      Installment(
+        id: id,
+        name: name ?? this.name,
+        cardName: cardName ?? this.cardName,
+        totalAmount: totalAmount ?? this.totalAmount,
+        installmentCount: installmentCount ?? this.installmentCount,
+        remainingMonths: remainingMonths ?? this.remainingMonths,
+        monthlyAmount: monthlyAmount ?? this.monthlyAmount,
+        interestRate: interestRate ?? this.interestRate,
+        startDate: identical(startDate, _keep) ? this.startDate : startDate as DateTime?,
+      );
 
   // 手数料込みの総支払額
   int get totalWithInterest => monthlyAmount * installmentCount;
@@ -152,26 +205,26 @@ int computeInstallmentMonthly(int principal, int count, double annualRatePercent
 //   返済開始の年月を持たせて、それより前の月は何も引かない。
 class Loan {
   final String id;
-  String name; // 奨学金、車のローン など
-  int principal; // 借入総額（元金）
-  double interestRate; // 年利(%)。0＝無利息（奨学金の第一種など）
-  int totalCount; // 返済回数（月）
-  DateTime startMonth; // 初回返済の年月
-  int payDay; // 毎月の返済日
+  final String name; // 奨学金、車のローン など
+  final int principal; // 借入総額（元金）
+  final double interestRate; // 年利(%)。0＝無利息（奨学金の第一種など）
+  final int totalCount; // 返済回数（月）
+  final DateTime startMonth; // 初回返済の年月
+  final int payDay; // 毎月の返済日
   // 引き落とし方法。'' = 口座から直接、カード名 = そのカードの請求に含める
-  String method;
-  int monthlyOverride; // 0以外なら毎月の返済額をこの値で固定
+  final String method;
+  final int monthlyOverride; // 0以外なら毎月の返済額をこの値で固定
   // 💡 ショッピングクレジットは「初回だけ金額が違う」ことが多い
   //   （例: 第1回 9,800円／第2回目以降 8,000円×23回）。0なら毎月と同じ。
-  int firstPaymentAmount;
+  final int firstPaymentAmount;
   // 💡 頭金。借入額(principal)には含まれない「最初にまとめて払うぶん」。
   //   口座払いならその日に一度だけ出ていく。カード払いならそのカードの請求に入る。
-  int downPayment;
-  DateTime? downPaymentDate;
-  String downPaymentMethod; // '' = 口座から, カード名 = そのカード
+  final int downPayment;
+  final DateTime? downPaymentDate;
+  final String downPaymentMethod; // '' = 口座から, カード名 = そのカード
   // 💡 請求元表記は表示名と分けて覚える。名前を変えても紐づけは維持する。
-  List<String> bankBillingNames;
-  bool autoLinkBankBills;
+  final List<String> bankBillingNames;
+  final bool autoLinkBankBills;
 
   Loan({
     required this.id,
@@ -189,7 +242,41 @@ class Loan {
     this.downPaymentMethod = '',
     List<String>? bankBillingNames,
     this.autoLinkBankBills = true,
-  }) : bankBillingNames = bankBillingNames ?? [];
+  }) : bankBillingNames = List.unmodifiable(bankBillingNames ?? const []);
+
+  Loan copyWith({
+    String? name,
+    int? principal,
+    double? interestRate,
+    int? totalCount,
+    DateTime? startMonth,
+    int? payDay,
+    String? method,
+    int? monthlyOverride,
+    int? firstPaymentAmount,
+    int? downPayment,
+    Object? downPaymentDate = _keep,
+    String? downPaymentMethod,
+    List<String>? bankBillingNames,
+    bool? autoLinkBankBills,
+  }) =>
+      Loan(
+        id: id,
+        name: name ?? this.name,
+        principal: principal ?? this.principal,
+        interestRate: interestRate ?? this.interestRate,
+        totalCount: totalCount ?? this.totalCount,
+        startMonth: startMonth ?? this.startMonth,
+        payDay: payDay ?? this.payDay,
+        method: method ?? this.method,
+        monthlyOverride: monthlyOverride ?? this.monthlyOverride,
+        firstPaymentAmount: firstPaymentAmount ?? this.firstPaymentAmount,
+        downPayment: downPayment ?? this.downPayment,
+        downPaymentDate: identical(downPaymentDate, _keep) ? this.downPaymentDate : downPaymentDate as DateTime?,
+        downPaymentMethod: downPaymentMethod ?? this.downPaymentMethod,
+        bankBillingNames: bankBillingNames ?? this.bankBillingNames,
+        autoLinkBankBills: autoLinkBankBills ?? this.autoLinkBankBills,
+      );
 
   // 頭金を含めた総額（車両価格など）
   int get totalPrice => principal + downPayment;
@@ -310,10 +397,10 @@ class Loan {
 //   予定入金の裏返し。毎月の固定費（定期支払い）とは別物。
 class PlannedExpense {
   final String id;
-  String title;
-  int amount;
-  DateTime date; // 支払予定日
-  bool monthly; // 毎月繰り返すか
+  final String title;
+  final int amount;
+  final DateTime date; // 支払予定日
+  final bool monthly; // 毎月繰り返すか
 
   PlannedExpense({
     required this.id,
@@ -322,6 +409,14 @@ class PlannedExpense {
     required this.date,
     this.monthly = false,
   });
+
+  PlannedExpense copyWith({String? title, int? amount, DateTime? date, bool? monthly}) => PlannedExpense(
+        id: id,
+        title: title ?? this.title,
+        amount: amount ?? this.amount,
+        date: date ?? this.date,
+        monthly: monthly ?? this.monthly,
+      );
 
   DateTime? dateIn(DateTime month) {
     if (!monthly) {
@@ -357,18 +452,18 @@ const String kManualPayMethod = '手動';
 
 class Subscription {
   final String id;
-  String title;
-  int amount;
-  int payDay;
+  final String title;
+  final int amount;
+  final int payDay;
   // 支払い方法。
   //   '' = 口座振替（口座から自動で引かれる）
   //   '手動' = 自分で払う（振込・現金など。払ったら記録して残高から引く）
   //   カード名 = そのカード払い（カードの引き落とし額に含まれるので口座からは別途引かない）
-  String method;
+  final String method;
   // 💡 開始月＝最初の利用月（その月の 1 日）。この月より前の支出・引き落としには載せない。
   //   カード払いで翌月に引き落とすなら、最初に口座から落ちるのは開始月の翌月。
   //   ⚠️ null＝未設定（以前の版のデータ）。従来どおり、どの月にも載せる（勝手に今月にしない）。
-  DateTime? startMonth;
+  final DateTime? startMonth;
 
   Subscription({
     required this.id,
@@ -378,6 +473,16 @@ class Subscription {
     this.method = '',
     DateTime? startMonth,
   }) : startMonth = startMonth == null ? null : DateTime(startMonth.year, startMonth.month);
+
+  Subscription copyWith({String? title, int? amount, int? payDay, String? method, Object? startMonth = _keep}) =>
+      Subscription(
+        id: id,
+        title: title ?? this.title,
+        amount: amount ?? this.amount,
+        payDay: payDay ?? this.payDay,
+        method: method ?? this.method,
+        startMonth: identical(startMonth, _keep) ? this.startMonth : startMonth as DateTime?,
+      );
 
   /// [month] の利用として載せるか（開始月が未設定なら常に載せる）
   bool isUsedIn(DateTime month) {
@@ -428,13 +533,13 @@ class Subscription {
 // ───────────────────────── ATM引き出し ─────────────────────────
 class Withdrawal {
   final String id;
-  DateTime date;
-  int amount;
-  String memo;
+  final DateTime date;
+  final int amount;
+  final String memo;
   // 💡 登録したときに「口座から引いて財布に足した」か。
   //   ⚠️ 以前の版で登録した引き出しは記録だけで、口座も財布も動かしていない（false のまま読む）。
   //     取り消すときに、動かしていないお金を戻さないための印。
-  bool movedToWallet;
+  final bool movedToWallet;
 
   Withdrawal({
     required this.id,
@@ -530,10 +635,10 @@ class PayPayTransfer {
 //   給料はシフトから自動計算するので、それ以外の入金をここに登録する。
 class PlannedIncome {
   final String id;
-  String title;
-  int amount;
-  DateTime date; // 入金予定日
-  bool monthly; // 毎月繰り返すか
+  final String title;
+  final int amount;
+  final DateTime date; // 入金予定日
+  final bool monthly; // 毎月繰り返すか
 
   PlannedIncome({
     required this.id,
@@ -542,6 +647,14 @@ class PlannedIncome {
     required this.date,
     this.monthly = false,
   });
+
+  PlannedIncome copyWith({String? title, int? amount, DateTime? date, bool? monthly}) => PlannedIncome(
+        id: id,
+        title: title ?? this.title,
+        amount: amount ?? this.amount,
+        date: date ?? this.date,
+        monthly: monthly ?? this.monthly,
+      );
 
   // 指定月の入金予定日（毎月繰り返しなら、その月の同じ日）
   DateTime? dateIn(DateTime month) {
@@ -615,6 +728,11 @@ class BalanceEntry {
   /// ⚠️ 以前の版で書き足した行には印が無く false のまま（どの操作で作った行か分からないので、推測で付けない）
   final bool recordOnly;
 
+  /// この入金で受け取り済みにした給料のキー（paidSalaryKeys）・予定入金のキー（receivedPlannedKeys）。
+  /// 取り消したとき、この月の印だけを外す。⚠️ 以前の版で作った行には無い（null）
+  final String? paidSalaryKey;
+  final String? receivedPlannedKey;
+
   BalanceEntry({
     required this.id,
     required this.kind,
@@ -625,6 +743,8 @@ class BalanceEntry {
     this.workplaceId,
     this.sourceKey,
     this.recordOnly = false,
+    this.paidSalaryKey,
+    this.receivedPlannedKey,
   });
 
   // 残高への影響（入金＝＋、引き落とし＝−）
@@ -641,6 +761,8 @@ class BalanceEntry {
         'sourceKey': sourceKey,
         // 💡 印が付いた行だけ書く（残高を動かした行の書き出しの形は以前と同じ）
         if (recordOnly) 'recordOnly': true,
+        if (paidSalaryKey != null) 'paidSalaryKey': paidSalaryKey,
+        if (receivedPlannedKey != null) 'receivedPlannedKey': receivedPlannedKey,
       };
 
   factory BalanceEntry.fromJson(Map<String, dynamic> json) => BalanceEntry(
@@ -653,5 +775,7 @@ class BalanceEntry {
         workplaceId: json['workplaceId'],
         sourceKey: json['sourceKey'],
         recordOnly: json['recordOnly'] == true,
+        paidSalaryKey: json['paidSalaryKey'],
+        receivedPlannedKey: json['receivedPlannedKey'],
       );
 }

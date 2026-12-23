@@ -115,8 +115,10 @@ void main() {
     await fill(t, '返済日（毎月）', '10');
     await t.tap(find.widgetWithText(ElevatedButton, '保存'));
     await t.pumpAndSettle();
-    expect(identical(app.loans.single, loan), isTrue);
-    expect((loan.name, loan.payDay), ('名前を変えた', 10));
+    // 💡 モデルは不変（GPT 第 2 回レビュー A2）。以前は「同じ物が書き換わった」ことを見ていたが、今は
+    //   同じ ID の行が差し替わり、前に受け取った物は変わらないことを見る
+    expect((app.loans.single.id, app.loans.single.name, app.loans.single.payDay), (loan.id, '名前を変えた', 10));
+    expect(loan.name, 'テストローン');
     expect(app.revision, r + 1);
   });
 }

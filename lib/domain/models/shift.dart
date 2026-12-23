@@ -1,5 +1,9 @@
 // 💡 シフトのデータ型と、1勤務の給与の計算。保存の JSON の形を変えないこと。
+//   💡 不変。変えるときは copyWith（money.dart の冒頭）。
 import '../ids.dart';
+
+// copyWith で「渡さなかった」と「null にする」を区別する印
+const Object _keep = Object();
 
 // ───────────────────────── シフト ─────────────────────────
 // 💡 新仕様: 開始/終了時刻 + 休憩(分)から勤務時間を自動算出
@@ -7,7 +11,7 @@ class ShiftData {
   // 💡 シフトの固定ID。メールから来た「変更・取消」を、再起動後も同じシフトに当てるため。
   //   ⚠️ 旧データにはIDが無い。読み込み時に採番し（legacyId）、起動時の自己修復で保存する。
   //   別の端末が同じ旧データから独立に採番すると別のIDになる（同じIDになるとは仮定しない）。
-  String id;
+  final String id;
   final bool legacyId;
   final String workplace;
   final int hourlyWage;
@@ -22,7 +26,7 @@ class ShiftData {
   final double nightMultiplier; // 深夜割増の倍率（1.0=なし）
   final double overtimeMultiplier; // 残業割増の倍率（1.0=なし）
   final double holidayMultiplier; // 休日割増の倍率（1.0=なし）
-  String? calendarEventId; // Appleカレンダー連携で作成したイベントID（更新/削除用）
+  final String? calendarEventId; // Appleカレンダー連携で作成したイベントID（更新/削除用）
 
   ShiftData({
     String? id,
@@ -40,6 +44,39 @@ class ShiftData {
     this.holidayMultiplier = 1.0,
     this.calendarEventId,
   }) : id = id ?? newShiftId();
+
+  /// 固定 ID・カレンダーの予定の ID・勤務先の ID だけを変えたもの（勤務の中身は変えない）
+  ShiftData copyWith({String? id, Object? calendarEventId = _keep, String? workplaceId}) => ShiftData(
+        id: id ?? this.id,
+        legacyId: legacyId,
+        workplace: workplace,
+        hourlyWage: hourlyWage,
+        start: start,
+        end: end,
+        breakMinutes: breakMinutes,
+        workplaceId: workplaceId ?? this.workplaceId,
+        transportPerDay: transportPerDay,
+        transportMonthlyCap: transportMonthlyCap,
+        nightMultiplier: nightMultiplier,
+        overtimeMultiplier: overtimeMultiplier,
+        holidayMultiplier: holidayMultiplier,
+        calendarEventId: identical(calendarEventId, _keep) ? this.calendarEventId : calendarEventId as String?,
+      );
+
+  /// カレンダーの予定の ID のほかは同じか（ID・勤務の中身。予定を書き出した後に付く ID だけの違いは無視する）
+  bool sameExceptCalendar(ShiftData o) =>
+      o.id == id &&
+      o.workplace == workplace &&
+      o.workplaceId == workplaceId &&
+      o.hourlyWage == hourlyWage &&
+      o.start == start &&
+      o.end == end &&
+      o.breakMinutes == breakMinutes &&
+      o.transportPerDay == transportPerDay &&
+      o.transportMonthlyCap == transportMonthlyCap &&
+      o.nightMultiplier == nightMultiplier &&
+      o.overtimeMultiplier == overtimeMultiplier &&
+      o.holidayMultiplier == holidayMultiplier;
 
   static String newShiftId() => Ids.next('sh');
 

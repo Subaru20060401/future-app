@@ -19,7 +19,7 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
   // ───── 分割払い ─────
 
   @override
-  void addInstallment({
+  bool addInstallment({
     required String name,
     required int totalAmount,
     required int count,
@@ -36,7 +36,9 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
             interestRate: interestRate,
             start: startDate ?? _store.clock())) {
           tx.unchanged();
+          return false;
         }
+        return true;
       });
 
   // 足したら true。💡 同一取引の二重登録を防止（カード・総額・回数・利用日が同じものは追加しない）。
@@ -71,15 +73,19 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
   }
 
   @override
-  void editInstallment(String id, {required int count, String? cardName}) => _store.transact('分割払いを変更', (tx) {
+  void editInstallment(String id, {required int count, String? cardName, bool interestFree = false}) =>
+      _store.transact('分割払いを変更', (tx) {
         final s = tx.data;
-        final inst = s.installments.firstWhere((e) => e.id == id);
-        if (cardName != null) inst.cardName = cardName;
-        inst.installmentCount = count;
-        inst.remainingMonths = count;
-        final plan = installmentPlanOf(s.cardInterestRates, inst.cardName, inst.totalAmount, count);
-        inst.interestRate = plan.rate;
-        inst.monthlyAmount = plan.monthly;
+        final i = _indexOf(s.installments, (e) => e.id == id, '分割払い');
+        final inst = s.installments[i];
+        final card = cardName ?? inst.cardName;
+        final plan = installmentPlanOf(s.cardInterestRates, card, inst.totalAmount, count, interestFree: interestFree);
+        s.installments[i] = inst.copyWith(
+            cardName: card,
+            installmentCount: count,
+            remainingMonths: count,
+            interestRate: plan.rate,
+            monthlyAmount: plan.monthly);
       });
 
   @override
@@ -131,8 +137,8 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
         final subs = tx.data.subscriptions;
         final i = subs.indexWhere((e) => e.id == id);
         if (i < 0) return tx.unchanged();
-        subs[i].method = method;
-        subs[i].startMonth = startMonth == null ? null : DateTime(startMonth.year, startMonth.month);
+        subs[i] = subs[i].copyWith(
+            method: method, startMonth: startMonth == null ? null : DateTime(startMonth.year, startMonth.month));
       });
 
   @override
@@ -140,7 +146,7 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
         final subs = tx.data.subscriptions;
         final i = subs.indexWhere((e) => e.id == id);
         if (i < 0) return tx.unchanged();
-        subs[i].method = method;
+        subs[i] = subs[i].copyWith(method: method);
       });
 
   @override
@@ -185,10 +191,10 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
       });
 
   @override
-  void updateLoan(String id, void Function(Loan loan) edit) => _store.transact('ローンを変更', (tx) {
+  void updateLoan(String id, Loan Function(Loan loan) edit) => _store.transact('ローンを変更', (tx) {
         final i = tx.data.loans.indexWhere((l) => l.id == id);
         if (i < 0) return tx.unchanged();
-        edit(tx.data.loans[i]);
+        tx.data.loans[i] = edit(tx.data.loans[i]);
         _repairLoanBillingLinks(tx.data);
       });
 
@@ -202,24 +208,29 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
   @override
   void linkBankBillingToLoan(String name, String loanId) => _store.transact('請求元をローンに紐づけ', (tx) {
         final s = tx.data;
-        final loan = s.loans.firstWhere((l) => l.id == loanId);
+        final loan = s.loans[_indexOf(s.loans, (l) => l.id == loanId, 'ローン')];
         if (!loan.isFromAccount && !loan.isDownPaymentFromAccount) return tx.unchanged();
         // 💡 別名をまとめ先に寄せてから、表記の揺れを落としたキーで比べる
         final rules = BillingRules(s.view());
         String keyOf(String n) => BillingRules.billingNameKey(rules.resolveCardName(n));
         final key = keyOf(name);
-        for (final l in s.loans) {
-          l.bankBillingNames.removeWhere((n) => keyOf(n) == key);
-        }
-        loan.bankBillingNames.add(name);
+        s.loans = [
+          for (final l in s.loans)
+            l.copyWith(bankBillingNames: [
+              for (final n in l.bankBillingNames)
+                if (keyOf(n) != key) n,
+              if (l.id == loanId) name,
+            ]),
+        ];
       });
 
   @override
   void unlinkBankBillingFromLoan(String loanId, String name) => _store.transact('請求元の紐づけを外す', (tx) {
-        final loan = tx.data.loans.firstWhere((l) => l.id == loanId);
-        loan.bankBillingNames.remove(name);
-        // 💡 外したものを次の起動・取り込みで自動的に戻さない。
-        loan.autoLinkBankBills = false;
+        final loans = tx.data.loans;
+        final i = _indexOf(loans, (l) => l.id == loanId, 'ローン');
+        loans[i] = loans[i].copyWith(
+            bankBillingNames: [...loans[i].bankBillingNames]..remove(name),
+            autoLinkBankBills: false); // 💡 外したものを次の起動・取り込みで自動的に戻さない
       });
 
   // ───── 予定支出 ─────
@@ -243,11 +254,9 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
   void updatePlannedExpense(String id,
           {required String title, required int amount, required DateTime date, required bool monthly}) =>
       _store.transact('予定支出を変更', (tx) {
-        tx.data.plannedExpenses.firstWhere((e) => e.id == id)
-          ..title = title.trim()
-          ..amount = amount
-          ..date = date
-          ..monthly = monthly;
+        final list = tx.data.plannedExpenses;
+        final i = _indexOf(list, (e) => e.id == id, '予定支出');
+        list[i] = list[i].copyWith(title: title.trim(), amount: amount, date: date, monthly: monthly);
       });
 
   // 支払い済みにする（残高からは既に引かれているので、予想では二重に引かない）
@@ -256,4 +265,12 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
   @override
   void markPlannedExpensePaid(String id, DateTime date) =>
       _store.transact('予定支出を払い済みに', (tx) => tx.data.paidPlannedExpenseKeys.add(plannedExpenseKey(id, date)));
+}
+
+/// 変える対象の位置。画面に出した後で消えていたら（削除・取り込みの置き換え）StateError。
+/// 💡 取引は写しに当てるので、ここで例外になっても家計データは何も変わらない
+int _indexOf<T>(List<T> list, bool Function(T) test, String what) {
+  final i = list.indexWhere(test);
+  if (i < 0) throw StateError('$whatがもうありません');
+  return i;
 }

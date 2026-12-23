@@ -25,8 +25,8 @@ void main() {
   const dump = int.fromEnvironment('PARITY_DUMP', defaultValue: -1);
   final file = File('test/regression/parity_hashes.json');
 
-  // 💡 同じデータで「計算は家計データを書き換えない」も確かめる（Phase 4-7）。モデルは書き換えられる入れ物のままにしたので
-  //   （docs/migration-progress.md の 4-7）、計算の途中で明細などを書き換えると、保存・同期に紛れて静かに広がる。
+  // 💡 同じデータで「計算は家計データを書き換えない」も確かめる（Phase 4-7）。モデルと見え方は 2026-12-23 に不変にしたので、
+  //   書き換えは型か実行時に断られる。ここは、それでも中身が変わっていないことを結果から見る。
   //   出力を全部求める前と後で、書き出しの形（家計データの全項目）が 1 文字も変わらないことを見る。
   test('乱数で作った $_seeds 件の家計データで、予想・集計・確認待ちの出力が記録と一致し、計算は家計データを書き換えない（差分テスト）', () async {
     final actual = <String, Map<String, String>>{};

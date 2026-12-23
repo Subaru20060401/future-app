@@ -44,20 +44,18 @@ void main() {
   });
 
   test('通常額と違っても、手動で対応を確定したら銀行額が正本', () {
-    final l = loan()..firstPaymentAmount = 0;
+    final l = loan().copyWith(firstPaymentAmount: 0);
     final a = HouseholdHarness(clock: testClock)
       ..loans.add(l)
       ..payments.add(bank());
     expect(a.repairLoanBillingLinks(), isFalse);
     a.linkBankBillingToLoan('ジヤツクス', l.id);
     expect(a.drawnInMonth(DateTime(2026, 10)), 9800);
-    expect(l.monthlyOverride, 8000);
+    expect(a.loans.single.monthlyOverride, 8000);
   });
 
   test('銀行確定後は手動の頭金も重ねない。別日の頭金は残す', () {
-    final l = loan()
-      ..downPayment = 9800
-      ..downPaymentDate = DateTime(2026, 10, 27);
+    final l = loan().copyWith(downPayment: 9800, downPaymentDate: DateTime(2026, 10, 27));
     final a = HouseholdHarness(clock: testClock)
       ..loans.add(l)
       ..payments.add(bank());
@@ -68,14 +66,12 @@ void main() {
           a.oneTimeExpenseForecastIn(DateTime(2026, 10)),
       9800,
     );
-    l.downPaymentDate = DateTime(2026, 10, 20);
+    a.loans[0] = a.loans[0].copyWith(downPaymentDate: DateTime(2026, 10, 20));
     expect(a.oneTimeExpenseForecastIn(DateTime(2026, 10)), 9800);
   });
 
   test('頭金は翌月の確定請求では消さない', () {
-    final l = loan()
-      ..downPayment = 9800
-      ..downPaymentDate = DateTime(2026, 9, 27);
+    final l = loan().copyWith(downPayment: 9800, downPaymentDate: DateTime(2026, 9, 27));
     final a = HouseholdHarness(clock: testClock)
       ..loans.add(l)
       ..payments.add(bank());
@@ -129,7 +125,7 @@ void main() {
 
   test('カード払いのローンと、関係ない銀行請求は従来どおり', () {
     final a = HouseholdHarness(clock: testClock)
-      ..loans.add(loan()..method = 'テストカード')
+      ..loans.add(loan().copyWith(method: 'テストカード'))
       ..payments.add(bank(name: '別カード'));
     expect(a.repairLoanBillingLinks(), isFalse);
     expect(a.drawnInMonth(DateTime(2026, 10)), 19600);
@@ -138,7 +134,7 @@ void main() {
   test('銀行の記録のみ行は予定額を打ち消さない', () {
     final a = HouseholdHarness(clock: testClock)
       ..loans.add(loan())
-      ..payments.add(bank()..infoOnly = true);
+      ..payments.add(bank().copyWith(infoOnly: true));
     a.linkBankBillingToLoan('ジヤツクス', 'pc');
     expect(
       a
@@ -164,7 +160,7 @@ void main() {
       ..loans.add(loan())
       ..payments.add(bank());
     a.linkBankBillingToLoan('ジヤツクス', 'pc');
-    a.loans.single.name = '新しい名前';
+    a.loans[0] = a.loans.single.copyWith(name: '新しい名前');
     final restored = HouseholdHarness(clock: testClock);
     // 💡 取り込みは保存が終わるまで鍵を持つ（その間の 2 回目の取り込みは断られる）ので、待ってから次へ
     await restored.importJson(a.exportJson());

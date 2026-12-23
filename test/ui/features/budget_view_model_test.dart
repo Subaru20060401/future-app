@@ -61,7 +61,7 @@ void main() {
     c.listen(budgetViewModelProvider, (_, _) => notified++);
     final before = c.read(budgetViewModelProvider);
     // 予算と関係の無い家計データの変更（リビジョンは上がり、計算は作り直される）
-    app.store.bumpRevision();
+    app.store.debugBumpRevision();
     await Future<void>.delayed(Duration.zero);
     expect(c.read(budgetViewModelProvider), before);
     expect(notified, 0);

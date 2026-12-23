@@ -189,15 +189,14 @@ void main() {
     });
 
     test('受信日が検索範囲外なら、将来の引落日でも消さない', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'older-mail')
-        ..mailReceivedAt = DateTime(now.year, now.month - 3, 1);
+      final p = auto('楽天カード', 5000, thisMonth, 'older-mail').copyWith(mailReceivedAt: DateTime(now.year, now.month - 3, 1));
       final app = await appWith([p]);
       await syncGmail(app.session, source: FakeGmail());
       expect(app.payments.single.sourceId, 'older-mail');
     });
 
     test('旧データは保護し、元メールを再取得したら受信日時を補完する', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'legacy')..mailReceivedAt = null;
+      final p = auto('楽天カード', 5000, thisMonth, 'legacy').copyWith(mailReceivedAt: null);
       final app = await appWith([p]);
       await syncGmail(app.session, source: FakeGmail());
       expect(app.payments.single.sourceId, 'legacy');
@@ -210,7 +209,7 @@ void main() {
     });
 
     test('元メールを解析し直して0件になった場合は、旧データも削除する', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'old#0')..mailReceivedAt = null;
+      final p = auto('楽天カード', 5000, thisMonth, 'old#0').copyWith(mailReceivedAt: null);
       final app = await appWith([p]);
       final g = FakeGmail();
       g.lastMailReceivedAt['old'] = thisMonth;
@@ -219,17 +218,14 @@ void main() {
     });
 
     test('受信日が範囲内なら、明細の日付が古くても再解析結果で置き換える', () async {
-      final p = auto('楽天カード', 5000, DateTime(now.year - 3), 'old-date')
-        ..mailReceivedAt = thisMonth;
+      final p = auto('楽天カード', 5000, DateTime(now.year - 3), 'old-date').copyWith(mailReceivedAt: thisMonth);
       final app = await appWith([p]);
       await syncGmail(app.session, source: FakeGmail());
       expect(app.payments, isEmpty);
     });
 
     test('範囲外の銀行確定は保持し、今回届いた請求予定より優先する', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'bank#0')
-        ..source = PaymentSource.bank
-        ..mailReceivedAt = DateTime(now.year, now.month - 3);
+      final p = auto('楽天カード', 5000, thisMonth, 'bank#0').copyWith(source: PaymentSource.bank, mailReceivedAt: DateTime(now.year, now.month - 3));
       final app = await appWith([p]);
       final g = FakeGmail()..cards = [ParsedPayment(
         cardName: '楽天カード', amount: 6000, date: thisMonth,
@@ -240,9 +236,7 @@ void main() {
     });
 
     test('範囲外の請求予定も、新しく銀行確定が来れば除く', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'bill')
-        ..source = PaymentSource.billing
-        ..mailReceivedAt = DateTime(now.year, now.month - 3);
+      final p = auto('楽天カード', 5000, thisMonth, 'bill').copyWith(source: PaymentSource.billing, mailReceivedAt: DateTime(now.year, now.month - 3));
       final app = await appWith([p]);
       final g = FakeGmail()..cards = [ParsedPayment(
         cardName: '楽天カード', amount: 6000, date: thisMonth,
@@ -284,8 +278,7 @@ void main() {
 
   group('保持した明細との照合', () {
     test('検索期間外のAmazonにも新しく届いたカード通知を照合する', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'amazon#old')
-        ..mailReceivedAt = DateTime(now.year, now.month - 3);
+      final p = auto('楽天カード', 5000, thisMonth, 'amazon#old').copyWith(mailReceivedAt: DateTime(now.year, now.month - 3));
       final app = await appWith([p]);
       app.amazonCardOverrides[p.sourceId] = '楽天カード';
       final g = FakeGmail()..cards = [mail('楽天カード', 5000, thisMonth, 'real')];
@@ -297,8 +290,8 @@ void main() {
 
     test('古いAmazonのキャンセル通知を確認したら該当注文だけ除く', () async {
       final app = await appWith([
-        auto('Amazonマスター', 5000, thisMonth, 'amazon#cancel')..mailReceivedAt = null,
-        auto('Amazonマスター', 3000, thisMonth, 'amazon#keep')..mailReceivedAt = null,
+        auto('Amazonマスター', 5000, thisMonth, 'amazon#cancel').copyWith(mailReceivedAt: null),
+        auto('Amazonマスター', 3000, thisMonth, 'amazon#keep').copyWith(mailReceivedAt: null),
       ]);
       final g = FakeGmail();
       g.lastMailReceivedAt['amazon#cancel'] = thisMonth;
@@ -316,9 +309,7 @@ void main() {
     });
 
     test('旧データを補完しても支払済みと手書きメモを引き継ぐ', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'old#0')
-        ..mailReceivedAt = null
-        ..paid = true;
+      final p = auto('楽天カード', 5000, thisMonth, 'old#0').copyWith(mailReceivedAt: null, paid: true);
       final app = await appWith([p]);
       app.paymentNotes[p.sourceId] = '手書きのメモ';
       final g = FakeGmail()..cards = [mail('楽天カード', 5000, thisMonth, 'old#0')];

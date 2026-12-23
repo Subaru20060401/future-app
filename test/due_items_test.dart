@@ -179,7 +179,7 @@ void main() {
 
   test('銀行の引落確定が来ているローンの月は、確定のほうだけ出す（二重に出さない）', () async {
     final a = await build();
-    a.loans.single.bankBillingNames.add('ジャックス');
+    a.loans[0] = a.loans.single.copyWith(bankBillingNames: ['ジャックス']);
     a.payments.add(Payment(
         id: 'b1', cardName: 'ジャックス', amount: 10000, paymentDate: DateTime(2026, 11, 24),
         source: PaymentSource.bank, sourceId: 'bank-1'));

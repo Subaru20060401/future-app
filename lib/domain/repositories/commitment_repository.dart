@@ -7,8 +7,8 @@ abstract interface class CommitmentRepository {
   // ───── 分割払い ─────
 
   /// 分割払いを足す（月額は金利から計算。[startDate] が無ければ今日）。
-  /// 同じカード・総額・回数・利用日のものが既にあれば足さない（二重登録の防止。保存もしない）
-  void addInstallment({
+  /// 同じカード・総額・回数・利用日のものが既にあれば足さないで false（二重登録の防止。保存もしない）
+  bool addInstallment({
     required String name,
     required int totalAmount,
     required int count,
@@ -17,8 +17,9 @@ abstract interface class CommitmentRepository {
     DateTime? startDate,
   });
 
-  /// 回数（とカード）を変えて、金利と月額をカードの規則で計算し直す（無い ID なら StateError）
-  void editInstallment(String id, {required int count, String? cardName});
+  /// 回数（とカード）を変えて、金利と月額をカードの規則で計算し直す（無い ID なら StateError）。
+  /// [interestFree] は「この買い物は手数料なし」（カードの金利を使わず 0%）
+  void editInstallment(String id, {required int count, String? cardName, bool interestFree = false});
 
   void removeInstallment(String id);
 
@@ -64,9 +65,9 @@ abstract interface class CommitmentRepository {
   });
 
   /// 同じ ID のローンに [edit] を当てて保存し、銀行確定の行との紐づけを照合し直す。
-  /// 💡 [edit] は取引の中で呼ぶ（取り込み中なら呼ばずに断る）。画面はローンを直接書き換えない（Phase 4-7）。
+  /// 💡 [edit] は変えた写し（copyWith）を返す。取引の中で呼ぶ（取り込み中なら呼ばずに断る）。
   /// そのローンがもう無ければ（取り込みで置き換わった・消された）何もしない（保存しない）
-  void updateLoan(String id, void Function(Loan loan) edit);
+  void updateLoan(String id, Loan Function(Loan loan) edit);
 
   void removeLoan(String id);
 

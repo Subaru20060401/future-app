@@ -50,7 +50,7 @@ Future<void> showBackupSheet(BuildContext context) => showAppSheet(
             subtitle: const Text('ファイルとして保存・共有'),
             onTap: () {
               Navigator.pop(sheet);
-              _exportToFile(context, 'pocket_maid_backup', 'json', _actions(context).exportJson());
+              exportTextToFile(context, 'pocket_maid_backup', 'json', _actions(context).exportJson());
             },
           ),
           ListTile(
@@ -58,7 +58,7 @@ Future<void> showBackupSheet(BuildContext context) => showAppSheet(
             title: const Text('シフトをCSVファイルに書き出し'),
             onTap: () {
               Navigator.pop(sheet);
-              _exportToFile(context, 'pocket_maid_shifts', 'csv', _actions(context).exportShiftsCsv());
+              exportTextToFile(context, 'pocket_maid_shifts', 'csv', _actions(context).exportShiftsCsv());
             },
           ),
           ListTile(
@@ -67,7 +67,7 @@ Future<void> showBackupSheet(BuildContext context) => showAppSheet(
             subtitle: const Text('保存したJSONファイルを選んで復元'),
             onTap: () {
               Navigator.pop(sheet);
-              _importFromFile(context);
+              importBackupFromFile(context);
             },
           ),
           ListTile(
@@ -167,8 +167,8 @@ Future<bool?> _confirmReplace(BuildContext context, String title, String body, S
       ),
     );
 
-// #1 ファイルに書き出して共有（保存）シートを開く
-Future<void> _exportToFile(BuildContext context, String baseName, String ext, String content) async {
+/// #1 ファイルに書き出して共有（保存）シートを開く
+Future<void> exportTextToFile(BuildContext context, String baseName, String ext, String content) async {
   try {
     final name = _actions(context).fileNameOf(baseName, ext);
     if (kIsWeb) {
@@ -207,8 +207,8 @@ Future<String?> _pickText(String ext) async {
   return null;
 }
 
-// #1 ファイルを選んで読み込み（JSON）
-Future<void> _importFromFile(BuildContext context) async {
+/// #1 ファイルを選んで読み込み（JSON）
+Future<void> importBackupFromFile(BuildContext context) async {
   try {
     final text = await _pickText('json');
     if (text == null || !context.mounted) return;
@@ -278,7 +278,7 @@ void _showTextBackup(BuildContext context) {
           title: const Text('インポート（JSON・貼り付け）'),
           onTap: () {
             Navigator.pop(sheet);
-            showDialog<void>(context: context, builder: (_) => const _PasteImportDialog());
+            showPasteImportDialog(context);
           },
         ),
         const SizedBox(height: 12),
@@ -308,7 +308,10 @@ void _showText(BuildContext context, String title, String text) {
   );
 }
 
-// JSONを貼り付けてインポート（全置換）
+/// JSON を貼り付けて取り込むダイアログ（全置換）
+Future<void> showPasteImportDialog(BuildContext context) =>
+    showDialog<void>(context: context, builder: (_) => const _PasteImportDialog());
+
 class _PasteImportDialog extends StatefulWidget {
   const _PasteImportDialog();
 

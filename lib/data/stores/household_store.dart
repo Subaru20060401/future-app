@@ -3,12 +3,17 @@
 //   ・PersistenceEngine（persistence_engine.dart）: 一時保存 → 全キー → 一時保存を消す・直列化とまとめ・復旧点・false も失敗
 //   ・StartupRecovery（startup_recovery.dart）: 起動時に途中で止まった保存・取り込みを整った状態へ戻す
 //   ・ImportGate（import_gate.dart）: 取り込みの鍵と世代（取り込み中は変更を断る・自動の処理は待つ）
-//   ここは家計データの正本（state。Phase 4-6a）・リビジョン・保存の状態（storageIssue）・変更時刻（issueStamp）を持ち、部品をつなぐ。
-//   💡 家計データを変える入口は transact（取り込み中は断る → 変える → リビジョンを上げて保存の列に並べる → 通知）。
-//     読込・取り込み・保存のやり直しの手順（HouseholdSession）だけが saveData（＝commit）を使う。
+//   ここは家計データの正本（state。Phase 4-6a）・起動の段階（phase）・リビジョン・保存の状態（storageIssue）・
+//   変更時刻（issueStamp）を持ち、部品をつなぐ。
+//   💡 家計データを変える入口は transact（断る確認 → 写しを変える → 保存する値を作る → 差し替える → 保存の列に並べる → 通知）。
+//     途中のどこで例外が出ても、写しを捨てるだけで正本・リビジョン・保存・通知は動かない（GPT 第 2 回レビュー）。
+//     読込・取り込みの手順（HouseholdSession）だけが、新しい中身への差し替え（replaceState）と commit を使う。
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../domain/household/household_codec.dart';
+import '../../domain/household/household_data.dart';
 import '../../domain/household/household_state.dart';
 import '../services/key_value_store.dart';
 import 'import_gate.dart';
@@ -18,17 +23,47 @@ import 'startup_recovery.dart';
 export 'import_gate.dart' show DataLock, DataLockedException, ImportGate;
 export 'persistence_engine.dart' show StorageIssue, StorageWriteFailure, PersistenceEngine;
 export 'startup_recovery.dart' show PersistedReader;
+export '../../domain/household/household_data.dart' show HouseholdData;
 export '../../domain/household/household_state.dart' show HouseholdState;
+
+/// 起動の段階（端末の保存を読めたか）
+enum StartupPhase {
+  /// まだ読み終えていない（変更・保存・外への書き出しはできない）
+  loading,
+
+  /// 読み終えて、端末の保存も整っている
+  ready,
+
+  /// 読み終えたが、端末の保存が整っていない（回復待ち・回復不能）。表示と編集はできる。外への書き出しは止める
+  recovery,
+
+  /// 読めなかった。家計データは空のまま（正しい中身を知らない）ので、変更・保存・外への書き出しを全部止める。
+  /// できるのは、読み直し・診断・バックアップやドライブからの復元だけ
+  failed,
+}
+
+/// 家計データを読み終えていない（読込中・読込の失敗）ので、変更・書き出しを断った
+class HouseholdNotReadyException implements Exception {
+  HouseholdNotReadyException(this.phase);
+  final StartupPhase phase;
+  @override
+  String toString() => phase == StartupPhase.failed
+      ? '保存データを読み込めていないため、変更できません'
+      : '保存データを読み込んでいます。終わるまで変更できません';
+}
 
 /// 1 回の取引の中身（transact に渡す）。
 class HouseholdTx {
-  HouseholdTx._(this.data);
+  HouseholdTx._(this._draft);
 
-  /// 家計データ（取引の中でだけ書き換える）
-  final HouseholdState data;
+  HouseholdState? _draft;
+
+  /// 家計データの写し（取引の中でだけ書き換える）。成功したら、これが正本に差し替わる。
+  /// ⚠️ 取引が終わったら使えない（正本になったものを後から書き換えないため）
+  HouseholdState get data => _draft ?? (throw StateError('終わった取引の家計データは書き換えられません'));
   bool _unchanged = false;
 
-  /// 何も変えなかった（保存・リビジョン・通知をしない）。⚠️ 書き換えたあとに呼ばない（保存されずに消える）
+  /// 何も変えなかった（保存・リビジョン・通知をしない）。⚠️ 書き換えたあとに呼ぶと、その書き換えは捨てる
   void unchanged() => _unchanged = true;
 }
 
@@ -50,19 +85,41 @@ class HouseholdStore {
   late final PersistenceEngine _engine;
 
   // ───── 家計データの正本 ─────
-  /// 家計データ（端末に保存し、書き出し・ドライブ同期する全項目）
-  final HouseholdState state = HouseholdState();
+  // ⚠️ 正本になった入れ物は書き換えない（変えるときは写しを作って差し替える）。例外は変更時刻だけ（commit）
+  HouseholdState _state = HouseholdState();
+
+  /// 家計データ（端末に保存し、書き出し・ドライブ同期する全項目）の読み取り専用の見え方。
+  /// 💡 受け取った時点の中身のまま変わらない（後の変更は新しい入れ物に入る）
+  HouseholdData get state => _state.view();
+
+  /// 取り込み・読込で中身を作るための写し
+  HouseholdState copyState() => _state.copy();
+
+  /// 中身を丸ごと差し替える（読込・取り込み・取り込みの失敗の巻き戻し）。保存・通知は呼び出し側
+  /// ⚠️ 渡した入れ物は、この後書き換えない
+  /// 戻り値は差し替える前の入れ物（失敗したら、そのまま戻す）
+  HouseholdState replaceState(HouseholdState next) {
+    final previous = _state;
+    _state = next;
+    _bumpRevision();
+    return previous;
+  }
+
+  /// 正本そのもの。⚠️ テストの準備（取引を通さずに中身を並べる）だけに使う。保存もリビジョンも進まない
+  @visibleForTesting
+  HouseholdState get debugMutableState => _state;
+
+  /// [debugMutableState] を直接並べたあとに、リビジョンだけを上げる（計算・画面に作り直させる）。テスト用
+  @visibleForTesting
+  void debugBumpRevision() => _bumpRevision();
 
   // 💡 家計データが変わるたびに増える番号（取引・取り込み・読込）。画面だけの通知（保存の状態など）では増えない。
   //   予想の計算の使い回し・ドライブの自動保存の予約（Phase 5・6）はこれで「中身が変わったか」を知る。
   int _revision = 0;
   int get revision => _revision;
 
-  /// 家計データが変わった（取引の外で変えたとき: 読込・取り込み・HouseholdSession の saveData）
-  void bumpRevision() => _bumpRevision();
-
   // 💡 リビジョンが上がったことを知りたいもの（Phase 5: Riverpod の householdRevisionProvider）。
-  //   ⚠️ 上がった直後に同期で呼ぶ（取引の保存より前）。呼ばれた側は「作り直しの印を付ける」だけにし、ここで家計データを変えない
+  //   ⚠️ 上がった直後に同期で呼ぶ。呼ばれた側は「作り直しの印を付ける」だけにし、ここで家計データを変えない
   final List<void Function()> _revisionListeners = [];
   void addRevisionListener(void Function() listener) => _revisionListeners.add(listener);
   void removeRevisionListener(void Function() listener) => _revisionListeners.remove(listener);
@@ -75,31 +132,65 @@ class HouseholdStore {
     }
   }
 
-  /// 保存する全キーと値（この瞬間の状態）
-  Map<String, Object> persistedValues({required bool includeUpdatedAt}) =>
-      HouseholdCodec.toStorage(state, includeUpdatedAt: includeUpdatedAt);
+  // ───── 起動の段階 ─────
+  _LoadResult _load = _LoadResult.notYet;
+
+  StartupPhase get phase => switch (_load) {
+        _LoadResult.notYet => StartupPhase.loading,
+        _LoadResult.failed => StartupPhase.failed,
+        _LoadResult.loaded => _storageMixed ? StartupPhase.recovery : StartupPhase.ready,
+      };
+
+  /// 家計データを読めているか（読めていなければ、空の中身を正しいものとして扱わない）
+  bool get isLoaded => _load == _LoadResult.loaded;
+
+  void beginLoad() => _load = _LoadResult.notYet;
+  void markLoaded() => _load = _LoadResult.loaded;
+  void markLoadFailed() => _load = _LoadResult.failed;
+
+  void _ensureLoaded() {
+    if (!isLoaded) throw HouseholdNotReadyException(phase);
+  }
+
+  /// 家計データを変えてよいか確かめる（取り込み中・読み終えていないなら例外）
+  void ensureEditable() {
+    gate.ensureEditable();
+    _ensureLoaded();
+  }
+
+  /// 保存する全キーと値（この瞬間の状態。変更時刻があれば必ず入る）
+  Map<String, Object> persistedValues() => HouseholdCodec.toStorage(state);
 
   /// commit の保存が成功したあとに呼ぶ（HouseholdSession: 1 日 1 回の自動バックアップの予約）。
   /// 💡 初回の書き込み・取り込みの復旧点などの直接の write では呼ばない（以前の saveData と同じ）
   void Function()? afterCommitSucceeded;
 
-  /// この端末での変更として保存の列に並べる（変更時刻を進める・リビジョンを上げる）。
-  /// [markModified] が false なら変更時刻もリビジョンも変えない（保存のやり直し・取り込みの保存）。
+  /// いまの中身を保存の列に並べる。[markModified] なら、この端末での変更として変更時刻を新しくし、リビジョンを上げる。
+  /// 💡 [markModified] が false（保存のやり直し・取り込みの保存）なら、変更時刻は新しくしない。
+  ///   ⚠️ 新しくしないことと、書かないことは別。いまの変更時刻は必ず一緒に書く（保存に失敗した変更をやり直したとき、
+  ///     変更時刻だけが端末に残らないと、再起動後に「同期済み」に見える）
   /// 💡 呼び出し側の多くは待たない。失敗は storageIssue で画面に出すので、未処理の例外にしない（待っている側には届く）
   Future<void> commit({bool markModified = true}) {
+    _ensureLoaded();
     if (markModified) {
-      state.dataUpdatedAt = issueStamp();
+      _state.dataUpdatedAt = issueStamp();
       _bumpRevision();
     }
-    final f = write(persistedValues(includeUpdatedAt: markModified));
+    return _queueSave(persistedValues());
+  }
+
+  Future<void> _queueSave(Map<String, Object> values) {
+    final f = write(values);
     f.catchError((_) {});
     f.then((_) => afterCommitSucceeded?.call(), onError: (_) {});
     return f;
   }
 
-  /// 家計データを変える取引。取り込み中なら始める前に断る（DataLockedException。何も変えない）。
-  /// [body] の中で state を書き換え、終わったら保存の列に並べて通知する。何も変えなかったら tx.unchanged()。
-  /// ⚠️ [body] が例外を投げたら保存も通知もしない（以前の各メソッドと同じ。途中まで変えたものは残る）。
+  /// 家計データを変える取引。取り込み中・読み終えていないなら始める前に断る（何も変えない）。
+  /// [body] の中で tx.data（写し）を書き換える。終わったら写しを正本に差し替え、保存の列に並べて通知する。
+  /// 何も変えなかったら tx.unchanged()。
+  /// ⚠️ [body] か、保存する値の書き出しが例外を投げたら、写しを捨てる（正本・リビジョン・変更時刻・保存・通知は動かない）。
+  /// ⚠️ [body] は同期で終わらせる。中で別の取引を始めない（外側の差し替えで、内側の変更が消える）。
   /// 戻り値は [body] の戻り値。[label] は今は使わない（Undo の記録・診断で使う。Phase 7）
   T transact<T>(String label, T Function(HouseholdTx tx) body) => _run(label, body).result;
 
@@ -111,12 +202,29 @@ class HouseholdStore {
     return saved == null ? Future.value(r.result) : saved.then((_) => r.result);
   }
 
+  bool _inTransaction = false;
+
   ({T result, Future<void>? saved}) _run<T>(String label, T Function(HouseholdTx tx) body) {
-    gate.ensureEditable();
-    final tx = HouseholdTx._(state);
-    final result = body(tx);
-    if (tx._unchanged) return (result: result, saved: null);
-    final saved = commit();
+    ensureEditable();
+    if (_inTransaction) throw StateError('取引の中で別の取引を始められません（$label）');
+    final draft = _state.copy();
+    final tx = HouseholdTx._(draft);
+    final T result;
+    final Map<String, Object> values;
+    _inTransaction = true;
+    try {
+      result = body(tx);
+      if (result is Future) throw StateError('取引の中身は同期で終わらせてください（$label）');
+      if (tx._unchanged) return (result: result, saved: null);
+      draft.dataUpdatedAt = issueStamp();
+      values = HouseholdCodec.toStorage(draft.view()); // ⚠️ 書き出せない値（NaN など）なら、ここで例外 → 写しを捨てる
+    } finally {
+      _inTransaction = false;
+      tx._draft = null;
+    }
+    _state = draft;
+    final saved = _queueSave(values);
+    _bumpRevision();
     onChanged();
     return (result: result, saved: saved);
   }
@@ -130,9 +238,13 @@ class HouseholdStore {
   // 前回の保存が途中で止まっていて、起動時に整った状態へ戻したか（ホームで一度知らせる）
   bool recoveredOnStartup = false;
 
-  /// 保存データが整っていない可能性がある間は、正常なコピー（ドライブ・バックアップ）を上書きしない
-  bool get uploadsBlocked =>
+  // 端末の保存が混ざっている可能性がある
+  bool get _storageMixed =>
       storageIssue == StorageIssue.recoveryPending || storageIssue == StorageIssue.unrecoverable;
+
+  /// 正常なコピー（ドライブ・バックアップ・カレンダー）を上書きしてはいけない間: 保存データが整っていない可能性がある・
+  /// まだ読み終えていない・読めなかった（中身が空のまま上げてしまう）
+  bool get uploadsBlocked => !isLoaded || _storageMixed;
 
   /// 容量が足りないときに作り直せるものを消す処理（main.dart から渡す。補助策）
   Future<void> Function()? get freeStorageSpace => _engine.freeStorageSpace;
@@ -160,15 +272,23 @@ class HouseholdStore {
   /// 端末の保存を開いて読み取り口を返す。前回の保存・取り込みが途中で止まっていたら、先に整った状態へ戻す。
   Future<PersistedReader> openForLoad() async {
     final r = await StartupRecovery.run(await _engine.open());
-    if (r.issue != null) storageIssue = r.issue;
+    storageIssue = r.issue;
     if (r.recovered) recoveredOnStartup = true;
     return r.reader;
   }
 
   // ───── 保存 ─────
 
-  /// 家計データの全キー（[values]）を保存の列に並べる。⚠️ 呼ぶのは commit と HouseholdSession の読込・取り込みだけ
-  Future<void> write(Map<String, Object> values) => _engine.write(values);
+  /// 家計データの全キー（[values]）を保存の列に並べる。⚠️ 呼ぶのは取引・commit と HouseholdSession の読込・取り込みだけ。
+  /// ⚠️ 読み終えていないなら書かない（空・途中までの中身で端末の保存を上書きしない）
+  Future<void> write(Map<String, Object> values) {
+    _ensureLoaded();
+    return _engine.write(values);
+  }
+
+  /// 取り込んだ中身の全キーを書く。読めなかった端末の保存を、確かめたバックアップで置き換えるときだけ読込の確認を通さない
+  /// （⚠️ 先に復旧点＝いま端末にある値を書いてから呼ぶ）
+  Future<void> writeImported(Map<String, Object> values) => _engine.write(values);
 
   /// 走っている保存・並んでいる保存が全部終わるまで待つ（取り込みの鍵を持っている間に呼ぶ）
   Future<void> drain() => _engine.drain();
@@ -176,6 +296,15 @@ class HouseholdStore {
   /// 端末ごとの記録（家計データではない印。一度きりの移行の済み印など）を書く。false も失敗。
   /// ⚠️ 家計データのキーはここで書かない（保存の列を飛ばすと古い値で上書きされる）
   Future<void> putDeviceValue(String key, Object value) async => (await _engine.open()).put(key, value);
+
+  /// 端末に入っている家計データの値を、読み解かずにそのまま返す（読めなかったときの復旧点・診断・書き出しに使う）
+  Future<Map<String, Object>> rawStoredValues() async {
+    final kv = await _engine.open();
+    return {
+      for (final k in HouseholdCodec.storageKeys)
+        if (kv.get(k) != null) k: kv.get(k)!,
+    };
+  }
 
   // ───── 取り込み（置き換え） ─────
 
@@ -185,11 +314,12 @@ class HouseholdStore {
 
   /// 取り込んだ状態の保存が失敗したあと、端末を取り込む前（[before]）へ戻す。
   /// 戻せなければ「回復待ち」（復旧点が残る → 次の起動で戻す）。
+  /// [after] にあって [before] に無いキーは、取り込みで増えたものなので消す。
   /// ⚠️ 回復不能（元が混ざっている可能性）のときは書き戻さず、そのまま。
-  Future<void> rollbackFailedImport(Map<String, Object> before) async {
+  Future<void> rollbackFailedImport({required Map<String, Object> before, required Map<String, Object> after}) async {
     if (storageIssue == StorageIssue.unrecoverable) return;
     try {
-      await _engine.restoreValues(before);
+      await _engine.restoreValues(before, added: after.keys.where((k) => !before.containsKey(k)));
       storageIssue = null;
     } catch (_) {
       storageIssue = StorageIssue.recoveryPending;
@@ -197,7 +327,10 @@ class HouseholdStore {
   }
 
   /// 取り込み直し・復元が保存まで成功した＝整った状態になった
-  void markImportSaved() => storageIssue = null;
+  void markImportSaved() {
+    storageIssue = null;
+    markLoaded(); // 読めなかった端末の保存も、確かめたバックアップで置き換わった
+  }
 
   // ───── 変更時刻 ─────
   // 💡 変更時刻・同期の基準時刻は、時計が同じ値を返しても必ず増える値にする。
@@ -210,4 +343,13 @@ class HouseholdStore {
     _lastStamp = t;
     return t;
   }
+
+  /// 前に出した時刻（端末に保存してある変更時刻・同期の時刻）を覚え、次の時刻が必ずそれより後になるようにする。
+  /// ⚠️ しないと、端末の時計が戻っていたとき、再起動後の変更の時刻が前回の同期より前になり、「同期済み」に見える
+  void seedStamp(DateTime? issued) {
+    final last = _lastStamp;
+    if (issued != null && (last == null || issued.isAfter(last))) _lastStamp = issued;
+  }
 }
+
+enum _LoadResult { notYet, loaded, failed }

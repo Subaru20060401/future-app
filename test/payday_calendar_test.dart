@@ -106,7 +106,7 @@ void main() {
     await app.syncPaydaysToCalendar(now: now);
     final firstId = app.specialCalendarIds.values.single;
 
-    app.workplaces[0].paydayDay = 20;
+    app.workplaces[0] = app.workplaces[0].copyWith(paydayDay: 20);
     await app.syncPaydaysToCalendar(now: now);
     final moved = paydaysOf(cal).last;
     expect(moved.existingCalId, firstId, reason: '新しく作らず、同じイベントを動かす');
@@ -117,7 +117,7 @@ void main() {
     app.calendarAutoSync = true;
     await app.syncPaydaysToCalendar(now: now);
     // 給料日（11/25）を過ぎた 11/30 に、給料日を28日へ変えた
-    app.workplaces[0].paydayDay = 28;
+    app.workplaces[0] = app.workplaces[0].copyWith(paydayDay: 28);
     cal.upserts.clear();
     await app.syncPaydaysToCalendar(now: DateTime(2026, 11, 30));
     expect(cal.upserts.where((u) => u.existingCalId == app.specialCalendarIds.values.first),

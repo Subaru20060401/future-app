@@ -1,9 +1,9 @@
-// 💡 家計データの読み取り専用の見え方（設計 §4.1）。計算（lib/domain の各計算）はこれだけを読む。
-//   ・コレクションは変更できない包み（Unmodifiable*View）で渡す。計算の中から家計データを書き換えられない
-//   ・数値・日時は作った時点の値。正本（HouseholdState。Phase 4-6a）の view() で、計算を呼ぶたびに今の値で作り直す（Phase 4-3）
-//   ⚠️ 中の 1 件ずつ（Payment など）は変更できるクラスのまま（Phase 4-7 で不変にしないと決めた。docs/migration-progress.md）。
-//     計算の中で書き換えない（test/regression/parity_test.dart が、出力を求める前後で家計データが同じことを確かめる）。
-//     ⚠️ この見え方を取引の外で持ち続けない（中のリストは正本と同じもの。後の変更が見えてしまう）。派生の値は revision ごとに作り直す
+// 💡 家計データの読み取り専用の見え方（設計 §4.1）。計算（lib/domain の各計算）・画面・同期が読むのはこれだけ。
+//   ・全部の項目を持つ（正本 HouseholdState と同じ。正本そのものは Store の外に出さない）
+//   ・コレクションは変更できない包みで渡す（日ごとの箱は中のリストも）。1 件ずつの型（Payment など）も不変なので、
+//     ここから読んだものを書き換えて正本を変えることはできない（GPT 第 2 回レビュー。以前は中の 1 件が書き換えられた）
+//   ・作った時点の値のまま変わらない。Store の取引は写しを変えてから差し替えるので、包んでいるリストは後から変わらない
+//     （⚠️ 取引の途中の写しを view() で包んだものは別。取引の中だけで使い、持ち出さない）
 import 'dart:collection';
 
 import '../models/models.dart';
@@ -46,9 +46,22 @@ class HouseholdData {
     required this.goalDate,
     required Map<String, int> actualSalaries,
     required Map<String, int> actualSalariesByWp,
-  })  : shifts = UnmodifiableMapView(shifts),
-        events = UnmodifiableMapView(events),
-        todos = UnmodifiableMapView(todos),
+    required this.dataUpdatedAt,
+    required this.calendarAutoSync,
+    required this.walletCash,
+    required this.gmailFirstSyncDone,
+    required Map<String, String> specialCalendarIds,
+    required Map<String, String> specialCalendarSigs,
+    required Map<String, String> paymentNotes,
+    required Map<String, String> amazonCardOverrides,
+    required Set<String> convertedPaymentKeys,
+    required Set<String> convertedSourceIds,
+    required Set<String> deletedSourceIds,
+    required Set<String> deletedDupKeys,
+    required Set<String> handledDepositIds,
+  })  : shifts = _DayBoxes(shifts),
+        events = _DayBoxes(events),
+        todos = _DayBoxes(todos),
         workplaces = UnmodifiableListView(workplaces),
         cardPaymentDays = UnmodifiableMapView(cardPaymentDays),
         cardClosingDays = UnmodifiableMapView(cardClosingDays),
@@ -75,7 +88,16 @@ class HouseholdData {
         balanceHistory = UnmodifiableListView(balanceHistory),
         budgets = UnmodifiableMapView(budgets),
         actualSalaries = UnmodifiableMapView(actualSalaries),
-        actualSalariesByWp = UnmodifiableMapView(actualSalariesByWp);
+        actualSalariesByWp = UnmodifiableMapView(actualSalariesByWp),
+        specialCalendarIds = UnmodifiableMapView(specialCalendarIds),
+        specialCalendarSigs = UnmodifiableMapView(specialCalendarSigs),
+        paymentNotes = UnmodifiableMapView(paymentNotes),
+        amazonCardOverrides = UnmodifiableMapView(amazonCardOverrides),
+        convertedPaymentKeys = UnmodifiableSetView(convertedPaymentKeys),
+        convertedSourceIds = UnmodifiableSetView(convertedSourceIds),
+        deletedSourceIds = UnmodifiableSetView(deletedSourceIds),
+        deletedDupKeys = UnmodifiableSetView(deletedDupKeys),
+        handledDepositIds = UnmodifiableSetView(handledDepositIds);
 
   // ── シフト・予定・勤務先・実給料 ──
   final Map<String, List<ShiftData>> shifts; // "yyyy-MM-dd" → その日のシフト
@@ -122,6 +144,41 @@ class HouseholdData {
   final Map<String, int> budgets; // 支出の内訳のラベル → 月の予算
   final int goalAmount; // 0 = 未設定
   final DateTime? goalDate;
+
+  // ── 計算には使わない記録（書き出し・同期・取り込みが読む） ──
+  final DateTime? dataUpdatedAt; // この端末のデータが最後に変わった時刻
+  final bool calendarAutoSync; // カレンダーへの自動書き出し
+  final Map<String, String> specialCalendarIds; // 給料日・不足の見込みなどのカレンダーの予定の ID
+  final Map<String, String> specialCalendarSigs; // その「置いた日付・内容」
+  final int walletCash; // 財布の現金（口座の予想には入れない）
+  final Map<String, String> paymentNotes; // メール由来の明細の sourceId → 手書きの利用先メモ
+  final Map<String, String> amazonCardOverrides; // Amazon 明細の sourceId → 付け替え先のカード
+  final Set<String> convertedPaymentKeys; // 分割へ移した明細（dupKey）
+  final Set<String> convertedSourceIds; // 分割へ移した明細（sourceId）
+  final Set<String> deletedSourceIds; // 削除した明細（sourceId）
+  final Set<String> deletedDupKeys; // 削除した明細（dupKey）
+  final Set<String> handledDepositIds; // 入力・スキップ済みの入金のお知らせ
+  final bool gmailFirstSyncDone; // Gmail の初回の取得が済んだか
+}
+
+/// 日ごとの箱（日付のキー → その日のもの）の読み取り専用の見え方。
+/// ⚠️ UnmodifiableMapView だけだと、取り出した中のリストは書き換えられてしまう（`shifts['2026-12-01']!.clear()`）
+class _DayBoxes<T> extends UnmodifiableMapBase<String, List<T>> {
+  _DayBoxes(this._map);
+  final Map<String, List<T>> _map;
+
+  @override
+  List<T>? operator [](Object? key) {
+    final list = _map[key];
+    return list == null ? null : UnmodifiableListView(list);
+  }
+
+  @override
+  Iterable<String> get keys => _map.keys;
+  @override
+  int get length => _map.length;
+  @override
+  bool containsKey(Object? key) => _map.containsKey(key);
 }
 
 /// 💡 計算のクラスが家計データの項目を名前だけで読めるようにする（AppState から移した本文をそのまま読めるように）。

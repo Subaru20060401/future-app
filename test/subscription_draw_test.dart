@@ -39,14 +39,14 @@ void main() {
   test('全部まだ来ていなければ、全部引く', () async {
     final a = await app();
     a.balanceUpdatedAt = DateTime(now.year, now.month, 1, 0);
-    a.subscriptions.first.payDay = 3;
+    a.subscriptions.first = a.subscriptions.first.copyWith(payDay: 3);
     expect(subsLine(a), 3000);
   });
 
   test('全部もう過ぎていれば、引かない', () async {
     final a = await app();
     a.balanceUpdatedAt = DateTime(now.year, now.month, 28, 23);
-    a.subscriptions.last.payDay = 20;
+    a.subscriptions.last = a.subscriptions.last.copyWith(payDay: 20);
     expect(subsLine(a), 0);
     expect(a.thisMonthBreakdown.containsKey('定期支払い'), isFalse);
   });
