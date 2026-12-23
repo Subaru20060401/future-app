@@ -3,7 +3,7 @@
 //     落ちることの確認: flutter test --run-skipped test/known_risks_test.dart
 //   直したら skip を外す。期待値は変えない
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/drive_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_browser.dart';

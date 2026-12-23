@@ -504,7 +504,7 @@ class _CandidateTile extends StatelessWidget {
         breakCtrl.text,
       );
     }
-    breakCtrl.dispose();
+    // 💡 入力欄はここで片付けない（シートが閉じる動きの途中で使えなくなる）。画面から外れれば一緒に消える
   }
 }
 

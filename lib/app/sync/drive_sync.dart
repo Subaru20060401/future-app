@@ -14,17 +14,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' show max;
 
-import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import 'app/household_session.dart';
-import 'data/services/content_hash.dart';
-import 'data/services/google/drive_backup_file.dart';
-import 'data/stores/household_store.dart' show DataLock, TabTakenOverException;
-import 'domain/household/backup_format.dart';
-import 'domain/sync/drive_lineage.dart';
-import 'gmail_service.dart';
+import '../household_session.dart';
+import '../../data/services/content_hash.dart';
+import '../../data/services/google/drive_backup_file.dart';
+import '../../data/stores/household_store.dart' show DataLock, TabTakenOverException;
+import '../../domain/household/backup_format.dart';
+import '../../domain/sync/drive_lineage.dart';
+import '../../gmail_service.dart';
+import 'sync_results.dart';
 // 💡 ドライブのファイルの読み書きは lib/data/services/google/drive_backup_file.dart（Phase 4-5）。今までどおり使えるよう再 export する
-export 'data/services/google/drive_backup_file.dart';
+export '../../data/services/google/drive_backup_file.dart';
 
 // 同期の状況
 enum DriveSyncState {
@@ -121,14 +122,11 @@ String describeDriveError(String raw) {
 
 const String _unreadableRemote = 'ドライブの内容を取り込めません';
 
-// 💡 最後に分かった同期の状態（開いている間だけ。保存しない）。
-//   競合・失敗のときは自動保存が止まるので、ホームに出して「選ぶ」「やり直す」を押せるようにする。
-//   ⚠️ 以前は自動保存が黙って止まるだけで、競合していることに気づけなかった。
-final ValueNotifier<DriveSyncState?> lastDriveSyncState = ValueNotifier(null);
-
 class DriveSync {
   DriveSync._(this._store);
-  static final DriveSync instance = DriveSync._(GoogleDriveStore());
+
+  /// ⚠️ アプリでは 1 つだけ作る（driveSyncProvider）。2 つ作ると、確認・保存・取り込みの列が分かれる
+  factory DriveSync() => DriveSync._(GoogleDriveStore());
 
   /// テスト用: ドライブの窓口を差し替えた同期
   @visibleForTesting
@@ -137,6 +135,14 @@ class DriveSync {
   static const String fileName = GoogleDriveStore.fileName;
 
   final DriveStore _store;
+
+  /// 確認・保存・取り込みの結果（失敗も。自動・手動のどちらでも）。
+  /// ⚠️ 競合・失敗のときは自動の保存が止まる。以前は黙って止まるだけで、競合していることに気づけなかったので、
+  ///   ここから画面の状態を作る（SyncCoordinator）
+  final SyncResults<DriveSyncResult> results = SyncResults();
+
+  /// まだドライブへ送っていない、この端末の変更があるか（中身で見る。取り込んだだけなら無い）
+  bool hasUnsent(HouseholdSession session) => _localChanged(session);
 
   // 💡 読んだ中身（版ごと）。競合のまま選ばれるのを待っている間、確認のたびに全部を落とさないため。直近の 1 つだけ
   DriveSnapshot? _lastRead;
@@ -154,7 +160,7 @@ class DriveSync {
   //   「向こうが新しい」「両方変わっている」を区別して、勝手に上書きしないための入口。
   Future<DriveSyncResult> check(HouseholdSession session) => _oneAtATime(() async {
         final r = await _check(session);
-        lastDriveSyncState.value = r.state;
+        results.add(r);
         return r;
       });
 
@@ -450,17 +456,19 @@ class DriveSync {
   //   以前は送信の途中（認証の取り直し・通信待ち）で時刻を取っていたため、その間の変更が
   //   送られていないのに同期済み扱いになり、次の自動保存で上がらなかった（B7）。
   Future<DriveSyncResult> pushNow(HouseholdSession session, {DriveSyncResult? over, bool force = false}) async {
-    if (_notSendable(session) case final reason?) return DriveSyncResult(DriveSyncState.error, error: reason);
-    return _oneAtATime(() async {
+    Future<DriveSyncResult> run() async {
       if (_notSendable(session) case final reason?) return DriveSyncResult(DriveSyncState.error, error: reason);
       try {
-        final r = await _store.withFreshToken(() => _push(session, over: over, force: force));
-        lastDriveSyncState.value = r.state;
-        return r;
+        return await _store.withFreshToken(() => _push(session, over: over, force: force));
       } catch (e) {
         return _failure(e);
       }
-    });
+    }
+
+    // 断る理由があれば、並ばずに返す
+    final r = _notSendable(session) == null ? await _oneAtATime(run) : await run();
+    results.add(r);
+    return r;
   }
 
   // ⚠️ 端末の保存が整っていない可能性がある間は、ドライブの正常なコピーを上書きしない
@@ -616,12 +624,15 @@ class DriveSync {
           }));
       // 💡 取り込んだ中身がドライブの最新と違うなら、すぐ書いてそろえる（同期が OFF なら勝手に上げない）。
       //   ⚠️ 書けなくても、取り込みはできている（次の判定が「この端末の方が新しい」になり、また書く）
+      results.add(pulled);
       if (pulled.state == DriveSyncState.upToDate && session.driveSyncRecord.enabled && _localChanged(session)) {
         await pushNow(session);
       }
       return pulled;
     } catch (e) {
-      return _failure(e);
+      final failed = await _failure(e);
+      results.add(failed);
+      return failed;
     }
   }
 
@@ -658,7 +669,6 @@ class DriveSync {
       ),
     );
     await _releaseKept(base, settled);
-    lastDriveSyncState.value = DriveSyncState.upToDate;
     return DriveSyncResult(DriveSyncState.upToDate, remote: remote, head: head);
   }
 }

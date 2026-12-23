@@ -5,7 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/household_session.dart';
-import 'package:my_counter_app/drive_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_drive.dart';

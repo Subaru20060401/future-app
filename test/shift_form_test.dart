@@ -28,7 +28,7 @@ void main() {
         home: Builder(
           builder: (context) => Scaffold(
             body: ElevatedButton(
-              onPressed: () => showShiftFormDialog(context, day: day, index: initial == null ? null : 0),
+              onPressed: () => showShiftFormDialog(context, day: day, id: initial?.id),
               child: const Text('開く'),
             ),
           ),

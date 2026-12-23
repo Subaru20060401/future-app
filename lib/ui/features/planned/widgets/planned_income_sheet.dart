@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../../../money_format.dart';
 import '../../../../widgets/app_sheet.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../balance/widgets/balance_dialogs.dart' show confirmDrawsBeforeDeposit;
 import '../view_models/planned_incomes_view_model.dart';
 
@@ -149,6 +150,13 @@ class _PlannedIncomeDialogState extends ConsumerState<_PlannedIncomeDialog> {
   late final _amount = TextEditingController(text: widget.existing == null ? '' : '${widget.existing!.amount}');
   late DateTime _date = widget.existing?.date ?? ref.read(plannedIncomesViewModelProvider).today;
   late bool _monthly = widget.existing?.monthly ?? false;
+  late final EditCheck _check;
+
+  @override
+  void initState() {
+    super.initState();
+    _check = EditCheck(ref, EditedRow.plannedIncome, widget.existing?.id);
+  }
 
   @override
   void dispose() {
@@ -157,7 +165,8 @@ class _PlannedIncomeDialogState extends ConsumerState<_PlannedIncomeDialog> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (!await _check.confirm(context) || !mounted) return;
     final err = ref
         .read(plannedIncomesViewModelProvider.notifier)
         .save(widget.existing?.id, title: _title.text, amountText: _amount.text, date: _date, monthly: _monthly);

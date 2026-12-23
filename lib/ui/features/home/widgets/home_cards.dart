@@ -10,6 +10,7 @@ import '../../balance/widgets/balance_dialogs.dart';
 import '../../planned/widgets/planned_income_sheet.dart';
 import '../../shifts/widgets/shift_sheets.dart';
 import '../../workplaces/widgets/workplace_list_screen.dart';
+import '../../../core/routes.dart';
 import '../view_models/home_notices_view_model.dart';
 import '../view_models/home_view_model.dart';
 
@@ -82,7 +83,7 @@ Future<void> openHomeNotice(BuildContext context, HomeNoticeRow notice) async {
     case HomeNoticeKind.bankBillMonthUnknown:
       await showBankBillMonthDialog(context, notice.bankBill!);
     case HomeNoticeKind.unlinkedShifts:
-      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const WorkplaceListScreen()));
+      await Navigator.push(context, viewRoute<void>((_) => const WorkplaceListScreen()));
     case HomeNoticeKind.installmentWithoutCard:
       await showDialog<void>(
         context: context,

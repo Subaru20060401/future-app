@@ -19,7 +19,9 @@ import '../../budget/widgets/budget_screen.dart';
 import '../../cards/widgets/card_days_sheet.dart';
 import '../../cards/widgets/card_settings_screen.dart';
 import '../../gmail/widgets/gmail_screen.dart';
+import '../../sync/widgets/sync_widgets.dart';
 import '../../workplaces/widgets/workplace_list_screen.dart';
+import '../../../core/routes.dart';
 import '../view_models/settings_view_model.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -39,6 +41,7 @@ class SettingsScreen extends ConsumerWidget {
           const _SectionHeader('Google連携と同期', note: 'メールの取り込みとドライブ同期は、同じGoogleアカウントを使います。'),
           // 連携はここ1か所（Gmail取込とドライブ同期で共用）
           const GoogleAccountTile(),
+          const SyncStatusTile(),
           SwitchListTile(
             secondary: const Icon(Icons.login, color: Colors.lightBlue),
             title: const Text('起動時にログインを求める'),
@@ -76,7 +79,7 @@ class SettingsScreen extends ConsumerWidget {
               dense: true,
               leading: const Icon(Icons.sync, color: Colors.lightBlue),
               title: const Text('今すぐ同期'),
-              subtitle: const Text('新しい方に合わせる（両方変わっていたら選べます）'),
+              subtitle: const Text('ふだんは自動で同期します（両方変わっていたら選べます）'),
               onTap: () async {
                 if (!await _ensureGoogle(context, ref.read(settingsActionsProvider))) return;
                 if (context.mounted) await runDriveSyncFrom(context);
@@ -85,9 +88,9 @@ class SettingsScreen extends ConsumerWidget {
             ListTile(
               dense: true,
               leading: const Icon(Icons.help_outline, color: Colors.lightBlue),
-              title: const Text('同期の状態を確認'),
+              title: const Text('同期の診断'),
               subtitle: const Text('データが出てこないときはここを見てください'),
-              onTap: () => _showDebug(context, '同期の状態', ref.read(settingsActionsProvider).diagnoseDrive),
+              onTap: () => _showDebug(context, '同期の診断', ref.read(settingsActionsProvider).diagnoseDrive),
             ),
             ListTile(
               dense: true,
@@ -125,7 +128,7 @@ class SettingsScreen extends ConsumerWidget {
           ListTile(
             leading: const Icon(Icons.sync, color: Colors.red),
             title: const Text('カード利用メールを今すぐ取得'),
-            subtitle: const Text('先月＋今月の差分をすばやく取り込み'),
+            subtitle: const Text('ふだんは自動で取り込みます。先月と今月の分を、今すぐ確認します'),
             onTap: () => _fetchMails(context, ref, '取得中...'),
           ),
           ListTile(
@@ -135,7 +138,7 @@ class SettingsScreen extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => const GmailScreen()),
+              viewRoute((_) => const GmailScreen()),
             ),
           ),
           const Divider(),
@@ -147,7 +150,7 @@ class SettingsScreen extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => const WorkplaceListScreen()),
+              viewRoute((_) => const WorkplaceListScreen()),
             ),
           ),
           ListTile(

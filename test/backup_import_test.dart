@@ -13,7 +13,7 @@ import 'package:my_counter_app/domain/household/household_codec.dart';
 import 'package:my_counter_app/domain/household/household_state.dart';
 import 'package:my_counter_app/domain/household/keys.dart';
 import 'package:my_counter_app/domain/models/models.dart';
-import 'package:my_counter_app/drive_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 

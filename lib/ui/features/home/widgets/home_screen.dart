@@ -6,9 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../money_format.dart';
 import '../../../../widgets/app_sheet.dart';
-import '../../../../widgets/gmail_refresh_button.dart';
 import '../../../../widgets/status_banners.dart';
-import '../../../../widgets/sync_status.dart';
+import '../../sync/widgets/sync_widgets.dart';
 import '../../../components.dart';
 import '../../../tokens.dart';
 import '../../breakdown/view_models/breakdown_view_model.dart' show BreakdownKind;
@@ -16,6 +15,7 @@ import '../../breakdown/widgets/breakdown_screen.dart';
 import '../../history/widgets/history_screen.dart';
 import '../../history/widgets/trend_screen.dart';
 import '../../shifts/widgets/shift_sheets.dart';
+import '../../../core/routes.dart';
 import '../view_models/home_guides_view_model.dart';
 import '../view_models/home_view_model.dart';
 import 'home_cards.dart';
@@ -79,25 +79,23 @@ class HomeScreen extends ConsumerWidget {
           IconButton(
             tooltip: '収入・支出の推移',
             icon: const Icon(Icons.show_chart),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TrendScreen())),
+            onPressed: () => Navigator.push(context, viewRoute((_) => const TrendScreen())),
           ),
           IconButton(
             tooltip: '収支の履歴',
             icon: const Icon(Icons.bar_chart),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HistoryScreen())),
+            onPressed: () => Navigator.push(context, viewRoute((_) => const HistoryScreen())),
           ),
-          const GmailRefreshButton(),
+          const SyncIndicator(),
         ],
       ),
       body: LayoutBuilder(builder: (context, c) {
         final wide = c.maxWidth >= kWideLayoutWidth;
         final head = <Widget>[
-          // 💡 メール更新の結果（一行。失敗・見送りなら再試行を出す）
-          const SyncStatusBar(),
+          // 💡 同期の状態（一行。失敗・競合・連携切れなら、次にする操作を出す）
+          const SyncStatusLine(),
           // 💡 保存の失敗・回復待ち（端末の保存が整っていない間は、ここで知らせる）
           const StorageStatusBanner(),
-          // 💡 ドライブ同期の競合・失敗（自動保存が止まっているとき）
-          const DriveSyncBanner(),
           if (frame.isEmpty) _HomeEmptyGuide(onEditBalance: editBalance),
         ];
         if (!wide) {
@@ -675,7 +673,7 @@ class _DetailButtons extends StatelessWidget {
               label: const Text('月ごとの収入'),
               onPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const BreakdownScreen(kind: BreakdownKind.income)),
+                viewRoute((_) => const BreakdownScreen(kind: BreakdownKind.income)),
               ),
             ),
           ),
@@ -690,7 +688,7 @@ class _DetailButtons extends StatelessWidget {
               label: const Text('月ごとの支出'),
               onPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const BreakdownScreen(kind: BreakdownKind.expense)),
+                viewRoute((_) => const BreakdownScreen(kind: BreakdownKind.expense)),
               ),
             ),
           ),

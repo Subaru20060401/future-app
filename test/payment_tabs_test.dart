@@ -181,7 +181,7 @@ void main() {
     app.removeLoan('l');
     await t.pumpAndSettle();
     await save(t);
-    expect(find.text('このローンは削除されています'), findsOneWidget);
+    expect(find.text('もう残っていません'), findsOneWidget);
     expect(app.loans, isEmpty);
   });
 }

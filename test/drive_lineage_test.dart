@@ -11,7 +11,7 @@ import 'package:my_counter_app/domain/household/backup_format.dart';
 import 'package:my_counter_app/domain/models/workplace.dart';
 import 'package:my_counter_app/data/stores/persistence_engine.dart';
 import 'package:my_counter_app/domain/sync/drive_lineage.dart';
-import 'package:my_counter_app/drive_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'support/fake_browser.dart';

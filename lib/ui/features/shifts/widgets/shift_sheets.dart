@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../money_format.dart';
 import 'shift_image_import_screen.dart';
 import '../../../../widgets/app_sheet.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../events/widgets/event_edit_screen.dart';
 import '../view_models/recurring_shift_view_model.dart';
 import '../view_models/shift_form_view_model.dart';
@@ -157,25 +158,26 @@ void showAddShiftSheet(BuildContext hostContext, DateTime selectedDay) {
 void showShiftInputDialog(BuildContext hostContext, DateTime selectedDay) =>
     showShiftFormDialog(hostContext, day: selectedDay);
 
-// 💡 シフトの入力フォーム（追加と編集で共通）。index を渡すと、その日の index 番目のシフトの編集。
+// 💡 シフトの入力フォーム（追加と編集で共通）。id を渡すと、その日のそのシフトの編集。
 //   ⚠️ 以前は追加と編集（calendar_screen）に同じフォームが別々にあり、編集では勤務先を変えても時給が入れ替わらなかった。
-Future<void> showShiftFormDialog(BuildContext hostContext, {required DateTime day, int? index}) => showDialog<void>(
+Future<void> showShiftFormDialog(BuildContext hostContext, {required DateTime day, String? id}) => showDialog<void>(
       context: hostContext,
-      builder: (_) => ShiftFormDialog(day: day, index: index),
+      builder: (_) => ShiftFormDialog(day: day, id: id),
     );
 
 class ShiftFormDialog extends ConsumerStatefulWidget {
-  const ShiftFormDialog({super.key, required this.day, this.index});
+  const ShiftFormDialog({super.key, required this.day, this.id});
 
   final DateTime day;
-  final int? index;
+  final String? id;
 
   @override
   ConsumerState<ShiftFormDialog> createState() => _ShiftFormDialogState();
 }
 
 class _ShiftFormDialogState extends ConsumerState<ShiftFormDialog> {
-  late final ShiftFormArgs _args = (day: DateTime(widget.day.year, widget.day.month, widget.day.day), index: widget.index);
+  late final ShiftFormArgs _args = (day: DateTime(widget.day.year, widget.day.month, widget.day.day), id: widget.id);
+  late final EditCheck _check;
   late String? _workplaceId;
   late final TextEditingController _title;
   late final TextEditingController _wage;
@@ -186,6 +188,7 @@ class _ShiftFormDialogState extends ConsumerState<ShiftFormDialog> {
   @override
   void initState() {
     super.initState();
+    _check = EditCheck(ref, EditedRow.shift, widget.id);
     // 💡 最初の値は開いたときに 1 回だけ読む（入力中のフォームを、家計データの変更で上書きしない）
     final d = ref.read(shiftFormViewModelProvider(_args)).initial;
     _workplaceId = d.workplaceId;
@@ -282,13 +285,14 @@ class _ShiftFormDialogState extends ConsumerState<ShiftFormDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
         ElevatedButton(
-          onPressed: () {
+          onPressed: () async {
             final messenger = ScaffoldMessenger.of(context);
             final numbers = readShiftNumbers(_wage.text, _break.text);
             if (numbers.problem case final problem?) {
               messenger.showSnackBar(SnackBar(content: Text(problem))); // 閉じない（入力を直してもらう）
               return;
             }
+            if (!await _check.confirm(context) || !context.mounted) return;
             final problem = vm.save(ShiftDraft(
               workplaceId: selected,
               manualName: _title.text,

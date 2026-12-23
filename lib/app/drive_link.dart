@@ -1,18 +1,17 @@
 // 💡 Google ドライブの同期のうち、設定の画面が使う窓口（Phase 5-6c）。
 //   ・同期の記録（ON/OFF・起動時にログインを求めるか・最後にそろえた時刻）は端末ごと（家計データではない）
-//   ・「同期の状態を確認」「ドライブの内容で置き換える」「この端末の内容で上書きする」は明示の操作。結果は言葉で返す
+//   ・「同期の診断」「ドライブの内容で置き換える」「この端末の内容で上書きする」は明示の操作。結果は言葉で返す
 //   ・ViewModel はこの抽象だけを見る（テストでは偽物に差し替える）
 //   ・同期の記録の持ち主は DriveSyncRecord（5-7a で AppState から移した）
-//   ・明示の操作は DriveSync（lib/drive_sync.dart）に家計の部品をまとめる側（HouseholdSession）を渡す。判定・保存の仕方は変えていない。
-//     ⚠️ Phase 6 で DriveSyncRepository・SyncCoordinator へ差し替える（画面と ViewModel は変えない）
+//   ・明示の操作は DriveSync（sync/drive_sync.dart）に家計の部品をまとめる側（HouseholdSession）を渡す。自動の同期と同じ列に並ぶ
 //   ⚠️ 競合を選ばせる同期（runDriveSync）は、選ぶダイアログを出すので lib/widgets/drive_sync_dialog.dart のまま
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../drive_sync.dart';
 import 'drive_sync_record.dart';
 import 'household_session.dart';
 import 'providers.dart';
+import 'sync/drive_sync.dart';
 
 @immutable
 class DriveSyncSettings {
@@ -80,7 +79,7 @@ abstract interface class DriveLink {
 }
 
 class SessionDriveLink implements DriveLink {
-  SessionDriveLink(this._session, [DriveSync? sync]) : _sync = sync ?? DriveSync.instance;
+  SessionDriveLink(this._session, this._sync);
 
   final HouseholdSession _session;
   final DriveSync _sync;
@@ -106,8 +105,8 @@ class SessionDriveLink implements DriveLink {
   }
 }
 
-/// ドライブの同期の本体（lib/drive_sync.dart）。テストではドライブの窓口を差し替えたもの（DriveSync.withStore）にする
-final driveSyncProvider = Provider<DriveSync>((ref) => DriveSync.instance);
+/// ドライブの同期の本体（1 つだけ）。テストではドライブの窓口を差し替えたもの（DriveSync.withStore）にする
+final driveSyncProvider = Provider<DriveSync>((ref) => DriveSync());
 
 final driveLinkProvider =
     Provider<DriveLink>((ref) => SessionDriveLink(ref.watch(householdSessionProvider), ref.watch(driveSyncProvider)));

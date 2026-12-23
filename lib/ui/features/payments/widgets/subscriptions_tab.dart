@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../money_format.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../../../widgets/month_picker_field.dart';
 import '../../../../widgets/swipe_to_delete.dart';
 import '../../../tokens.dart';
@@ -70,6 +71,13 @@ class _SubscriptionDialogState extends ConsumerState<_SubscriptionDialog> {
   // 💡 新規は今月を初期値にする（未設定は以前の版のデータだけ）
   late DateTime? _startMonth = widget.edit == null ? ref.read(subscriptionsViewModelProvider).thisMonth : widget.edit!.startMonth;
   String? _error;
+  late final EditCheck _check;
+
+  @override
+  void initState() {
+    super.initState();
+    _check = EditCheck(ref, EditedRow.subscription, widget.edit?.id);
+  }
 
   @override
   void dispose() {
@@ -156,7 +164,8 @@ class _SubscriptionDialogState extends ConsumerState<_SubscriptionDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
         ElevatedButton(
-          onPressed: () {
+          onPressed: () async {
+            if (!await _check.confirm(context) || !context.mounted) return;
             if (edit != null) {
               vm.edit(edit.id, method: _method, startMonth: _startMonth);
             } else {

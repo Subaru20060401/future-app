@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../card_styles.dart';
 import '../../../../domain/rules/value_limits.dart' show parseIntInput, rateText;
 import '../../../../money_format.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../../../widgets/swipe_to_delete.dart';
 import '../../../tokens.dart';
 import '../view_models/installments_view_model.dart';
@@ -70,6 +71,13 @@ class _EditInstallmentDialogState extends ConsumerState<_EditInstallmentDialog> 
   late String? _card = ref.read(installmentsViewModelProvider.notifier).initialCardOf(widget.line);
   late bool _free = ref.read(installmentsViewModelProvider.notifier).initialInterestFreeOf(widget.line);
   String? _error;
+  late final EditCheck _check;
+
+  @override
+  void initState() {
+    super.initState();
+    _check = EditCheck(ref, EditedRow.installment, widget.line.id);
+  }
 
   @override
   void dispose() {
@@ -127,7 +135,8 @@ class _EditInstallmentDialogState extends ConsumerState<_EditInstallmentDialog> 
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
         ElevatedButton(
           onPressed: valid
-              ? () {
+              ? () async {
+                  if (!await _check.confirm(context) || !context.mounted) return;
                   final err = vm.edit(line.id, count: count, card: card, interestFree: _free);
                   if (err != null) return setState(() => _error = err);
                   Navigator.pop(context);

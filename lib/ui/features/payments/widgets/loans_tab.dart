@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../money_format.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../../../widgets/swipe_to_delete.dart';
 import '../../../tokens.dart';
 import '../view_models/loans_view_model.dart';
@@ -90,6 +91,13 @@ class _LoanDialogState extends ConsumerState<_LoanDialog> {
   late DateTime? _downDate = _initial.downDate;
   late String _downMethod = _initial.downMethod;
   String? _error;
+  late final EditCheck _check;
+
+  @override
+  void initState() {
+    super.initState();
+    _check = EditCheck(ref, EditedRow.loan, widget.edit?.id);
+  }
 
   @override
   void dispose() {
@@ -259,7 +267,8 @@ class _LoanDialogState extends ConsumerState<_LoanDialog> {
         ElevatedButton(
           onPressed: !p.valid
               ? null
-              : () {
+              : () async {
+                  if (!await _check.confirm(context) || !context.mounted) return;
                   final err = vm.save(edit?.id, _input);
                   if (err != null) return setState(() => _error = err);
                   Navigator.pop(context);

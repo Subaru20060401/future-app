@@ -1,10 +1,8 @@
 // 💡 Gmail 連携の画面（設定 → Gmail連携）と設定の画面が使う操作の窓口（Phase 5-3b。5-6c で設定の画面の操作を足した）。
-//   ・ログイン・解除・連携の確認は GmailService（Google 認証）、過去 2 年分の取得は普段の更新と同じ経路（syncGmail）
-//   ・ViewModel はこの抽象だけを見る（テストでは偽物に差し替える）。取得の反映は家計の部品をまとめる側（HouseholdSession）を通す
-//   ⚠️ Phase 6（自動同期）で Gmail の同期を同期の仕組みへ移すときに、実装をそちらへ差し替える（画面と ViewModel は変えない）
+//   ・ログイン・解除・連携の確認は GmailService（Google 認証）、過去 2 年分の取得は普段の更新と同じ経路（GmailSync）
+//   ・ViewModel はこの抽象だけを見る（テストでは偽物に差し替える）。
 import '../gmail_service.dart';
-import '../gmail_sync.dart';
-import 'household_session.dart';
+import 'sync/gmail_sync.dart';
 
 /// ログインの結果: 取り消した／Gmail を読む許可があるか
 typedef GmailConnectOutcome = ({bool cancelled, bool hasAccess});
@@ -55,9 +53,9 @@ abstract interface class GmailLink {
 }
 
 class SessionGmailLink implements GmailLink {
-  SessionGmailLink(this._session, [GmailService? gmail]) : _gmail = gmail ?? GmailService.instance;
+  SessionGmailLink(this._sync, [GmailService? gmail]) : _gmail = gmail ?? GmailService.instance;
 
-  final HouseholdSession _session;
+  final GmailSync _sync;
   final GmailService _gmail;
 
   @override
@@ -83,7 +81,7 @@ class SessionGmailLink implements GmailLink {
   Future<void> disconnect() => _gmail.signOut();
 
   // 💡 以前はこの画面だけが自前で取得・反映していて、取りこぼし（取得失敗・件数の上限）を見ずに明細を作り直していた。
-  //   取れなかったメールの明細や、2 年より前の明細が消えうる。普段の更新と同じ経路（syncGmail）を通す
+  //   取れなかったメールの明細や、2 年より前の明細が消えうる。普段の更新と同じ経路（GmailSync）を通す
   @override
   Future<GmailFetchOutcome> fetchAll() => _fetch(full: true);
 
@@ -91,10 +89,10 @@ class SessionGmailLink implements GmailLink {
   Future<GmailFetchOutcome> fetchRecent() => _fetch(full: false);
 
   Future<GmailFetchOutcome> _fetch({required bool full}) async {
-    var r = await syncGmail(_session, full: full);
+    var r = await _sync.run(full: full);
     // 許可が無ければ、このボタン操作の中で求めてからもう一度（ポップアップは操作中のみ開ける）
     if (r.needsPermission && await _gmail.requestGmailAccess()) {
-      r = await syncGmail(_session, full: full);
+      r = await _sync.run(full: full);
     }
     return (
       ok: r.ok,

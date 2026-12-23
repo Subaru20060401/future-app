@@ -82,7 +82,7 @@ class _CardRule {
   const _CardRule(this.name, this.query);
 }
 
-// 💡 同期処理（gmail_sync.dart）が使うGmail側の窓口。
+// 💡 同期処理（app/sync/gmail_sync.dart）が使うGmail側の窓口。
 //   テストで偽物に差し替えて「取りこぼしたら反映しない」などを確かめるため。
 abstract interface class GmailSyncSource {
   Future<GoogleAccessState> ensureAccess();
@@ -103,7 +103,7 @@ abstract interface class GmailSyncSource {
   Future<List<PayPayTransferMail>> fetchPayPayTransfers({DateTime? since});
 }
 
-class GmailService implements GmailSyncSource {
+class GmailService implements GmailSyncSource, SyncAuth {
   GmailService._();
   static final GmailService instance = GmailService._();
 
@@ -118,15 +118,22 @@ class GmailService implements GmailSyncSource {
   final GmailApiService _gmailApi = GmailApiService();
 
   String? get lastAuthError => _auth.lastAuthError;
+  @override
   bool get signedInOnce => _auth.signedInOnce;
   String? get savedEmail => _auth.savedEmail;
+  @override
   bool get isRedirecting => _auth.isRedirecting;
+  @override
+  set mayLeavePage(bool Function() value) => _auth.mayLeavePage = value;
+  @override
+  Listenable get linkChanges => _auth.linkChanges;
   GoogleSignInAccount? get account => _auth.account;
   String? get displayEmail => _auth.displayEmail;
   bool get isSignedIn => _auth.isSignedIn;
   Future<bool> get isUsable => _auth.isUsable;
   Future<void> saveRedirectToken(String token, DateTime expiry) => _auth.saveRedirectToken(token, expiry);
   bool startRedirectSignIn({bool silent = false}) => _auth.startRedirectSignIn(silent: silent);
+  @override
   Future<bool> tryRestoreSilently() => _auth.tryRestoreSilently();
   void noteRedirectError(String code) => _auth.noteRedirectError(code);
   @override

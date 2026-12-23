@@ -29,7 +29,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   URL が公開されていても、他人が開くのは空のアプリ
 - データは `SharedPreferences`（Web では localStorage、キーは `flutter.saved_*`）。
   **端末×ブラウザごとに完全に独立**している
-- 端末間は Google ドライブの `appDataFolder` で同期する（`lib/drive_sync.dart`）
+- 端末間は Google ドライブの `appDataFolder` で同期する（`lib/app/sync/drive_sync.dart`）
 - 状態管理は **Riverpod 3（コード生成なし）**。結線は `lib/app/providers.dart`。画面は ViewModel の状態を出すだけで **計算しない**
   家計の部品（Store・Repository・カレンダーへの書き出し・端末の設定・ドライブ同期の記録・自動バックアップ）と読込・取り込み・
   取り込みの鍵・保存の手順は `lib/app/household_session.dart` の `HouseholdSession`。`main.dart` が **1 つだけ** 作り、
@@ -92,6 +92,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   （金額は +/− と言葉、状態は「確定」「見込み」「要確認」の文字、カレンダーの印は形も変える）。
   金額の表記は `money_format.dart` の `yen()` 1 か所（¥85,000 ／ −¥5,000 ／ +¥5,000）
 - Google 連携（Gmail・Drive・Calendar）の窓口は `lib/gmail_service.dart` の `GmailService.instance`。同じトークンを使う。
+  通信は全部 `TimeoutClient`（30 秒）を通る（返ってこない通信で同期が止まらないように）。
   中身は `lib/data/services/google/`（認証＝`google_auth_service.dart`、Gmail API の呼び出し＝`gmail_api.dart`、
   ドライブのファイル＝`drive_backup_file.dart`、カレンダー＝`calendar_api.dart`）
 - カレンダーは Google カレンダーの専用カレンダー「ポケットメイド」へ一方向で書き出す
@@ -201,6 +202,14 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   中身のハッシュ（`HouseholdSession.contentHash`）で決める。書く経路は `DriveSync.pushNow` だけ（書く直前の判定と、書いた後の確認を通る）
   ⚠️ **この端末に保存できていない変更は送らない**（開き直すと変更は消えていて、古い中身でドライブを上書きする）。送ってよいかは、
   通信を待った後にも確かめる。同期の記録は `putOwnedValue`（別のタブが引き受けていたら書けない）で書く
+- **自動の更新・同期を始めるのは `SyncCoordinator`（`lib/app/sync/sync_coordinator.dart`）だけ**（`architecture_test`）。画面にタイマー・復帰の処理を書かない。
+  状態は `syncStatusProvider`、表示は `lib/ui/features/sync/`。守ること: 同じ種類は 1 本だけ／見えていない・オフライン・別のタブが引き受けている間は動かない／
+  失敗は倍々で待つ／連携切れは自動で繰り返さない／**裏の処理でページを移動しない**（連携の更新はページごと移動する。`mayLeavePage`）
+- 入力・確認の画面（根の画面の上に開いているもの全部）が開いている間は、ドライブの自動の取り込みを待つ。**見るだけの画面は `viewRoute` で開く**
+  （`lib/ui/core/routes.dart`。入力欄・確認がある画面には使わない）
+- **編集画面を足したら `EditCheck` を付ける**（`lib/widgets/edit_check.dart`。開くときに作り、保存の直前に `confirm`）。別のタブで変えたものを、
+  開いたままの画面の古い値で黙って戻さないため。`test/edit_check_test.dart` の表にも足す
+- 画面ロックは `LockGate`（`MaterialApp.builder` の中＝Navigator の上）。画面の中に置くと、開いているダイアログ・画面が隠れない
 - 1 件ずつの行（`Workplace`・`BalanceEntry` など）に項目を足したら、`kRowFieldsAddedIn`（`lib/domain/household/newer_fields.dart`）にも足す。
   足さないと、公開中の版で開いて保存し直したときに消える（`test/domain/newer_fields_test.dart` が落ちる）
 
@@ -269,6 +278,6 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - 金額の計算を変えたら、手計算のテスト（期待値をコメントの計算から書く）を足す。
   `test/regression/` の記録は「その時点の出力」で正しさの根拠ではない。意図して変えたときだけ
   `--dart-define=UPDATE_SNAPSHOT=true` で記録し直し、変わった項目と理由をコミットに書く
-- **推測で直さない。** 「同期の状態を確認」（`authDiagnostics` など）で実際の値を見てから直す。
+- **推測で直さない。** 設定の「同期の診断」（`authDiagnostics` など）で実際の値を見てから直す。
   推測で直して外れたことが何度もある
 - コミットメッセージは日本語で、何が起きていて・なぜそう直したかを書く

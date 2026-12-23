@@ -6,9 +6,7 @@ import 'package:flutter/services.dart';
 import '../lock_service.dart';
 
 class LockScreen extends StatefulWidget {
-  const LockScreen({super.key, required this.onUnlocked});
-
-  final VoidCallback onUnlocked;
+  const LockScreen({super.key});
 
   @override
   State<LockScreen> createState() => _LockScreenState();
@@ -35,16 +33,15 @@ class _LockScreenState extends State<LockScreen> {
 
   Future<void> _tryBiometric() async {
     if (!LockService.instance.biometricEnabled) return;
-    if (await LockService.instance.authenticateBiometric()) widget.onUnlocked();
+    await LockService.instance.authenticateBiometric(); // できたら LockService が解除を知らせる
   }
 
   void _submit() {
     if (LockService.instance.verify(_ctrl.text)) {
-      LockService.instance.unlock();
       // 💡 ブラウザのパスワード管理に「保存しますか？」を出させる合図。
       //   これを呼ばないとChromeは記憶してくれない。
       TextInput.finishAutofillContext();
-      widget.onUnlocked();
+      LockService.instance.unlock(); // この画面は消える
       return;
     }
     setState(() {

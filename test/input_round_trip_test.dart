@@ -135,7 +135,7 @@ void main() {
     '時給': (t) {
       final r = readShiftNumbers(t, '60');
       return r.problem ??
-          c.read(shiftFormViewModelProvider((day: DateTime(2026, 12, 20), index: null)).notifier).save(ShiftDraft(
+          c.read(shiftFormViewModelProvider((day: DateTime(2026, 12, 20), id: null)).notifier).save(ShiftDraft(
               workplaceId: 'w',
               manualName: '',
               hourlyWage: r.hourlyWage,

@@ -16,6 +16,7 @@ import '../../balance/widgets/balance_dialogs.dart';
 import '../../balance_history/widgets/balance_history_screen.dart';
 import '../../planned/widgets/planned_expense_sheet.dart';
 import '../../planned/widgets/planned_income_sheet.dart';
+import '../../../core/routes.dart';
 import '../view_models/home_view_model.dart';
 
 String _md(DateTime d) => '${d.month}/${d.day}';
@@ -499,7 +500,7 @@ class MoneyActionsCard extends ConsumerWidget {
         icon: Icons.receipt_long,
         label: '入出金の履歴',
         badge: null,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BalanceHistoryScreen())),
+        onTap: () => Navigator.push(context, viewRoute((_) => const BalanceHistoryScreen())),
       ),
       if (s.showWallet) (icon: Icons.wallet, label: '財布の現金', badge: null, onTap: onEditWallet),
     ];

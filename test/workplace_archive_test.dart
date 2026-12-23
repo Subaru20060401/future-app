@@ -141,7 +141,7 @@ void main() {
       final c = containerFor(app, overrides: [shiftImageReaderProvider.overrideWithValue(reader)]);
       addTearDown(c.dispose);
       final day = DateTime(2026, 12, 20);
-      final form = c.read(shiftFormViewModelProvider((day: day, index: null)));
+      final form = c.read(shiftFormViewModelProvider((day: day, id: null)));
       expect([for (final w in form.workplaces) w.name], ['本屋']);
       expect(form.initial.workplaceId, 'book');
       final recurring = c.read(recurringShiftViewModelProvider(day));
@@ -158,7 +158,7 @@ void main() {
       final app = await cafeAndBooks();
       final c = containerFor(app);
       addTearDown(c.dispose);
-      final provider = shiftFormViewModelProvider((day: DateTime(2026, 11, 5), index: 0));
+      final provider = shiftFormViewModelProvider((day: DateTime(2026, 11, 5), id: app.shifts['2026-11-05']!.single.id));
       c.listen(provider, (_, _) {});
       final s = c.read(provider);
       expect([for (final w in s.workplaces) w.name], ['カフェ（退職済み）', '本屋']);

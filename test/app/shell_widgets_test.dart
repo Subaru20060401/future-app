@@ -1,4 +1,4 @@
-// 起動の門・ログイン・保存と同期のお知らせ・Gemini の設定のシート・根の画面の見張り（Phase 5-7c-2）。
+// 起動の門・ログイン・保存のお知らせ・Gemini の設定のシート（Phase 5-7c-2）。同期の表示・見張りは sync_screens_test.dart。
 // ネットワークには出ない（ドライブ・Gemini は偽物）。データは架空。
 import 'dart:async';
 import 'dart:convert';
@@ -16,16 +16,13 @@ import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/app/household_status.dart';
 import 'package:my_counter_app/app/providers.dart';
 import 'package:my_counter_app/data/stores/persistence_engine.dart';
-import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/gemini_client.dart';
-import 'package:my_counter_app/main.dart';
 import 'package:my_counter_app/screens/login_screen.dart';
 import 'package:my_counter_app/widgets/app_gate.dart';
 import 'package:my_counter_app/widgets/gemini_settings_sheet.dart';
 import 'package:my_counter_app/widgets/status_banners.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../support/fake_drive.dart';
 import '../support/failing_prefs.dart';
 import '../support/test_app.dart';
 
@@ -50,24 +47,11 @@ class _Session extends HouseholdSession {
   _Session({this.gate}) : super(clock: testClock);
 
   final Completer<void>? gate;
-  int listeners = 0;
 
   @override
   Future<void> load() async {
     await gate?.future;
     await super.load();
-  }
-
-  @override
-  void addListener(void Function() listener) {
-    listeners++;
-    super.addListener(listener);
-  }
-
-  @override
-  void removeListener(void Function() listener) {
-    listeners--;
-    super.removeListener(listener);
   }
 }
 
@@ -93,7 +77,7 @@ Future<void> _settle(WidgetTester t) async {
 }
 
 void main() {
-  group('保存とドライブ同期のお知らせ', () {
+  group('保存のお知らせ', () {
     testWidgets('保存に失敗したら知らせ、「もう一度保存」で直れば消える', (t) async {
       final s = await _loaded(t);
       await t.pumpWidget(_host(s, const Scaffold(body: StorageStatusBanner())));
@@ -125,22 +109,6 @@ void main() {
       await t.pumpAndSettle();
       expect(drive.replaces, 1);
       expect(find.text('ドライブにまだありません'), findsOneWidget);
-    });
-
-    testWidgets('同期がオフなら出さない。オンで失敗していたら「もう一度」で同期する', (t) async {
-      final s = await _loaded(t);
-      final store = FakeDriveStore();
-      lastDriveSyncState.value = DriveSyncState.error;
-      addTearDown(() => lastDriveSyncState.value = null);
-      await t.pumpWidget(_host(s, const Scaffold(body: DriveSyncBanner()),
-          overrides: [driveSyncProvider.overrideWithValue(DriveSync.withStore(store))]));
-      expect(find.text('もう一度'), findsNothing);
-      await t.runAsync(() => s.driveSyncRecord.setEnabled(true));
-      await t.pump();
-      await t.tap(find.text('もう一度'));
-      await _settle(t);
-      expect(store.remote, isNotNull, reason: 'ドライブにまだ無いので、この端末の内容を保存する');
-      expect(find.text('もう一度'), findsNothing);
     });
 
     test('同じ状態の通知では、見ている側に知らせない', () async {
@@ -213,18 +181,6 @@ void main() {
       await _settle(t);
       expect(find.text('中身'), findsOneWidget);
     });
-  });
-
-  testWidgets('根の画面が消えたら、ドライブの自動保存と不足の書き直しの見張りも外れる（重ならない）', (t) async {
-    final s = await _loaded(t);
-    await t.pumpWidget(_host(s, const SizedBox()));
-    final base = s.listeners; // Provider も画面もまだ見張っていない
-    await t.pumpWidget(_host(s, const MainNavigationScreen()));
-    await _settle(t);
-    expect(s.listeners, greaterThanOrEqualTo(base + 2));
-    await t.pumpWidget(const SizedBox()); // ProviderScope ごと外す（Provider の見張りも外れる）
-    await t.pump();
-    expect(s.listeners, base);
   });
 
   group('Gemini の設定のシート', () {

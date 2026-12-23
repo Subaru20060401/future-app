@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../../../../money_format.dart';
 import '../../../../widgets/app_sheet.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../../components.dart';
 import '../view_models/planned_expenses_view_model.dart';
 
@@ -148,6 +149,13 @@ class _PlannedExpenseDialogState extends ConsumerState<_PlannedExpenseDialog> {
   late DateTime _date = widget.edit?.date ?? ref.read(plannedExpensesViewModelProvider).today;
   late bool _monthly = widget.edit?.monthly ?? false;
   String? _error;
+  late final EditCheck _check;
+
+  @override
+  void initState() {
+    super.initState();
+    _check = EditCheck(ref, EditedRow.plannedExpense, widget.edit?.id);
+  }
 
   @override
   void dispose() {
@@ -156,7 +164,8 @@ class _PlannedExpenseDialogState extends ConsumerState<_PlannedExpenseDialog> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (!await _check.confirm(context) || !mounted) return;
     final err = ref
         .read(plannedExpensesViewModelProvider.notifier)
         .save(widget.edit?.id, title: _title.text, amountText: _amount.text, date: _date, monthly: _monthly);

@@ -92,8 +92,8 @@ void main() {
       var s = c.read(calendarViewModelProvider);
       expect(s.selectedDay, DateTime(2026, 12, 3));
       final shift = s.shifts.single;
-      expect((shift.index, shift.workplace, shift.colorValue, shift.workHours, shift.earnings),
-          (0, 'カフェ', 0xFF123456, 5.0, 5000));
+      expect((shift.id, shift.workplace, shift.colorValue, shift.workHours, shift.earnings),
+          (app.shifts['2026-12-03']!.single.id, 'カフェ', 0xFF123456, 5.0, 5000));
 
       vm.select(DateTime(2026, 12, 28));
       s = c.read(calendarViewModelProvider);
@@ -136,9 +136,29 @@ void main() {
       final s = c.read(calendarViewModelProvider);
       expect(s.selectedDay, DateTime(2026, 12, 3));
       expect([for (final r in s.shifts) r.workplace], ['カフェ', '本屋']);
-      vm.removeShift(1);
-      vm.removeEvent(0);
+      app.calendarItemRepository.upsertEvent(EventData(id: 'e2', title: '面接', start: DateTime(2026, 12, 3, 9), end: DateTime(2026, 12, 3, 10)));
+      vm.removeShift(s.shifts[1].id);
+      vm.removeEvent('e2');
       expect(actions.calls, ['removeShift:2026-12-03:1', 'removeEvent:2026-12-03:0']);
+    });
+
+    // ⚠️ 以前は「何番目か」で消していた。左へずらして「削除」を出している間に取り込みで並びが変わると、別のシフトを消していた
+    test('「削除」を出している間に並びが変わっても、出していたものを消す。もう無ければ何も消さない', () async {
+      final app = await data();
+      final actions = RecordingCalendarActions();
+      final c = withActions(app, actions);
+      c.listen(calendarViewModelProvider, (_, _) {});
+      final vm = c.read(calendarViewModelProvider.notifier)..select(DateTime(2026, 12, 3));
+      final opened = c.read(calendarViewModelProvider).shifts.single.id;
+      app.store.transact('取り込み', (tx) {
+        tx.data.shifts['2026-12-03'] = [shiftAt(book, DateTime(2026, 12, 3, 8), DateTime(2026, 12, 3, 9)), ...tx.data.shifts['2026-12-03']!];
+      });
+      vm.removeShift(opened);
+      expect(actions.calls, ['removeShift:2026-12-03:1']);
+      app.store.transact('取り込み', (tx) => tx.data.shifts['2026-12-03']!.removeLast());
+      vm.removeShift(opened);
+      vm.removeEvent('無い');
+      expect(actions.calls, hasLength(1));
     });
   });
 
@@ -146,7 +166,7 @@ void main() {
     test('新規の最初の値・勤務先を選び直したときの時給（その日の給料の期間）', () async {
       final app = await data();
       final c = withActions(app, RecordingCalendarActions());
-      final args = (day: DateTime(2026, 12, 31), index: null);
+      final args = (day: DateTime(2026, 12, 31), id: null);
       c.listen(shiftFormViewModelProvider(args), (_, _) {});
       final s = c.read(shiftFormViewModelProvider(args));
       expect(s.isNew, isTrue);
@@ -161,7 +181,7 @@ void main() {
       final vm = c.read(shiftFormViewModelProvider(args).notifier);
       expect(vm.wageFor('w2'), 1200); // 12/31 はまだ 1,300 円の期間（1/1〜）の前
       expect(vm.wageFor(null), isNull);
-      final jan = (day: DateTime(2027, 1, 4), index: null);
+      final jan = (day: DateTime(2027, 1, 4), id: null);
       c.listen(shiftFormViewModelProvider(jan), (_, _) {});
       expect(c.read(shiftFormViewModelProvider(jan).notifier).wageFor('w2'), 1300);
     });
@@ -170,7 +190,7 @@ void main() {
       final app = await data();
       final actions = RecordingCalendarActions();
       final c = withActions(app, actions);
-      final args = (day: DateTime(2026, 12, 3), index: 5);
+      final args = (day: DateTime(2026, 12, 3), id: '無い');
       c.listen(shiftFormViewModelProvider(args), (_, _) {});
       expect(c.read(shiftFormViewModelProvider(args)).found, isFalse);
       c.read(shiftFormViewModelProvider(args).notifier).save(c.read(shiftFormViewModelProvider(args)).initial);
@@ -187,7 +207,7 @@ void main() {
       app.store.transact('2 件', (tx) => tx.data.shifts['2026-12-14'] = [morning, night]);
       final actions = RecordingCalendarActions();
       final c = withActions(app, actions);
-      final args = (day: day, index: 1); // 夜のシフトを開いた
+      final args = (day: day, id: night.id); // 夜のシフトを開いた
       c.listen(shiftFormViewModelProvider(args), (_, _) {});
       final vm = c.read(shiftFormViewModelProvider(args).notifier);
       final draft = c.read(shiftFormViewModelProvider(args)).initial;

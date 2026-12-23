@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/data/services/google/google_auth_recovery.dart';
-import 'package:my_counter_app/gmail_sync.dart';
-import 'package:my_counter_app/drive_sync.dart';
+import 'package:my_counter_app/app/sync/gmail_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 
 void main() {
   test('有効な保存トークンでは再認証しない', () async {

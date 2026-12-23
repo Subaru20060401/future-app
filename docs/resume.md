@@ -10,12 +10,13 @@
 
 ## 位置
 - ブランチ `claude/zen-heisenberg-xq1194`・下書き PR https://github.com/Subaru20060401/future-app/pull/4 ・公開中の版 `58d564a`
-- 完了: Phase 0〜5、GPT の指摘 R1〜R5、勤務先の退職済み、6a 複数タブの排他、6b ドライブの判定（版の ID・系譜・中身）、6c Gmail に変化がなければ保存しない
-- **作業中: Phase 6d（自動更新・SyncCoordinator）**
-- 未完了: 6d 自動更新（SyncCoordinator）→ 7 新機能 → 8 UI/UX → 9 性能・総合テスト → 10 最終レビュー
+- 完了: Phase 0〜5、GPT の指摘 R1〜R5、勤務先の退職済み、6a 複数タブの排他、6b ドライブの判定（版の ID・系譜・中身）、6c Gmail に変化がなければ保存しない、6d 自動の更新・同期（SyncCoordinator）
+- **作業中: Phase 7（新機能）**
+- 未完了: 7 新機能 → 8 UI/UX → 9 性能・総合テスト → 10 最終レビュー
 
 ## 次に行うこと
-Phase 6d: 起動・復帰・定期・通信の復旧・データの変更をきっかけに、Gmail・ドライブ・カレンダーを 1 か所から動かす。設計は `docs/architecture-plan.md` §6・§7・§15 A6・A8。
+Phase 7: 予想残高の変化理由・自由に使える金額（確保額）・定期の終了月・Undo・支出シミュレーション・ホームの並び替え・診断ログ・バックアップの案内。
+設計は `docs/architecture-plan.md` §9・§15 A3〜A5。
 
 ## 再開時に読むもの
 `CLAUDE.md` → この文書 → `git status`・`git log -5` → `docs/migration-progress.md` の最後の章 → 作業中の Phase の設計

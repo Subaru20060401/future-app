@@ -1434,5 +1434,34 @@ AppState の中身を `lib/app` の部品へ移し、AppState はそれを指す
   守りを外した 10 通りのうち 10 通りでテストが落ちる
 - 期待値を変えたテスト: `test/data/card_repository_test.dart` の 2 か所（ID を振り直して必ず保存する、という以前の動きを固定していた）
 
+### 6d 自動の更新・同期を 1 か所から動かす（2026-12-23）
+設計は `docs/architecture-plan.md` §6・§7・§15 A8 と、その「実装で決めたこと」。
+
+| 変えたこと | 場所 |
+|---|---|
+| きっかけ（起動・復帰・定期・データの変更・通信の復旧・入力の終わり・日付の変わり・Google の連携の更新）を 1 か所で受け、Gmail 5 分・ドライブ 2 分・変更の 15 秒後に動かす。失敗は 1 分から倍にして最大 30 分 | `lib/app/sync/sync_coordinator.dart` |
+| ドライブ・Gmail の部品を `lib/app/sync/` へ。`DriveSync.instance` は無くし、Provider が 1 つ作る | `drive_sync.dart`・`gmail_sync.dart`・`sync_providers.dart` |
+| 入力・確認の画面を開いている間は、ドライブの内容を取り込まない（送るのは続ける）。開いているものは全部「途中」とみなし、見るだけの画面だけが `viewRoute` で名乗る | `editing_session.dart`・`lib/widgets/editing_route_observer.dart`・`lib/ui/core/routes.dart` |
+| 編集している間に別のタブで同じものが変わったら、保存の前に聞く。消えていたら保存しない（10 種類の編集画面） | `lib/widgets/edit_check.dart` |
+| 更新ボタンを外し、状態の印と 1 行（ホーム）・詳細（端末・メール・ドライブ別）にした。手動の更新・再試行・診断は設定に残した | `lib/ui/features/sync/` |
+| 画面ロックを Navigator の上に置いた。ロックの間は見えていないのと同じ扱い | `lib/widgets/lock_gate.dart`・`lib/lock_service.dart` |
+| Google との通信に 30 秒の制限時間 | `lib/data/services/google/timeout_client.dart` |
+| カレンダーのシフト・予定の編集と削除を「何番目か」ではなく ID で | `calendar_view_model.dart`・`shift_form_view_model.dart` |
+
+作っている間に見つけて直した不具合:
+- 履歴などの画面やダイアログを開いたまま離れると、戻ってロックが掛かっても、開いていた画面が見えて操作もできた（公開中の版にもある）
+- 1 分以上使っていると、別のウィンドウを一瞬見ただけでパスワードを聞かれた（離れていた時間ではなく、解除してからの時間で見ていた）
+- 通信が返ってこないと、同期がそのまま止まって、読み直すまで動かなかった（制限時間が無かった）
+- メールの取得が長引くと、その間ドライブの確認も止まった（この段階で作った段取りの中。テストで見つけた）
+- 設定・メールの画面で Google の連携を更新しても、止まっていた自動の確認は次に画面へ戻るまで再開しなかった（同上）
+- 「利用先を編集」「分割に変換」を閉じるとき、入力欄を先に片付けていて、開発版で例外が出ていた
+
+テスト: `test/app/sync_coordinator_test.dart`（時間を進めて、間隔・再試行・隠れた・切れた・別のタブ・入力の途中・競合・ページの移動・
+カレンダー）、`test/app/sync_screens_test.dart`（表示・画面のきっかけ・入力の途中の見分け・画面ロック）、`test/edit_check_test.dart`
+（10 種類の編集画面 × 変わった・消えた・自動の記録だけ）、`test/data/timeout_client_test.dart`。
+確かめたこと（2026-12-23）: 全テスト UTC・東京とも 1,712 件が通る。守りを外した 37 通りのうち、はじめは 6 通りでテストが落ちず
+（確認の途中で隠れたとき・競合の時刻など）、確かめる内容を足して 37 通りとも落ちるようにした。Web のビルドを Chromium で開いた。
+**確かめていない**: 本物の Google との通信・実機・Safari
+
 ## 次の作業
 いまの作業と再開の手順は `docs/resume.md`。

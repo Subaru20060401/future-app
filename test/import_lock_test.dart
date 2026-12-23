@@ -15,8 +15,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'support/household_harness.dart';
-import 'package:my_counter_app/drive_sync.dart';
-import 'package:my_counter_app/gmail_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
+import 'package:my_counter_app/app/sync/gmail_sync.dart';
 import 'package:my_counter_app/widgets/data_lock_overlay.dart';
 
 import 'calendar_alerts_test.dart' show FakeCalendar;
@@ -184,7 +184,7 @@ void main() {
       final importing = a.importJson(json);
       await s.entered.future;
       final g = FakeGmail()..cards = [mail('楽天カード', 3000, DateTime(day.year, day.month, 1), 'm1')];
-      final syncing = syncGmail(a.session, source: g);
+      final syncing = GmailSync(a.session, g).run();
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(a.payments, isEmpty); // 取り込み中は反映しない
       s.release.complete();

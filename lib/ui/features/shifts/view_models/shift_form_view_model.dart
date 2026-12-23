@@ -124,8 +124,9 @@ class ShiftFormState {
   int get hashCode => Object.hash(isNew, found, initial, Object.hashAll(workplaces));
 }
 
-/// 引数: 勤務日（編集はそのシフトの日）と、編集するときはその日の何番目か（null＝新規）
-typedef ShiftFormArgs = ({DateTime day, int? index});
+/// 引数: 勤務日（編集はそのシフトの日）と、編集するシフトの ID（null＝新規）
+/// ⚠️ 「その日の何番目か」では渡さない。開いている間に並びが変わると、別のシフトを書き換えて給料の見込みが狂う
+typedef ShiftFormArgs = ({DateTime day, String? id});
 
 /// 画面を閉じたら捨てる（autoDispose。画面は build で watch して保つ）
 final shiftFormViewModelProvider =
@@ -138,16 +139,11 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
 
   DateTime get _day => DateTime(args.day.year, args.day.month, args.day.day);
 
-  // 編集で開いたシフトの ID。⚠️ 開いたあとは「何番目か」ではなく ID で探す。開いている間に取り込みなどで並びが変わると、
-  //   同じ番目の別のシフトを書き換えて、その日の給料の見込みが狂う（GPT 再レビュー R2 の横断確認で見つけた）
-  String? _openedId;
-
   @override
   ShiftFormState build() {
     final calc = ref.watch(householdCalcProvider);
     final existing = _find(calc);
     final workplaces = workplaceChoicesOf(calc, editing: existing?.workplaceId);
-    _openedId ??= existing?.id;
     final ShiftDraft initial;
     if (existing != null) {
       // ⚠️ 勤務先は、そのシフトの勤務先が今もあるときだけ選ぶ。以前は手動で入れたシフト（勤務先なし）を編集すると
@@ -175,8 +171,8 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
       );
     }
     return ShiftFormState(
-      isNew: args.index == null,
-      found: args.index == null || existing != null,
+      isNew: args.id == null,
+      found: args.id == null || existing != null,
       initial: initial,
       workplaces: workplaces,
     );
@@ -184,11 +180,9 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
 
   // 編集するシフトが、いま何番目にあるか（新規・もう無ければ null）
   int? _indexOf(HouseholdCalc calc) {
-    final opened = args.index, id = _openedId;
-    if (opened == null) return null;
-    final list = calc.shifts[dayKey(_day)] ?? const [];
-    final i = id == null ? opened : list.indexWhere((s) => s.id == id);
-    return i < 0 || i >= list.length ? null : i;
+    if (args.id == null) return null;
+    final i = (calc.shifts[dayKey(_day)] ?? const <ShiftData>[]).indexWhere((s) => s.id == args.id);
+    return i < 0 ? null : i;
   }
 
   ShiftData? _find(HouseholdCalc calc) {
@@ -219,7 +213,7 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
       end: d.end,
     );
     final actions = ref.read(calendarLinkedActionsProvider);
-    if (args.index == null) {
+    if (args.id == null) {
       actions.addShift(_day, shift);
       return null;
     }

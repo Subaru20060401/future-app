@@ -1,8 +1,10 @@
-import 'package:flutter/foundation.dart' show ValueNotifier;
-
-import 'app/household_session.dart';
-import 'domain/models/money.dart';
-import 'gmail_service.dart';
+// 💡 Gmail から明細を取得して、家計データと照合する（通信は lib/gmail_service.dart、照合の規則は lib/domain/gmail/reconcile.dart）。
+//   いつ動かすかは SyncCoordinator（自動）と設定の画面（手動）が決める。
+import '../../data/services/google/google_auth_recovery.dart';
+import '../../domain/models/money.dart';
+import '../../gmail_service.dart';
+import '../household_session.dart';
+import 'sync_results.dart';
 
 // 取得結果
 class GmailSyncResult {
@@ -84,14 +86,6 @@ class GmailSyncResult {
   }
 }
 
-// 💡 最後に確認した結果（起動時の自動更新と更新ボタンの両方で記録する）。
-//   画面は大きな通知で覆わず、ホームの上に一言で出す。保存はしない（開いている間だけ）。
-final ValueNotifier<({DateTime at, GmailSyncResult result})?> lastGmailSync =
-    ValueNotifier(null);
-
-// 💡 最後に成功した時刻。失敗が出ていても「いつまでのデータか」が分かるようにする。
-DateTime? lastGmailSuccessAt;
-
 PaymentSource toPaymentSource(MailKind kind) {
   switch (kind) {
     case MailKind.bank:
@@ -103,49 +97,66 @@ PaymentSource toPaymentSource(MailKind kind) {
   }
 }
 
-// 💡 どの画面からでも呼べる共通のGmail取得＆照合処理。
+// 💡 どの画面からでも使う、共通の Gmail 取得＆照合処理。
 //   認証を復帰できなければ、本人の操作が必要であることを返す。
 //   通常は「先月＋今月」だけ取得する（数秒で終わる）。
 //   過去分がほしいときだけ 設定→「過去2年分をすべて取り込み直す」= full:true。
 //   ⚠️ 初回だけ自動で2年分…にすると数千通ぶんのリクエストで
 //      クォータ超過(403)＆数分待ちになるため、自動フル取得はしない。
-// 💡 起動時の自動同期とユーザーの更新ボタンが重なると、同じ取得を2回走らせて
-//   スロットリングの順番待ちが倍になる（＝くるくるが倍長くなる）。実行中は相乗りさせる。
-// ⚠️ 通常の更新と「過去2年分」は範囲が違う。走っている方に相乗りすると、
-//   2年分を頼んだのに先月分の結果が返ってしまう。違う種類なら終わるのを待ってから始める。
-Future<GmailSyncResult>? _inFlight;
-bool _inFlightFull = false;
+class GmailSync {
+  GmailSync(this._session, [GmailSyncSource? source]) : _gmail = source ?? GmailService.instance;
 
-Future<GmailSyncResult> syncGmail(
-  HouseholdSession session, {
-  bool full = false,
-  GmailSyncSource? source,
-}) async {
-  while (true) {
-    final running = _inFlight;
-    if (running == null) break;
-    if (_inFlightFull == full) return running;
-    await running;
+  final HouseholdSession _session;
+  final GmailSyncSource _gmail;
+
+  /// 確認した結果（自動・手動のどちらでも。連携の復帰でページを移動する途中は、結果ではないので入れない）
+  final SyncResults<GmailSyncResult> results = SyncResults();
+
+  Future<GmailSyncResult>? _inFlight;
+  bool _inFlightFull = false;
+
+  /// 取得して反映する。
+  /// 💡 自動の同期と手動の更新が重なると、同じ取得を2回走らせて
+  ///   スロットリングの順番待ちが倍になる（＝くるくるが倍長くなる）。実行中は相乗りさせる。
+  /// ⚠️ 通常の更新と「過去2年分」は範囲が違う。走っている方に相乗りすると、
+  ///   2年分を頼んだのに先月分の結果が返ってしまう。違う種類なら終わるのを待ってから始める。
+  Future<GmailSyncResult> run({bool full = false}) async {
+    while (true) {
+      final running = _inFlight;
+      if (running == null) break;
+      if (_inFlightFull == full) return running;
+      await running;
+    }
+    final f = _run(full: full).then((r) {
+      if (!r.restoringAuth) results.add(r);
+      return r;
+    });
+    _inFlight = f;
+    _inFlightFull = full;
+    f.whenComplete(() {
+      if (identical(_inFlight, f)) _inFlight = null;
+    });
+    return f;
   }
-  final f = _syncGmail(session, source ?? GmailService.instance, full: full).then((r) {
-    // 連携の復帰中（ページ移動中）は結果ではないので残さない
-    final at = DateTime.now();
-    if (r.ok) lastGmailSuccessAt = at;
-    if (!r.restoringAuth) lastGmailSync.value = (at: at, result: r);
-    return r;
-  });
-  _inFlight = f;
-  _inFlightFull = full;
-  f.whenComplete(() {
-    if (identical(_inFlight, f)) _inFlight = null;
-  });
-  return f;
+
+  Future<GmailSyncResult> _run({required bool full}) async {
+    // 💡 取得している間に、取り込み（ドライブ・復元）で中身が入れ替わっていたら、取得からやり直す。
+    //   ⚠️ 古い取得の結果を重ねると、別の端末がその間に取り込んだ新しいメールの明細を消してしまう
+    for (var i = 0; ; i++) {
+      final generation = _session.store.gate.generation;
+      final r = await _fetchAndApply(_session, _gmail, full: full, isCurrent: () => _session.store.gate.generation == generation);
+      if (r != null) return r;
+      if (i == 2) return GmailSyncResult(error: '確認している間にデータが入れ替わったため、反映を見送りました');
+    }
+  }
 }
 
-Future<GmailSyncResult> _syncGmail(
+/// 取得して反映する。取得している間に中身が入れ替わっていた（[isCurrent] が false）なら、反映せずに null
+Future<GmailSyncResult?> _fetchAndApply(
   HouseholdSession session,
   GmailSyncSource gmail, {
-  bool full = false,
+  required bool full,
+  required bool Function() isCurrent,
 }) async {
   // ⚠️ 家計データを読めていない間は反映しない（空の中身の上に明細を作り直さない）
   if (!session.isLoaded) return GmailSyncResult(error: '保存データを読み込めていません');
@@ -184,8 +195,10 @@ Future<GmailSyncResult> _syncGmail(
       );
     }
     // 💡 取り込み中（ドライブ・復元）なら、終わるまで待ってから反映する（取り込みの保存に混ぜない）。
-    //   メールが正本なので、取り込んだあとの中身に反映し直しても正しい。
-    final r = await session.runWhenEditable(() => session.cardRepository.reconcilePayments(
+    //   中身が入れ替わっていたら、反映せずに取得からやり直す。
+    final r = await session.runWhenEditable(() => !isCurrent()
+        ? null
+        : session.cardRepository.reconcilePayments(
       list.map(
         (p) => (
           cardName: p.cardName,
@@ -199,6 +212,7 @@ Future<GmailSyncResult> _syncGmail(
       since: reconcileSince,
       mailReceivedAt: gmail.lastMailReceivedAt,
     ));
+    if (r == null) return null;
     // ⚠️ ここから下は足すだけ（消さない）ので、失敗してもカードの結果は返す。
     //   ただし黙って「確認しました」にはしない（残高の予想に要るメールが抜けているため）。
     final partial = <String>[];

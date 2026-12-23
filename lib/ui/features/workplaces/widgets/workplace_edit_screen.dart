@@ -5,6 +5,7 @@ import '../../../../money_format.dart';
 import '../../../../workplace_styles.dart';
 import '../../../components.dart';
 import '../../../tokens.dart';
+import '../../../../widgets/edit_check.dart';
 import '../view_models/workplace_edit_view_model.dart';
 import 'wage_period_edit_screen.dart';
 
@@ -31,12 +32,14 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
 
   late final WorkplaceEditViewModel _vm = ref.read(workplaceEditViewModelProvider(widget.workplaceId).notifier);
   late String _originalName; // 見出しに出す名前（保存されている名前）
+  late final EditCheck _check;
 
   bool get _isNew => widget.workplaceId == null;
 
   @override
   void initState() {
     super.initState();
+    _check = EditCheck(ref, EditedRow.workplace, widget.workplaceId);
     // 💡 最初の値は開いたときに 1 回だけ読む（入力中に家計データが変わっても、フォームは上書きしない）
     final d = ref.read(workplaceEditViewModelProvider(widget.workplaceId)).initial;
     _originalName = d.name;
@@ -243,7 +246,8 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
     setState(() => _periods = WorkplaceEditViewModel.addPeriod(_periods, _closingDay, picked));
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (!await _check.confirm(context) || !mounted) return;
     final error = _vm.save(_draft);
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));

@@ -3,7 +3,7 @@
 //   ・通信の途中で止める・失敗させる・書く直前に別の端末を割り込ませる、ができる
 import 'dart:async';
 
-import 'package:my_counter_app/drive_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:my_counter_app/gmail_service.dart';
 
 class FakeFile {

@@ -3,8 +3,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../widgets/gmail_refresh_button.dart';
+import '../../sync/widgets/sync_widgets.dart';
 import '../../trash/widgets/trash_screen.dart';
+import '../../../core/routes.dart';
 import '../view_models/payment_screen_view_model.dart';
 import 'billing_link_sheet.dart';
 import 'card_payments_tab.dart';
@@ -57,11 +58,10 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> with SingleTicker
             ),
             onPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => const TrashScreen()),
+              viewRoute((_) => const TrashScreen()),
             ),
           ),
-          // ⚠️ 普段の画面の更新ボタンは Phase 6（自動同期）で外す
-          const GmailRefreshButton(),
+          const SyncIndicator(),
         ],
         bottom: TabBar(
           controller: _tab,

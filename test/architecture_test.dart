@@ -295,24 +295,51 @@ void main() {
   //   ⚠️ 数が変わったらこの表も直す（減らしたら下げる。増やすなら理由をコメントに書く）。
   //   Phase 4〜5 で ID の採番と Service の時刻を注入に移し、ここを減らす。
   // ───────────────────────────────────────────────
-  test('DateTime.now() を読む箇所を増やさない（今日の判定は注入した時計）', () {
+  test('DateTime.now を読む箇所を増やさない（今日の判定は注入した時計）', () {
     const allowed = {
-      'lib/app/household_session.dart': 1, // ID の採番（newId。5-7b で AppState から移した）
+      'lib/app/household_session.dart': 2, // 時計の既定・ID の採番（newId）
       'lib/data/services/google/gmail_api.dart': 2, // Gmail API のペース配分（実時間の間隔）
       'lib/data/services/google/google_auth_service.dart': 8, // トークン・スコープの確認の期限
       'lib/data/services/google/google_redirect_auth_web.dart': 4, // 認証の期限・state
       'lib/gmail_service.dart': 6, // 解析の「今」（MailParser に渡す。受信日時の代わり・年の無い日付が読めないとき）
-      'lib/gmail_sync.dart': 1, // 最後に成功した時刻（表示用）
       'lib/google_calendar_sync.dart': 1, // 日付キーが読めないときの代わり
-      'lib/lock_service.dart': 3, // 画面ロックの猶予
+      'lib/lock_service.dart': 1, // 画面ロックの猶予（離れていた時間）
       'lib/notification_service.dart': 1, // 過去の通知を予約しない（端末の実時刻）
     };
     final actual = <String, int>{};
     for (final f in dartFiles('lib')) {
-      final n = 'DateTime.now()'.allMatches(codeOf(f)).length;
+      final n = RegExp(r'DateTime\.now\b').allMatches(codeOf(f)).length;
       if (n > 0) actual[f.path] = n;
     }
     expect(actual, allowed);
+  });
+
+  // 💡 自動の同期を動かすのは SyncCoordinator 1 つ（Phase 6d）。画面が自分のタイマーで通信を始めると、
+  //   二重に動く・隠れている間も通信する・失敗したまま繰り返す、が戻ってくる。
+  test('同期の部品を作るのは Provider だけ。画面はタイマーで通信しない', () {
+    final makes = <String, List<String>>{};
+    for (final f in dartFiles('lib')) {
+      final code = codeOf(f);
+      for (final type in ['SyncCoordinator', 'GmailSync', 'DriveSync', 'EditingSession']) {
+        if (RegExp('(?<!class |factory )\\b$type\\(').hasMatch(code)) (makes[type] ??= []).add(f.path);
+      }
+    }
+    // 自分のファイルの中のコンストラクタは除く
+    for (final (type, own, maker) in [
+      ('SyncCoordinator', 'lib/app/sync/sync_coordinator.dart', 'lib/app/sync/sync_providers.dart'),
+      ('GmailSync', 'lib/app/sync/gmail_sync.dart', 'lib/app/providers.dart'),
+      ('DriveSync', 'lib/app/sync/drive_sync.dart', 'lib/app/drive_link.dart'),
+      ('EditingSession', 'lib/app/sync/editing_session.dart', 'lib/app/sync/sync_providers.dart'),
+    ]) {
+      expect(makes[type]!.where((p) => p != own), [maker], reason: type);
+    }
+    final timers = [
+      for (final f in dartFiles('lib/ui').followedBy(dartFiles('lib/widgets')))
+        if (RegExp(r'\bTimer(\.periodic)?\(').hasMatch(codeOf(f)) &&
+            f.path != 'lib/widgets/animated_amount.dart') // 金額の動き
+          f.path,
+    ];
+    expect(timers, isEmpty);
   });
 
   // 💡 端末の保存（SharedPreferences）を直接使う場所を増やさない。家計データは HouseholdStore → KeyValueStore だけを通る

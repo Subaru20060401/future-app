@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/app/sync/sync_providers.dart';
 import 'package:my_counter_app/app/device_notifications.dart';
 import 'package:my_counter_app/app/drive_link.dart';
 import 'package:my_counter_app/app/providers.dart';
+import '../../support/fake_sync_status.dart';
 import '../../support/household_harness.dart';
-import 'package:my_counter_app/drive_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:my_counter_app/ui/features/settings/view_models/settings_view_model.dart';
 import 'package:my_counter_app/ui/features/settings/widgets/settings_screen.dart';
 import 'package:my_counter_app/widgets/drive_sync_dialog.dart';
@@ -563,9 +565,27 @@ void main() {
       expect(find.text('ドライブへ保存しました'), findsOneWidget);
     });
 
-    testWidgets('同期の状態を確認: 診断の結果を出す', (tester) async {
+    testWidgets('更新と同期の状態: 使っていれば 1 行で出し、押すと詳細と「今すぐ確認」。使っていなければ出さない', (tester) async {
+      await pump(tester);
+      expect(find.text('更新と同期の状態'), findsNothing);
+      final app = await fixedApp(kTestNow);
+      app.driveSyncEnabled = true;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(hostApp(app, const MaterialApp(home: SettingsScreen()), overrides: [
+        ...fakes(),
+        syncStatusProvider.overrideWith(() => FakeSyncStatus(SyncStatus(
+            drive: ChannelStatus(enabled: true, succeededAt: DateTime(2026, 12, 18, 9, 5))))),
+      ]));
+      await tester.pumpAndSettle();
+      expect(find.text('最新（9:05）'), findsOneWidget);
+      await tapText(tester, '更新と同期の状態');
+      expect(find.text('ドライブ: 9:05 に確認しました'), findsOneWidget);
+      expect(find.text('今すぐ確認'), findsOneWidget);
+    });
+
+    testWidgets('同期の診断: 診断の結果を出す', (tester) async {
       await pump(tester, seed: (a) => a.driveSyncEnabled = true);
-      await tapText(tester, '同期の状態を確認');
+      await tapText(tester, '同期の診断');
       expect(find.text('診断の結果'), findsOneWidget);
     });
 

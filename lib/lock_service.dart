@@ -12,7 +12,7 @@ import 'package:local_auth/local_auth.dart';
 
 import 'data/services/key_value_store.dart';
 
-class LockService {
+class LockService extends ChangeNotifier {
   LockService._();
   static final LockService instance = LockService._();
 
@@ -33,7 +33,7 @@ class LockService {
   bool _biometric = false;
   bool _loaded = false;
 
-  DateTime? _unlockedAt; // 最後に解除した時刻
+  DateTime? _leftAt; // 画面を離れた時刻（戻ってきたら消す）
   bool _locked = false;
 
   bool get isEnabled => _hash != null && _hash!.isNotEmpty;
@@ -71,8 +71,13 @@ class LockService {
     }
     _salt = salt;
     _hash = hash;
-    _locked = false;
-    _unlockedAt = DateTime.now();
+    _setLocked(false);
+  }
+
+  void _setLocked(bool locked) {
+    if (_locked == locked) return;
+    _locked = locked;
+    notifyListeners();
   }
 
   static Future<bool> _restore(KeyValueSession kv, String key, String? before) =>
@@ -86,7 +91,7 @@ class LockService {
     await kv.remove(_kHash); // ロックが掛かるかはハッシュの有無だけで決まる
     _hash = null;
     _salt = null;
-    _locked = false;
+    _setLocked(false);
     await kv.tryRemove(_kSalt); // 残っても単独では使わない（次に決めるとき上書きする）
   }
 
@@ -97,18 +102,24 @@ class LockService {
     return _digest(code, salt) == hash;
   }
 
-  void unlock() {
-    _locked = false;
-    _unlockedAt = DateTime.now();
+  void unlock() => _setLocked(false);
+
+  /// 画面を離れた（ほかのアプリ・ウィンドウへ移った・隠れた）。続けて呼ばれたら、最初の時刻のまま
+  void onLeave() => _leftAt ??= clock();
+
+  // 💡 戻ってきたとき。少しの離席で毎回聞かれると使いづらいので、離れていた時間が猶予（60秒）を過ぎていたらロックし直す。
+  //   ⚠️ 以前は「解除してからの時間」で見ていたので、1 分以上使っていると、別のウィンドウを一瞬見ただけで聞かれた
+  void onResume() {
+    final left = _leftAt;
+    _leftAt = null;
+    if (!isEnabled || left == null) return;
+    final away = clock().difference(left);
+    if (away > _kGrace || away.isNegative) _setLocked(true); // 時計が巻き戻っていたら、離れていた時間が分からない
   }
 
-  // 💡 バックグラウンドから戻ったとき。少しの離席で毎回聞かれると使いづらいので、
-  //   猶予（60秒）を過ぎていたらロックし直す。
-  void onResume() {
-    if (!isEnabled) return;
-    final at = _unlockedAt;
-    if (at == null || DateTime.now().difference(at) > _kGrace) _locked = true;
-  }
+  /// 端末の実時刻（テストで差し替える）
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
 
   /// 端末に保存できなければ例外（前の設定のまま）
   Future<void> setBiometricEnabled(bool on) async {

@@ -10,6 +10,7 @@ import '../../../../domain/models/money.dart' show PaymentSource;
 import '../../../../domain/rules/value_limits.dart' show parseIntInput;
 import '../../../../money_format.dart';
 import '../../../../widgets/app_sheet.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../../../widgets/swipe_to_delete.dart';
 import '../../../card_icon.dart';
 import '../../../tokens.dart';
@@ -400,6 +401,7 @@ class _CardPaymentsTabState extends ConsumerState<CardPaymentsTab> with Automati
   //   既にカード会社の通知で同じ日・同じ金額が入っていれば二重になるので付け替えない。
   Future<void> _moveAmazon(PaymentLine p) async {
     final cards = _vm.amazonTargets();
+    final check = EditCheck(ref, EditedRow.payment, p.id);
     final picked = await showAppSheet<String>(
       context,
       (_) => SafeArea(
@@ -436,7 +438,7 @@ class _CardPaymentsTabState extends ConsumerState<CardPaymentsTab> with Automati
         ),
       ),
     );
-    if (picked == null || !mounted) return;
+    if (picked == null || !mounted || !await check.confirm(context) || !mounted) return;
     final ok = _vm.moveAmazon(p.id, picked);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(ok ? '$picked の支出に計上しました' : '$picked に同じ日・同じ金額の明細があるため、記録のみに戻しました'),
@@ -445,77 +447,131 @@ class _CardPaymentsTabState extends ConsumerState<CardPaymentsTab> with Automati
 
   // 💡 「これ何の支払いだっけ」を後から書けるように。
   //   メール由来の明細に書いたメモも、次の取り込みで消えないようにしてある。
-  Future<void> _editNote(PaymentLine p) async {
-    final ctrl = TextEditingController(text: p.note);
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${p.cardName} ¥${yenNum(p.amount)}'),
+  Future<void> _editNote(PaymentLine p) => showDialog<void>(context: context, builder: (_) => _NoteDialog(p));
+
+  // 💡 カード請求を分割払いへ変換（回数を入力、金利はカード規則で自動判定）
+  Future<void> _convertToInstallment(PaymentLine p) => showDialog<void>(context: context, builder: (_) => _ConvertDialog(p));
+}
+
+/// 「利用先を編集」。⚠️ 入力欄はダイアログが持つ（開いた側で片付けると、閉じる動きの途中で使えなくなる）
+class _NoteDialog extends ConsumerStatefulWidget {
+  const _NoteDialog(this.payment);
+
+  final PaymentLine payment;
+
+  @override
+  ConsumerState<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends ConsumerState<_NoteDialog> {
+  late final _ctrl = TextEditingController(text: widget.payment.note);
+  late final EditCheck _check;
+
+  @override
+  void initState() {
+    super.initState();
+    _check = EditCheck(ref, EditedRow.payment, widget.payment.id);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!await _check.confirm(context) || !mounted) return;
+    ref.read(cardPaymentsViewModelProvider.notifier).setNote(widget.payment.id, _ctrl.text);
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('${widget.payment.cardName} ¥${yenNum(widget.payment.amount)}'),
         content: TextField(
-          controller: ctrl,
+          controller: _ctrl,
           autofocus: true,
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(labelText: '利用先', hintText: '例: Amazonで購入'),
-          onSubmitted: (_) => Navigator.pop(context, true),
+          onSubmitted: (_) => _save(),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
+          ElevatedButton(onPressed: _save, child: const Text('保存')),
         ],
-      ),
-    );
-    if (saved == true && mounted) _vm.setNote(p.id, ctrl.text);
-    ctrl.dispose();
+      );
+}
+
+/// 「分割払いへ変更」
+class _ConvertDialog extends ConsumerStatefulWidget {
+  const _ConvertDialog(this.payment);
+
+  final PaymentLine payment;
+
+  @override
+  ConsumerState<_ConvertDialog> createState() => _ConvertDialogState();
+}
+
+class _ConvertDialogState extends ConsumerState<_ConvertDialog> {
+  final _count = TextEditingController(text: '3');
+  late final EditCheck _check;
+
+  @override
+  void initState() {
+    super.initState();
+    _check = EditCheck(ref, EditedRow.payment, widget.payment.id);
   }
 
-  // 💡 カード請求を分割払いへ変換（回数を入力、金利はカード規則で自動判定）
-  Future<void> _convertToInstallment(PaymentLine p) async {
-    final countCtrl = TextEditingController(text: '3');
-    final vm = _vm;
-    final count = await showDialog<int>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) {
-          final count = parseIntInput(countCtrl.text) ?? 0;
-          final problem = CardPaymentsViewModel.countProblemOf(count);
-          final valid = problem == null;
-          return AlertDialog(
-            title: const Text('分割に変換'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${p.cardName}  ¥${yenNum(p.amount)}'),
-                Text('分割可能: ¥${yenNum(vm.minInstallmentAmountOf(p.cardName))}以上',
-                    style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: countCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: '分割回数（2回以上）'),
-                  onChanged: (_) => setLocal(() {}),
-                ),
-                const SizedBox(height: 8),
-                if (problem != null)
-                  Text(problem, style: const TextStyle(color: Colors.red, fontSize: 12))
-                else
-                  InstallmentPlanPreview(
-                      plan: vm.installmentPlanOf(p.cardName, p.amount, count), cardName: p.cardName, count: count),
-              ],
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-              ElevatedButton(
-                onPressed: valid ? () => Navigator.pop(context, count) : null,
-                child: const Text('分割にする'),
-              ),
-            ],
-          );
-        },
+  @override
+  void dispose() {
+    _count.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.payment;
+    final vm = ref.read(cardPaymentsViewModelProvider.notifier);
+    final count = parseIntInput(_count.text) ?? 0;
+    final problem = CardPaymentsViewModel.countProblemOf(count);
+    return AlertDialog(
+      title: const Text('分割に変換'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${p.cardName}  ¥${yenNum(p.amount)}'),
+          Text('分割可能: ¥${yenNum(vm.minInstallmentAmountOf(p.cardName))}以上',
+              style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _count,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: '分割回数（2回以上）'),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 8),
+          if (problem != null)
+            Text(problem, style: const TextStyle(color: Colors.red, fontSize: 12))
+          else
+            InstallmentPlanPreview(
+                plan: vm.installmentPlanOf(p.cardName, p.amount, count), cardName: p.cardName, count: count),
+        ],
       ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
+        ElevatedButton(
+          onPressed: problem != null
+              ? null
+              : () async {
+                  if (!await _check.confirm(context) || !context.mounted) return;
+                  vm.convertToInstallment(p.id, count);
+                  Navigator.pop(context);
+                },
+          child: const Text('分割にする'),
+        ),
+      ],
     );
-    if (count != null && mounted) _vm.convertToInstallment(p.id, count);
-    countCtrl.dispose();
   }
 }
 

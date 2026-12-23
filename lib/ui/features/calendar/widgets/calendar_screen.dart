@@ -293,8 +293,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                         const Text('💼 シフト', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
                       for (final r in s.shifts)
                         SwipeToDelete(
-                          itemKey: Key('shift_${selectedKey}_${r.index}'),
-                          onDelete: () => vm.removeShift(r.index),
+                          itemKey: Key('shift_${r.id}'),
+                          onDelete: () => vm.removeShift(r.id),
                           child: Card(
                             child: ListTile(
                               leading: Container(
@@ -310,7 +310,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                                   '${TimeOfDay.fromDateTime(r.start).format(context)}〜${TimeOfDay.fromDateTime(r.end).format(context)}  (${r.workHours.toStringAsFixed(1)}h / 休憩${r.breakMinutes}分)'),
                               trailing: Text(yen(r.earnings)),
                               // シフト編集ダイアログ（入力フォームは追加と共通）
-                              onTap: () => showShiftFormDialog(context, day: day, index: r.index),
+                              onTap: () => showShiftFormDialog(context, day: day, id: r.id),
                             ),
                           ),
                         ),
@@ -344,8 +344,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       if (e.location.isNotEmpty) e.location,
     ].join('  ');
     return SwipeToDelete(
-      itemKey: Key('event_${selectedKey}_${e.index}'),
-      onDelete: () => ref.read(calendarViewModelProvider.notifier).removeEvent(e.index),
+      itemKey: Key('event_${e.id}'),
+      onDelete: () => ref.read(calendarViewModelProvider.notifier).removeEvent(e.id),
       child: Card(
         child: ListTile(
           leading: Container(

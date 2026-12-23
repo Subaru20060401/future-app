@@ -8,14 +8,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/device_settings.dart';
 import 'app/household_session.dart';
 import 'app/providers.dart';
+import 'app/sync/sync_providers.dart';
 import 'background_themes.dart';
 import 'gmail_service.dart';
 import 'data/services/google/google_redirect_auth.dart';
 import 'lock_service.dart';
 import 'notification_service.dart';
 import 'google_calendar_sync.dart';
-import 'drive_sync.dart';
-import 'gmail_sync.dart';
 import 'ui/features/calendar/widgets/calendar_screen.dart';
 import 'ui/features/home/widgets/home_screen.dart';
 import 'ui/features/todo/widgets/todo_screen.dart';
@@ -23,8 +22,10 @@ import 'ui/features/payments/widgets/payment_screen.dart';
 import 'ui/features/settings/widgets/settings_screen.dart';
 import 'widgets/app_gate.dart';
 import 'gemini_client.dart';
-import 'widgets/drive_sync_dialog.dart';
 import 'widgets/data_lock_overlay.dart';
+import 'widgets/editing_route_observer.dart';
+import 'widgets/lock_gate.dart';
+import 'widgets/sync_host.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -91,8 +92,16 @@ void main() async {
   );
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends ConsumerStatefulWidget {
   const MyApp({super.key});
+
+  @override
+  ConsumerState<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends ConsumerState<MyApp> {
+  // 💡 ダイアログ・入力の画面が開いている間は、ドライブの自動の取り込みを待たせる（画面の下で中身が入れ替わらないように）
+  late final _editing = EditingRouteObserver(ref.read(editingSessionProvider));
 
   @override
   Widget build(BuildContext context) {
@@ -100,6 +109,7 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'ポケットメイド',
       debugShowCheckedModeBanner: false,
+      navigatorObservers: [_editing],
       // 💡 DatePicker/TimePicker などMaterialウィジェットを日本語表示にする
       locale: const Locale('ja'),
       localizationsDelegates: const [
@@ -167,7 +177,8 @@ class MyApp extends StatelessWidget {
               ),
             ),
             // 💡 取り込み中は全体を覆って操作を止める（成功・失敗のどちらでも、終われば消える）
-            child: DataLockOverlay(child: inner!),
+            // 💡 画面ロックはその上。開いている画面・ダイアログごと隠す
+            child: LockGate(child: DataLockOverlay(child: inner!)),
           );
         },
       ),
@@ -176,100 +187,16 @@ class MyApp extends StatelessWidget {
   }
 }
 
-class MainNavigationScreen extends ConsumerStatefulWidget {
+/// ふだんの画面（下のタブ）。自動の同期は、この画面が出ている間だけ動く（SyncHost）
+class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
 
   @override
-  ConsumerState<MainNavigationScreen> createState() => _MainNavigationScreenState();
+  State<MainNavigationScreen> createState() => _MainNavigationScreenState();
 }
 
-class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
+class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _selectedIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    // 💡 アプリ起動時に自動でメールから取得（連携済みのときだけ実行）
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      final session = ref.read(householdSessionProvider);
-      // ⚠️ 端末のデータを読み終えるまで待つ。読み終える前に同期を始めると、
-      //   空の状態（明細なし）の上に取り込みや同期を重ねることになる。
-      await session.ready;
-      if (!mounted || !session.isLoaded) return; // 読めなかった（この画面は出ていないはずだが、念のため同期を始めない）
-      // 💡 まずドライブと突き合わせる（他の端末の変更を先に取り込むため）。
-      //   両方変わっていたらダイアログで選ばせる＝勝手に消さない。
-      if (session.driveSyncRecord.enabled) {
-        await runDriveSyncFrom(context, silent: true);
-        if (!mounted || GmailService.instance.isRedirecting) return;
-      }
-      _startDriveAutoPush(session);
-      // 💡 未処理の入金・引き落としは起動時に順番に聞かず、ホームの「確認待ち」に並べる。
-      //   ⚠️ 引き落としを先に反映しないと予想から抜けるので、入金の手続きの入口
-      //     （confirmDrawsBeforeDeposit）で先に確認してもらう。
-      // 💡 結果は通知で画面を覆わず、ホームの上の一行（SyncStatusBar）に出す。
-      //   失敗・見送りのときは、そこに再試行のボタンが出る。
-      await syncGmail(session);
-      // 💡 給料日のカレンダー通知を、先の月まで用意しておく（日付が変わっていれば移す）
-      await session.calendarExport.syncPaydays();
-      // 💡 引き落としで足りなくなる見込みの日を、カレンダーの通知として置く
-      await session.calendarExport.syncShortfalls();
-      if (!mounted) return;
-      _startShortfallWatch(session);
-    });
-  }
-
-  Timer? _drivePush;
-  Timer? _shortfallSync;
-
-  // ⚠️ この画面が消えたら見張りも外す（画面ロックで作り直されると、外さない見張りが重なって
-  //   ドライブへの保存・カレンダーの書き直しが二重に走る）
-  final List<void Function()> _stopWatching = [];
-
-  void _watch(HouseholdSession session, void Function() onChange) {
-    session.addListener(onChange);
-    _stopWatching.add(() => session.removeListener(onChange));
-  }
-
-  // 💡 残高・明細・シフトが変わると不足の見込みも変わる。少し待ってまとめて書き直す。
-  //   （内容が同じならカレンダーには書かないので、APIはほとんど使わない）
-  void _startShortfallWatch(HouseholdSession session) {
-    _watch(session, () {
-      if (!session.store.state.calendarAutoSync) return;
-      _shortfallSync?.cancel();
-      _shortfallSync = Timer(
-        const Duration(seconds: 20),
-        session.calendarExport.syncShortfalls,
-      );
-    });
-  }
-
-  // 💡 データが変わったら少し待ってからドライブへ保存する。
-  //   1操作ごとに上げるとAPIを叩きすぎるので、最後の変更から15秒まとめて待つ。
-  void _startDriveAutoPush(HouseholdSession session) {
-    _watch(session, () {
-      if (!session.driveSyncRecord.enabled) return;
-      _drivePush?.cancel();
-      _drivePush = Timer(const Duration(seconds: 15), () async {
-        final r = await DriveSync.instance.check(session);
-        // 競合しているときは自動で上げない（起動時か「今すぐ同期」で選ばせる）
-        if (r.state == DriveSyncState.localNewer ||
-            r.state == DriveSyncState.noRemote) {
-          await DriveSync.instance.pushNow(session);
-        }
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    for (final stop in _stopWatching) {
-      stop();
-    }
-    _drivePush?.cancel();
-    _shortfallSync?.cancel();
-    super.dispose();
-  }
 
   // 💡 最初に開くのはホーム（残高と確認待ち）。既存の残高画面をホームに発展させた。
   final List<Widget> _screens = [
@@ -282,32 +209,34 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      // 💡 選択中の画面だけを表示（全画面同時保持をやめ、FAB/AppBarの混線を防止）
-      // 💡 PCの広い画面では中身の幅を抑える（カードや金額が横に伸びすぎて、
-      //   ラベルと金額が離れていた）。スマホ幅では何も変わらない。
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: _screens[_selectedIndex],
+    return SyncHost(
+      child: Scaffold(
+        // 💡 選択中の画面だけを表示（全画面同時保持をやめ、FAB/AppBarの混線を防止）
+        // 💡 PCの広い画面では中身の幅を抑える（カードや金額が横に伸びすぎて、
+        //   ラベルと金額が離れていた）。スマホ幅では何も変わらない。
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: _screens[_selectedIndex],
+          ),
         ),
-      ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        onTap: (index) => setState(() => _selectedIndex = index),
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: Colors.pink,
-        // 💡 選ぶと文字が大きくなる既定(14)だと、幅320pxで「カレンダー」が「カレン…」に切れた。
-        //   選択中も同じ大きさにして、5つとも読めるようにする。
-        selectedFontSize: 12,
-        unselectedFontSize: 12,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'ホーム'),
-          BottomNavigationBarItem(icon: Icon(Icons.calendar_month), label: 'カレンダー'),
-          BottomNavigationBarItem(icon: Icon(Icons.check_circle_outline), label: 'やること'),
-          BottomNavigationBarItem(icon: Icon(Icons.payments), label: '支払い'),
-          BottomNavigationBarItem(icon: Icon(Icons.settings), label: '設定'),
-        ],
+        bottomNavigationBar: BottomNavigationBar(
+          currentIndex: _selectedIndex,
+          onTap: (index) => setState(() => _selectedIndex = index),
+          type: BottomNavigationBarType.fixed,
+          selectedItemColor: Colors.pink,
+          // 💡 選ぶと文字が大きくなる既定(14)だと、幅320pxで「カレンダー」が「カレン…」に切れた。
+          //   選択中も同じ大きさにして、5つとも読めるようにする。
+          selectedFontSize: 12,
+          unselectedFontSize: 12,
+          items: const [
+            BottomNavigationBarItem(icon: Icon(Icons.home), label: 'ホーム'),
+            BottomNavigationBarItem(icon: Icon(Icons.calendar_month), label: 'カレンダー'),
+            BottomNavigationBarItem(icon: Icon(Icons.check_circle_outline), label: 'やること'),
+            BottomNavigationBarItem(icon: Icon(Icons.payments), label: '支払い'),
+            BottomNavigationBarItem(icon: Icon(Icons.settings), label: '設定'),
+          ],
+        ),
       ),
     );
   }

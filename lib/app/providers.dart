@@ -11,6 +11,7 @@ import 'calendar_linked_actions.dart';
 import 'gmail_link.dart';
 import 'household_session.dart';
 import 'shift_image_reader.dart';
+import 'sync/gmail_sync.dart';
 import '../data/stores/household_store.dart';
 import '../domain/household/household_calc.dart';
 import '../domain/repositories/balance_repository.dart';
@@ -131,7 +132,10 @@ final calendarExportProvider = Provider<CalendarExport>((ref) => ref.watch(house
 final calendarLinkedActionsProvider = Provider<CalendarLinkedActions>((ref) => ref.watch(calendarExportProvider));
 
 /// 💡 Gmail 連携の画面の操作（ログイン・解除・過去 2 年分の取得）。lib/app/gmail_link.dart。テストでは偽物に差し替える
-final gmailLinkProvider = Provider<GmailLink>((ref) => SessionGmailLink(ref.watch(householdSessionProvider)));
+final gmailLinkProvider = Provider<GmailLink>((ref) => SessionGmailLink(ref.watch(gmailSyncProvider)));
+
+/// Gmail の取得と照合（1 つだけ。自動の同期と手動の更新で相乗りする）
+final gmailSyncProvider = Provider<GmailSync>((ref) => GmailSync(ref.watch(householdSessionProvider)));
 
 /// 💡 シフト表の画像の読み取り（端末の中・Gemini）と、読み取る人の名前（lib/app/shift_image_reader.dart）。
 ///   テストでは偽物に差し替える

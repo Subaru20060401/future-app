@@ -5,7 +5,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/data/services/key_value_store.dart';
-import 'package:my_counter_app/drive_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 
 import '../support/fake_drive.dart';
 import '../support/failing_prefs.dart';
@@ -76,9 +76,10 @@ void main() {
       final a = await fixedApp(now);
       final store = await useCountingStore();
       store.falseOnSet = {'flutter.saved_drive_synced_at'};
-      final r = await DriveSync.withStore(FakeDriveStore()).pushNow(a.session);
+      final sync = DriveSync.withStore(FakeDriveStore());
+      final r = await sync.pushNow(a.session);
       expect(r.state, DriveSyncState.error);
-      expect(lastDriveSyncState.value, isNot(DriveSyncState.upToDate));
+      expect(sync.results.last, same(r), reason: '同期の状態にも失敗として届く');
     });
 
     test('保存できれば最新になり、記録が端末に残る', () async {

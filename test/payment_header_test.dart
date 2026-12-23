@@ -4,9 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'support/household_harness.dart';
-import 'package:my_counter_app/gmail_sync.dart';
+import 'package:my_counter_app/app/sync/gmail_sync.dart';
 import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
-import 'package:my_counter_app/widgets/sync_status.dart';
 import 'support/test_app.dart' show hostApp, testClock;
 
 void main() {
@@ -106,44 +105,6 @@ void main() {
       final r = GmailSyncResult(fetched: 40, missed: 2);
       expect(r.ok, isFalse);
       expect(r.shortMessage, '一部のメールが取れず、反映を見送りました');
-    });
-
-    testWidgets('失敗のときはホームの一行に再試行が出る（消える通知だけにしない）', (t) async {
-      final app = HouseholdHarness(clock: testClock);
-      await app.ready;
-      lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: GmailSyncResult(missed: 2));
-      addTearDown(() => lastGmailSync.value = null);
-      await t.pumpWidget(hostApp(app, const MaterialApp(home: Scaffold(body: SyncStatusBar())),
-      ));
-      expect(find.textContaining('反映を見送りました'), findsOneWidget);
-      expect(find.text('再試行'), findsOneWidget);
-      expect(find.text('詳細'), findsOneWidget);
-    });
-
-    testWidgets('一度も連携していない人には「期限切れ」も「未連携」も出さない', (t) async {
-      final app = HouseholdHarness(clock: testClock);
-      await app.ready;
-      addTearDown(() => lastGmailSync.value = null);
-      for (final r in [
-        GmailSyncResult(needsPermission: true),
-      ]) {
-        lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: r);
-        await t.pumpWidget(hostApp(app, const MaterialApp(home: Scaffold(body: SyncStatusBar())),
-        ));
-        expect(find.text('再試行'), findsNothing);
-        expect(find.textContaining('期限'), findsNothing);
-      }
-    });
-
-    testWidgets('成功のときは再試行を出さない', (t) async {
-      final app = HouseholdHarness(clock: testClock);
-      await app.ready;
-      lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: GmailSyncResult(fetched: 3));
-      addTearDown(() => lastGmailSync.value = null);
-      await t.pumpWidget(hostApp(app, const MaterialApp(home: Scaffold(body: SyncStatusBar())),
-      ));
-      expect(find.textContaining('メールを確認しました'), findsOneWidget);
-      expect(find.text('再試行'), findsNothing);
     });
   });
 }

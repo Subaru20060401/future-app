@@ -8,7 +8,7 @@ import '../data/stores/household_store.dart' show StartupPhase, StorageIssue;
 import 'household_session.dart';
 import 'providers.dart';
 
-export '../data/stores/household_store.dart' show StartupPhase;
+export '../data/stores/household_store.dart' show StartupPhase, StorageIssue;
 
 /// 起動の段階（読込中・正常・回復待ち・読めなかった）。起動の門（AppGate）と、読めなかったときの画面が見る
 final startupPhaseProvider = NotifierProvider<StartupPhaseNotifier, StartupPhase>(StartupPhaseNotifier.new);

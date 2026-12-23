@@ -5,7 +5,7 @@
 import 'dart:convert';
 
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
 import 'package:googleapis/drive/v3.dart' as drive;
@@ -16,6 +16,7 @@ import 'package:http/http.dart' as http;
 import 'google_auth_recovery.dart';
 import '../key_value_store.dart';
 import 'google_redirect_auth.dart';
+import 'timeout_client.dart';
 
 // 💡 起動時に「静かな再取得（prompt=none）」を試してよいかの判定。
 //   ⚠️ 判断を間違えるとリダイレクトの無限ループか、逆に毎回の再連携になる。
@@ -279,7 +280,7 @@ class GoogleAuthService {
   Future<http.Client?> authClient() async {
     // 💡 有効な保存トークンは先に使う。iPhoneで不要なJS認証を走らせない。
     final cached = await _cachedCredentials();
-    if (cached != null) return gauth.authenticatedClient(http.Client(), cached);
+    if (cached != null) return gauth.authenticatedClient(TimeoutClient(http.Client()), cached);
     if (isPopupUnfriendly) return null;
     try {
       final client = await _googleSignIn.authenticatedClient();
@@ -287,12 +288,12 @@ class GoogleAuthService {
       if (client != null &&
           !_rejectedTokens.contains(client.credentials.accessToken.data)) {
         await _cacheToken();
-        return client;
+        return TimeoutClient(client);
       }
     } catch (_) {}
     final creds = await _cachedCredentials();
     if (creds == null) return null;
-    return gauth.authenticatedClient(http.Client(), creds);
+    return gauth.authenticatedClient(TimeoutClient(http.Client()), creds);
   }
 
   // 💡 一度でも連携できたか（再読み込み後もログイン画面を出さないための記憶）。
@@ -312,13 +313,17 @@ class GoogleAuthService {
     });
   }
 
+  /// API を呼ぶ前の復帰で、ページを移動してよいか（自動の同期の段取りが決める。SyncAuth.mayLeavePage）
+  bool Function() mayLeavePage = () => true;
+
   Future<GoogleAccessState> _restoreAccess() async {
     if (_redirecting) return GoogleAccessState.redirecting;
     await loadAuthState();
     return recoverGoogleAccess(
       isUsable: () => isUsable,
-      restorePlugin: signInSilently,
-      restoreRedirect: tryRestoreSilently,
+      // 💡 ブラウザでは、静かなサインインも Google の画面を重ねて出すことがあるので、同じ条件にする
+      restorePlugin: () async => (!kIsWeb || mayLeavePage()) && await signInSilently(),
+      restoreRedirect: () async => mayLeavePage() && await tryRestoreSilently(),
       preferRedirect: isPopupUnfriendly,
     );
   }
@@ -427,8 +432,18 @@ class GoogleAuthService {
     return _scopeGranted;
   }
 
+  /// 本人が連携した・更新した・解除したとき（SyncAuth.linkChanges）
+  final ValueNotifier<int> linkChanges = ValueNotifier(0);
+
   // 💡 スコープ許可を求める。必ずボタンなどユーザー操作から呼ぶこと。
+  //   ⚠️ 先に await を挟まない（操作とみなされず、ポップアップがブロックされる）
   Future<bool> requestGmailAccess() async {
+    final ok = await _requestGmailAccess();
+    if (ok) linkChanges.value++;
+    return ok;
+  }
+
+  Future<bool> _requestGmailAccess() async {
     if (!kIsWeb) {
       return _googleSignIn.currentUser != null ||
           await _googleSignIn.signIn() != null;
@@ -518,6 +533,7 @@ class GoogleAuthService {
     await _clearToken();
     await _forgetSignedIn();
     await _googleSignIn.signOut();
+    linkChanges.value++;
   }
 
   Future<bool> signInSilently() async {

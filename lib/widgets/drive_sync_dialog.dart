@@ -8,7 +8,7 @@ import '../app/drive_link.dart';
 import '../app/household_session.dart';
 import '../app/providers.dart';
 import '../domain/household/household_diff.dart';
-import '../drive_sync.dart';
+import '../app/sync/drive_sync.dart';
 import '../money_format.dart';
 
 String _fmt(DateTime? d) =>
@@ -19,7 +19,6 @@ String _fmt(DateTime? d) =>
 //
 // 💡 pullOnly: 同期をONにしていない状態（ログインしただけ）で使う。
 //   勝手にアップロードはせず、ドライブに置いてあるものを降ろす方向だけ行う。
-// 💡 sync: テストでドライブの窓口を差し替えるとき（ふだんは DriveSync.instance）
 //
 // ⚠️ できたのは「最新（upToDate）」になったときだけ。以前は「失敗（error）以外」をできたとしていたので、
 //   保存の途中で連携が切れた（notSignedIn）・連携の復帰中（restoringAuth）でも「ドライブへ保存しました」と出て
@@ -29,9 +28,9 @@ Future<bool> runDriveSync(
   HouseholdSession session, {
   bool silent = false,
   bool pullOnly = false,
-  DriveSync? sync,
+  required DriveSync sync,
 }) async {
-  final drive = sync ?? DriveSync.instance;
+  final drive = sync;
   // 💡 silent は「順調なときに黙る」ためのもの。
   //   失敗まで黙ると「ログインしても何も起きない」になるので、エラーは必ず出す。
   void toast(String text, {Color? color, bool always = false}) {
@@ -115,8 +114,7 @@ Future<bool> runDriveSync(
   }
 }
 
-/// 💡 Riverpod の画面（ViewModel へ移した画面）から同期を 1 回まわす。
-///   ⚠️ 移行中の橋渡し（中身は runDriveSync のまま）。Phase 6 で同期の仕組み（SyncCoordinator）へ差し替える
+/// 画面から同期を 1 回まわす（競合を選ぶ・手動の同期）。結果は同期の状態（SyncCoordinator）にも届く
 Future<bool> runDriveSyncFrom(BuildContext context, {bool silent = false, bool pullOnly = false}) {
   final c = ProviderScope.containerOf(context, listen: false);
   return runDriveSync(context, c.read(householdSessionProvider),

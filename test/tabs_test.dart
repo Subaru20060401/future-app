@@ -11,7 +11,7 @@ import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/app/providers.dart';
 import 'package:my_counter_app/data/stores/household_store.dart';
 import 'package:my_counter_app/domain/models/money.dart';
-import 'package:my_counter_app/drive_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:my_counter_app/widgets/data_lock_overlay.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../../domain/models/calendar_items.dart';
 import '../../../../notification_service.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../../../widgets/swipe_to_delete.dart';
 import '../view_models/todo_view_model.dart';
 
@@ -77,6 +78,7 @@ class _TodoScreenState extends ConsumerState<TodoScreen> {
     // 💡 操作の窓口は待つ前に取る（ダイアログを待つ間に画面が閉じると、その後の ref は使えない）
     final vm = ref.read(todoViewModelProvider.notifier);
     final init = existing?.draft ?? vm.newDraft();
+    final check = EditCheck(ref, EditedRow.todo, existing?.id);
     final titleCtrl = TextEditingController(text: init.title);
     final descCtrl = TextEditingController(text: init.description);
     final labelCtrl = TextEditingController(text: init.label);
@@ -217,7 +219,7 @@ class _TodoScreenState extends ConsumerState<TodoScreen> {
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
             ElevatedButton(
               onPressed: () async {
-                if (titleCtrl.text.isEmpty) return;
+                if (titleCtrl.text.isEmpty || !await check.confirm(context) || !context.mounted) return;
                 // 通知を使うなら権限をリクエスト
                 // ⚠️ 端末の通知の窓口（Service）を画面から呼んでいる。Phase 6 で通知の Provider に寄せる
                 if (reminders.isNotEmpty) {

@@ -5,7 +5,7 @@
 //   ・同日・同額で付け替え先のカード通知と重複したAmazon明細は記録のみ残す
 //   ・支払済み(paid)は引き継ぎ、手動追加(manual)・変換済みは保持
 //   ・同じメールの明細は、ID と並び順も引き継ぐ。同じメールをもう一度取り込んでも何も変わらない（Phase 6c。phase6-risks.md P2）
-//   ⚠️ 1 件でも取得に失敗したら呼ばない（決めるのは呼び出し側の gmail_sync.dart）。ここは渡された結果を正本として作り直す。
+//   ⚠️ 1 件でも取得に失敗したら呼ばない（決めるのは呼び出し側の lib/app/sync/gmail_sync.dart）。ここは渡された結果を正本として作り直す。
 //   ⚠️ 渡された家計データをその場で作り直す（repair.dart と同じ。渡すのは取引の写しだけ）。
 //   時計を読まない（明細の ID は呼び出し側から受け取る）。
 import '../household/household_state.dart';
@@ -15,7 +15,7 @@ import '../models/models.dart';
 import '../rules/billing_rules.dart';
 import '../rules/date_keys.dart';
 
-/// メールから読んだ明細 1 件（gmail_sync.dart がメールの解析結果から作る）
+/// メールから読んだ明細 1 件（lib/app/sync/gmail_sync.dart がメールの解析結果から作る）
 typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSource source, String sourceId, String note});
 
 /// Amazon の明細を付け替えないときのカード（既定で Amazonマスター として計上する）

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../workplace_styles.dart';
 import '../../../../widgets/app_sheet.dart';
+import '../../../../widgets/edit_check.dart';
 import '../view_models/event_edit_view_model.dart';
 
 // 予定の詳細編集（タイトル/色タグ/終日/開始終了/場所/URL/メモ/通知）。
@@ -26,6 +27,7 @@ class _EventEditScreenState extends ConsumerState<EventEditScreen> {
   late DateTime _start;
   late DateTime _end;
   int? _notify;
+  late final EditCheck _check;
 
   late final EventEditArgs _args = (eventId: widget.eventId, day: widget.day);
 
@@ -45,6 +47,7 @@ class _EventEditScreenState extends ConsumerState<EventEditScreen> {
   @override
   void initState() {
     super.initState();
+    _check = EditCheck(ref, EditedRow.event, widget.eventId);
     // 💡 最初の値は開いたときに 1 回だけ読む（入力中に家計データが変わっても、フォームは上書きしない）
     final d = ref.read(eventEditViewModelProvider(_args)).initial;
     _titleCtrl = TextEditingController(text: d.title);
@@ -139,7 +142,8 @@ class _EventEditScreenState extends ConsumerState<EventEditScreen> {
   String _fmtTime(DateTime d) =>
       '${d.hour}:${d.minute.toString().padLeft(2, '0')}';
 
-  void _save() {
+  Future<void> _save() async {
+    if (!await _check.confirm(context) || !mounted) return;
     final error = ref.read(eventEditViewModelProvider(_args).notifier).save(EventDraft(
       title: _titleCtrl.text,
       location: _locationCtrl.text,

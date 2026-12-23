@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../domain/household/household_calc.dart';
+import '../../../../domain/models/models.dart';
 import '../../../../domain/rules/date_keys.dart';
 
 /// 日の印の種類（並びは表示の順。色と形は View が決める）
@@ -89,11 +90,11 @@ class DrawRow {
   int get hashCode => Object.hash(cardName, amount, isConfirmed);
 }
 
-/// シフトの行（その日の何番目か＝編集・削除に使う）
+/// シフトの行（編集・削除は [id] で。⚠️ 「何番目か」で消すと、間に並びが変わったときに別のシフトを消す）
 @immutable
 class ShiftRow {
   const ShiftRow({
-    required this.index,
+    required this.id,
     required this.workplace,
     required this.colorValue,
     required this.start,
@@ -103,7 +104,7 @@ class ShiftRow {
     required this.earnings,
   });
 
-  final int index;
+  final String id;
   final String workplace;
 
   /// 勤務先の色。勤務先が無い（手動・消した）ときは null（色は View が決める）
@@ -117,7 +118,7 @@ class ShiftRow {
   @override
   bool operator ==(Object other) =>
       other is ShiftRow &&
-      other.index == index &&
+      other.id == id &&
       other.workplace == workplace &&
       other.colorValue == colorValue &&
       other.start == start &&
@@ -127,14 +128,13 @@ class ShiftRow {
       other.earnings == earnings;
 
   @override
-  int get hashCode => Object.hash(index, workplace, colorValue, start, end, workHours, breakMinutes, earnings);
+  int get hashCode => Object.hash(id, workplace, colorValue, start, end, workHours, breakMinutes, earnings);
 }
 
 /// 予定の行（その日の何番目か＝削除に使う。編集は ID で開く）
 @immutable
 class EventRow {
   const EventRow({
-    required this.index,
     required this.id,
     required this.title,
     required this.allDay,
@@ -145,7 +145,6 @@ class EventRow {
     required this.notifies,
   });
 
-  final int index;
   final String id;
   final String title;
   final bool allDay;
@@ -158,7 +157,6 @@ class EventRow {
   @override
   bool operator ==(Object other) =>
       other is EventRow &&
-      other.index == index &&
       other.id == id &&
       other.title == title &&
       other.allDay == allDay &&
@@ -169,7 +167,7 @@ class EventRow {
       other.notifies == notifies;
 
   @override
-  int get hashCode => Object.hash(index, id, title, allDay, start, end, location, colorValue, notifies);
+  int get hashCode => Object.hash(id, title, allDay, start, end, location, colorValue, notifies);
 }
 
 /// 引き落としの詳細の 1 行
@@ -270,10 +268,18 @@ class CalendarViewModel extends Notifier<CalendarState> {
       ref.read(householdCalcProvider).forecast.cardBillDetailOnDay(cardName, _selected!);
 
   /// 選んだ日のシフトを消す（カレンダーの予定も消す）
-  void removeShift(int index) => ref.read(calendarLinkedActionsProvider).removeShift(dayKey(_selected!), index);
+  void removeShift(String id) {
+    final day = dayKey(_selected!);
+    final i = (ref.read(householdCalcProvider).shifts[day] ?? const <ShiftData>[]).indexWhere((s) => s.id == id);
+    if (i >= 0) ref.read(calendarLinkedActionsProvider).removeShift(day, i);
+  }
 
   /// 選んだ日の予定を消す（カレンダーの予定も消す）
-  void removeEvent(int index) => ref.read(calendarLinkedActionsProvider).removeEvent(dayKey(_selected!), index);
+  void removeEvent(String id) {
+    final day = dayKey(_selected!);
+    final i = (ref.read(householdCalcProvider).events[day] ?? const <EventData>[]).indexWhere((e) => e.id == id);
+    if (i >= 0) ref.read(calendarLinkedActionsProvider).removeEvent(day, i);
+  }
 
   CalendarState _stateOf(HouseholdCalc calc) {
     final focused = _focused!;
@@ -302,9 +308,9 @@ class CalendarViewModel extends Notifier<CalendarState> {
           DrawRow(cardName: d.cardName, amount: d.amount, isConfirmed: d.isConfirmed),
       ],
       shifts: [
-        for (final (i, s) in (calc.shifts[dayKey(selected)] ?? const []).indexed)
+        for (final s in calc.shifts[dayKey(selected)] ?? const <ShiftData>[])
           ShiftRow(
-            index: i,
+            id: s.id,
             workplace: s.workplace,
             colorValue: calc.income.workplaceById(s.workplaceId)?.colorValue,
             start: s.start,
@@ -315,9 +321,8 @@ class CalendarViewModel extends Notifier<CalendarState> {
           ),
       ],
       events: [
-        for (final (i, e) in (calc.events[dayKey(selected)] ?? const []).indexed)
+        for (final e in calc.events[dayKey(selected)] ?? const <EventData>[])
           EventRow(
-            index: i,
             id: e.id,
             title: e.title,
             allDay: e.allDay,

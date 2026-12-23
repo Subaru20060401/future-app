@@ -2,7 +2,7 @@
 // 誤ると片方の変更が黙って消えるので、組み合わせを全部固める。
 // 💡 Phase 6b から、版の ID・系譜・中身のハッシュで決める（端末をまたぐ動きは test/drive_lineage_test.dart）
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/drive_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 
 void main() {
   test('判定: 向こうだけ変わったら取り込み、こちらだけなら保存、両方・見ていない版なら選んでもらう', () {

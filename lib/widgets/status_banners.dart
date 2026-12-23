@@ -1,57 +1,13 @@
-// 💡 ホームの上に出す、保存とドライブ同期の状態の知らせ（Phase 5-6a で home_sections.dart から分けた）。
-//   順調なときは何も出さない。自分の操作が要るとき（保存の失敗・回復待ち・競合・連携切れ）だけ出す。
-//   保存の状態は storageStatusProvider、同期するかは driveSyncSettingsProvider。
-//   ⚠️ 移行中: 最後のドライブ同期の結果（lastDriveSyncState）は Phase 6 の同期の仕組みで置き換える
+// 💡 ホームの上に出す、端末の保存の状態の知らせ（同期の状態は lib/ui/features/sync）。
+//   順調なときは何も出さない。自分の操作が要るとき（保存の失敗・回復待ち）だけ出す。
+//   保存の状態は storageStatusProvider。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/drive_link.dart';
 import '../app/household_status.dart';
 import '../data/stores/persistence_engine.dart';
-import '../drive_sync.dart';
 import '../ui/components.dart';
-import 'drive_sync_dialog.dart';
-
-/// ドライブ同期で、自分の操作が要る状態（競合・連携切れ・失敗）だけを知らせる。順調なときは何も出さない。
-class DriveSyncBanner extends ConsumerWidget {
-  const DriveSyncBanner({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final enabled = ref.watch(driveSyncSettingsProvider.select((s) => s.enabled));
-    if (!enabled) return const SizedBox.shrink();
-    return ValueListenableBuilder<DriveSyncState?>(
-      valueListenable: lastDriveSyncState,
-      builder: (context, state, _) {
-        void sync() => runDriveSyncFrom(context);
-        return switch (state) {
-          DriveSyncState.conflict => StatusBanner(
-              kind: BannerKind.caution,
-              message: 'この端末と別の端末の両方でデータが変わっています',
-              detail: 'どちらを残すか選ぶまで、ドライブへの自動保存を止めています',
-              actionLabel: '選ぶ',
-              onAction: sync,
-            ),
-          DriveSyncState.notSignedIn => StatusBanner(
-              kind: BannerKind.caution,
-              message: 'ドライブと同期できていません',
-              detail: 'Googleとの連携を更新してください',
-              actionLabel: '同期する',
-              onAction: sync,
-            ),
-          DriveSyncState.error => StatusBanner(
-              kind: BannerKind.error,
-              message: 'ドライブとの同期に失敗しました',
-              detail: '保存済みのデータはそのままです。電波の良い場所でもう一度お試しください',
-              actionLabel: 'もう一度',
-              onAction: sync,
-            ),
-          _ => const SizedBox.shrink(),
-        };
-      },
-    );
-  }
-}
 
 /// 保存の状態（失敗・回復待ち・回復不能・起動時に戻したこと）と、次にする操作。
 class StorageStatusBanner extends ConsumerWidget {
