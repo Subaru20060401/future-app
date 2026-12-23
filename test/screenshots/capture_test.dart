@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../support/household_harness.dart';
+import 'package:my_counter_app/app/event_log.dart';
 import 'package:my_counter_app/background_themes.dart';
 import 'package:my_counter_app/ui/features/balance_history/widgets/balance_history_screen.dart';
 import 'package:my_counter_app/ui/features/budget/widgets/budget_screen.dart';
@@ -27,6 +28,7 @@ import 'package:my_counter_app/ui/features/history/widgets/history_screen.dart';
 import 'package:my_counter_app/ui/features/home/widgets/home_screen.dart';
 import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
 import 'package:my_counter_app/ui/features/settings/widgets/settings_screen.dart';
+import 'package:my_counter_app/ui/features/sync/widgets/event_log_screen.dart';
 import 'package:my_counter_app/ui/features/todo/widgets/todo_screen.dart';
 import 'package:my_counter_app/ui/features/trash/widgets/trash_screen.dart';
 import 'package:my_counter_app/ui/features/history/widgets/trend_screen.dart';
@@ -161,6 +163,23 @@ Future<HouseholdHarness> negativeData() async {
   return app;
 }
 
+/// 動作の記録の画面用（2 日分）
+Future<HouseholdHarness> _withLog() async {
+  final app = await richData();
+  LogEntry e(LogKind k, LogResult r, DateTime from, {Duration span = Duration.zero, int times = 1, int count = 0}) =>
+      LogEntry(kind: k, result: r, from: from, to: from.add(span), times: times, count: count);
+  app.session.eventLog.debugReplace([
+    e(LogKind.startup, LogResult.ok, DateTime(2026, 11, 19, 8, 2)),
+    e(LogKind.drive, LogResult.ok, DateTime(2026, 11, 19, 8, 2), span: const Duration(hours: 1), times: 28),
+    e(LogKind.mail, LogResult.ok, DateTime(2026, 11, 19, 8, 3), count: 3),
+    e(LogKind.drive, LogResult.network, DateTime(2026, 11, 19, 9, 10), span: const Duration(minutes: 7), times: 3),
+    e(LogKind.startup, LogResult.ok, DateTime(2026, 11, 20, 9, 30)),
+    e(LogKind.driveSend, LogResult.ok, DateTime(2026, 11, 20, 9, 41), span: const Duration(minutes: 12), times: 4),
+    e(LogKind.mail, LogResult.auth, DateTime(2026, 11, 20, 9, 45)),
+  ]);
+  return app;
+}
+
 typedef Shot = ({String name, Widget Function() screen, Future<HouseholdHarness> Function() data});
 
 final allScreens = <Shot>[
@@ -178,6 +197,7 @@ final allScreens = <Shot>[
   (name: 'event_edit', screen: () => EventEditScreen(day: DateTime(2026, 11, 22)), data: richData),
   (name: 'trash', screen: () => const TrashScreen(), data: richData),
   (name: 'card_rates', screen: () => const CardSettingsScreen(), data: richData),
+  (name: 'event_log', screen: () => const EventLogScreen(), data: _withLog),
   (name: 'home_layout', screen: () => const HomeLayoutScreen(), data: richData),
   (name: 'spending_simulation', screen: () => const SpendingSimulationScreen(), data: richData),
 ];

@@ -2,10 +2,13 @@
 //   書き出し・取り込みそのものは窓口 dataTransferProvider（lib/app/data_transfer.dart）を通す。
 //   ここはファイル名・一覧の表示名・取り込み結果の言葉を作るだけ（ファイルを選ぶ・保存する・共有するのは画面）。
 // ⚠️ JSON の取り込みは全置換（マージすると別の端末で消したものが復活する）。確認は画面で必ず出す
+import 'dart:async' show unawaited;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/data_transfer.dart';
+import '../../../../app/device_settings.dart';
 import '../../../../app/drive_link.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/shifts/shift_csv.dart' show CsvImportResult;
@@ -51,6 +54,9 @@ class BackupActions {
       '${base}_${DateFormat('yyyyMMdd_HHmmss').format(_ref.read(clockProvider)())}.$ext';
 
   String exportJson() => _transfer.exportJson();
+
+  /// 全データをファイルに書き出せた（ホームの案内は、しばらく出さない）
+  void backedUp() => unawaited(_ref.read(deviceSettingsProvider.notifier).snoozeBackupHint());
 
   String exportShiftsCsv() => _transfer.exportShiftsCsv();
 

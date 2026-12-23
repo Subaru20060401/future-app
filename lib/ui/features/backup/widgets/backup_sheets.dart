@@ -50,7 +50,7 @@ Future<void> showBackupSheet(BuildContext context) => showAppSheet(
             subtitle: const Text('ファイルとして保存・共有'),
             onTap: () {
               Navigator.pop(sheet);
-              exportTextToFile(context, 'pocket_maid_backup', 'json', _actions(context).exportJson());
+              exportBackupFile(context);
             },
           ),
           ListTile(
@@ -94,6 +94,12 @@ Future<void> showBackupSheet(BuildContext context) => showAppSheet(
         ],
       ),
     );
+
+/// 全データをファイルに書き出す
+Future<void> exportBackupFile(BuildContext context) async {
+  final actions = _actions(context);
+  if (await exportTextToFile(context, 'pocket_maid_backup', 'json', actions.exportJson())) actions.backedUp();
+}
 
 /// 自動バックアップから復元（端末アプリだけ。自動保存したファイルの一覧）
 Future<void> showRestoreBackupSheet(BuildContext context) async {
@@ -168,7 +174,9 @@ Future<bool?> _confirmReplace(BuildContext context, String title, String action)
     );
 
 /// #1 ファイルに書き出して共有（保存）シートを開く
-Future<void> exportTextToFile(BuildContext context, String baseName, String ext, String content) async {
+///
+/// 戻り値: ファイルとして渡せたか（共有の画面で取り消した・書けなかったなら false）
+Future<bool> exportTextToFile(BuildContext context, String baseName, String ext, String content) async {
   try {
     final name = _actions(context).fileNameOf(baseName, ext);
     if (kIsWeb) {
@@ -177,23 +185,25 @@ Future<void> exportTextToFile(BuildContext context, String baseName, String ext,
       final mime = ext == 'csv' ? 'text/csv' : 'application/json';
       if (downloadTextFile(name, content, mime)) {
         if (context.mounted) _snack(context, '$name を保存しました');
-      } else if (context.mounted) {
-        // ダウンロードできない環境ではコピーできるテキストで出す
-        _showText(context, 'エクスポート', content);
+        return true;
       }
-      return;
+      // ダウンロードできない環境ではコピーできるテキストで出す
+      if (context.mounted) _showText(context, 'エクスポート', content);
+      return false;
     }
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/$name');
     await file.writeAsString(content);
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
     // iOS/iPad の共有シートは元の位置(sharePositionOrigin)が必須。画面の矩形を渡す。
     final box = context.findRenderObject() as RenderBox?;
     final origin =
         (box != null && box.hasSize) ? (box.localToGlobal(Offset.zero) & box.size) : const Rect.fromLTWH(0, 0, 1, 1);
-    await Share.shareXFiles([XFile(file.path)], subject: 'ポケットメイド バックアップ', sharePositionOrigin: origin);
+    final r = await Share.shareXFiles([XFile(file.path)], subject: 'ポケットメイド バックアップ', sharePositionOrigin: origin);
+    return r.status != ShareResultStatus.dismissed;
   } catch (e) {
     if (context.mounted) _snack(context, '書き出し失敗: $e');
+    return false;
   }
 }
 

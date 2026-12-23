@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/app/event_log.dart';
 import 'package:my_counter_app/app/drive_link.dart';
 import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/app/calendar_export.dart';
@@ -29,7 +30,9 @@ import 'support/fake_gmail_link.dart';
 
 final _now = DateTime(2026, 12, 23, 10);
 
-Future<Map<String, Object>> _disk() => SharedPreferencesStorePlatform.instance.getAll();
+// 💡 動作の記録（種類・結果・時刻だけ）は、読めなかったときも残す。比べるのはそれ以外の全部
+Future<Map<String, Object>> _disk() async =>
+    {...await SharedPreferencesStorePlatform.instance.getAll()}..remove('flutter.${EventLog.kKey}');
 
 HouseholdSession _session({Directory? backups}) {
   SharedPreferences.resetStatic();

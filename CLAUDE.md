@@ -214,6 +214,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   ⚠️ 読み直す・ページを移動する処理は、その前に `HouseholdStore.hasUnsaved`（保存できていない変更があるか）を見る。あれば本人に決めてもらう
 - **ホームの項目を足したら** `HomeSection`（`lib/app/home_layout.dart`。名前は端末に保存しているので変えない）と既定の並びに足す。
   警告（残高不足・保存・同期・見込みに関わる確認待ち）は並びに入れず、いつも上に出す（隠せないように）
+- **動作の記録**（`EventLog`＝`lib/app/event_log.dart`。端末だけ・`local_event_log`）には、種類・結果・時刻・件数だけを残す。
+  文字を渡す口を作らない（エラーの文・金額・名前・メールの中身を入れない）
 - 入力・確認の画面（根の画面の上に開いているもの全部）が開いている間は、ドライブの自動の取り込みを待つ。**見るだけの画面は `viewRoute` で開く**
   （`lib/ui/core/routes.dart`。入力欄・確認がある画面には使わない）
 - **「元に戻す」**: ViewModel の操作を `ref.read(undoProvider.notifier).offer('◯◯を削除しました', () => repo.x())` で包む（`lib/app/undo.dart`）。

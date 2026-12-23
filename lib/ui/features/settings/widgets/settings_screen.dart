@@ -20,6 +20,7 @@ import '../../budget/widgets/budget_screen.dart';
 import '../../cards/widgets/card_days_sheet.dart';
 import '../../cards/widgets/card_settings_screen.dart';
 import '../../gmail/widgets/gmail_screen.dart';
+import '../../sync/widgets/event_log_screen.dart';
 import '../../sync/widgets/sync_widgets.dart';
 import '../../workplaces/widgets/workplace_list_screen.dart';
 import '../../../core/routes.dart';
@@ -64,16 +65,7 @@ class SettingsScreen extends ConsumerWidget {
             title: const Text('Googleドライブと同期'),
             subtitle: Text(s.driveSyncLabel),
             value: s.driveSyncEnabled,
-            onChanged: (v) async {
-              final actions = ref.read(settingsActionsProvider);
-              // 💡 未連携のままONにしても同期できないので、ここで連携まで済ませる
-              if (v && !await _ensureGoogle(context, actions)) return;
-              final error = await actions.setDriveSyncEnabled(v);
-              if (!context.mounted) return;
-              // ⚠️ 保存できなかったら同期しない（次に開いたときは OFF に戻るため）
-              if (error != null) return _toast(context, error);
-              if (v) await runDriveSyncFrom(context);
-            },
+            onChanged: (v) => v ? turnOnDriveSync(context) : _setDriveSync(context, false),
           ),
           if (s.driveSyncEnabled) ...[
             ListTile(
@@ -390,11 +382,35 @@ class SettingsScreen extends ConsumerWidget {
             title: const Text('バージョン', style: TextStyle(fontSize: 14)),
             subtitle: Text(buildLabel, style: const TextStyle(fontSize: 12)),
           ),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.receipt_long, color: Colors.grey),
+            title: const Text('動作の記録', style: TextStyle(fontSize: 14)),
+            subtitle: const Text('保存・メールの確認・同期が、いつうまくいったか', style: TextStyle(fontSize: 12)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, viewRoute((_) => const EventLogScreen())),
+          ),
           const SizedBox(height: 24),
         ],
       ),
     );
   }
+}
+
+/// ドライブとの同期を始める（連携していなければ、この操作の中で連携まで済ませる）。設定とホームの案内から
+Future<void> turnOnDriveSync(BuildContext context) async {
+  final actions = ProviderScope.containerOf(context, listen: false).read(settingsActionsProvider);
+  // 💡 未連携のままONにしても同期できない
+  if (!await _ensureGoogle(context, actions) || !context.mounted) return;
+  if (await _setDriveSync(context, true) && context.mounted) await runDriveSyncFrom(context);
+}
+
+// ⚠️ 保存できなかったら false（次に開いたときは前の設定に戻るため、同期を始めない）
+Future<bool> _setDriveSync(BuildContext context, bool on) async {
+  final error = await ProviderScope.containerOf(context, listen: false).read(settingsActionsProvider).setDriveSyncEnabled(on);
+  if (error == null) return true;
+  if (context.mounted) _toast(context, error);
+  return false;
 }
 
 void _show(BuildContext context, String message) =>

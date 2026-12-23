@@ -21,6 +21,7 @@ import '../../../core/routes.dart';
 import '../view_models/home_guides_view_model.dart';
 import '../view_models/home_layout_view_model.dart';
 import '../view_models/home_view_model.dart';
+import 'backup_hint_card.dart';
 import 'free_to_spend_card.dart';
 import 'home_cards.dart';
 import 'home_layout_screen.dart';
@@ -77,6 +78,7 @@ class HomeScreen extends ConsumerWidget {
     final tail = <Widget>[
       const _OverBudgetBanner(),
       _MoreSections(layout: layout, card: card),
+      const BackupHintCard(),
       TextButton.icon(
         onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const HomeLayoutScreen())),
         icon: const Icon(Icons.tune, size: 18),

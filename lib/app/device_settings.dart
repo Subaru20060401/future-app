@@ -12,6 +12,9 @@ import 'home_layout.dart';
 import 'household_session.dart';
 import 'providers.dart';
 
+/// バックアップの案内を、閉じてから（書き出してから）次に出すまでの日数
+const int kBackupHintDays = 30;
+
 @immutable
 class DeviceSettings {
   const DeviceSettings({
@@ -23,6 +26,7 @@ class DeviceSettings {
     this.autoBackupEnabled = true,
     this.lastAutoBackupAt,
     this.homeLayout = HomeLayout.initial,
+    this.backupHintHiddenUntil,
   });
 
   /// 財布の現金を出すか（口座の予想には、どちらでも入れない）
@@ -49,6 +53,9 @@ class DeviceSettings {
   /// ホームの並び・表示
   final HomeLayout homeLayout;
 
+  /// バックアップの案内（ホーム）を、この日の前まで出さない（まだ一度も閉じていなければ null）
+  final DateTime? backupHintHiddenUntil;
+
   /// まだ何も保存していない端末の値（以前の AppState の初期値と同じ）
   static const initial = DeviceSettings(showWalletCash: true, showMonthAfterNext: true);
 
@@ -61,6 +68,7 @@ class DeviceSettings {
     bool? autoBackupEnabled,
     DateTime? lastAutoBackupAt,
     HomeLayout? homeLayout,
+    DateTime? backupHintHiddenUntil,
   }) =>
       DeviceSettings(
         showWalletCash: showWalletCash ?? this.showWalletCash,
@@ -71,6 +79,7 @@ class DeviceSettings {
         autoBackupEnabled: autoBackupEnabled ?? this.autoBackupEnabled,
         lastAutoBackupAt: lastAutoBackupAt ?? this.lastAutoBackupAt,
         homeLayout: homeLayout ?? this.homeLayout,
+        backupHintHiddenUntil: backupHintHiddenUntil ?? this.backupHintHiddenUntil,
       );
 
   @override
@@ -83,11 +92,12 @@ class DeviceSettings {
       other.shortfallAlerts == shortfallAlerts &&
       other.autoBackupEnabled == autoBackupEnabled &&
       other.lastAutoBackupAt == lastAutoBackupAt &&
-      other.homeLayout == homeLayout;
+      other.homeLayout == homeLayout &&
+      other.backupHintHiddenUntil == backupHintHiddenUntil;
 
   @override
   int get hashCode => Object.hash(showWalletCash, showMonthAfterNext, backgroundTheme, shiftReminder, shortfallAlerts,
-      autoBackupEnabled, lastAutoBackupAt, homeLayout);
+      autoBackupEnabled, lastAutoBackupAt, homeLayout, backupHintHiddenUntil);
 }
 
 /// 💡 端末ごとの設定の持ち主（Phase 5-7a で AppState から移した。読み方・保存のキー・失敗の扱いは以前と同じ）。
@@ -113,6 +123,7 @@ class DeviceSettingsStore extends ChangeNotifier {
   static const kBackgroundTheme = 'saved_background_theme';
   static const kLastAutoBackupAt = 'saved_last_backup_at';
   static const kHomeLayout = 'local_home_layout';
+  static const kBackupHintHiddenUntil = 'local_backup_hint_hidden_until';
 
   /// 起動時の読込（以前の AppState._loadDataInner と同じ読み方・既定値）
   void load(StoredValues pv) {
@@ -129,6 +140,7 @@ class DeviceSettingsStore extends ChangeNotifier {
       backgroundTheme: pv.getString(kBackgroundTheme) ?? 'pink',
       lastAutoBackupAt: lba != null && lba.isNotEmpty ? DateTime.tryParse(lba) : null,
       homeLayout: HomeLayout.decode(pv.getString(kHomeLayout)),
+      backupHintHiddenUntil: DateTime.tryParse(pv.getString(kBackupHintHiddenUntil) ?? ''),
     );
     notifyListeners();
   }
@@ -155,6 +167,9 @@ class DeviceSettingsStore extends ChangeNotifier {
   Future<void> setAutoBackupEnabled(bool on) => _set(_value.copyWith(autoBackupEnabled: on), kAutoBackupEnabled, on);
 
   Future<void> setHomeLayout(HomeLayout v) => _set(_value.copyWith(homeLayout: v), kHomeLayout, v.encode());
+
+  Future<void> setBackupHintHiddenUntil(DateTime at) =>
+      _set(_value.copyWith(backupHintHiddenUntil: at), kBackupHintHiddenUntil, at.toIso8601String());
 
   /// 自動バックアップを書いた時刻を残す
   Future<void> recordAutoBackup(DateTime at) =>
@@ -195,6 +210,12 @@ class DeviceSettingsNotifier extends Notifier<DeviceSettings> {
   Future<void> setBackgroundTheme(String key) => _store.setBackgroundTheme(key);
 
   Future<void> setHomeLayout(HomeLayout v) => _store.setHomeLayout(v);
+
+  /// バックアップの案内を、しばらく出さない（閉じた・ファイルに書き出した）
+  Future<void> snoozeBackupHint() {
+    final now = ref.read(clockProvider)();
+    return _store.setBackupHintHiddenUntil(DateTime(now.year, now.month, now.day + kBackupHintDays));
+  }
 
   // 💡 下の 3 つは変えたあとの外への処理（カレンダーの書き直し・自動バックアップ）があるので、家計の部品をまとめる側を通す
 

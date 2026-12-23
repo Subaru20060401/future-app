@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/app/event_log.dart';
 import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:my_counter_app/app/sync/editing_session.dart';
@@ -147,6 +148,49 @@ void main() {
         await body(t);
         w.sync.stop(); // タイマーが残っていれば、テストの終わりの確認で落ちる
       });
+
+  group('動作の記録', () {
+    List<(LogKind, LogResult, int)> log({LogKind? of}) => [
+          for (final e in w.session.eventLog.entries)
+            if (of == null ? e.kind != LogKind.startup : e.kind == of) (e.kind, e.result, e.times),
+        ];
+
+    sync('送った・確認した・取り込んだ・両方変わっていた、をそれぞれ残す', (t) async {
+      await w.boot();
+      expect(log(), [(LogKind.driveSend, LogResult.ok, 1), (LogKind.drive, LogResult.ok, 1), (LogKind.mail, LogResult.ok, 1)]);
+      await w.wait(const Duration(minutes: 2));
+      expect(log(of: LogKind.drive), [(LogKind.drive, LogResult.ok, 2)], reason: '同じ結果はまとめる');
+      await w.otherDevice(4321);
+      await w.wait(const Duration(minutes: 2));
+      expect(w.balance, 4321);
+      expect(log(of: LogKind.driveReceive), [(LogKind.driveReceive, LogResult.ok, 1)]);
+      await w.otherDevice(1);
+      await w.edit(2);
+      await w.wait(const Duration(minutes: 2));
+      expect(log(of: LogKind.drive).last, (LogKind.drive, LogResult.conflict, 1));
+      expect(log(of: LogKind.driveSend), hasLength(1), reason: '選ぶまで送らない');
+    });
+
+    sync('失敗は理由ごとに残す。失敗の文（メールの中身などが混じりうる）は残さない', (t) async {
+      await w.boot(drive: false);
+      for (final (error, result) in [
+        ('ClientException: Failed to fetch 山田 12,345円', LogResult.network),
+        ('403 quotaExceeded 山田', LogResult.busy),
+        ('insufficient scope 山田', LogResult.auth),
+        ('なにか 山田', LogResult.other),
+      ]) {
+        w.gmail.error = error;
+        await w.sync.syncNow();
+        expect(log(of: LogKind.mail).last, (LogKind.mail, result, 1), reason: error);
+      }
+      w.gmail.error = null;
+      await w.sync.syncNow();
+      expect(log(of: LogKind.mail).last, (LogKind.mail, LogResult.ok, 1));
+      await w.finish(w.session.store.drain());
+      final stored = (await SharedPreferences.getInstance()).getString(EventLog.kKey)!;
+      expect(stored, isNot(anyOf(contains('山田'), contains('12,345'), contains('quota'))));
+    });
+  });
 
   group('定期の確認', () {
     sync('起動: ドライブ → メール → カレンダーの順。表示中はドライブ 2 分・メール 5 分ごと', (t) async {

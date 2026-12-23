@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 
 import '../../data/services/google/google_auth_recovery.dart' show SyncAuth;
 import '../../data/services/network_status.dart';
+import '../event_log.dart';
 import '../household_session.dart';
 import 'drive_sync.dart';
 import 'editing_session.dart';
@@ -394,10 +395,10 @@ class SyncCoordinator {
     if (r.restoringAuth) return; // ページを移動する途中（結果ではない）
     if (r.needsPermission) return _failed(c, SyncFailure.auth, r.message);
     if (r.error case final error?) return _failed(c, classifySyncError(error), r.message);
-    if (r.skipped) return _failed(c, SyncFailure.incomplete, r.message);
+    if (r.skipped) return _failed(c, SyncFailure.incomplete, r.message, count: r.missed);
     // 明細は反映できたが、入金のお知らせなどが取れなかった → 「最新」とは言わない。次の定期の確認でまた取る
     if (r.partial) return _failed(c, SyncFailure.incomplete, r.partialWarnings.join('\n'), retry: false);
-    _succeeded(c);
+    _succeeded(c, count: r.added + r.removed);
   }
 
   void _onDriveResult() {
@@ -421,6 +422,7 @@ class SyncCoordinator {
         _succeeded(c);
       case DriveSyncState.conflict: // 通信はできている。選ぶまで「最新」とは言わない
         c.reset();
+        _log(c, LogResult.conflict);
         _publish();
       case DriveSyncState.noRemote ||
             DriveSyncState.localNewer ||
@@ -430,19 +432,34 @@ class SyncCoordinator {
     }
   }
 
-  void _succeeded(_Channel c) {
+  void _succeeded(_Channel c, {int count = 0}) {
     c
       ..reset()
       ..succeededAt = _now;
+    _log(c, LogResult.ok, count: count);
     _publish();
   }
 
-  void _failed(_Channel c, SyncFailure failure, String message, {bool retry = true}) {
+  void _log(_Channel c, LogResult result, {int count = 0}) =>
+      _session.eventLog.add(identical(c, _driveChannel) ? LogKind.drive : LogKind.mail, result, count: count);
+
+  void _failed(_Channel c, SyncFailure failure, String message, {bool retry = true, int count = 0}) {
     c
       ..failure = failure
       ..message = message
       ..failures += 1
       ..retryAt = failure == SyncFailure.auth || !retry ? null : _now.add(_retryAfter(failure, c.failures));
+    _log(
+      c,
+      switch (failure) {
+        SyncFailure.auth => LogResult.auth,
+        SyncFailure.network => LogResult.network,
+        SyncFailure.busy => LogResult.busy,
+        SyncFailure.incomplete => LogResult.incomplete,
+        SyncFailure.other => LogResult.other,
+      },
+      count: count,
+    );
     _publish();
     _schedule();
   }

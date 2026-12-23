@@ -38,6 +38,7 @@ import 'auto_backup.dart';
 import 'calendar_export.dart';
 import 'device_settings.dart';
 import 'drive_sync_record.dart';
+import 'event_log.dart';
 import 'forecast_baseline.dart';
 
 export '../data/stores/household_store.dart' show HouseholdNotReadyException, StartupPhase;
@@ -65,7 +66,7 @@ class HouseholdSession extends ChangeNotifier {
   // 💡 家計データの正本・保存の列・一時保存・復旧点・起動時の回復・取り込みの鍵と世代・変更時刻（lib/data/stores。Phase 4-4・4-6a）。
   //   保存する値・読み方・書き出しの形は HouseholdCodec（lib/domain/household/household_codec.dart）。
   //   ⚠️ 自動バックアップは関数で包む（ここで autoBackup を作ると、端末の設定 → store と循環して初期化できない）
-  late final HouseholdStore store = HouseholdStore(clock: clock, onChanged: notifyListeners, tabs: _tabs, storage: _storage)
+  late final HouseholdStore store = HouseholdStore(clock: clock, onChanged: _onStoreChanged, tabs: _tabs, storage: _storage)
     ..afterCommitSucceeded = () => autoBackup.runIfDue(); // 成功したら自動バックアップを予約
 
   // 💡 家計データを変える窓口（Phase 4-6。Store の取引を使う）。
@@ -87,6 +88,34 @@ class HouseholdSession extends ChangeNotifier {
 
   /// 「見込みが変わった理由」で比べる前回の記録（端末ごと。Phase 7c）
   late final ForecastBaseline forecastBaseline = ForecastBaseline(store.putOwnedValue);
+
+  /// 動作の記録（端末ごと。種類・結果・時刻・件数だけ。Phase 7g）
+  late final EventLog eventLog = EventLog(store.putOwnedValue, clock: clock);
+
+  StorageIssue? _loggedIssue; // 最後に記録した、保存の状態
+
+  void _onStoreChanged() {
+    if (store.storageIssue != _loggedIssue) {
+      _loggedIssue = store.storageIssue;
+      eventLog.add(LogKind.save, switch (_loggedIssue) {
+        null => LogResult.recovered,
+        StorageIssue.saveFailed => LogResult.failed,
+        _ => LogResult.damaged,
+      });
+    }
+    notifyListeners();
+  }
+
+  Future<T> _logged<T>(LogKind kind, Future<T> work) async {
+    try {
+      final result = await work;
+      eventLog.add(kind, LogResult.ok);
+      return result;
+    } catch (_) {
+      eventLog.add(kind, LogResult.failed);
+      rethrow;
+    }
+  }
 
   // 比べる記録がまだ無ければ、いまの見込みで取る。💡 残高を一度も入力していない間は取らない（見込みになっていないため）
   void _keepForecastBaseline() {
@@ -189,13 +218,13 @@ class HouseholdSession extends ChangeNotifier {
   //   ⚠️ 取り込みの間は家計データの変更を断る（DataLock）。成功しても失敗しても最後に外す。
   //   [lock]: 呼び出し側が先に鍵を取っているとき（ドライブ: 取得から取り込みまでを 1 つの処理にする）
   Future<void> importJson(String text, {DataLock? lock, String label = 'データを取り込んでいます'}) =>
-      _import(text, lock: lock, label: label, byUser: true);
+      _logged(LogKind.restore, _import(text, lock: lock, label: label, byUser: true));
 
   /// ドライブの内容で全データを置き換える（鍵は、取得の前から呼び出し側が持つ）。
   /// 💡 以前の版のアプリが書いた内容なら、その版が捨てた項目をこの端末から戻す（docs/architecture-plan.md §15 A7）
   /// 戻り値: 戻した項目があったか（取り込んだ中身が、ドライブの内容と違う）
   Future<bool> importFromDrive(String text, {required DataLock lock}) =>
-      _import(text, lock: lock, label: 'ドライブから取り込んでいます', byUser: false);
+      _logged(LogKind.driveReceive, _import(text, lock: lock, label: 'ドライブから取り込んでいます', byUser: false));
 
   int? _hashedRevision;
   String _contentHash = '';
@@ -320,7 +349,7 @@ class HouseholdSession extends ChangeNotifier {
   void releaseDataLock(DataLock lock) {
     if (!store.gate.release(lock)) return;
     _lockSnapshot = null;
-    notifyListeners(); // 💡 ドライブの自動保存・不足の見込みの書き直しは、この通知でまた予約される
+    _onStoreChanged(); // 💡 ドライブの自動保存・不足の見込みの書き直しは、この通知でまた予約される
     if (_importSucceededUnderLock) {
       _importSucceededUnderLock = false;
       autoBackup.runIfDue(); // 取り込みの保存の直後は鍵を持っていて見送ったため
@@ -381,9 +410,11 @@ class HouseholdSession extends ChangeNotifier {
     _loadError = null;
     try {
       await _loadDataInner();
+      eventLog.add(LogKind.otherTab, store.uploadsBlocked ? LogResult.damaged : LogResult.ok);
     } catch (e) {
       _loadError = e;
       store.markLoadFailed();
+      eventLog.add(LogKind.otherTab, LogResult.failed);
       rethrow;
     }
   }
@@ -487,9 +518,14 @@ class HouseholdSession extends ChangeNotifier {
     _loadError = null;
     try {
       await _loadDataInner();
+      eventLog.add(
+        LogKind.startup,
+        store.uploadsBlocked ? LogResult.damaged : (store.recoveredOnStartup ? LogResult.recovered : LogResult.ok),
+      );
     } catch (e) {
       _loadError = e;
       store.markLoadFailed();
+      eventLog.add(LogKind.startup, LogResult.failed);
       rethrow;
     } finally {
       if (!_firstLoad.isCompleted) _firstLoad.complete();
@@ -506,10 +542,11 @@ class HouseholdSession extends ChangeNotifier {
   Future<void> _loadDataInner() async {
     // 💡 前回の保存・取り込みが途中で止まっていたら、まず整った状態へ戻す（HouseholdStore.openForLoad）
     final pv = await store.openForLoad();
+    _loggedIssue = store.storageIssue; // 起動の結果として記録する
     // ── 端末ごとの設定・ドライブ同期の記録（家計データではない。書き出し・ドライブ同期に入らない） ──
     // 💡 家計データより先に読む（家計データを読めなくても、ドライブからの復元で同期の設定を既定値で上書きしない）。
     //   ⚠️ これが読めなくても家計データは読む（既定値のまま。設定の値 1 つで家計簿を開けなくしない）
-    for (final read in [deviceSettings.load, driveSyncRecord.load, forecastBaseline.load]) {
+    for (final read in [deviceSettings.load, driveSyncRecord.load, forecastBaseline.load, eventLog.load]) {
       try {
         read(pv);
       } catch (_) {}
@@ -596,6 +633,7 @@ class HouseholdSession extends ChangeNotifier {
     } catch (e) {
       sb.writeln('端末の保存を開けません（${e.runtimeType}）');
     }
+    if (eventLog.entries.isNotEmpty) sb.write('────────────\n最近の動作の記録:\n${describeLog(eventLog.entries, limit: 20)}');
     return sb.toString();
   }
 

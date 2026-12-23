@@ -16,6 +16,7 @@ import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../event_log.dart';
 import '../household_session.dart';
 import '../../data/services/content_hash.dart';
 import '../../data/services/google/drive_backup_file.dart';
@@ -569,6 +570,7 @@ class DriveSync {
         unverifiedAfter: () => after,
       ),
     );
+    session.eventLog.add(LogKind.driveSend, LogResult.ok);
     await _releaseKept(base, settled);
 
     // 書いた直後の確認。⚠️ できなくても保存は済んでいる（失敗にしない）。次の判定でやり直す

@@ -9,8 +9,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../widgets/app_sheet.dart';
 import '../../../../widgets/drive_sync_dialog.dart';
 import '../../../components.dart';
+import '../../../core/routes.dart';
 import '../../../tokens.dart';
 import '../view_models/sync_view_model.dart';
+import 'event_log_screen.dart';
 
 (IconData, Color) _look(SyncTone tone) => switch (tone) {
       SyncTone.ok => (Icons.cloud_done_outlined, AppColors.subtle),
@@ -142,6 +144,16 @@ class _SyncDetails extends ConsumerWidget {
                       SyncAction.reconnect => 'Google の連携を更新する',
                       _ => '今すぐ確認',
                     }),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () {
+                final navigator = Navigator.of(context)..pop();
+                navigator.push(viewRoute<void>((_) => const EventLogScreen()));
+              },
+              child: const Text('これまでの記録を見る'),
             ),
           ),
         ],
