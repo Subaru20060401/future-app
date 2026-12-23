@@ -15,7 +15,7 @@ import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/widgets/data_lock_overlay.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 import 'support/fake_browser.dart';
 import 'support/test_app.dart';
 
@@ -41,6 +41,9 @@ void main() {
       final drive = FakeDriveStore();
       expect((await DriveSync.withStore(drive).pushNow(first)).state, DriveSyncState.error);
       expect(drive.remote, isNull);
+      // 判定も断る（同期の記録も、引き受けたタブだけが書く）
+      expect((await DriveSync.withStore(drive).check(first)).message, contains(HouseholdSession.kOtherTabMessage));
+      expect(drive.heads_, 0);
       expect(await first.retryStorage(), isFalse);
 
       second.balanceRepository.updateBalance(6000);

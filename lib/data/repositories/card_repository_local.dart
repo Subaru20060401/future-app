@@ -242,7 +242,7 @@ class CardRepositoryLocal implements CardRepository {
   @override
   ({int added, int removed}) reconcilePayments(Iterable<MailPayment> items,
           {DateTime? since, Map<String, DateTime>? mailReceivedAt}) =>
-      _store.transact('Gmail の明細を作り直す',
+      _store.transact('Gmail の明細を作り直す', skipIfSame: true,
           (tx) => reconcileMailPayments(tx.data, items, newId: _newId, since: since, mailReceivedAt: mailReceivedAt));
 
   @override

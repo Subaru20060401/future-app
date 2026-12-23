@@ -5,9 +5,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'support/fake_drive.dart';
 import 'support/household_harness.dart';
 import 'package:my_counter_app/drive_sync.dart';
-import 'package:my_counter_app/gmail_service.dart';
 
 import 'support/rich_fixture.dart';
 import 'support/test_app.dart';
@@ -131,7 +131,7 @@ void main() {
       expect(r.storageIssue, StorageIssue.recoveryPending);
       expect(exportWithoutStamp(r), want); // 混ざった保存ではなく、記録の値で読む
       expect(r.uploadsBlocked, isTrue);
-      final drive = _RecordingStore();
+      final drive = FakeDriveStore();
       final pushed = await DriveSync.withStore(drive).pushNow(r.session);
       expect(pushed.state, DriveSyncState.error);
       expect(drive.writes, 0); // ドライブの正常なコピーを上書きしない
@@ -308,19 +308,4 @@ void main() {
       expect(r.currentBalance, 934);
     });
   });
-}
-
-class _RecordingStore implements DriveStore {
-  int writes = 0;
-  @override
-  Future<GoogleAccessState> ensureAccess() async => GoogleAccessState.ready;
-  @override
-  Future<T> withFreshToken<T>(Future<T> Function() run) => run();
-  @override
-  Future<void> invalidateRejectedToken() async {}
-  @override
-  Future<DriveSnapshot?> read() async => null;
-  @override
-  Future<void> write({required DateTime updatedAt, required String device, required String dataJson}) async =>
-      writes++;
 }

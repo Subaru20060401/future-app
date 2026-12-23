@@ -17,6 +17,7 @@ import '../data/repositories/calendar_item_repository_local.dart';
 import '../data/repositories/card_repository_local.dart';
 import '../data/repositories/commitment_repository_local.dart';
 import '../data/repositories/shift_repository_local.dart';
+import '../data/services/content_hash.dart';
 import '../data/services/key_value_store.dart';
 import '../data/stores/household_store.dart';
 import '../domain/household/backup_format.dart';
@@ -80,7 +81,7 @@ class HouseholdSession extends ChangeNotifier {
     ..addListener(notifyListeners);
 
   /// ドライブ同期の記録（端末ごと。Phase 5-7a）
-  late final DriveSyncRecord driveSyncRecord = DriveSyncRecord(store.putDeviceValue)..addListener(notifyListeners);
+  late final DriveSyncRecord driveSyncRecord = DriveSyncRecord(store.putOwnedValue)..addListener(notifyListeners);
 
   /// カレンダーへの書き出しの段取り（lib/app/calendar_export.dart。Phase 5-4a）
   late final CalendarExport calendarExport = CalendarExport(
@@ -179,26 +180,47 @@ class HouseholdSession extends ChangeNotifier {
   Future<void> importJson(String text, {DataLock? lock, String label = 'データを取り込んでいます'}) =>
       _import(text, lock: lock, label: label, byUser: true);
 
-  /// ドライブの内容で全データを置き換える（鍵は、取得の前から呼び出し側が持つ）
-  Future<void> importFromDrive(String text, {required DataLock lock}) =>
+  /// ドライブの内容で全データを置き換える（鍵は、取得の前から呼び出し側が持つ）。
+  /// 💡 以前の版のアプリが書いた内容なら、その版が捨てた項目をこの端末から戻す（docs/architecture-plan.md §15 A7）
+  /// 戻り値: 戻した項目があったか（取り込んだ中身が、ドライブの内容と違う）
+  Future<bool> importFromDrive(String text, {required DataLock lock}) =>
       _import(text, lock: lock, label: 'ドライブから取り込んでいます', byUser: false);
 
-  Future<void> _import(String text, {required DataLock? lock, required String label, required bool byUser}) {
+  int? _hashedRevision;
+  String _contentHash = '';
+
+  /// いまの中身のハッシュ（ドライブとそろえたときの中身と同じかを、時刻を使わずに決める）。
+  /// 💡 先頭に形式の番号を付ける。アプリの更新で項目が増えただけのハッシュの違いを、変更と取り違えないため（番号が違えば比べない）
+  String contentHash() {
+    if (_hashedRevision != store.revision) {
+      _contentHash = '$kContentHashPrefix${contentHashOf(HouseholdCodec.toExport(store.state))}';
+      _hashedRevision = store.revision;
+    }
+    return _contentHash;
+  }
+
+  static const String kContentHashPrefix = 'v$kBackupVersion:';
+
+  Future<bool> _import(String text, {required DataLock? lock, required String label, required bool byUser}) {
     if (lock != null && !store.gate.holds(lock)) {
       return Future.error(StateError('取り込みの鍵が有効ではありません'));
     }
     // 💡 取り込めないものは、鍵を取る前に断る（何も変えない・表示も切り替えない）
     final HouseholdState next;
+    var kept = false;
     try {
       if (store.phase == StartupPhase.loading) throw HouseholdNotReadyException(store.phase);
-      final backup = parseHouseholdBackup(text);
+      final parsed = parseHouseholdBackup(text);
+      final filled = byUser || !store.isLoaded ? null : parsed.withFieldsKeptFrom(store.state);
+      kept = filled != null;
+      final backup = filled ?? parsed;
       next = backup.toState(store.isLoaded ? store.copyState() : _unexportedFromStorage);
       _repair(next); // 起動時と同じ自己修復（B8）。保存はこの後まとめて行う
       migrateSalaryRecords(next, writtenBy: backup.exportedAt); // 以前の版のファイルなら、給料の記録を新しい形へ移す
     } catch (e) {
       return Future.error(e);
     }
-    if (lock != null) return _replaceAll(next, byUser: byUser);
+    if (lock != null) return _replaceAll(next, byUser: byUser).then((_) => kept);
     final DataLock own;
     try {
       own = acquireDataLock(label);
@@ -206,7 +228,7 @@ class HouseholdSession extends ChangeNotifier {
       return Future.error(e); // 二重の取り込み → 後から来た方を断る（先の取り込みはそのまま続く）
     }
     // 💡 中身の確認から差し替えまでは同じ同期区間で行う（間に他の変更が入らない）
-    return _replaceAll(next, byUser: byUser).whenComplete(() => releaseDataLock(own));
+    return _replaceAll(next, byUser: byUser).then((_) => kept).whenComplete(() => releaseDataLock(own));
   }
 
   /// 自動バックアップのファイルから全データを置き換える
@@ -499,6 +521,7 @@ class HouseholdSession extends ChangeNotifier {
     final report = HouseholdCodec.readStorage(next, pv, newId: newId);
     if (report.reassignedIds) repaired = true; // 旧データの重複した明細の ID を振り直した
     if (report.seededCards) firstWrite = true; // 初回起動: 既定のカードを書き込んだ
+    if (report.restoredNewerFields) firstWrite = true; // 以前の版のアプリが捨てた項目を戻した
     // 💡 一度だけの移行: 2026年8月までの給料は受け取り済みとして扱う
     //   （既存ユーザーは8月分まで入金済みのため、9月分から選択肢に出す）
     //   ⚠️ 家計のキーは保存の列で書く（以前は直接書いていて、一時保存を飛ばしていた）。済み印は保存が成功してから書く

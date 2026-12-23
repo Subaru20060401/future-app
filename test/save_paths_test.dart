@@ -9,7 +9,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 import 'support/household_harness.dart';
 import 'package:my_counter_app/drive_sync.dart';
 
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 import 'support/test_app.dart';
 
 /// 指定したキーで待たせる・false を返す・例外を投げる、を選べるストア
@@ -144,7 +144,8 @@ void main() {
       final remote = DriveSnapshot(updatedAt: day, device: 'test', json: jsonEncode(data));
       final s = await install();
       s.blockKey = f(HouseholdHarness.kPendingWriteKey);
-      final pulling = DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session, snapshot: remote);
+      final drive = FakeDriveStore()..remote = remote;
+      final pulling = DriveSync.withStore(drive).pullNow(a.session);
       await s.entered.future;
       expect(a.dataLocked, isTrue);
       expect(() => a.updateBalance(3000), throwsA(isA<DataLockedException>()));
@@ -156,11 +157,7 @@ void main() {
       a.updateBalance(3000); // 終わったら編集できる（時計は止まったまま）
       await settle();
       expect(
-          decideSyncState(
-              remoteUpdatedAt: remote.updatedAt,
-              knownRemoteAt: a.driveKnownRemoteAt,
-              dataUpdatedAt: a.dataUpdatedAt,
-              syncedAt: a.driveSyncedAt),
+          (await DriveSync.withStore(drive).check(a.session)).state,
           DriveSyncState.localNewer);
       final b = await restart();
       expect(b.currentBalance, 3000);
@@ -172,7 +169,7 @@ void main() {
       final s = await install();
       s.falseOnSet = {f('saved_payments')}; // 取り込んだ状態の保存の途中で false
       tick();
-      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session, snapshot: remote);
+      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session);
       expect(r.state, DriveSyncState.error);
       expect(a.driveSyncedAt, syncedBefore);
       expect(a.currentBalance, 1000);

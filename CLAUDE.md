@@ -160,6 +160,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - 口座払いのローンは 1 本ずつ独立したスライス（返済日が個別のため）
 - 銀行の引落確定（`PaymentSource.bank`）が正本。確定済みの月は分割などを足さない
 - Gmail 取り込みは **自動明細の作り直し方式**。1 件でも取得に失敗したら反映しない（`lastFetchFailures`）
+  同じメールの明細は ID・並び順を引き継ぎ、中身が同じなら保存しない（`transact(skipIfSame: true)`）。⚠️ ID を振り直すと、
+  定期の取得のたびに「この端末での変更」になり、触っていない端末どうしが競合する（`test/gmail_no_change_test.dart`）
 - 作り直しで消えたり戻ったりしないための記録:
   `deletedSourceIds` / `deletedDupKeys`（削除した明細を復活させない）、
   `convertedSourceIds`（分割に移した明細をカードに戻さない）、
@@ -194,8 +196,13 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   古い値で上書きされる。保存・削除の戻り値 false も失敗として扱う（`_checked`）
 - 変更時刻・同期の基準時刻は `issueStamp()`（必ず増える）。発行するのは編集のときだけ、**書くのは毎回**（保存のやり直しで抜くと、
   再起動後に未同期の変更が「同期済み」に見える）。Drive の取り込みは、取り込みを始める前の時刻までを同期済みにする
-- ドライブ同期は「新しい方で黙って上書き」しない。両方変わっていたら選ばせる（`decideSyncState`）。
-  マージもしない
+- ドライブ同期は「新しい方で黙って上書き」しない。両方変わっていたら選ばせる（`decideByChange`）。マージもしない。
+  どちらが変わったかは **時刻では決めない**（端末の時計は信用できない）: ドライブの版の ID・系譜（`lib/domain/sync/drive_lineage.dart`）・
+  中身のハッシュ（`HouseholdSession.contentHash`）で決める。書く経路は `DriveSync.pushNow` だけ（書く直前の判定と、書いた後の確認を通る）
+  ⚠️ **この端末に保存できていない変更は送らない**（開き直すと変更は消えていて、古い中身でドライブを上書きする）。送ってよいかは、
+  通信を待った後にも確かめる。同期の記録は `putOwnedValue`（別のタブが引き受けていたら書けない）で書く
+- 1 件ずつの行（`Workplace`・`BalanceEntry` など）に項目を足したら、`kRowFieldsAddedIn`（`lib/domain/household/newer_fields.dart`）にも足す。
+  足さないと、公開中の版で開いて保存し直したときに消える（`test/domain/newer_fields_test.dart` が落ちる）
 
 ## Google 認証の落とし穴
 

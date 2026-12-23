@@ -9,6 +9,7 @@ import 'dart:convert';
 import '../models/models.dart';
 import 'household_data.dart';
 import 'household_state.dart';
+import 'newer_fields.dart';
 
 /// 端末の保存の読み取り口（lib/data/stores の PersistedReader が実装する）
 abstract interface class StoredValues {
@@ -20,13 +21,16 @@ abstract interface class StoredValues {
 
 /// 読込で見つけたこと（読み終えてから保存するかを呼び出し側が決める）
 class HouseholdLoadReport {
-  const HouseholdLoadReport({required this.reassignedIds, required this.seededCards});
+  const HouseholdLoadReport({required this.reassignedIds, required this.seededCards, this.restoredNewerFields = false});
 
   /// 旧データの重複した明細の ID を振り直した（＝この端末での変更として保存する）
   final bool reassignedIds;
 
   /// 初回起動なので既定のカードを書き込んだ（変更時刻を変えずに保存する）
   final bool seededCards;
+
+  /// 以前の版のアプリが保存し直して消えていた項目を、控えから戻した（変更時刻を変えずに保存する）
+  final bool restoredNewerFields;
 }
 
 class HouseholdCodec {
@@ -102,7 +106,20 @@ class HouseholdCodec {
         'saved_card_payment_days': jsonEncode(s.cardPaymentDays),
         'saved_card_closing_days': jsonEncode(s.cardClosingDays),
         'saved_card_icons': jsonEncode(s.cardIcons),
+        // 💡 以前の版のアプリが捨てる項目の控え（以前の版はこのキーを知らないので、保存し直しても残る）
+        kNewerFieldsKey: jsonEncode(rowFieldsUnknownTo(1, {
+          for (final list in _rowsOf.keys) list: _rowsOf[list]!(s),
+        })),
       };
+
+  static const String kNewerFieldsKey = 'saved_newer_fields';
+
+  // 控えの対象の一覧（kRowFieldsAddedIn にある名前）と、端末の保存のキー
+  static final Map<String, List<Map<String, dynamic>> Function(HouseholdData)> _rowsOf = {
+    'workplaces': (s) => [for (final w in s.workplaces) w.toJson()],
+    'balanceHistory': (s) => [for (final e in s.balanceHistory) e.toJson()],
+  };
+  static const Map<String, String> _rowKeys = {'saved_workplaces': 'workplaces', 'saved_balance_history': 'balanceHistory'};
 
   /// 家計データの保存キーの全部
   static List<String> get storageKeys => [updatedAtKey, ...toStorage(HouseholdState().view()).keys];
@@ -138,7 +155,10 @@ class HouseholdCodec {
   /// ⚠️ ここでは保存しない（読込の途中で保存すると、まだ読んでいない項目を空の値で書く）。
   ///   直したこと・初回の書き込みは戻り値で知らせ、呼び出し側が読み終えてから 1 回だけ保存する。
   /// [newId]: 重複した明細の ID を振り直すときの採番
-  static HouseholdLoadReport readStorage(HouseholdState s, StoredValues pv, {required String Function() newId}) {
+  /// 💡 以前の版のアプリが保存し直して消えた項目は、控えから戻して読む。この版の保存は、行と控えを必ず一緒に書くので、
+  ///   食い違うのは以前の版が書いたときだけ（いつも確かめてよい）
+  static HouseholdLoadReport readStorage(HouseholdState s, StoredValues stored, {required String Function() newId}) {
+    final pv = _WithKeptFields(stored);
     var reassignedIds = false;
     var seededCards = false;
 
@@ -311,7 +331,7 @@ class HouseholdCodec {
     s.gmailFirstSyncDone = pv.getBool('saved_first_sync') ?? false;
     s.dataUpdatedAt = _storedDate(pv, updatedAtKey);
 
-    return HouseholdLoadReport(reassignedIds: reassignedIds, seededCards: seededCards);
+    return HouseholdLoadReport(reassignedIds: reassignedIds, seededCards: seededCards, restoredNewerFields: pv.restored);
   }
 
   // 💡 アプリが書いた値だけが入っているはずなので、型の違う値・読めない日付は「壊れている」とみなして例外にする。
@@ -563,4 +583,38 @@ class _OneValue implements StoredValues {
   bool? getBool(String k) => _get(k) as bool?;
   @override
   List<String>? getStringList(String k) => (_get(k) as List?)?.cast<String>().toList();
+}
+
+/// 端末の保存に、控えの項目を戻して読む（値は書き換えない）
+class _WithKeptFields implements StoredValues {
+  _WithKeptFields(this._pv);
+  final StoredValues _pv;
+  bool restored = false;
+
+  late final RowFields _kept = () {
+    final raw = _pv.getString(HouseholdCodec.kNewerFieldsKey);
+    try {
+      return readRowFields(raw == null ? null : jsonDecode(raw));
+    } catch (_) {
+      return const <String, Map<String, Map<String, Object?>>>{};
+    }
+  }();
+
+  @override
+  String? getString(String key) {
+    final text = _pv.getString(key);
+    final list = HouseholdCodec._rowKeys[key];
+    if (text == null || list == null || _kept[list] == null) return text;
+    final rows = jsonDecode(text) as List;
+    if (!restoreRowFields(list, rows, _kept)) return text;
+    restored = true;
+    return jsonEncode(rows);
+  }
+
+  @override
+  int? getInt(String key) => _pv.getInt(key);
+  @override
+  bool? getBool(String key) => _pv.getBool(key);
+  @override
+  List<String>? getStringList(String key) => _pv.getStringList(key);
 }

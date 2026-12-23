@@ -4,6 +4,7 @@
 //   ・銀行確定(bank)が同カード・同じ請求の月の請求予定(billing)を上書き
 //   ・同日・同額で付け替え先のカード通知と重複したAmazon明細は記録のみ残す
 //   ・支払済み(paid)は引き継ぎ、手動追加(manual)・変換済みは保持
+//   ・同じメールの明細は、ID と並び順も引き継ぐ。同じメールをもう一度取り込んでも何も変わらない（Phase 6c。phase6-risks.md P2）
 //   ⚠️ 1 件でも取得に失敗したら呼ばない（決めるのは呼び出し側の gmail_sync.dart）。ここは渡された結果を正本として作り直す。
 //   ⚠️ 渡された家計データをその場で作り直す（repair.dart と同じ。渡すのは取引の写しだけ）。
 //   時計を読まない（明細の ID は呼び出し側から受け取る）。
@@ -86,7 +87,10 @@ const String kAmazonDefaultCard = 'Amazonマスター';
     for (final p in retained.where((p) => !isAmazonPayment(p)))
       paymentDupKey(billing.resolveCardName(p.cardName), p.amount, p.paymentDate, p.source),
   };
-  for (final it in items) {
+  // 💡 同じ内容のメールが 2 通あるときは、前に取り込んだ方を選ぶ（あとから届いた方に替わると、手書きのメモや付け替えが外れる）
+  final knownSources = {for (final p in payments) p.sourceId};
+  bool isKnown(MailPayment it) => it.sourceId.isNotEmpty && knownSources.contains(it.sourceId);
+  for (final it in [...items.where(isKnown), ...items.where((it) => !isKnown(it))]) {
     // 💡 取得できた明細は日付にかかわらず追加する。since は既存明細を消す範囲だけ。
     final key = paymentDupKey(it.cardName, it.amount, it.date, it.source);
     // 💡 分割へ移動済みは復活させない。dupKey（日時・金額が変われば外れる）に加え、
@@ -129,15 +133,28 @@ const String kAmazonDefaultCard = 'Amazonマスター';
   }
 
   // 💡 確認できる範囲だけ入れ替え、保持した請求予定も銀行確定があれば除く。
-  payments.removeWhere((p) =>
-      replace(p) ||
-      (p.source == PaymentSource.billing &&
-          bankKeys.contains(billKeyOf(billing.resolveCardName(p.cardName), p.paymentDate, p.sourceId))));
+  final replaced = [
+    for (final p in payments)
+      if (replace(p) ||
+          (p.source == PaymentSource.billing &&
+              bankKeys.contains(billKeyOf(billing.resolveCardName(p.cardName), p.paymentDate, p.sourceId))))
+        p,
+  ];
+  // 入れ替わる前の明細（同じメール、無ければ同じ内容）。⚠️ 1 件につき 1 回だけ使う（同じ ID の明細を 2 つ作らない）
+  final oldBySource = <String, Payment>{};
+  final oldByKey = <String, Payment>{};
+  for (final p in replaced) {
+    if (p.sourceId.isNotEmpty) oldBySource.putIfAbsent(p.sourceId, () => p);
+    oldByKey.putIfAbsent(paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source), () => p);
+  }
+  final rebuilt = Map<Payment, Payment>.identity(); // 前の明細 → 作り直した明細
+  final added = <Payment>[];
   for (final it in desired) {
     final k = paymentDupKey(it.cardName, it.amount, it.date, it.source);
     final card = s.amazonCardOverrides[it.sourceId] ?? it.cardName;
-    payments.add(Payment(
-      id: newId(),
+    final old = [oldBySource[it.sourceId], oldByKey[k]].nonNulls.where((p) => !rebuilt.containsKey(p)).firstOrNull;
+    final p = Payment(
+      id: old?.id ?? newId(),
       cardName: card,
       amount: it.amount,
       paymentDate: it.date,
@@ -148,8 +165,18 @@ const String kAmazonDefaultCard = 'Amazonマスター';
       // 手で書いたメモがあれば、メール由来の利用先より優先して残す
       note: s.paymentNotes[it.sourceId] ?? it.note,
       infoOnly: infoOnlyBySource[it.sourceId] ?? false,
-    ));
+    );
+    old == null ? added.add(p) : rebuilt[old] = p;
   }
+  final gone = Set<Payment>.identity()..addAll(replaced);
+  final next = [
+    for (final p in payments)
+      if (!gone.contains(p)) p else ?rebuilt[p],
+    ...added,
+  ];
+  payments
+    ..clear()
+    ..addAll(next);
 
   // 💡 期間外として保持したAmazon明細も、今回届いたカード通知と突き合わせる。
   //   付け替え時と同じ判定を使い、重複分は記録だけ残す。

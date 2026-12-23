@@ -25,7 +25,7 @@ import 'package:my_counter_app/widgets/gemini_settings_sheet.dart';
 import 'package:my_counter_app/widgets/status_banners.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../drive_push_pull_test.dart' show FakeDriveStore;
+import '../support/fake_drive.dart';
 import '../support/failing_prefs.dart';
 import '../support/test_app.dart';
 

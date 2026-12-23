@@ -7,58 +7,10 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'support/household_harness.dart';
 import 'package:my_counter_app/drive_sync.dart';
-import 'package:my_counter_app/gmail_service.dart';
 
 import 'support/failing_prefs.dart';
+import 'support/fake_drive.dart';
 import 'support/test_app.dart';
-
-class FakeDriveStore implements DriveStore {
-  DriveSnapshot? remote;
-  Completer<void>? authGate; // 認証の取り直し中（完了するまで止める）
-  Completer<void>? writeGate; // 通信待ち（完了するまで止める）
-  int failFirstWrites = 0; // 最初の n 回の送信は 401 で失敗させ、取り直して再試行する
-  final void Function()? onRetry;
-  int writes = 0;
-
-  FakeDriveStore({this.onRetry});
-
-  @override
-  Future<GoogleAccessState> ensureAccess() async => GoogleAccessState.ready;
-
-  @override
-  Future<T> withFreshToken<T>(Future<T> Function() run) async {
-    if (authGate != null) await authGate!.future;
-    try {
-      return await run();
-    } on _Rejected {
-      onRetry?.call(); // 取り直しの間に変更が入る状況
-      return run();
-    }
-  }
-
-  @override
-  Future<void> invalidateRejectedToken() async {}
-
-  @override
-  Future<DriveSnapshot?> read() async => remote;
-
-  @override
-  Future<void> write({
-    required DateTime updatedAt,
-    required String device,
-    required String dataJson,
-  }) async {
-    writes++;
-    if (failFirstWrites > 0) {
-      failFirstWrites--;
-      throw _Rejected();
-    }
-    if (writeGate != null) await writeGate!.future;
-    remote = DriveSnapshot(updatedAt: updatedAt, device: device, json: dataJson);
-  }
-}
-
-class _Rejected implements Exception {}
 
 void main() {
   late DateTime t;
@@ -72,12 +24,8 @@ void main() {
 
   void tick() => t = t.add(const Duration(seconds: 1));
 
-  DriveSyncState localState(HouseholdHarness a, FakeDriveStore s) => decideSyncState(
-        remoteUpdatedAt: s.remote!.updatedAt,
-        knownRemoteAt: a.driveKnownRemoteAt,
-        dataUpdatedAt: a.dataUpdatedAt,
-        syncedAt: a.driveSyncedAt,
-      );
+  Future<DriveSyncState> localState(HouseholdHarness a, FakeDriveStore s) async =>
+      (await DriveSync.withStore(s).check(a.session)).state;
 
   test('何も変えなければ、送ったあとは最新', () async {
     final a = await app();
@@ -85,7 +33,7 @@ void main() {
     tick();
     final r = await DriveSync.withStore(s).pushNow(a.session);
     expect(r.state, DriveSyncState.upToDate);
-    expect(localState(a, s), DriveSyncState.upToDate);
+    expect(await localState(a, s), DriveSyncState.upToDate);
   });
 
   // 💡 判定（check）が、この端末の同期の記録（そろえた時刻・そのときのドライブ側の時刻）と変更時刻を使うこと
@@ -97,7 +45,8 @@ void main() {
     tick();
     await sync.pushNow(a.session);
     expect((await sync.check(a.session)).state, DriveSyncState.upToDate);
-    s.remote = DriveSnapshot(updatedAt: t.add(const Duration(minutes: 5)), device: '別の端末', json: s.remote!.json);
+    final other = jsonDecode(s.remote!.json) as Map<String, dynamic>..['currentBalance'] = 7777;
+    s.remote = DriveSnapshot(updatedAt: t.add(const Duration(minutes: 5)), device: '別の端末', json: jsonEncode(other));
     expect((await sync.check(a.session)).state, DriveSyncState.remoteNewer);
     tick();
     a.updateWalletCash(300);
@@ -131,10 +80,11 @@ void main() {
     s.writeGate!.complete();
     await push;
     expect(jsonDecode(s.remote!.json)['currentBalance'], 1000); // 送ったのは変更前
-    expect(localState(a, s), DriveSyncState.localNewer); // 次の自動保存で上がる
+    expect(await localState(a, s), DriveSyncState.localNewer); // 次の自動保存で上がる
   });
 
-  test('認証の取り直し中の変更は未同期のまま残る', () async {
+  // 💡 送る中身は、認証がそろって書く直前に取り出す。待っている間の変更は、送ったものに入っている（B7: 入っていないのに同期済みにしない）
+  test('認証の取り直し中の変更は、送る中身に入る', () async {
     final a = await app();
     final s = FakeDriveStore()..authGate = Completer();
     tick();
@@ -145,10 +95,11 @@ void main() {
     await settle();
     s.authGate!.complete();
     await push;
-    expect(localState(a, s), DriveSyncState.localNewer);
+    expect(jsonDecode(s.remote!.json)['walletCash'], 500);
+    expect(await localState(a, s), DriveSyncState.upToDate);
   });
 
-  test('再試行の間の変更は未同期のまま残る', () async {
+  test('再試行の間の変更は、送り直す中身に入る', () async {
     late HouseholdHarness a;
     final s = FakeDriveStore(onRetry: () {
       tick();
@@ -160,7 +111,8 @@ void main() {
     await DriveSync.withStore(s).pushNow(a.session);
     await settle();
     expect(s.writes, 2);
-    expect(localState(a, s), DriveSyncState.localNewer);
+    expect(jsonDecode(s.remote!.json)['walletCash'], 700);
+    expect(await localState(a, s), DriveSyncState.upToDate);
   });
 
   test('送信に失敗したら同期済みにしない', () async {
@@ -189,7 +141,7 @@ void main() {
       tick();
       a.updateBalance(3333); // 判定のあとの変更
       await settle();
-      final r = await sync.pullNow(a.session, snapshot: checked.remote, basedOn: checked);
+      final r = await sync.pullNow(a.session, basedOn: checked);
       expect(r.state, DriveSyncState.localChangedSinceCheck);
       expect(a.currentBalance, 3333);
     });
@@ -200,7 +152,7 @@ void main() {
       final store = await useFailingStore();
       store.failAfter = store.writes + 2;
       final r = await DriveSync.withStore(FakeDriveStore()..remote = remote)
-          .pullNow(a.session, snapshot: remote);
+          .pullNow(a.session);
       expect(r.state, DriveSyncState.error);
       expect(a.driveSyncedAt, isNull);
       expect(a.currentBalance, 1000); // 取り込む前に戻る
@@ -210,10 +162,10 @@ void main() {
       final remote = await remoteWith(9999);
       final a = await app();
       final s = FakeDriveStore()..remote = remote;
-      final r = await DriveSync.withStore(s).pullNow(a.session, snapshot: remote);
+      final r = await DriveSync.withStore(s).pullNow(a.session);
       expect(r.state, DriveSyncState.upToDate);
       expect(a.currentBalance, 9999);
-      expect(localState(a, s), DriveSyncState.upToDate);
+      expect(await localState(a, s), DriveSyncState.upToDate);
     });
   });
 }

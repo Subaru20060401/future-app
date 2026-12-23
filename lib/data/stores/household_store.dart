@@ -9,6 +9,7 @@
 //     途中のどこで例外が出ても、写しを捨てるだけで正本・リビジョン・保存・通知は動かない（GPT 第 2 回レビュー）。
 //     読込・取り込みの手順（HouseholdSession）だけが、新しい中身への差し替え（replaceState）と commit を使う。
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
@@ -210,7 +211,11 @@ class HouseholdStore {
   /// ⚠️ [body] か、保存する値の書き出しが例外を投げたら、写しを捨てる（正本・リビジョン・変更時刻・保存・通知は動かない）。
   /// ⚠️ [body] は同期で終わらせる。中で別の取引を始めない（外側の差し替えで、内側の変更が消える）。
   /// 戻り値は [body] の戻り値。[label] は今は使わない（Undo の記録・診断で使う。Phase 7）
-  T transact<T>(String label, T Function(HouseholdTx tx) body) => _run(label, body).result;
+  ///
+  /// [skipIfSame]: 終わったあとの中身が前と同じなら、何も変えなかったことにする（自動の処理用。
+  /// 5 分ごとの取得のたびに保存・変更時刻の更新をして、ほかの端末と競合しないように）
+  T transact<T>(String label, T Function(HouseholdTx tx) body, {bool skipIfSame = false}) =>
+      _run(label, body, skipIfSame: skipIfSame).result;
 
   /// 保存の完了まで待つ取引（保存に失敗したら、その例外で終わる。メモリの変更はそのまま＝戻すかは呼び出し側）。
   /// ⚠️ 取り込み中の断りは呼んだ時点で投げる（Future の失敗ではない。transact と同じ）
@@ -222,7 +227,7 @@ class HouseholdStore {
 
   bool _inTransaction = false;
 
-  ({T result, Future<void>? saved}) _run<T>(String label, T Function(HouseholdTx tx) body) {
+  ({T result, Future<void>? saved}) _run<T>(String label, T Function(HouseholdTx tx) body, {bool skipIfSame = false}) {
     ensureEditable();
     if (_inTransaction) throw StateError('取引の中で別の取引を始められません（$label）');
     final draft = _state.copy();
@@ -233,7 +238,7 @@ class HouseholdStore {
     try {
       result = body(tx);
       if (result is Future) throw StateError('取引の中身は同期で終わらせてください（$label）');
-      if (tx._unchanged) return (result: result, saved: null);
+      if (tx._unchanged || skipIfSame && _sameContents(draft.view(), state)) return (result: result, saved: null);
       draft.dataUpdatedAt = issueStamp();
       final after = draft.view();
       // ⚠️ 保存できてもバックアップから戻せない値は、ここで断る（画面の入力の確認の漏れ。写しを捨てるので何も残らない）。
@@ -251,6 +256,10 @@ class HouseholdStore {
     onChanged();
     return (result: result, saved: saved);
   }
+
+  // 変更時刻は、取引の中では変えないので、保存する値がそのまま比べられる
+  static bool _sameContents(HouseholdData a, HouseholdData b) =>
+      jsonEncode(HouseholdCodec.toStorage(a)) == jsonEncode(HouseholdCodec.toStorage(b));
 
   /// 取り込みの鍵と世代
   final ImportGate gate = ImportGate();
@@ -332,6 +341,17 @@ class HouseholdStore {
   /// 端末ごとの記録（家計データではない印。一度きりの移行の済み印など）を書く。false も失敗。
   /// ⚠️ 家計データのキーはここで書かない（保存の列を飛ばすと古い値で上書きされる）
   Future<void> putDeviceValue(String key, Object value) async => (await _engine.open()).put(key, value);
+
+  /// 端末ごとの記録のうち、このタブが端末の保存を引き受けているときだけ書いてよいもの（ドライブ同期の記録）。
+  /// ⚠️ 別のタブが引き受けた後に、古い記録で上書きしない（別のタブの保存が「同期済み」に見えたり、見えなくなったりする）。
+  ///   引き継がれていれば TabTakenOverException
+  Future<void> putOwnedValue(String key, Object value) async {
+    final kv = await _engine.open();
+    await tabs.exclusive(() async {
+      tabs.ensureOwned(kv);
+      await kv.put(key, value);
+    });
+  }
 
   /// 端末に入っている家計データの値を、読み解かずにそのまま返す（読めなかったときの復旧点・診断・書き出しに使う）
   Future<Map<String, Object>> rawStoredValues() async {

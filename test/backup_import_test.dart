@@ -18,7 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'domain/household_codec_test.dart' show fullState;
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 import 'support/random_household.dart';
 
 final _now = DateTime(2026, 12, 23, 10);

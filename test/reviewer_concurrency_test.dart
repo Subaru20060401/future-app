@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'support/household_harness.dart';
 import 'package:my_counter_app/drive_sync.dart';
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 import 'support/test_app.dart';
 
 class GateStore extends InMemorySharedPreferencesStore {
@@ -49,7 +49,7 @@ void main() {
     final d = FakeDriveStore()..remote = remote;
     final s = await installStore();
     s.blockKey = 'flutter.saved_pending_write';
-    final pulling = DriveSync.withStore(d).pullNow(a.session, snapshot: remote);
+    final pulling = DriveSync.withStore(d).pullNow(a.session);
     await s.entered.future;
     t = t.add(const Duration(seconds: 1));
     expect(() => a.updateBalance(3000), throwsA(isA<DataLockedException>()));
@@ -59,15 +59,11 @@ void main() {
     s.release.complete();
     expect((await pulling).state, DriveSyncState.upToDate);
     expect(a.currentBalance, 2000);
-    expect(decideSyncState(remoteUpdatedAt: remote.updatedAt,
-      knownRemoteAt: a.driveKnownRemoteAt, dataUpdatedAt: a.dataUpdatedAt,
-      syncedAt: a.driveSyncedAt), DriveSyncState.upToDate);
+    expect((await DriveSync.withStore(d).check(a.session)).state, DriveSyncState.upToDate);
     t = t.add(const Duration(seconds: 1));
     a.updateBalance(3000);
     await settle();
-    expect(decideSyncState(remoteUpdatedAt: remote.updatedAt,
-      knownRemoteAt: a.driveKnownRemoteAt, dataUpdatedAt: a.dataUpdatedAt,
-      syncedAt: a.driveSyncedAt), DriveSyncState.localNewer);
+    expect((await DriveSync.withStore(d).check(a.session)).state, DriveSyncState.localNewer);
   });
 
   test('保存中のカード設定変更が再起動後にも残る', () async {

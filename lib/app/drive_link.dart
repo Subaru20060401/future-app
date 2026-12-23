@@ -100,7 +100,7 @@ class SessionDriveLink implements DriveLink {
 
   @override
   Future<DriveActionOutcome> overwriteDrive() async {
-    final r = await _sync.pushNow(_session);
+    final r = await _sync.pushNow(_session, force: true);
     final ok = r.state == DriveSyncState.upToDate;
     return (ok: ok, message: ok ? 'ドライブへ保存しました' : r.message);
   }

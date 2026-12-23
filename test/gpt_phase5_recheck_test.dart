@@ -8,7 +8,7 @@ import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/drive_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -58,7 +58,7 @@ void main() {
     x.drive.remote = DriveSnapshot(updatedAt: t, device: '別の端末', json: jsonEncode(other));
     tick();
     final r = await x.sync.check(x.s);
-    if (r.state == DriveSyncState.remoteNewer) await x.sync.pullNow(x.s, snapshot: r.remote, basedOn: r);
+    if (r.state == DriveSyncState.remoteNewer) await x.sync.pullNow(x.s, basedOn: r);
     expect((await boot()).store.state.currentBalance, 9000);
   });
 

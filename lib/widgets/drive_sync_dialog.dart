@@ -7,7 +7,9 @@ import 'package:intl/intl.dart';
 import '../app/drive_link.dart';
 import '../app/household_session.dart';
 import '../app/providers.dart';
+import '../domain/household/household_diff.dart';
 import '../drive_sync.dart';
+import '../money_format.dart';
 
 String _fmt(DateTime? d) =>
     d == null ? '—' : DateFormat('M/d HH:mm').format(d.toLocal());
@@ -72,11 +74,7 @@ Future<bool> runDriveSync(
     case DriveSyncState.remoteNewer:
       // こちらに未同期の変更が無いので、そのまま取り込んで安全
       // ⚠️ ただし判定のあとにこの端末で変更していたら取り込まない（basedOn で確かめる）
-      final down = await drive.pullNow(
-        session,
-        snapshot: r.remote,
-        basedOn: r,
-      );
+      final down = await drive.pullNow(session, basedOn: r);
       final failed = down.state != DriveSyncState.upToDate;
       toast(
         failed ? down.message : '別の端末の変更を取り込みました（${r.remote?.device ?? ''}）',
@@ -97,7 +95,7 @@ Future<bool> runDriveSync(
       if (keep == null || !context.mounted) return false;
       if (keep == _Keep.local) {
         if (pullOnly) return false; // 同期OFFなら「この端末のまま」＝何もしない
-        final up = await drive.pushNow(session);
+        final up = await drive.pushNow(session, over: r);
         final pushed = up.state == DriveSyncState.upToDate;
         toast(
           pushed ? 'この端末の内容で上書きしました' : up.message,
@@ -106,10 +104,7 @@ Future<bool> runDriveSync(
         );
         return pushed;
       }
-      final down = await drive.pullNow(
-        session,
-        snapshot: r.remote,
-      );
+      final down = await drive.pullNow(session, chosen: r);
       final pulled = down.state == DriveSyncState.upToDate;
       toast(
         pulled ? 'ドライブの内容で置き換えました' : down.message,
@@ -136,11 +131,13 @@ Future<_Keep?> _askConflict(
   DriveSnapshot remote, {
   bool pullOnly = false,
 }) {
+  final diff = diffWithBackup(session.store.state, remote.json);
   return showDialog<_Keep>(
     context: context,
     barrierDismissible: false,
     builder: (_) => AlertDialog(
       title: Text(pullOnly ? 'ドライブのデータを取り込みますか？' : 'どちらの内容を残しますか？'),
+      scrollable: true, // 文字を大きくしている・違いが多いとき
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -149,7 +146,7 @@ Future<_Keep?> _askConflict(
             pullOnly
                 ? 'ドライブに別の端末のデータがあります。'
                       '取り込むと、この端末のデータは置き換わります。'
-                : 'この端末と別の端末の両方でデータが変わっています。'
+                : 'この端末と別の端末で、違う変更が保存されています。'
                       '選ばなかった方の変更は消えます。',
             style: const TextStyle(fontSize: 13),
           ),
@@ -163,6 +160,19 @@ Future<_Keep?> _askConflict(
             'ドライブ（${remote.device}）\n'
             '最終変更 ${_fmt(remote.updatedAt)}',
           ),
+          if (diff != null) ...[
+            const SizedBox(height: 16),
+            const Text('違うところ', style: TextStyle(fontWeight: FontWeight.bold)),
+            for (final l in diff.lines) _DiffRow(l),
+            if (diff.otherDiffers)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  diff.lines.isEmpty ? '細かい設定や、済ませた印だけが違います' : 'ほかに、細かい設定や済ませた印も違います',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+          ],
         ],
       ),
       actions: [
@@ -181,4 +191,25 @@ Future<_Keep?> _askConflict(
       ],
     ),
   );
+}
+
+class _DiffRow extends StatelessWidget {
+  const _DiffRow(this.line);
+  final HouseholdDiffLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    String text(int v) => line.isMoney ? yen(v) : '$v件';
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(line.label, style: const TextStyle(fontSize: 12)),
+          // 💡 左右の位置だけで区別しない（どちらの値かを言葉で書く）
+          Text(line.a == line.b ? 'どちらも${text(line.a)}（中身が違います）' : 'この端末 ${text(line.a)} ／ ドライブ ${text(line.b)}'),
+        ],
+      ),
+    );
+  }
 }

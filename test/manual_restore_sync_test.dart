@@ -20,7 +20,7 @@ import 'package:my_counter_app/ui/features/backup/view_models/backup_view_model.
 import 'package:my_counter_app/ui/features/backup/widgets/backup_sheets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 import 'save_paths_test.dart' show install;
 
 void main() {
@@ -88,7 +88,7 @@ void main() {
         final r = await x.sync.check(again);
         expect(r.state, DriveSyncState.conflict);
         expect(again.store.state.currentBalance, 9000, reason: '判定だけでは何も変えない');
-        final done = keepLocal ? await x.sync.pushNow(again) : await x.sync.pullNow(again, snapshot: r.remote);
+        final done = keepLocal ? await x.sync.pushNow(again, over: r) : await x.sync.pullNow(again, chosen: r);
         expect(done.state, DriveSyncState.upToDate);
         final want = keepLocal ? 9000 : 2000;
         final last = await boot();
@@ -146,7 +146,7 @@ void main() {
         if (fromDrive) {
           expect((await x.sync.pullNow(broken)).state, DriveSyncState.upToDate);
         } else {
-          await broken.importJson(file ?? x.drive.remote!.json);
+          await broken.importJson(file ?? x.backup);
         }
         expect((await x.sync.check(await boot())).state,
             fromDrive ? DriveSyncState.upToDate : DriveSyncState.localNewer);
@@ -161,7 +161,7 @@ void main() {
         otherDeviceWrites(x.drive, b);
         final r = await x.sync.check(x.s);
         expect(r.state, DriveSyncState.remoteNewer);
-        expect((await x.sync.pullNow(x.s, snapshot: r.remote, basedOn: r)).state, DriveSyncState.upToDate);
+        expect((await x.sync.pullNow(x.s, basedOn: r)).state, DriveSyncState.upToDate);
         expect((await x.sync.check(x.s)).state, DriveSyncState.upToDate);
         final again = await boot();
         expect((again.store.state.currentBalance, (await x.sync.check(again)).state), (b, DriveSyncState.upToDate));

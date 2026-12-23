@@ -34,6 +34,17 @@ bool replaceSalaryReceipt(HouseholdState s, SalaryReceipt from, List<SalaryRecei
   return true;
 }
 
+/// [receipts] が、以前の記録 [key]（勤務先 ID|入金日の月）の月の給料日を全部説明しているか。
+/// 勤務先・月が分からなければ true（給料日を数えられない）
+bool explainsLegacyKey(Iterable<SalaryReceipt> receipts, String key, Map<Object?, Workplace> workplaces) {
+  final split = key.lastIndexOf('|');
+  final workplace = split < 0 ? null : workplaces[key.substring(0, split)];
+  final month = parseMonthKey(key.substring(split + 1));
+  if (workplace == null || month == null) return true;
+  return paydaysInCalendarMonth(workplace, month)
+      .every((p) => receipts.any((r) => r.covers(workplace.id, p.payMonth, p.date)));
+}
+
 void _writeLegacyKeys(HouseholdState s) {
   s.paidSalaryKeys
     ..clear()

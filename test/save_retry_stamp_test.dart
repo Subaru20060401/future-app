@@ -9,7 +9,7 @@ import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/drive_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 import 'save_paths_test.dart' show ProbeStore, install;
 
 void main() {

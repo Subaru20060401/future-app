@@ -143,7 +143,7 @@ void main() {
       expect(store.state.payments.map((p) => (p.amount, p.source)).toSet(),
           {(700, PaymentSource.usage), (900, PaymentSource.manual)});
       final made = store.state.payments.firstWhere((p) => p.source == PaymentSource.usage);
-      expect(made.id, startsWith('id')); // ID は渡した採番
+      expect(made.id, 'old'); // 同じメールの明細は ID を引き継ぐ（Phase 6c）
       expect(made.mailReceivedAt, DateTime(2026, 12, 3, 13));
       await store.drain();
       expect(await prefs.getAll(), contains('flutter.saved_payments'));
@@ -155,15 +155,17 @@ void main() {
       final r = repo.reconcilePayments([item(500, 'gmail#1'), item(600, 'gmail#2'), item(700, 'gmail#3')]);
       expect(r, (added: 1, removed: 0));
       expect(store.state.payments.single.sourceId, 'gmail#3');
+      expect(store.state.payments.single.id, startsWith('id')); // 新しい明細の ID は渡した採番
     });
 
-    test('何も変わらなくても保存する（以前と同じ。明細の ID は作り直すたびに新しくなる）', () {
+    // 💡 以前は、何も変わらなくても ID を振り直して保存していた。5 分ごとの取得で毎回「この端末での変更」になるので変えた（phase6-risks.md P2）
+    test('何も変わらなければ保存しない。明細の ID も変わらない', () {
       repo.reconcilePayments([item(500, 'gmail#1')]);
       final id = store.state.payments.single.id;
       final r = repo.reconcilePayments([item(500, 'gmail#1')]);
       expect(r, (added: 0, removed: 0));
-      expect(store.revision, 2);
-      expect(store.state.payments.single.id, isNot(id));
+      expect(store.revision, 1);
+      expect(store.state.payments.single.id, id);
     });
 
     test('初回の全期間取得の印は 1 回だけ保存する', () {

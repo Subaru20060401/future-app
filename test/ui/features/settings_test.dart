@@ -8,50 +8,18 @@ import 'package:my_counter_app/app/device_notifications.dart';
 import 'package:my_counter_app/app/drive_link.dart';
 import 'package:my_counter_app/app/providers.dart';
 import '../../support/household_harness.dart';
-import 'package:my_counter_app/data/services/google/google_auth_recovery.dart';
 import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/ui/features/settings/view_models/settings_view_model.dart';
 import 'package:my_counter_app/ui/features/settings/widgets/settings_screen.dart';
 import 'package:my_counter_app/widgets/drive_sync_dialog.dart';
 
 import '../../support/failing_prefs.dart';
+import '../../support/fake_drive.dart';
 import '../../support/fake_gmail_link.dart';
 import '../../support/fake_shift_image_reader.dart';
 import '../../support/test_app.dart';
 
 /// 偽物のドライブの窓口（DriveSync.withStore に渡す）。読む・書くを Google の認証の拒否で失敗させられる
-class _Store implements DriveStore {
-  DriveSnapshot? remote;
-  bool rejectReads = false;
-  bool rejectWrites = false;
-  int writes = 0;
-
-  @override
-  Future<GoogleAccessState> ensureAccess() async => GoogleAccessState.ready;
-
-  @override
-  Future<T> withFreshToken<T>(Future<T> Function() run) => run();
-
-  @override
-  Future<void> invalidateRejectedToken() async {}
-
-  int reads = 0;
-
-  @override
-  Future<DriveSnapshot?> read() async {
-    reads++;
-    if (rejectReads) throw const GoogleAuthRejected(GoogleAccessState.needsInteraction);
-    return remote;
-  }
-
-  @override
-  Future<void> write({required DateTime updatedAt, required String device, required String dataJson}) async {
-    if (rejectWrites) throw const GoogleAuthRejected(GoogleAccessState.needsInteraction);
-    writes++;
-    remote = DriveSnapshot(updatedAt: updatedAt, device: device, json: dataJson);
-  }
-}
-
 class _FakeDrive implements DriveLink {
   DriveActionOutcome replace = (ok: true, message: 'ドライブの内容にしました');
   DriveActionOutcome overwrite = (ok: true, message: 'ドライブへ保存しました');
@@ -132,7 +100,7 @@ void main() {
   late _FakeDrive drive;
   late _FakeNotifications notifications;
   late FakeShiftImageReader reader;
-  late _Store driveStore; // 競合を選ばせる同期（runDriveSyncFrom）が使うドライブ
+  late FakeDriveStore driveStore; // 競合を選ばせる同期（runDriveSyncFrom）が使うドライブ
 
   setUp(() {
     gmail = FakeGmailLink()
@@ -141,7 +109,7 @@ void main() {
     drive = _FakeDrive();
     notifications = _FakeNotifications();
     reader = FakeShiftImageReader(hasKey: false);
-    driveStore = _Store();
+    driveStore = FakeDriveStore();
   });
 
   List<Override> fakes() => [
@@ -271,7 +239,7 @@ void main() {
     test('置き換え: できたときだけ「ドライブの内容にしました」', () async {
       final remote = await remoteWith(9999);
       final a = await local();
-      final r = await SessionDriveLink(a.session, DriveSync.withStore(_Store()..remote = remote)).replaceWithDrive();
+      final r = await SessionDriveLink(a.session, DriveSync.withStore(FakeDriveStore()..remote = remote)).replaceWithDrive();
       expect(r, (ok: true, message: 'ドライブの内容にしました'));
       expect(a.currentBalance, 9999);
     });
@@ -280,14 +248,14 @@ void main() {
     //   「ドライブの内容にしました」と出て、何も変わっていなかった
     test('置き換え: ドライブにまだ無ければ、そう知らせて何も変えない', () async {
       final a = await local();
-      final r = await SessionDriveLink(a.session, DriveSync.withStore(_Store())).replaceWithDrive();
+      final r = await SessionDriveLink(a.session, DriveSync.withStore(FakeDriveStore())).replaceWithDrive();
       expect(r, (ok: false, message: 'ドライブにまだバックアップがありません'));
       expect(a.currentBalance, 1000);
     });
 
     test('置き換え: 連携が切れていたら、連携の更新を案内する', () async {
       final a = await local();
-      final r = await SessionDriveLink(a.session, DriveSync.withStore(_Store()..rejectReads = true)).replaceWithDrive();
+      final r = await SessionDriveLink(a.session, DriveSync.withStore(FakeDriveStore()..rejectReads = true)).replaceWithDrive();
       expect(r.ok, isFalse);
       expect(r.message, const DriveSyncResult(DriveSyncState.notSignedIn).message);
       expect(a.currentBalance, 1000);
@@ -295,11 +263,11 @@ void main() {
 
     test('上書き: できたときだけ「ドライブへ保存しました」。連携が切れていたら上がっていないと知らせる', () async {
       final a = await local();
-      final ok = _Store();
+      final ok = FakeDriveStore();
       expect(await SessionDriveLink(a.session, DriveSync.withStore(ok)).overwriteDrive(), (ok: true, message: 'ドライブへ保存しました'));
       expect(ok.writes, 1);
 
-      final rejected = _Store()..rejectWrites = true;
+      final rejected = FakeDriveStore()..rejectWrites = true;
       final r = await SessionDriveLink(a.session, DriveSync.withStore(rejected)).overwriteDrive();
       expect(r.ok, isFalse);
       expect(r.message, const DriveSyncResult(DriveSyncState.notSignedIn).message);
@@ -308,7 +276,7 @@ void main() {
   });
 
   group('競合を選ばせる同期（runDriveSync）', () {
-    Future<bool?> run(WidgetTester tester, HouseholdHarness a, _Store store) async {
+    Future<bool?> run(WidgetTester tester, HouseholdHarness a, FakeDriveStore store) async {
       bool? result;
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -336,7 +304,7 @@ void main() {
     testWidgets('ドライブにまだ無く、上げるときに連携が切れていたら、上がっていないと知らせる', (tester) async {
       late HouseholdHarness a;
       await tester.runAsync(() async => a = await local());
-      final store = _Store()..rejectWrites = true;
+      final store = FakeDriveStore()..rejectWrites = true;
       final result = await run(tester, a, store);
       expect(result, isFalse);
       expect(find.text(const DriveSyncResult(DriveSyncState.notSignedIn).message), findsOneWidget);
@@ -352,7 +320,7 @@ void main() {
         remote = DriveSnapshot(updatedAt: DateTime(2026, 12, 18, 9, 30), device: '別の端末', json: other.exportJson());
         a = await local();
       });
-      final store = _Store()
+      final store = FakeDriveStore()
         ..remote = remote
         ..rejectWrites = true;
       bool? result;
@@ -391,7 +359,7 @@ void main() {
           body: Builder(
             builder: (context) => TextButton(
               onPressed: () async =>
-                  result = await runDriveSync(context, a.session, sync: DriveSync.withStore(_Store()..remote = remote)),
+                  result = await runDriveSync(context, a.session, sync: DriveSync.withStore(FakeDriveStore()..remote = remote)),
               child: const Text('同期'),
             ),
           ),
@@ -399,6 +367,9 @@ void main() {
       ));
       await tester.tap(find.text('同期'));
       await tester.pumpAndSettle();
+      // 何が違うかを見て選べる
+      expect(find.text('口座の残高'), findsOneWidget);
+      expect(find.text('この端末 ¥1,000 ／ ドライブ ¥9,999'), findsOneWidget);
       await tester.tap(find.text('ドライブを残す'));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pumpAndSettle();
@@ -627,7 +598,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pumpAndSettle();
       expect(app.driveSyncEnabled, isTrue);
-      expect((driveStore.reads, driveStore.writes), (1, 1));
+      expect((driveStore.reads, driveStore.writes), (0, 1)); // 無ければ中身は読まない（版だけ見る）
       expect(find.text('ドライブへ保存しました'), findsOneWidget);
       expect(find.textContaining('最終同期: '), findsOneWidget);
       expect(find.text('最終同期: まだ'), findsNothing);

@@ -4,30 +4,14 @@
 //   直したら skip を外す。期待値は変えない
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/drive_sync.dart';
-import 'package:my_counter_app/gmail_service.dart' show GoogleAccessState;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_browser.dart';
+import 'support/fake_drive.dart';
 import 'support/household_harness.dart';
 import 'support/test_app.dart';
 
 /// 置いたものをそのまま返すドライブ
-class _Drive implements DriveStore {
-  DriveSnapshot? remote;
-
-  @override
-  Future<GoogleAccessState> ensureAccess() async => GoogleAccessState.ready;
-  @override
-  Future<T> withFreshToken<T>(Future<T> Function() run) => run();
-  @override
-  Future<void> invalidateRejectedToken() async {}
-  @override
-  Future<DriveSnapshot?> read() async => remote;
-  @override
-  Future<void> write({required DateTime updatedAt, required String device, required String dataJson}) async =>
-      remote = DriveSnapshot(updatedAt: updatedAt, device: device, json: dataJson);
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.resetStatic());
@@ -41,10 +25,11 @@ void main() {
     return app;
   }
 
+  // 直した（2026-12-23・Phase 6b）: 時刻ではなく版の ID・系譜・中身のハッシュで決める（test/drive_lineage_test.dart）
   group('P1. 時計が遅れている端末の変更を、別の端末が「変わっていない」と見て上書きする', () {
     test('B（5 分遅れ）が保存した残高に、A が気づく', () async {
       var now = DateTime(2026, 12, 10, 10);
-      final drive = _Drive();
+      final drive = FakeDriveStore();
       final sync = DriveSync.withStore(drive);
       final a = await clockApp(() => now);
       a.balanceRepository.updateBalance(1000);
@@ -62,11 +47,12 @@ void main() {
       expect((await sync.check(a.session)).state, DriveSyncState.remoteNewer);
       now = now.add(const Duration(minutes: 1));
       a.balanceRepository.updateBalance(1500);
-      // ⚠️ いまは「この端末の方が新しい」になり、自動保存が B の変更を確認なしに上書きする
+      // ⚠️ 直す前は「この端末の方が新しい」になり、自動保存が B の変更を確認なしに上書きした
       expect((await sync.check(a.session)).state, DriveSyncState.conflict);
     });
-  }, skip: 'P1: Phase 6 の 1 番目（版の ID での判定）で直す案。判断待ち');
+  });
 
+  // 直した（2026-12-23・Phase 6c）: 同じメールの明細は ID を引き継ぎ、中身が同じなら保存しない（test/gmail_no_change_test.dart）
   group('P2. Gmail の作り直しが、何も変わっていなくても「この端末での変更」になる', () {
     test('同じメールをもう一度取り込んでも、中身・変更時刻・ID が変わらない', () async {
       var now = DateTime(2026, 12, 10, 9);
@@ -80,7 +66,7 @@ void main() {
       app.cardRepository.reconcilePayments(mails, since: DateTime(2026, 11));
       expect((app.dataUpdatedAt, app.payments.single.id, app.session.store.revision), before);
     });
-  }, skip: 'P2: Phase 6 の自動の取得を足す前に直す案。判断待ち');
+  });
 
   // 直した（2026-12-23・Phase 6a）: 編集・保存できるのは 1 つのタブだけ（test/tabs_test.dart）
   group('P4. 2 つのタブで開いていても、後から保存した方の古い中身で、先の変更が消えない', () {

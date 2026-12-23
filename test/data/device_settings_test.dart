@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/data/services/key_value_store.dart';
 import 'package:my_counter_app/drive_sync.dart';
 
-import '../drive_push_pull_test.dart' show FakeDriveStore;
+import '../support/fake_drive.dart';
 import '../support/failing_prefs.dart';
 import '../support/test_app.dart';
 

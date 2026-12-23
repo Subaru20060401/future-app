@@ -12,11 +12,13 @@
 //   ⚠️ 理由の文に値を入れない（金額・店の名前などが画面・診断に出る）。どの項目かだけを書く
 import 'dart:convert';
 
+import '../income/salary_records.dart' show explainsLegacyKey;
 import '../models/models.dart';
 import '../rules/date_keys.dart';
 import 'household_codec.dart';
 import 'household_data.dart';
 import 'household_state.dart';
+import 'newer_fields.dart';
 
 /// 書き出しの形式の番号。⚠️ 項目を足す・意味を変えるときは上げる（古い版が、知らない項目を捨てて上書きしないように断れる）
 ///   2（2026-12-23）: 給料の受け取りの記録 salaryReceipts（paidSalaryKeys は、以前の版のための写しになった）・
@@ -46,6 +48,39 @@ class HouseholdBackup {
 
   /// 書き出した日時（中の記録は、必ずこれより前に付いている）
   DateTime get exportedAt => DateTime.parse(_map['exportedAt'] as String).toLocal();
+
+  /// 書いた版の形式の番号
+  int get version => _map['version'] as int;
+
+  /// 以前の版のアプリが書いた中身に、その版が捨てる項目を [local]（この端末のいまの中身）から戻したもの。
+  /// 戻すものが無ければ null。⚠️ ドライブの同期でだけ使う（本人が選んだファイルの復元には使わない。ファイルの中身どおりにする）
+  HouseholdBackup? withFieldsKeptFrom(HouseholdData local) {
+    if (version >= kBackupVersion) return null;
+    // 💡 行を書き換えるので、写しを作ってから戻す
+    final map = jsonDecode(jsonEncode(_map)) as Map<String, dynamic>;
+    final kept = rowFieldsUnknownTo(version, HouseholdCodec.toExport(local));
+    var changed = false;
+    for (final list in kept.keys) {
+      if (restoreRowFields(list, map[list] as List? ?? const [], kept)) changed = true;
+    }
+    // 給料の受け取りの記録は、写し（paidSalaryKeys）が残っているものだけ戻す。
+    // 💡 写しが消えたもの（以前の版で取り消した）・写しにしか無いもの（以前の版で受け取った）は、migrateSalaryRecords が扱う
+    // ⚠️ 同じ月に 2 回入る勤務先で、この端末が片方しか知らないときも戻さない。もう片方は別の端末が受け取ったのかもしれず、
+    //   戻すと「説明が付いた」ことになって未受け取りに見える（もう一度受け取ると二重に足される）。戻さなければ、本人に聞く
+    if (!map.containsKey('salaryReceipts')) {
+      final keys = {...map['paidSalaryKeys'] as List? ?? const []};
+      final workplaces = {for (final w in map['workplaces'] as List? ?? const []) w['id']: Workplace.fromJson(w)};
+      final receipts = [
+        for (final r in local.salaryReceipts)
+          if (keys.contains(r.legacyKey) && explainsLegacyKey(local.salaryReceipts, r.legacyKey, workplaces)) r.toJson(),
+      ];
+      if (receipts.isNotEmpty) {
+        map['salaryReceipts'] = receipts;
+        changed = true;
+      }
+    }
+    return changed ? HouseholdBackup._(map) : null;
+  }
 
   /// [base] の写しを、このバックアップの中身で置き換えた新しい入れ物（[base] は変えない）。
   /// バックアップに入れていない項目（変更時刻・カレンダーへの自動書き出し）は [base] のまま

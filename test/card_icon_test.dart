@@ -13,7 +13,7 @@ import 'package:my_counter_app/drive_sync.dart';
 import 'package:my_counter_app/ui/card_icon.dart';
 import 'package:my_counter_app/ui/card_icon_image.dart';
 
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 import 'save_paths_test.dart' show install, restart, f, day;
 import 'support/test_app.dart';
 
@@ -75,7 +75,7 @@ void main() {
 
       final c = await fixedApp(day);
       final remote = DriveSnapshot(updatedAt: day, device: 'test', json: json);
-      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(c.session, snapshot: remote);
+      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(c.session);
       expect(r.state, DriveSyncState.upToDate);
       expect(c.cardIcons, {'カードA': iconA, 'カードB': iconB});
       final d = await reloadApp(day);

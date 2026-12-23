@@ -20,7 +20,7 @@ import 'package:my_counter_app/gmail_sync.dart';
 import 'package:my_counter_app/widgets/data_lock_overlay.dart';
 
 import 'calendar_alerts_test.dart' show FakeCalendar;
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 import 'gmail_sync_safety_test.dart' show FakeGmail, mail;
 import 'save_paths_test.dart' show ProbeStore, install, restart, f, day;
 import 'support/test_app.dart';
@@ -82,7 +82,7 @@ void main() {
       final s = await install();
       blockNext(s, f(HouseholdHarness.kPendingWriteKey));
       s.falseOnSet = {f('saved_payments')};
-      final pulling = DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session, snapshot: remote);
+      final pulling = DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session);
       await s.entered.future;
       expect(a.dataLockLabel, 'ドライブから取り込んでいます');
       expect(() => a.setCardPaymentDay('A', 26), throwsA(isA<DataLockedException>()));
@@ -121,7 +121,7 @@ void main() {
       await s.entered.future;
       await expectLater(a.importJson(jsonEncode(other)), throwsA(isA<DataLockedException>()));
       final remote = DriveSnapshot(updatedAt: day, device: 'test', json: jsonEncode(other));
-      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session, snapshot: remote);
+      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session);
       expect(r.state, DriveSyncState.error);
       expect(r.error, contains('取り込んでいます'));
       expect(a.dataLocked, isTrue); // 断った側は、先の取り込みの鍵を外さない

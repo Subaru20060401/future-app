@@ -22,7 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 import 'gmail_sync_safety_test.dart' show FakeGmail;
 import 'save_paths_test.dart' show ProbeStore, install;
 import 'support/fake_gmail_link.dart';
