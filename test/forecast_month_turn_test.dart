@@ -83,25 +83,28 @@ void main() {
     expect(app.thisMonthBalance, 92000);
   });
 
-  test('乱数の家計データ 40 件でも、日付だけを 70 日進めて、どの月の月末の見込みも変わらない', () async {
-    final changed = <String>[];
-    for (var seed = 0; seed < 40; seed++) {
-      final made = await randomHousehold(seed);
-      // 開始日の無い以前の分割払いは、何回目か分からないので「今月だけ」に数える（いつ見るかで変わる。推測で決めない）
-      made.installments.removeWhere((i) => i.startDate == null);
-      final json = made.exportJson();
-      final from = parityClocks[seed % parityClocks.length];
-      final ends = <DateTime, int>{};
-      for (var day = 0; day <= 70; day += 5) {
-        final now = from.add(Duration(days: day));
-        final app = await fixedApp(now);
-        await app.importJson(json);
-        for (final m in app.forecastMonths()) {
-          final before = ends.putIfAbsent(m.month, () => m.end);
-          if (before != m.end) changed.add('種 $seed: $now に ${m.month.month}月末が $before → ${m.end}');
+  // 💡 5 件ずつに分ける（CI の機械は遅く、40 件をまとめると 1 本 30 秒の制限を超える）
+  for (var first = 0; first < 40; first += 5) {
+    test('乱数の家計データ $first〜${first + 4} でも、日付だけを 70 日進めて、どの月の月末の見込みも変わらない', () async {
+      final changed = <String>[];
+      for (var seed = first; seed < first + 5; seed++) {
+        final made = await randomHousehold(seed);
+        // 開始日の無い以前の分割払いは、何回目か分からないので「今月だけ」に数える（いつ見るかで変わる。推測で決めない）
+        made.installments.removeWhere((i) => i.startDate == null);
+        final json = made.exportJson();
+        final from = parityClocks[seed % parityClocks.length];
+        final ends = <DateTime, int>{};
+        for (var day = 0; day <= 70; day += 5) {
+          final now = from.add(Duration(days: day));
+          final app = await fixedApp(now);
+          await app.importJson(json);
+          for (final m in app.forecastMonths()) {
+            final before = ends.putIfAbsent(m.month, () => m.end);
+            if (before != m.end) changed.add('種 $seed: $now に ${m.month.month}月末が $before → ${m.end}');
+          }
         }
       }
-    }
-    expect(changed, isEmpty);
-  });
+      expect(changed, isEmpty);
+    });
+  }
 }

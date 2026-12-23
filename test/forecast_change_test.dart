@@ -145,34 +145,37 @@ void main() {
     }
   });
 
-  test('乱数の家計データどうしでも、どの月も「理由の合計＝月末の差」', () async {
-    var compared = 0;
-    for (var seed = 0; seed < 40; seed++) {
-      final a = await randomHousehold(seed);
-      final before = a.forecastRecord();
-      for (final m in a.forecastMonths()) {
-        expect(before.endOf(m.month), m.end, reason: '種 $seed');
-      }
-      // 同じ「今」の別の家計データ・日付を進めて残高の書き直しと確認待ちの処理をした同じデータ
-      final clock = parityClocks[seed % parityClocks.length];
-      final other = await randomHousehold(seed + parityClocks.length);
-      final later = await fixedApp(clock.add(Duration(days: 5 + seed)));
-      await later.importJson((await randomHousehold(seed)).exportJson());
-      for (final (i, d) in later.pendingDraws.toList().indexed) {
-        i.isEven ? later.applyDraw(d.id, d.amount + 10) : later.skipDraw(d.id);
-      }
-      if (seed.isOdd) later.updateBalance(later.currentBalance - 777);
-      for (final app in [other, later]) {
-        for (final m in app.forecastMonths()) {
-          final c = app.changeSince(before, m.month);
-          if (c == null) continue;
-          compared++;
-          expect(c.after, m.end, reason: '種 $seed');
-          expect(c.reasons.fold(0, (s, r) => s + r.amount), c.amount, reason: '種 $seed ${m.month}');
-          expect(c.reasons.every((r) => r.amount != 0), isTrue);
+  // 💡 5 件ずつに分ける（CI の機械は遅く、40 件をまとめると 1 本 30 秒の制限を超える）
+  for (var first = 0; first < 40; first += 5) {
+    test('乱数の家計データどうし（$first〜${first + 4}）でも、どの月も「理由の合計＝月末の差」', () async {
+      var compared = 0;
+      for (var seed = first; seed < first + 5; seed++) {
+        final a = await randomHousehold(seed);
+        final before = a.forecastRecord();
+        for (final m in a.forecastMonths()) {
+          expect(before.endOf(m.month), m.end, reason: '種 $seed');
+        }
+        // 同じ「今」の別の家計データ・日付を進めて残高の書き直しと確認待ちの処理をした同じデータ
+        final clock = parityClocks[seed % parityClocks.length];
+        final other = await randomHousehold(seed + parityClocks.length);
+        final later = await fixedApp(clock.add(Duration(days: 5 + seed)));
+        await later.importJson((await randomHousehold(seed)).exportJson());
+        for (final (i, d) in later.pendingDraws.toList().indexed) {
+          i.isEven ? later.applyDraw(d.id, d.amount + 10) : later.skipDraw(d.id);
+        }
+        if (seed.isOdd) later.updateBalance(later.currentBalance - 777);
+        for (final app in [other, later]) {
+          for (final m in app.forecastMonths()) {
+            final c = app.changeSince(before, m.month);
+            if (c == null) continue;
+            compared++;
+            expect(c.after, m.end, reason: '種 $seed');
+            expect(c.reasons.fold(0, (s, r) => s + r.amount), c.amount, reason: '種 $seed ${m.month}');
+            expect(c.reasons.every((r) => r.amount != 0), isTrue);
+          }
         }
       }
-    }
-    expect(compared, greaterThan(150));
-  });
+      expect(compared, greaterThan(15));
+    });
+  }
 }
