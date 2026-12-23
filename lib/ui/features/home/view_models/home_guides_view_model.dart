@@ -96,92 +96,82 @@ class GoalState {
   int get hashCode => Object.hash(forecast, amount, date, currentBalance, today);
 }
 
-@immutable
-class HomeGuidesState {
-  const HomeGuidesState({
-    required this.wall,
-    required this.goal,
-    required this.subscriptionMonthly,
-    required this.subscriptions,
-    required this.overBudget,
-    required this.years,
-  });
+// 💡 項目ごとに分ける（ホームで出している項目だけを計算する。年間サマリーはデータのある年を全部数える）
 
-  /// 今年の給料が無ければ null（出さない）
-  final IncomeWallState? wall;
-  final GoalState goal;
-
-  /// 定期支払いの月額の合計
-  final int subscriptionMonthly;
-
-  /// 定期支払い（金額の大きい順）。無ければ固定費の見直しは出さない
-  final List<({String title, int amount})> subscriptions;
-
-  /// 今月の予算オーバー
-  final List<({String label, int budget, int spent})> overBudget;
-
-  /// 年間サマリー（データのある年。新しい順は IncomeCalc・HouseholdCalc の順のまま）
-  final List<({int year, int spending, int fromSettings, int estimatedSalary, int? actualSalary})> years;
-
-  @override
-  bool operator ==(Object other) =>
-      other is HomeGuidesState &&
-      other.wall == wall &&
-      other.goal == goal &&
-      other.subscriptionMonthly == subscriptionMonthly &&
-      listEquals(other.subscriptions, subscriptions) &&
-      listEquals(other.overBudget, overBudget) &&
-      listEquals(other.years, years);
-
-  @override
-  int get hashCode => Object.hash(wall, goal, subscriptionMonthly, Object.hashAll(subscriptions),
-      Object.hashAll(overBudget), Object.hashAll(years));
-}
-
-final homeGuidesProvider = Provider.autoDispose<HomeGuidesState>((ref) {
+/// 扶養・社保の壁。今年の給料が無ければ null（出さない）
+final incomeWallProvider = Provider.autoDispose<IncomeWallState?>((ref) {
   final calc = ref.watch(householdCalcProvider);
   final income = calc.income;
   final year = calc.now.year;
+  if (income.salaryOfYear(year) <= 0) return null;
   final st = income.incomeWallStatus(year);
-  final subs = [for (final s in calc.expense.currentSubscriptions) (id: s.id, title: s.title, amount: s.amount)]
+  return IncomeWallState(
+    year: year,
+    income: st.income,
+    estimated: income.estimatedSalaryOfYear(year),
+    actual: income.hasActualSalaryInYear(year) ? income.actualSalaryOfYear(year) : null,
+    nextWall: st.nextWall,
+    remaining: st.remaining,
+  );
+});
+
+final goalProvider = Provider.autoDispose<GoalState>((ref) {
+  final calc = ref.watch(householdCalcProvider);
+  return GoalState(
+    forecast: calc.forecast.savingsForecast(),
+    amount: calc.goalAmount,
+    date: calc.goalDate,
+    currentBalance: calc.currentBalance,
+    today: DateTime(calc.now.year, calc.now.month, calc.now.day),
+  );
+});
+
+/// 並びの中身で比べる値（List は同じ中身でも == にならないので、そのままだと毎回描き直す）
+@immutable
+class RowsState<T> {
+  const RowsState(this.rows);
+  final List<T> rows;
+
+  @override
+  bool operator ==(Object other) => other is RowsState<T> && listEquals(other.rows, rows);
+
+  @override
+  int get hashCode => Object.hashAll(rows);
+}
+
+/// 固定費の見直し: いま続いている定期支払い（金額の大きい順。無ければ出さない）と、月額の合計
+final fixedCostsProvider = Provider.autoDispose<({int monthly, RowsState<({String title, int amount})> subs})>((ref) {
+  final expense = ref.watch(householdCalcProvider).expense;
+  final subs = [for (final s in expense.currentSubscriptions) (id: s.id, title: s.title, amount: s.amount)]
     // 💡 同じ金額は ID の順（List.sort は安定ではない）
     ..sort((a, b) {
       final c = b.amount.compareTo(a.amount);
       return c != 0 ? c : a.id.compareTo(b.id);
     });
-  return HomeGuidesState(
-    wall: income.salaryOfYear(year) > 0
-        ? IncomeWallState(
-            year: year,
-            income: st.income,
-            estimated: income.estimatedSalaryOfYear(year),
-            actual: income.hasActualSalaryInYear(year) ? income.actualSalaryOfYear(year) : null,
-            nextWall: st.nextWall,
-            remaining: st.remaining,
-          )
-        : null,
-    goal: GoalState(
-      forecast: calc.forecast.savingsForecast(),
-      amount: calc.goalAmount,
-      date: calc.goalDate,
-      currentBalance: calc.currentBalance,
-      today: DateTime(calc.now.year, calc.now.month, calc.now.day),
-    ),
-    subscriptionMonthly: calc.expense.subscriptionTotal,
-    subscriptions: [for (final s in subs) (title: s.title, amount: s.amount)],
-    overBudget: [for (final e in calc.expense.overBudgetThisMonth) (label: e.label, budget: e.budget, spent: e.spent)],
-    years: [
-      for (final y in calc.dataYears)
-        () {
-          final spending = calc.expense.expenseSummaryOfYear(y);
-          return (
-            year: y,
-            spending: spending.total,
-            fromSettings: spending.fromSettings,
-            estimatedSalary: income.estimatedSalaryOfYear(y),
-            actualSalary: income.hasActualSalaryInYear(y) ? income.actualSalaryOfYear(y) : null,
-          );
-        }(),
-    ],
-  );
+  return (monthly: expense.subscriptionTotal, subs: RowsState([for (final s in subs) (title: s.title, amount: s.amount)]));
+});
+
+/// 今月の予算オーバー
+final overBudgetProvider = Provider.autoDispose<RowsState<({String label, int budget, int spent})>>((ref) => RowsState([
+      for (final e in ref.watch(householdCalcProvider).expense.overBudgetThisMonth)
+        (label: e.label, budget: e.budget, spent: e.spent),
+    ]));
+
+typedef YearRow = ({int year, int spending, int fromSettings, int estimatedSalary, int? actualSalary});
+
+/// 年間サマリー（データのある年。順は HouseholdCalc の順のまま）
+final yearSummaryProvider = Provider.autoDispose<RowsState<YearRow>>((ref) {
+  final calc = ref.watch(householdCalcProvider);
+  final income = calc.income;
+  return RowsState([
+    for (final y in calc.dataYears)
+      if (calc.expense.expenseSummaryOfYear(y) case final spending)
+        (
+          year: y,
+          spending: spending.total,
+          fromSettings: spending.fromSettings,
+          estimatedSalary: income.estimatedSalaryOfYear(y),
+          actualSalary: income.hasActualSalaryInYear(y) ? income.actualSalaryOfYear(y) : null,
+        ),
+  ]);
 });

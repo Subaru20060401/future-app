@@ -32,7 +32,9 @@ import 'package:my_counter_app/ui/features/trash/widgets/trash_screen.dart';
 import 'package:my_counter_app/ui/features/history/widgets/trend_screen.dart';
 import 'package:my_counter_app/ui/features/workplaces/widgets/workplace_edit_screen.dart';
 import 'package:my_counter_app/ui/features/workplaces/widgets/workplace_list_screen.dart';
+import 'package:my_counter_app/ui/features/home/widgets/home_layout_screen.dart';
 import 'package:my_counter_app/ui/features/home/widgets/home_sections.dart';
+import 'package:my_counter_app/ui/features/home/widgets/spending_simulation_screen.dart';
 
 import '../support/rich_fixture.dart';
 import '../support/test_app.dart';
@@ -176,6 +178,8 @@ final allScreens = <Shot>[
   (name: 'event_edit', screen: () => EventEditScreen(day: DateTime(2026, 11, 22)), data: richData),
   (name: 'trash', screen: () => const TrashScreen(), data: richData),
   (name: 'card_rates', screen: () => const CardSettingsScreen(), data: richData),
+  (name: 'home_layout', screen: () => const HomeLayoutScreen(), data: richData),
+  (name: 'spending_simulation', screen: () => const SpendingSimulationScreen(), data: richData),
 ];
 
 // 主な画面は、幅・文字の大きさ・データの量を変えて撮る
@@ -198,7 +202,7 @@ void main() {
   });
 
   Future<void> shoot(WidgetTester t, String file, Shot s, Size size,
-      {double textScale = 1.0, Future<HouseholdHarness> Function()? data}) async {
+      {double textScale = 1.0, Future<HouseholdHarness> Function()? data, Future<void> Function()? act}) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -209,6 +213,7 @@ void main() {
       app = await (data ?? s.data)();
     });
     await t.pumpWidget(host(app, s.screen(), textScale: textScale));
+    await act?.call();
     await t.pump(const Duration(milliseconds: 500));
     await t.pump(const Duration(milliseconds: 500));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('../../docs/screenshots/$capture/$file.png'));
@@ -239,6 +244,22 @@ void main() {
     testWidgets('home マイナス残高・大きな金額',
         (t) => shoot(t, 'home__w390_negative', allScreens.first, sizes['w390']!, data: negativeData),
         skip: skip != null);
+  });
+
+  group('試算（入力したあと）', () {
+    for (final (name, scale) in [('w390', 1.0), ('w320', 1.0), ('w390', 1.3)]) {
+      testWidgets('$name $scale', (t) async {
+        await shoot(t, 'spending_simulation__${name}_filled${scale == 1 ? '' : '_text$scale'}',
+            allScreens.firstWhere((s) => s.name == 'spending_simulation'), sizes[name]!, textScale: scale, act: () async {
+          await t.enterText(find.byType(TextField), '60000');
+          await t.pump();
+          await t.tap(find.text('一括'));
+          await t.pumpAndSettle();
+          await t.tap(find.text('3回の分割').last);
+          await t.pumpAndSettle();
+        });
+      }, skip: skip != null);
+    }
   });
 
   group('シート', () {

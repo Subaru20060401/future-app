@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../home/widgets/home_layout_screen.dart';
 import '../../../../background_themes.dart';
 import '../../../../build_info.dart';
 import '../../../../widgets/app_sheet.dart';
@@ -199,6 +200,13 @@ class SettingsScreen extends ConsumerWidget {
             subtitle: Text('現在: ${backgroundThemeByKey(s.backgroundTheme).label}'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _showBackgroundPicker(context, ref, s.backgroundTheme),
+          ),
+          ListTile(
+            leading: const Icon(Icons.dashboard_customize_outlined, color: Colors.pink),
+            title: const Text('ホームの並びと表示'),
+            subtitle: const Text('出すカードと順番を、この端末だけで変える'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const HomeLayoutScreen())),
           ),
           SwitchListTile(
             secondary: const Icon(Icons.calendar_month, color: Colors.pink),

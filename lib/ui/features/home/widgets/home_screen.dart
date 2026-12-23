@@ -1,5 +1,6 @@
 // 💡 ホーム（Phase 5-6a で ViewModel へ。以前は lib/screens/income_screen.dart の IncomeScreen）。
-//   読む順: いまの残高 → 月末の見込み → 注意 → 次の引き落とし → 確認待ち → 操作 → 予定 → 内訳 → 目安。
+//   読む順: 注意（いつも上）→ いまの残高 → 月末の見込み → 自由に使える金額 → 確認待ち → 引き落とし → 操作 → 予定 →「詳しく見る」。
+//   並び・置き場所は端末ごとに変えられる（home_layout_view_model.dart）。
 //   ⚠️ 計算しない。各カードは自分の Provider（home_view_model.dart など）を見て、値が変わったときだけ描き直す。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,10 +19,15 @@ import '../../history/widgets/trend_screen.dart';
 import '../../shifts/widgets/shift_sheets.dart';
 import '../../../core/routes.dart';
 import '../view_models/home_guides_view_model.dart';
+import '../view_models/home_layout_view_model.dart';
 import '../view_models/home_view_model.dart';
 import 'free_to_spend_card.dart';
 import 'home_cards.dart';
+import 'home_layout_screen.dart';
 import 'home_sections.dart';
+
+/// 広い画面で右の列に置く項目
+const _sideSections = {HomeSection.notices, HomeSection.draws, HomeSection.actions, HomeSection.schedule};
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -47,25 +53,36 @@ class HomeScreen extends ConsumerWidget {
         ref.read(homeActionsProvider).updateWalletCash,
         check: EditCheck.value(ref, (d) => d.walletCash));
 
-    // ── 読む順: いまの残高 → 月末の見込み → 注意 → 次の引き落とし → 確認待ち → 操作 → 予定 → 内訳 → 目安 ──
-    final primary = <Widget>[
-      BalanceCard(onEditBalance: editBalance, onEditWallet: editWallet),
-      ForecastCard(onShowLowPoint: () => showLowPointDetail(context)),
-      if (!frame.isEmpty) FreeToSpendCard(onShowLowPoint: () => showLowPointDetail(context)),
-      // 💡 収支の内訳は月末の見込みと同じ行から作る（合計と内訳が食い違わない）
-      const MonthFlowCard(),
+    final layout = ref.watch(homeLayoutProvider);
+    Widget card(HomeSection section) => switch (section) {
+          HomeSection.balance => BalanceCard(onEditBalance: editBalance, onEditWallet: editWallet),
+          HomeSection.forecast => ForecastCard(onShowLowPoint: () => showLowPointDetail(context)),
+          HomeSection.freeToSpend => frame.isEmpty
+              ? const SizedBox.shrink()
+              : FreeToSpendCard(onShowLowPoint: () => showLowPointDetail(context)),
+          // 💡 確認待ち（入出金の反映待ちなど）。起動時に順番に聞くのをやめ、ここに集める。
+          HomeSection.notices => const HomeNoticesCard(),
+          HomeSection.draws => const UpcomingDrawsCard(),
+          HomeSection.actions => MoneyActionsCard(onEditWallet: editWallet),
+          HomeSection.schedule => const UpcomingScheduleCard(),
+          HomeSection.monthly => const _DetailButtons(),
+          // 💡 収支の内訳は月末の見込みと同じ行から作る（合計と内訳が食い違わない）
+          HomeSection.monthFlow => const MonthFlowCard(),
+          HomeSection.wall => const _FuyouWallCard(),
+          HomeSection.goal => const _GoalCard(),
+          HomeSection.fixedCosts => const _SubscriptionReviewCard(),
+          HomeSection.years => const _YearSummary(),
+        };
+    final shown = layout.at(HomePlace.shown);
+    final tail = <Widget>[
+      const _OverBudgetBanner(),
+      _MoreSections(layout: layout, card: card),
+      TextButton.icon(
+        onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const HomeLayoutScreen())),
+        icon: const Icon(Icons.tune, size: 18),
+        label: const Text('ホームの並びと表示を変える'),
+      ),
     ];
-    final secondary = <Widget>[
-      // 💡 引き落としで残高が足りなくなる日。どのカードで割るかまで出す
-      const _ShortfallCard(),
-      const UpcomingDrawsCard(),
-      // 💡 確認待ち（入出金の反映待ちなど）。起動時に順番に聞くのをやめ、ここに集める。
-      const HomeNoticesCard(),
-      MoneyActionsCard(onEditWallet: editWallet),
-      // 今日・直近の予定
-      const UpcomingScheduleCard(),
-    ];
-    const guides = <Widget>[_Guides()];
 
     return Scaffold(
       appBar: AppBar(
@@ -101,15 +118,20 @@ class HomeScreen extends ConsumerWidget {
           const SyncStatusLine(),
           // 💡 保存の失敗・回復待ち（端末の保存が整っていない間は、ここで知らせる）
           const StorageStatusBanner(),
+          // 💡 引き落としで残高が足りなくなる日。どのカードで割るかまで出す
+          const _ShortfallCard(),
+          const _HiddenDecisionsBanner(),
           if (frame.isEmpty) _HomeEmptyGuide(onEditBalance: editBalance),
         ];
-        if (!wide) {
+        final side = [for (final s in shown) if (_sideSections.contains(s)) s];
+        if (!wide || side.isEmpty || side.length == shown.length) {
           return ListView(
-            padding: const EdgeInsets.fromLTRB(4, 4, 4, 32),
-            children: [...head, ...primary, ...secondary, ...guides],
+            padding: EdgeInsets.symmetric(vertical: 4, horizontal: wide ? (c.maxWidth - kWideLayoutWidth) / 2 : 4)
+                .copyWith(bottom: 32),
+            children: [...head, for (final s in shown) card(s), ...tail],
           );
         }
-        // 💡 PCの広い画面: 左に残高と見込み、右に引き落とし・確認待ち・操作
+        // 💡 PCの広い画面: 左に残高と見込み、右に引き落とし・確認待ち・操作（それぞれの中は、選んだ並びの順）
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(8, 4, 8, 32),
           child: Column(
@@ -118,8 +140,14 @@ class HomeScreen extends ConsumerWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: Column(children: [...primary, ...guides])),
-                  Expanded(child: Column(children: secondary)),
+                  Expanded(
+                    child: Column(children: [
+                      for (final s in shown)
+                        if (!side.contains(s)) card(s),
+                      ...tail,
+                    ]),
+                  ),
+                  Expanded(child: Column(children: [for (final s in side) card(s)])),
                 ],
               ),
             ],
@@ -360,46 +388,100 @@ class _LowPointDetail extends ConsumerWidget {
   }
 }
 
-/// 下の目安（扶養の壁・目標貯金・固定費・予算オーバー・月ごとの詳細へ・年間サマリー）
-class _Guides extends ConsumerWidget {
-  const _Guides();
+/// 「詳しく見る」にたたむ項目。たたんでいる間は作らない（計算もしない）
+class _MoreSections extends ConsumerStatefulWidget {
+  const _MoreSections({required this.layout, required this.card});
+
+  final HomeLayout layout;
+  final Widget Function(HomeSection section) card;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final g = ref.watch(homeGuidesProvider);
+  ConsumerState<_MoreSections> createState() => _MoreSectionsState();
+}
+
+class _MoreSectionsState extends ConsumerState<_MoreSections> {
+  late bool _open = widget.layout.moreOpen;
+
+  @override
+  void didUpdateWidget(_MoreSections old) {
+    super.didUpdateWidget(old);
+    if (old.layout.moreOpen != widget.layout.moreOpen) _open = widget.layout.moreOpen;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sections = widget.layout.at(HomePlace.more);
+    if (sections.isEmpty) return const SizedBox.shrink();
+    // 💡 たたんでいても、扶養の壁が近い・超えているときだけは知らせる
+    final wall = sections.contains(HomeSection.wall) && !_open ? ref.watch(incomeWallProvider) : null;
     return Column(
       children: [
-        // 扶養・社保の「壁」アラート
-        if (g.wall != null) _FuyouWallCard(g.wall!),
-        // 目標貯金と達成予測
-        _GoalCard(g.goal),
-        // 固定費（サブスク）の見直しサジェスト
-        if (g.subscriptions.isNotEmpty) _SubscriptionReviewCard(monthly: g.subscriptionMonthly, subs: g.subscriptions),
-        // 予算超過の警告
-        if (g.overBudget.isNotEmpty)
-          StatusBanner(
-            kind: BannerKind.caution,
-            message: '予算オーバー',
-            detail: g.overBudget
-                .map((e) =>
-                    '${e.label}: ¥${yenNum(e.spent)} / ¥${yenNum(e.budget)}（+¥${yenNum(e.spent - e.budget)}）')
-                .join('\n'),
+        Card(
+          child: ListTile(
+            title: Text(_open ? '詳しい内容をたたむ' : '詳しく見る', style: AppText.title),
+            subtitle: _open
+                ? null
+                : Text(
+                    [
+                      sections.map((s) => s.label).join('・'),
+                      if (wall != null && wall.nextWall == null) '扶養・社保の壁をすべて超えています',
+                      if (wall != null && wall.near) '${wall.nextWall!.label}の壁まで、あと ${yen(wall.remaining)}',
+                    ].join('\n'),
+                    style: AppText.caption,
+                  ),
+            trailing: Icon(_open ? Icons.expand_less : Icons.expand_more),
+            onTap: () => setState(() => _open = !_open),
           ),
-        const _DetailButtons(),
-        if (g.years.isNotEmpty) _YearSummary(g.years),
+        ),
+        if (_open)
+          for (final s in sections) widget.card(s),
       ],
     );
   }
 }
 
-// 目標貯金と達成予測カード
-class _GoalCard extends StatelessWidget {
-  const _GoalCard(this.goal);
-
-  final GoalState goal;
+/// 確認待ちを並びで隠しているときの、答えないと見込みが正しくならないもの
+class _HiddenDecisionsBanner extends ConsumerWidget {
+  const _HiddenDecisionsBanner();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count = ref.watch(hiddenDecisionsProvider);
+    if (count == 0) return const SizedBox.shrink();
+    return StatusBanner(
+      kind: BannerKind.caution,
+      message: '見込みの金額に関わる確認待ちが$count件あります',
+      actionLabel: '見る',
+      onAction: () => showAllNotices(context),
+    );
+  }
+}
+
+/// 今月の予算オーバー（自分で決めた予算なので、たたまずに知らせる）
+class _OverBudgetBanner extends ConsumerWidget {
+  const _OverBudgetBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final over = ref.watch(overBudgetProvider).rows;
+    if (over.isEmpty) return const SizedBox.shrink();
+    return StatusBanner(
+      kind: BannerKind.caution,
+      message: '予算オーバー',
+      detail: over
+          .map((e) => '${e.label}: ${yen(e.spent)} / ${yen(e.budget)}（${yen(e.spent - e.budget, signed: true)}）')
+          .join('\n'),
+    );
+  }
+}
+
+// 目標貯金と達成予測カード
+class _GoalCard extends ConsumerWidget {
+  const _GoalCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final goal = ref.watch(goalProvider);
     final f = goal.forecast;
     if (f == null) {
       return Card(
@@ -549,14 +631,13 @@ class _GoalDialogState extends ConsumerState<_GoalDialog> {
 }
 
 // 固定費（サブスク）の見直しサジェストカード
-class _SubscriptionReviewCard extends StatelessWidget {
-  const _SubscriptionReviewCard({required this.monthly, required this.subs});
-
-  final int monthly;
-  final List<({String title, int amount})> subs;
+class _SubscriptionReviewCard extends ConsumerWidget {
+  const _SubscriptionReviewCard();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (:monthly, subs: RowsState(rows: subs)) = ref.watch(fixedCostsProvider);
+    if (subs.isEmpty) return const SizedBox.shrink();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -597,13 +678,13 @@ class _SubscriptionReviewCard extends StatelessWidget {
 }
 
 // 扶養・社保の「壁」までの進捗カード
-class _FuyouWallCard extends StatelessWidget {
-  const _FuyouWallCard(this.st);
-
-  final IncomeWallState st;
+class _FuyouWallCard extends ConsumerWidget {
+  const _FuyouWallCard();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final st = ref.watch(incomeWallProvider);
+    if (st == null) return const SizedBox.shrink();
     final wall = st.nextWall;
     // 壁の手前5万円以内で警告色（オレンジ）、超過直前/超過はさらに強調
     final color = wall == null
@@ -710,13 +791,13 @@ class _DetailButtons extends StatelessWidget {
 }
 
 // 💡 年間サマリー（年収の見込み・実績と、年間支出）
-class _YearSummary extends StatelessWidget {
-  const _YearSummary(this.years);
-
-  final List<({int year, int spending, int fromSettings, int estimatedSalary, int? actualSalary})> years;
+class _YearSummary extends ConsumerWidget {
+  const _YearSummary();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final years = ref.watch(yearSummaryProvider).rows;
+    if (years.isEmpty) return const SizedBox.shrink();
     return SectionCard(
       title: '年間サマリー',
       icon: Icons.calendar_today_outlined,

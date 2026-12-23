@@ -28,7 +28,13 @@ enum HomeNoticeKind {
   straySalary, // 以前の版が、実給料を別の月に書いている（利用者が確かめる）
   unlinkedShifts, // 勤務先とつながっていないシフト（給料が予想に入らない。利用者が勤務先を選ぶ）
   installmentWithoutCard, // カード未設定の分割払い（予想から漏れる可能性）
-  bankBillMonthUnknown, // 請求の月を判定できない銀行確定（利用者が選ぶ）
+  bankBillMonthUnknown; // 請求の月を判定できない銀行確定（利用者が選ぶ）
+
+  /// 答えるまで見込みの金額が正しくならないかもしれないもの（ホームの並びで確認待ちを隠していても知らせる）
+  bool get changesForecast => switch (this) {
+        salaryRecord || straySalary || unlinkedShifts || installmentWithoutCard || bankBillMonthUnknown => true,
+        draw || deposit || plannedIncome || salary => false,
+      };
 }
 
 // 💡 ホームの「確認待ち」に並べる1件。

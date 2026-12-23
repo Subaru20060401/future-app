@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/household/household_codec.dart' show StoredValues;
 import '../domain/rules/calendar_reminders.dart';
+import 'home_layout.dart';
 import 'household_session.dart';
 import 'providers.dart';
 
@@ -21,6 +22,7 @@ class DeviceSettings {
     this.shortfallAlerts = true,
     this.autoBackupEnabled = true,
     this.lastAutoBackupAt,
+    this.homeLayout = HomeLayout.initial,
   });
 
   /// 財布の現金を出すか（口座の予想には、どちらでも入れない）
@@ -44,6 +46,9 @@ class DeviceSettings {
   /// 最後に自動バックアップした時刻（まだなら null）
   final DateTime? lastAutoBackupAt;
 
+  /// ホームの並び・表示
+  final HomeLayout homeLayout;
+
   /// まだ何も保存していない端末の値（以前の AppState の初期値と同じ）
   static const initial = DeviceSettings(showWalletCash: true, showMonthAfterNext: true);
 
@@ -55,6 +60,7 @@ class DeviceSettings {
     bool? shortfallAlerts,
     bool? autoBackupEnabled,
     DateTime? lastAutoBackupAt,
+    HomeLayout? homeLayout,
   }) =>
       DeviceSettings(
         showWalletCash: showWalletCash ?? this.showWalletCash,
@@ -64,6 +70,7 @@ class DeviceSettings {
         shortfallAlerts: shortfallAlerts ?? this.shortfallAlerts,
         autoBackupEnabled: autoBackupEnabled ?? this.autoBackupEnabled,
         lastAutoBackupAt: lastAutoBackupAt ?? this.lastAutoBackupAt,
+        homeLayout: homeLayout ?? this.homeLayout,
       );
 
   @override
@@ -75,11 +82,12 @@ class DeviceSettings {
       other.shiftReminder == shiftReminder &&
       other.shortfallAlerts == shortfallAlerts &&
       other.autoBackupEnabled == autoBackupEnabled &&
-      other.lastAutoBackupAt == lastAutoBackupAt;
+      other.lastAutoBackupAt == lastAutoBackupAt &&
+      other.homeLayout == homeLayout;
 
   @override
   int get hashCode => Object.hash(showWalletCash, showMonthAfterNext, backgroundTheme, shiftReminder, shortfallAlerts,
-      autoBackupEnabled, lastAutoBackupAt);
+      autoBackupEnabled, lastAutoBackupAt, homeLayout);
 }
 
 /// 💡 端末ごとの設定の持ち主（Phase 5-7a で AppState から移した。読み方・保存のキー・失敗の扱いは以前と同じ）。
@@ -104,6 +112,7 @@ class DeviceSettingsStore extends ChangeNotifier {
   static const kShowWalletCash = 'saved_show_wallet_cash';
   static const kBackgroundTheme = 'saved_background_theme';
   static const kLastAutoBackupAt = 'saved_last_backup_at';
+  static const kHomeLayout = 'local_home_layout';
 
   /// 起動時の読込（以前の AppState._loadDataInner と同じ読み方・既定値）
   void load(StoredValues pv) {
@@ -119,6 +128,7 @@ class DeviceSettingsStore extends ChangeNotifier {
       showWalletCash: pv.getBool(kShowWalletCash) ?? true,
       backgroundTheme: pv.getString(kBackgroundTheme) ?? 'pink',
       lastAutoBackupAt: lba != null && lba.isNotEmpty ? DateTime.tryParse(lba) : null,
+      homeLayout: HomeLayout.decode(pv.getString(kHomeLayout)),
     );
     notifyListeners();
   }
@@ -143,6 +153,8 @@ class DeviceSettingsStore extends ChangeNotifier {
   Future<void> setShortfallAlerts(bool on) => _set(_value.copyWith(shortfallAlerts: on), kShortfallAlerts, on);
 
   Future<void> setAutoBackupEnabled(bool on) => _set(_value.copyWith(autoBackupEnabled: on), kAutoBackupEnabled, on);
+
+  Future<void> setHomeLayout(HomeLayout v) => _set(_value.copyWith(homeLayout: v), kHomeLayout, v.encode());
 
   /// 自動バックアップを書いた時刻を残す
   Future<void> recordAutoBackup(DateTime at) =>
@@ -181,6 +193,8 @@ class DeviceSettingsNotifier extends Notifier<DeviceSettings> {
   Future<void> setShowMonthAfterNext(bool on) => _store.setShowMonthAfterNext(on);
 
   Future<void> setBackgroundTheme(String key) => _store.setBackgroundTheme(key);
+
+  Future<void> setHomeLayout(HomeLayout v) => _store.setHomeLayout(v);
 
   // 💡 下の 3 つは変えたあとの外への処理（カレンダーの書き直し・自動バックアップ）があるので、家計の部品をまとめる側を通す
 

@@ -354,7 +354,7 @@ void main() {
     test('目標貯金の見込み（手計算）', () async {
       final (a, c) = await setup();
       c.read(homeActionsProvider).setGoal('300000', DateTime(2027, 5));
-      final g = watch(c, homeGuidesProvider).goal;
+      final g = watch(c, goalProvider);
       // 残り月数: (2027−2026)×12 + (5−11) = 6
       // ペース: 来月末 115,500 − 今月末 173,500 = −58,000
       // 予測: 入力した残高 200,000 + (−58,000 × 6) = −148,000 → 届かない
@@ -379,7 +379,7 @@ void main() {
         seed(a);
         a.goalAmount = 100000;
       });
-      final g = watch(c, homeGuidesProvider).goal;
+      final g = watch(c, goalProvider);
       expect(g.forecast, isNull);
       expect((g.hasGoal, g.amount, g.date), (true, 100000, null));
       expect(g.ratio, 0);
@@ -387,7 +387,7 @@ void main() {
 
     test('扶養・社保の壁: 今年の見込み 9,000（5,000 + 4,000）。次は 103 万まであと 1,021,000', () async {
       final (_, c) = await setup();
-      final w = watch(c, homeGuidesProvider).wall!;
+      final w = watch(c, incomeWallProvider)!;
       expect((w.year, w.income, w.estimated, w.actual), (2026, 9000, 9000, null));
       expect(w.nextWall, (amount: 1030000, label: '103万（所得税）'));
       // 1,030,000 − 9,000
@@ -398,7 +398,7 @@ void main() {
 
     test('扶養・社保の壁: 給料が無い年は出さない', () async {
       final (_, c) = await setup(with_: (_) {});
-      expect(watch(c, homeGuidesProvider).wall, isNull);
+      expect(watch(c, incomeWallProvider), isNull);
     });
 
     test('壁の手前 5 万円以内で注意（ちょうど 50,000 は注意、50,001 は注意しない）。全部超えたら進み具合は 1', () {
@@ -424,19 +424,19 @@ void main() {
           Subscription(id: 'sub-a', title: '音楽', amount: 980, payDay: 10),
         ]);
       });
-      final g = watch(c, homeGuidesProvider);
-      expect(g.subscriptions, [
+      final g = watch(c, fixedCostsProvider);
+      expect(g.subs.rows, [
         (title: 'クラウド', amount: 1300),
         (title: '音楽', amount: 980),
         (title: '動画', amount: 980),
       ]);
       // 1,300 + 980 + 980
-      expect(g.subscriptionMonthly, 3260);
+      expect(g.monthly, 3260);
     });
 
     test('年間サマリー: 2026 年の支出 43,500（30,000 + 12,000 + 1,500）と年収の見込み 9,000', () async {
       final (_, c) = await setup();
-      expect(watch(c, homeGuidesProvider).years, [
+      expect(watch(c, yearSummaryProvider).rows, [
         (year: 2026, spending: 43500, fromSettings: 0, estimatedSalary: 9000, actualSalary: null),
       ]);
     });
@@ -495,8 +495,8 @@ void main() {
       final (app, _) = await pumpButton(
         tester,
         (context, c) {
-          c.listen(homeGuidesProvider, (_, _) {});
-          showGoalDialog(context, c.read(homeGuidesProvider).goal);
+          c.listen(goalProvider, (_, _) {});
+          showGoalDialog(context, c.read(goalProvider));
         },
         with_: (a) {
           seed(a);
@@ -519,8 +519,8 @@ void main() {
 
     testWidgets('目標: 目標が無ければ「目標を削除」は出さない', (tester) async {
       await pumpButton(tester, (context, c) {
-        c.listen(homeGuidesProvider, (_, _) {});
-        showGoalDialog(context, c.read(homeGuidesProvider).goal);
+        c.listen(goalProvider, (_, _) {});
+        showGoalDialog(context, c.read(goalProvider));
       });
       expect(find.text('目標貯金の設定'), findsOneWidget);
       expect(find.text('目標を削除'), findsNothing);
