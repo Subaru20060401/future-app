@@ -3,24 +3,25 @@
 //   ② Googleログイン（ログインしたらドライブから自分のデータが降りてくる）
 //   どちらも設定でONにしたときだけ働く。
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app_state.dart';
+import '../app/drive_link.dart';
+import '../app/providers.dart';
 import '../gmail_service.dart';
 import '../lock_service.dart';
 import '../screens/lock_screen.dart';
 import '../screens/login_screen.dart';
 
-class AppGate extends StatefulWidget {
+class AppGate extends ConsumerStatefulWidget {
   const AppGate({super.key, required this.child});
 
   final Widget child;
 
   @override
-  State<AppGate> createState() => _AppGateState();
+  ConsumerState<AppGate> createState() => _AppGateState();
 }
 
-class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
+class _AppGateState extends ConsumerState<AppGate> with WidgetsBindingObserver {
   bool _loginDone = false;
   bool _checkingLogin = true;
 
@@ -55,11 +56,14 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
   }
 
   Future<void> _checkLogin() async {
-    final appState = context.read<AppState>();
+    final session = ref.read(householdSessionProvider);
     // 💡 ログインを求めない設定でも、連携の記憶は読んでおく。
     //   再開時の「黙って取り直す」が signedInOnce を見るため。
     await GmailService.instance.loadAuthState();
-    if (!appState.requireGoogleLogin) {
+    // ⚠️ 設定を読み終えてから判定する。読み終える前は「求めない」の初期値なので、確認を飛ばして
+    //   あとから設定が届き、連携済みの人にもログインの画面を出してしまう
+    await session.ready;
+    if (!session.driveSyncRecord.requireGoogleLogin) {
       if (mounted) setState(() => _checkingLogin = false);
       return;
     }
@@ -97,13 +101,12 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
       });
     }
 
-    final appState = context.watch<AppState>();
-    if (appState.requireGoogleLogin && !_loginDone) {
+    final required = ref.watch(driveSyncSettingsProvider.select((s) => s.requireGoogleLogin));
+    if (required && !_loginDone) {
       if (_checkingLogin) {
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
       }
       return LoginScreen(
-        appState: appState,
         onDone: () => setState(() => _loginDone = true),
       );
     }

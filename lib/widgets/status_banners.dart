@@ -1,27 +1,29 @@
 // 💡 ホームの上に出す、保存とドライブ同期の状態の知らせ（Phase 5-6a で home_sections.dart から分けた）。
 //   順調なときは何も出さない。自分の操作が要るとき（保存の失敗・回復待ち・競合・連携切れ）だけ出す。
-//   ⚠️ 移行中: 保存の状態・ドライブ同期の状態・ドライブからの取り込みは、まだ AppState にある（Phase 5-7 で移す）。
-//     それまでこの 2 つは AppState を見る（ホームの View は AppState を見ないので、ここで受け取る）
+//   保存の状態は storageStatusProvider、同期するかは driveSyncSettingsProvider。
+//   ⚠️ 移行中: 最後のドライブ同期の結果（lastDriveSyncState）は Phase 6 の同期の仕組みで置き換える
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app_state.dart';
+import '../app/drive_link.dart';
+import '../app/household_status.dart';
+import '../data/stores/persistence_engine.dart';
 import '../drive_sync.dart';
 import '../ui/components.dart';
 import 'drive_sync_dialog.dart';
 
 /// ドライブ同期で、自分の操作が要る状態（競合・連携切れ・失敗）だけを知らせる。順調なときは何も出さない。
-class DriveSyncBanner extends StatelessWidget {
+class DriveSyncBanner extends ConsumerWidget {
   const DriveSyncBanner({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final enabled = context.select<AppState, bool>((a) => a.driveSyncEnabled);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(driveSyncSettingsProvider.select((s) => s.enabled));
     if (!enabled) return const SizedBox.shrink();
     return ValueListenableBuilder<DriveSyncState?>(
       valueListenable: lastDriveSyncState,
       builder: (context, state, _) {
-        void sync() => runDriveSync(context, context.read<AppState>().session);
+        void sync() => runDriveSyncFrom(context);
         return switch (state) {
           DriveSyncState.conflict => StatusBanner(
               kind: BannerKind.caution,
@@ -52,18 +54,17 @@ class DriveSyncBanner extends StatelessWidget {
 }
 
 /// 保存の状態（失敗・回復待ち・回復不能・起動時に戻したこと）と、次にする操作。
-class StorageStatusBanner extends StatelessWidget {
+class StorageStatusBanner extends ConsumerWidget {
   const StorageStatusBanner({super.key});
 
-  Future<void> _retry(BuildContext context) async {
-    final ok = await context.read<AppState>().retryStorage();
+  Future<void> _retry(BuildContext context, WidgetRef ref) async {
+    final ok = await ref.read(storageStatusProvider.notifier).retry();
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(ok ? '保存しました' : 'まだ保存できません。空き容量を確認してください')));
   }
 
-  Future<void> _pullFromDrive(BuildContext context) async {
-    final appState = context.read<AppState>();
+  Future<void> _pullFromDrive(BuildContext context, WidgetRef ref) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -76,39 +77,38 @@ class StorageStatusBanner extends StatelessWidget {
       ),
     );
     if (ok != true || !context.mounted) return;
-    final r = await DriveSync.instance.pullNow(appState.session);
+    final r = await ref.read(driveLinkProvider).replaceWithDrive();
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(r.state == DriveSyncState.upToDate ? 'ドライブの内容にしました' : r.message)));
+        .showSnackBar(SnackBar(content: Text(r.message)));
   }
 
   @override
-  Widget build(BuildContext context) {
-    final (issue, recovered) =
-        context.select<AppState, (StorageIssue?, bool)>((a) => (a.storageIssue, a.recoveredOnStartup));
-    return switch (issue) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(storageStatusProvider);
+    return switch (status.issue) {
       StorageIssue.saveFailed => StatusBanner(
           kind: BannerKind.error,
           message: '保存できませんでした',
           detail: 'いまの画面の内容は、まだこの端末に保存されていません。空き容量を確認してから、もう一度保存してください',
           actionLabel: 'もう一度保存',
-          onAction: () => _retry(context),
+          onAction: () => _retry(context, ref),
         ),
       StorageIssue.recoveryPending => StatusBanner(
           kind: BannerKind.error,
           message: '前回止まった保存を、まだ元に戻せていません',
           detail: '表示中のデータは記録から読んだ整った状態です。戻せるまで、ドライブへの保存と自動バックアップを止めています',
           actionLabel: 'もう一度保存',
-          onAction: () => _retry(context),
+          onAction: () => _retry(context, ref),
         ),
       StorageIssue.unrecoverable => StatusBanner(
           kind: BannerKind.error,
           message: '保存データが途中で混ざっている可能性があります',
           detail: 'ドライブから取り込み直すか、設定の「バックアップから復元」で戻してください。それまでドライブへの保存と自動バックアップを止めています',
           actionLabel: 'ドライブから取り込む',
-          onAction: () => _pullFromDrive(context),
+          onAction: () => _pullFromDrive(context, ref),
         ),
-      null => recovered
+      null => status.recoveredOnStartup
           ? const StatusBanner(
               kind: BannerKind.info,
               message: '前回の保存が途中で止まっていたため、整った状態に戻しました',

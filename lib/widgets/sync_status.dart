@@ -5,9 +5,9 @@
 //   ・失敗や見送りのときは色を変え、再試行を出す（消える通知だけにしない）
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app_state.dart';
+import '../app/providers.dart';
 import '../gmail_service.dart';
 import '../gmail_sync.dart';
 
@@ -48,24 +48,24 @@ Future<void> showSyncDetail(BuildContext context, ({DateTime at, GmailSyncResult
   );
 }
 
-class SyncStatusBar extends StatefulWidget {
+class SyncStatusBar extends ConsumerStatefulWidget {
   const SyncStatusBar({super.key});
 
   @override
-  State<SyncStatusBar> createState() => _SyncStatusBarState();
+  ConsumerState<SyncStatusBar> createState() => _SyncStatusBarState();
 }
 
-class _SyncStatusBarState extends State<SyncStatusBar> {
+class _SyncStatusBarState extends ConsumerState<SyncStatusBar> {
   bool _retrying = false;
 
   Future<void> _retry() async {
     setState(() => _retrying = true);
-    final appState = context.read<AppState>();
-    var r = await syncGmail(appState.session);
+    final session = ref.read(householdSessionProvider);
+    var r = await syncGmail(session);
     // 💡 期限切れは、ただ取り直しても直らない。このボタン操作の中で許可を求めてから
     //   もう一度だけ確認する（更新ボタンと同じ流れ）。
     if (r.needsPermission && await GmailService.instance.requestGmailAccess()) {
-      r = await syncGmail(appState.session);
+      r = await syncGmail(session);
     }
     if (mounted) setState(() => _retrying = false);
   }

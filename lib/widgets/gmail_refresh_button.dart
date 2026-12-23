@@ -1,32 +1,32 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../app_state.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../app/providers.dart';
 import '../gmail_service.dart';
 import '../gmail_sync.dart';
 import 'sync_status.dart';
 
 // 💡 どの画面にも置けるGmail取得ボタン（AppBarのアクション用）。
 //   取得中はスピナー、結果はSnackBarで通知。
-class GmailRefreshButton extends StatefulWidget {
+class GmailRefreshButton extends ConsumerStatefulWidget {
   const GmailRefreshButton({super.key});
 
   @override
-  State<GmailRefreshButton> createState() => _GmailRefreshButtonState();
+  ConsumerState<GmailRefreshButton> createState() => _GmailRefreshButtonState();
 }
 
-class _GmailRefreshButtonState extends State<GmailRefreshButton> {
+class _GmailRefreshButtonState extends ConsumerState<GmailRefreshButton> {
   bool _loading = false;
 
   Future<void> _run() async {
     if (_loading) return;
     setState(() => _loading = true);
-    final appState = context.read<AppState>();
-    var result = await syncGmail(appState.session);
+    final session = ref.read(householdSessionProvider);
+    var result = await syncGmail(session);
     // 💡 Webで読み取り許可が無いときは、この場（ボタン操作の延長）で許可を求めて
     //   もう一度だけ同期する。ここを逃すとポップアップがブロックされる。
     if (result.needsPermission) {
       if (await GmailService.instance.requestGmailAccess()) {
-        result = await syncGmail(appState.session);
+        result = await syncGmail(session);
       }
     }
     if (!mounted) return;

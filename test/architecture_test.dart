@@ -155,6 +155,13 @@ void main() {
       }
     });
 
+    // 💡 5-7c-2 で全部の画面・部品を Riverpod へ移した。provider パッケージと AppState を読む画面を戻さない
+    //   （AppState を import してよいのは、5-8 で外すまでの橋渡しの lib/app/providers.dart だけ）
+    test('lib は provider パッケージを使わず、AppState を import するのは橋渡しだけ', () {
+      expectImports('lib', (to, _) => !to.startsWith('package:provider/'));
+      expectImports('lib', (to, from) => to != 'lib/app_state.dart' || from == 'lib/app/providers.dart');
+    });
+
     // 💡 ViewModel は画面の部品（色・Widget）を持たない。状態は不変の値で、計算は domain（householdCalcProvider 経由）
     test('ViewModel（lib/ui/features/*/view_models）は画面の部品・AppState・provider パッケージ・画面を import しない', () {
       final dirs = [for (final d in subDirs('lib/ui/features')) '$d/view_models'];

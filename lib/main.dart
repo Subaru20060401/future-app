@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:provider/provider.dart';
+import 'app/device_settings.dart';
+import 'app/household_session.dart';
 import 'app/providers.dart';
-import 'app_state.dart';
 import 'background_themes.dart';
 import 'gmail_service.dart';
 import 'data/services/google/google_redirect_auth.dart';
@@ -61,32 +61,30 @@ void main() async {
   // 💡 パスコードの設定を先に読む（ロック中は中身を一切描画しないため）
   await LockService.instance.load();
 
-  final appState = AppState();
+  // 💡 家計の部品（Store・Repository など）はここで 1 つだけ作り、根の ProviderScope で渡す。
+  //   ⚠️ 読込は待たない（読み終えるまでホームは待つ。起動時の同期も ready を待つ）
+  final session = HouseholdSession();
+  unawaited(session.load());
   // 💡 カレンダー連携はGoogleカレンダー経由にする。
   //   iPhone/Macの純正カレンダーには、端末側でGoogleアカウントを追加すれば届く。
   //   端末アプリ専用だった device_calendar と違い、Web版でも動く。
   //   ⚠️ 両方つなぐと同じ予定が二重に出るので、Apple側は繋がない。
-  appState.calendarSync = GoogleCalendarSync(appState.calendarExport);
+  session.calendarExport.hook = GoogleCalendarSync(session.calendarExport);
   // 💡 保存の容量が足りないとき、作り直せる Gmail の解析キャッシュを消して空きを作る（補助策）
-  appState.freeStorageSpace = GmailService.instance.clearCache;
+  session.store.freeStorageSpace = GmailService.instance.clearCache;
   if (!kIsWeb) {
     // 💡 データが変わるたびに通知を組み立て直す
-    appState.addListener(() {
-      NotificationService.instance.rescheduleAll(appState.store.state);
+    session.addListener(() {
+      NotificationService.instance.rescheduleAll(session.store.state);
     });
   }
 
   runApp(
-    // 💡 Riverpod（Phase 5）の根。移行中は今の AppState を渡し、同じ家計データ・Repository を使う。
-    //   ⚠️ 自動の再試行はしない（noAutomaticRetry。設計 §15 A6）
+    // 💡 Riverpod（Phase 5）の根。⚠️ 自動の再試行はしない（noAutomaticRetry。設計 §15 A6）
     ProviderScope(
       retry: noAutomaticRetry,
-      overrides: [appStateProvider.overrideWithValue(appState)],
-      // 💡 まだ移していない画面は、今までどおり provider パッケージで AppState を読む（Phase 5 の最後に外す）
-      child: ChangeNotifierProvider.value(
-        value: appState,
-        child: const MyApp(),
-      ),
+      overrides: [householdSessionProvider.overrideWithValue(session)],
+      child: const MyApp(),
     ),
   );
 }
@@ -146,17 +144,16 @@ class MyApp extends StatelessWidget {
       ),
       // 💡 全ページ共通のグラデーション背景（設定で色を変更可能）
       //
-      // ⚠️ ここで context.watch すると、データが変わるたびに
+      // ⚠️ ここで家計データを見張ると、データが変わるたびに
       //   アプリ全体（Navigator配下）が作り直される。
       //   同期は何度も notifyListeners を呼ぶので、表示中のSnackBarの
       //   アニメーションが取り残され、下のタブバーが浮いて余白が出ていた。
       //   背景色は backgroundTheme だけに依存するので、そこだけ監視し、
       //   画面本体は child としてそのまま通す（作り直さない）。
-      builder: (context, child) => Selector<AppState, String>(
-        selector: (_, app) => app.backgroundTheme,
+      builder: (context, child) => Consumer(
         child: child,
-        builder: (context, themeKey, inner) {
-          final bg = backgroundThemeByKey(themeKey);
+        builder: (context, ref, inner) {
+          final bg = backgroundThemeByKey(ref.watch(deviceSettingsProvider.select((s) => s.backgroundTheme)));
           return DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -176,14 +173,14 @@ class MyApp extends StatelessWidget {
   }
 }
 
-class MainNavigationScreen extends StatefulWidget {
+class MainNavigationScreen extends ConsumerStatefulWidget {
   const MainNavigationScreen({super.key});
 
   @override
-  State<MainNavigationScreen> createState() => _MainNavigationScreenState();
+  ConsumerState<MainNavigationScreen> createState() => _MainNavigationScreenState();
 }
 
-class _MainNavigationScreenState extends State<MainNavigationScreen> {
+class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
   int _selectedIndex = 0;
 
   @override
@@ -191,60 +188,71 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     super.initState();
     // 💡 アプリ起動時に自動でメールから取得（連携済みのときだけ実行）
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final appState = context.read<AppState>();
+      if (!mounted) return;
+      final session = ref.read(householdSessionProvider);
       // ⚠️ 端末のデータを読み終えるまで待つ。読み終える前に同期を始めると、
       //   空の状態（明細なし）の上に取り込みや同期を重ねることになる。
-      await appState.ready;
+      await session.ready;
       if (!mounted) return;
       // 💡 まずドライブと突き合わせる（他の端末の変更を先に取り込むため）。
       //   両方変わっていたらダイアログで選ばせる＝勝手に消さない。
-      if (appState.driveSyncEnabled) {
-        await runDriveSync(context, appState.session, silent: true);
+      if (session.driveSyncRecord.enabled) {
+        await runDriveSyncFrom(context, silent: true);
         if (!mounted || GmailService.instance.isRedirecting) return;
       }
-      _startDriveAutoPush(appState);
+      _startDriveAutoPush(session);
       // 💡 未処理の入金・引き落としは起動時に順番に聞かず、ホームの「確認待ち」に並べる。
       //   ⚠️ 引き落としを先に反映しないと予想から抜けるので、入金の手続きの入口
       //     （confirmDrawsBeforeDeposit）で先に確認してもらう。
       // 💡 結果は通知で画面を覆わず、ホームの上の一行（SyncStatusBar）に出す。
       //   失敗・見送りのときは、そこに再試行のボタンが出る。
-      await syncGmail(appState.session);
+      await syncGmail(session);
       // 💡 給料日のカレンダー通知を、先の月まで用意しておく（日付が変わっていれば移す）
-      await appState.syncPaydaysToCalendar();
+      await session.calendarExport.syncPaydays();
       // 💡 引き落としで足りなくなる見込みの日を、カレンダーの通知として置く
-      await appState.syncShortfallsToCalendar();
-      _startShortfallWatch(appState);
+      await session.calendarExport.syncShortfalls();
+      if (!mounted) return;
+      _startShortfallWatch(session);
     });
   }
 
   Timer? _drivePush;
   Timer? _shortfallSync;
 
+  // ⚠️ この画面が消えたら見張りも外す（画面ロックで作り直されると、外さない見張りが重なって
+  //   ドライブへの保存・カレンダーの書き直しが二重に走る）
+  final List<void Function()> _stopWatching = [];
+
+  void _watch(HouseholdSession session, void Function() onChange) {
+    session.addListener(onChange);
+    _stopWatching.add(() => session.removeListener(onChange));
+  }
+
   // 💡 残高・明細・シフトが変わると不足の見込みも変わる。少し待ってまとめて書き直す。
   //   （内容が同じならカレンダーには書かないので、APIはほとんど使わない）
-  void _startShortfallWatch(AppState appState) {
-    appState.addListener(() {
-      if (!appState.calendarAutoSync) return;
+  void _startShortfallWatch(HouseholdSession session) {
+    _watch(session, () {
+      if (!session.store.state.calendarAutoSync) return;
       _shortfallSync?.cancel();
       _shortfallSync = Timer(
         const Duration(seconds: 20),
-        appState.syncShortfallsToCalendar,
+        session.calendarExport.syncShortfalls,
       );
     });
   }
 
   // 💡 データが変わったら少し待ってからドライブへ保存する。
   //   1操作ごとに上げるとAPIを叩きすぎるので、最後の変更から15秒まとめて待つ。
-  void _startDriveAutoPush(AppState appState) {
-    appState.addListener(() {
-      if (!appState.driveSyncEnabled) return;
+  void _startDriveAutoPush(HouseholdSession session) {
+    _watch(session, () {
+      if (!session.driveSyncRecord.enabled) return;
       _drivePush?.cancel();
       _drivePush = Timer(const Duration(seconds: 15), () async {
-        final r = await DriveSync.instance.check(appState.session);
+        final r = await DriveSync.instance.check(session);
         // 競合しているときは自動で上げない（起動時か「今すぐ同期」で選ばせる）
         if (r.state == DriveSyncState.localNewer ||
             r.state == DriveSyncState.noRemote) {
-          await DriveSync.instance.pushNow(appState.session);
+          await DriveSync.instance.pushNow(session);
         }
       });
     });
@@ -252,6 +260,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   @override
   void dispose() {
+    for (final stop in _stopWatching) {
+      stop();
+    }
     _drivePush?.cancel();
     _shortfallSync?.cancel();
     super.dispose();

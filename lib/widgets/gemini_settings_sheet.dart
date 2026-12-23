@@ -1,150 +1,166 @@
 // 💡 Gemini の API キーとモデルの設定のシート（設定画面と、画像からシフトを読み取る画面の両方から開く）。
-// ⚠️ 移行の途中: まだ GeminiClient を直接使う（Phase 5-7 で端末の設定と一緒に ViewModel へ移す）。
-//   キーは既定でメモリのみ。保存キーは local_ 始まりで、書き出し・ドライブ同期・診断に含めない
+//   読み書きは geminiSettingsProvider（lib/app/gemini_settings.dart）を通す。
+// ⚠️ キーは画面に出さない（入力済みかだけ）。既定でメモリのみ。保存キーは local_ 始まりで、書き出し・ドライブ同期・診断に含めない
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../gemini_client.dart';
+import '../app/gemini_settings.dart';
 import 'app_sheet.dart';
 
 Future<void> showGeminiSettingsSheet(BuildContext context) async {
-  final g = GeminiClient.instance;
-  await g.load();
-  final keyCtrl = TextEditingController();
-  final modelCtrl = TextEditingController(text: g.model);
-  var remember = g.keySaved;
-  var hide = true;
-  String? info;
-  var busy = false;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final initial = await container.read(geminiSettingsProvider.notifier).load();
   if (!context.mounted) return;
-  await showAppSheet<void>(
-    context,
-    (ctx) => StatefulBuilder(
-      builder: (ctx, setSheet) => Padding(
-        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(ctx).viewInsets.bottom),
-        child: Column(
+  await showAppSheet<void>(context, (_) => _GeminiSettingsForm(initial: initial));
+}
+
+class _GeminiSettingsForm extends ConsumerStatefulWidget {
+  const _GeminiSettingsForm({required this.initial});
+
+  final GeminiSettings initial;
+
+  @override
+  ConsumerState<_GeminiSettingsForm> createState() => _GeminiSettingsFormState();
+}
+
+class _GeminiSettingsFormState extends ConsumerState<_GeminiSettingsForm> {
+  final _key = TextEditingController();
+  late final _model = TextEditingController(text: widget.initial.model);
+  late bool _remember = widget.initial.keySaved;
+  bool _hide = true;
+  bool _busy = false;
+  String? _info;
+
+  GeminiSettingsNotifier get _settings => ref.read(geminiSettingsProvider.notifier);
+
+  @override
+  void dispose() {
+    _key.dispose();
+    _model.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickModel() async {
+    setState(() {
+      _busy = true;
+      _info = null;
+    });
+    try {
+      final models = await _settings.listModels(key: _key.text, remember: _remember);
+      if (!mounted) return;
+      final picked = await showAppSheet<String>(
+        context,
+        (c) => Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Gemini（シフト画像の読み取り）',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            const SizedBox(height: 6),
-            const Text(
-              'Google AI Studio（aistudio.google.com）で発行した自分のAPIキーを使います。'
-              'キーはこの端末の中だけで使い、バックアップやドライブ同期には入りません。',
-              style: TextStyle(fontSize: 12, color: Colors.black54),
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('使えるモデル', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: keyCtrl,
-              obscureText: hide,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                labelText: g.hasKey ? 'APIキー（入力済み・変えるときだけ入力）' : 'APIキー',
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  icon: Icon(hide ? Icons.visibility : Icons.visibility_off),
-                  onPressed: () => setSheet(() => hide = !hide),
-                ),
+            for (final m in models)
+              ListTile(
+                dense: true,
+                title: Text(m),
+                onTap: () => Navigator.pop(c, m),
               ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (picked != null) _model.text = picked;
+      if (models.isEmpty) _info = '使えるモデルが見つかりませんでした';
+    } catch (e) {
+      _info = '$e';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _clearKey() async {
+    await _settings.clearKey();
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _save() async {
+    await _settings.save(key: _key.text, remember: _remember, model: _model.text);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasKey = ref.watch(geminiSettingsProvider.select((s) => s.hasKey));
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Gemini（シフト画像の読み取り）',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 6),
+        const Text(
+          'Google AI Studio（aistudio.google.com）で発行した自分のAPIキーを使います。'
+          'キーはこの端末の中だけで使い、バックアップやドライブ同期には入りません。',
+          style: TextStyle(fontSize: 12, color: Colors.black54),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _key,
+          obscureText: _hide,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: hasKey ? 'APIキー（入力済み・変えるときだけ入力）' : 'APIキー',
+            border: const OutlineInputBorder(),
+            suffixIcon: IconButton(
+              icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
+              onPressed: () => setState(() => _hide = !_hide),
             ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: remember,
-              onChanged: (v) => setSheet(() => remember = v ?? false),
-              title: const Text('この端末に保存する', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('オフにすると、アプリを開き直すたびに入力が必要です',
-                  style: TextStyle(fontSize: 12)),
-            ),
-            const SizedBox(height: 4),
-            TextField(
-              controller: modelCtrl,
-              decoration: const InputDecoration(
-                labelText: 'モデル',
-                helperText: '分からなければ「一覧から選ぶ」を押してください',
-                border: OutlineInputBorder(),
+          ),
+        ),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _remember,
+          onChanged: (v) => setState(() => _remember = v ?? false),
+          title: const Text('この端末に保存する', style: TextStyle(fontSize: 14)),
+          subtitle: const Text('オフにすると、アプリを開き直すたびに入力が必要です',
+              style: TextStyle(fontSize: 12)),
+        ),
+        const SizedBox(height: 4),
+        TextField(
+          controller: _model,
+          decoration: const InputDecoration(
+            labelText: 'モデル',
+            helperText: '分からなければ「一覧から選ぶ」を押してください',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(Icons.list),
+            label: const Text('一覧から選ぶ'),
+            onPressed: _busy ? null : _pickModel,
+          ),
+        ),
+        if (_info != null) Text(_info!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            if (hasKey)
+              TextButton(
+                onPressed: _clearKey,
+                child: const Text('キーを消す', style: TextStyle(color: Colors.red)),
               ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                icon: const Icon(Icons.list),
-                label: const Text('一覧から選ぶ'),
-                onPressed: busy
-                    ? null
-                    : () async {
-                        if (keyCtrl.text.trim().isNotEmpty) {
-                          await g.setKey(keyCtrl.text, remember: remember);
-                        }
-                        setSheet(() {
-                          busy = true;
-                          info = null;
-                        });
-                        try {
-                          final models = await g.listModels();
-                          if (!ctx.mounted) return;
-                          final picked = await showAppSheet<String>(
-                            ctx,
-                            (c2) => Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: Text('使えるモデル',
-                                      style: TextStyle(fontWeight: FontWeight.bold)),
-                                ),
-                                for (final m in models)
-                                  ListTile(
-                                    dense: true,
-                                    title: Text(m),
-                                    onTap: () => Navigator.pop(c2, m),
-                                  ),
-                              ],
-                            ),
-                          );
-                          if (picked != null) modelCtrl.text = picked;
-                          if (models.isEmpty) info = '使えるモデルが見つかりませんでした';
-                        } catch (e) {
-                          info = '$e';
-                        } finally {
-                          if (ctx.mounted) setSheet(() => busy = false);
-                        }
-                      },
-              ),
-            ),
-            if (info != null) Text(info!, style: const TextStyle(color: Colors.red, fontSize: 12)),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                if (g.hasKey)
-                  TextButton(
-                    onPressed: () async {
-                      await g.clearKey();
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    },
-                    child: const Text('キーを消す', style: TextStyle(color: Colors.red)),
-                  ),
-                const Spacer(),
-                FilledButton(
-                  onPressed: () async {
-                    if (keyCtrl.text.trim().isNotEmpty) {
-                      await g.setKey(keyCtrl.text, remember: remember);
-                    } else if (g.hasKey && remember != g.keySaved) {
-                      // 保存のオン／オフだけ変えた
-                      await g.setKey(g.currentKeyForResave, remember: remember);
-                    }
-                    await g.setModel(modelCtrl.text);
-                    if (ctx.mounted) Navigator.pop(ctx);
-                  },
-                  child: const Text('保存'),
-                ),
-              ],
+            const Spacer(),
+            FilledButton(
+              onPressed: _save,
+              child: const Text('保存'),
             ),
           ],
         ),
+      ],
       ),
-    ),
-  );
-  keyCtrl.dispose();
-  modelCtrl.dispose();
+    );
+  }
 }

@@ -83,6 +83,21 @@ void main() {
       ? (backups.listSync().whereType<File>().map((f) => f.path.split('/').last).toList()..sort())
       : [];
 
+  // 💡 ファイルを書き終える（JSON として読める）まで待つ。回数で待つと、混んでいるときに書き終わる前に確かめて落ちた。最長 5 秒
+  Future<void> written() async {
+    final limit = Stopwatch()..start();
+    while (limit.elapsed < const Duration(seconds: 5)) {
+      try {
+        if (names().isNotEmpty) {
+          jsonDecode(File('${backups.path}/${names().first}').readAsStringSync());
+          break;
+        }
+      } on FormatException catch (_) {} // 書いている途中
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    await pumpEventQueue(); // 書いたあとの記録まで
+  }
+
   group('自動バックアップ', () {
     test('書く: フォルダを作り、時刻の名前で全データの JSON を書き、書いた時刻を残す', () async {
       final s = await session();
@@ -147,7 +162,7 @@ void main() {
 
       final yesterday = await session(prefs: {'saved_last_backup_at': DateTime(2026, 12, 17, 23).toIso8601String()});
       yesterday.autoBackup.runIfDue();
-      await pumpEventQueue();
+      await written();
       expect(names(), ['pocket_maid_20261218_103000.json']);
     });
 
@@ -156,7 +171,7 @@ void main() {
       expect(names(), isEmpty, reason: '初回起動の既定のカードの書き込みは予約しない');
       s.balanceRepository.updateBalance(120000);
       await s.store.drain();
-      await pumpEventQueue();
+      await written();
       expect(names(), ['pocket_maid_20261218_103000.json']);
     });
 
@@ -166,7 +181,7 @@ void main() {
       final text = source.exportJson();
       final s = await session(prefs: {'saved_last_backup_at': DateTime(2026, 12, 17).toIso8601String()});
       await s.importJson(text);
-      await pumpEventQueue();
+      await written();
       expect(names(), ['pocket_maid_20261218_103000.json']);
       final json = jsonDecode(File('${backups.path}/${names().single}').readAsStringSync()) as Map;
       expect(json['currentBalance'], 42000, reason: '取り込んだ中身で書く');
@@ -177,7 +192,7 @@ void main() {
       final s = await session(prefs: {'saved_auto_backup_enabled': false}, clock: () => t);
       s.store.state.currentBalance = 1000;
       await s.setAutoBackupEnabled(true);
-      await pumpEventQueue();
+      await written();
       t = DateTime(2026, 12, 19, 8);
       s.store.state.currentBalance = 2000;
       await s.autoBackup.run();
@@ -257,7 +272,7 @@ void main() {
       final c = ProviderContainer(retry: noAutomaticRetry, overrides: [householdSessionProvider.overrideWithValue(s)]);
       addTearDown(c.dispose);
       await c.read(deviceSettingsProvider.notifier).setAutoBackupEnabled(true);
-      await pumpEventQueue();
+      await written();
       expect(names(), ['pocket_maid_20261218_103000.json']);
       expect(c.read(deviceSettingsProvider).autoBackupEnabled, isTrue);
     });

@@ -2,26 +2,26 @@
 //   ⚠️ これは他人からデータを守る仕組みではない（データはこの端末の中にある）。
 //     ここでログインを求めるのは、ドライブから自分のデータを降ろすため。
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app_state.dart';
+import '../app/drive_link.dart';
+import '../app/household_status.dart';
 import '../gmail_service.dart';
 import '../widgets/drive_sync_dialog.dart';
 
-class LoginScreen extends StatefulWidget {
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({
     super.key,
-    required this.appState,
     required this.onDone,
   });
 
-  final AppState appState;
   final VoidCallback onDone;
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _busy = false;
   String? _error;
   String? _detail; // 失敗の詳細（原因の切り分け用）
@@ -44,11 +44,22 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     // 💡 「ログインしたらどの端末でも同じデータ」がこの画面の目的なので、
     //   ログインできた時点で同期もONにする（スイッチを2つ探させない）。
-    if (!widget.appState.driveSyncEnabled) {
-      await widget.appState.setDriveSyncEnabled(true);
+    // ⚠️ 端末に保存できないと例外になる。ぐるぐるのまま閉じ込めず、理由を出して選び直せるようにする
+    try {
+      if (!ref.read(driveSyncSettingsProvider).enabled) {
+        await ref.read(driveSyncSettingsProvider.notifier).setEnabled(true);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'ログインできましたが、設定をこの端末に保存できませんでした。';
+        _detail = '空き容量を確認してから、もう一度お試しください。';
+      });
+      return;
     }
     if (!mounted) return;
-    await runDriveSync(context, widget.appState.session, silent: true);
+    await runDriveSyncFrom(context, silent: true);
     if (mounted) widget.onDone();
   }
 
@@ -56,8 +67,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     // 💡 ログインできない状況で自分のデータに触れなくなるのを防ぐ逃げ道。
     //   （そもそも他人を締め出す仕組みではないので、閉じ込める意味がない）
-    final hasLocalData = widget.appState.shifts.isNotEmpty ||
-        widget.appState.payments.isNotEmpty;
+    final hasLocalData = ref.watch(hasLocalDataProvider);
 
     return Scaffold(
       body: Center(
