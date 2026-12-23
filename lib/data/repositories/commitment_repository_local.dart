@@ -58,16 +58,14 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
         i.startDate != null &&
         dayKey(i.startDate!) == dayKey(start));
     if (dup) return false;
-    s.installments.add(Installment(
+    s.installments.add(newInstallment(
       id: _newId(),
       name: name,
       cardName: cardName,
       totalAmount: totalAmount,
-      installmentCount: count,
-      remainingMonths: count,
-      monthlyAmount: computeInstallmentMonthly(totalAmount, count, interestRate),
+      count: count,
       interestRate: interestRate,
-      startDate: start,
+      start: start,
     ));
     return true;
   }

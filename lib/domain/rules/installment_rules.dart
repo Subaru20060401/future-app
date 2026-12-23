@@ -48,3 +48,25 @@ double effectiveInstallmentRate(Map<String, double> rates, String card, int coun
     monthly: computeInstallmentMonthly(principal, count, rate),
   );
 }
+
+/// 新しい分割払い（[start]＝利用日の翌月から [count] 回）。登録と「買ったらどうなるか」の試算の両方が使う
+Installment newInstallment({
+  required String id,
+  required String name,
+  required String cardName,
+  required int totalAmount,
+  required int count,
+  required double interestRate,
+  required DateTime start,
+}) =>
+    Installment(
+      id: id,
+      name: name,
+      cardName: cardName,
+      totalAmount: totalAmount,
+      installmentCount: count,
+      remainingMonths: count,
+      monthlyAmount: computeInstallmentMonthly(totalAmount, count, interestRate),
+      interestRate: interestRate,
+      startDate: start,
+    );

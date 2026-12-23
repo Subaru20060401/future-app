@@ -245,8 +245,8 @@ class ForecastEngine with HouseholdView {
     final useMonth = DateTime(payMonth.year, payMonth.month - 1);
     if (!billing.isMonthEndClosing(card)) {
       // ⚠️ 締め期間で集計するのは「利用明細」だけ。分割払い・カード払いのローン・
-      //   頭金は月ごとに積まれるので、ここで足さないと丸ごと消える。
-      return cardUsageInClosingPeriod(card, payMonth) + expense.cardFoldedExtrasOf(card, useMonth);
+      //   頭金は別に積まれるので、ここで足さないと丸ごと消える。
+      return cardUsageInClosingPeriod(card, payMonth) + expense.cardBillExtrasOf(card, payMonth);
     }
     return expense.expenseBreakdownOf(useMonth)
         .where((e) => e.label == card)
@@ -292,8 +292,7 @@ class ForecastEngine with HouseholdView {
 
   // 💡 n月の引き落としのうち、分割払いぶんはいくらか（参考表示用）。
   //   各カードの金額に既に含まれているので、合計には足さないこと。
-  int installmentPartOfDraw(DateTime payMonth) =>
-      expense.installmentFoldedInto(DateTime(payMonth.year, payMonth.month - 1));
+  int installmentPartOfDraw(DateTime payMonth) => expense.installmentPartOfDraw(payMonth);
 
   // 予想用：n月に入金される給料のうち、給料日が編集日より後の勤務先分のみ。
   //   （既に受け取って残高に反映済みの給料を二重に足さない）
@@ -721,7 +720,7 @@ class ForecastEngine with HouseholdView {
   // 💡 payMonth に落ちるカードの請求の中身（合計は cardBillAmountOf と一致）。
   //   ・月末締め … 利用月の支出の内訳と同じ明細（expenseDetailOf。分割・ローン・頭金も入る）
   //   ・月末以外の締め日 … cardUsageInClosingPeriod と同じ選び方の明細（確定があれば確定の明細、無ければ締め期間の利用）と、
-  //     合算する分割・ローン・頭金（cardFoldedExtrasOf と同じ）
+  //     合算する分割・ローン・頭金（cardBillExtrasOf と同じ）
   List<({String title, String subtitle, int amount})> cardBillDetailOf(String card, DateTime payMonth) {
     final useMonth = DateTime(payMonth.year, payMonth.month - 1);
     if (billing.isMonthEndClosing(card)) return expense.expenseDetailOf(useMonth, card);
@@ -741,7 +740,7 @@ class ForecastEngine with HouseholdView {
         out.add(expense.paymentDetailOf(p));
       }
     }
-    out.addAll(expense.cardFoldedExtrasDetailOf(card, useMonth));
+    out.addAll(expense.cardBillExtrasDetailOf(card, payMonth));
     out.sort((a, b) => b.amount.compareTo(a.amount));
     return out;
   }

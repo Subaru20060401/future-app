@@ -198,12 +198,12 @@ class BillingRules with HouseholdView {
   //   ⚠️ 計算（drawBreakdownOf / cardClosingPeriodOf）と同じ決まりにすること：
   //     月末締め … 利用月の翌月
   //     n日締め  … n日までの利用は翌月、n+1日以降は翌々月
-  DateTime? drawDateForUsage(String cardName, DateTime usageDate) {
-    if (!cardPaymentDays.containsKey(cardName)) return null;
-    final payMonth =
-        payMonthOfUsage(closingDay: closingDayOf(cardName), usageDate: usageDate);
-    return drawDateOf(cardName, payMonth);
-  }
+  DateTime? drawDateForUsage(String cardName, DateTime usageDate) =>
+      cardPaymentDays.containsKey(cardName) ? drawDateOf(cardName, payMonthOf(cardName, usageDate)) : null;
+
+  /// その日にカードで使ったものが（分割なら初回が）、何月の請求で落ちるか（その月の 1 日）。締め日で決まる
+  DateTime payMonthOf(String cardName, DateTime usageDate) =>
+      payMonthOfUsage(closingDay: closingDayOf(cardName), usageDate: usageDate);
 
   // 💡 カード選択に出す一覧。設定で登録したカードに加え、
   //   既存の明細・分割・定期に出てくるカード名も拾う。

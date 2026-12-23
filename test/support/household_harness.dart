@@ -758,7 +758,8 @@ class HouseholdHarness extends ChangeNotifier {
   Map<String, int> paymentTotalsByCardOf(DateTime month) => _calc.expense.paymentTotalsByCardOf(month);
   int installmentTotalOf(DateTime month) => _calc.expense.installmentTotalOf(month);
   Map<String, int> installmentTotalByCardOf(DateTime month) => _calc.expense.installmentTotalByCardOf(month);
-  int cardFoldedExtrasOf(String cardName, DateTime useMonth) => _calc.expense.cardFoldedExtrasOf(cardName, useMonth);
+  int cardFoldedExtrasOf(String cardName, DateTime useMonth) =>
+      _calc.expense.cardBillExtrasOf(cardName, DateTime(useMonth.year, useMonth.month + 1));
   ({int shownTotal, int installmentPart}) paymentListTotals({
     required DateTime month,
     required Iterable<Payment> shown,
