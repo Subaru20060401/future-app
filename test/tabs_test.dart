@@ -214,6 +214,7 @@ void main() {
       final second = await b.open(testClock);
       second.balanceRepository.updateBalance(5000);
       await second.store.drain();
+      await settle(); // 引き受けているタブの端末ごとの記録（見込みの控え）も書き終えてから比べる
       final before = Map.of(b.storage.data);
       await expectLater(first.importJson(jsonEncode(data)), throwsA(isA<TabTakenOverException>()));
       await settle();

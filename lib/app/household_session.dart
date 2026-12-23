@@ -38,6 +38,7 @@ import 'auto_backup.dart';
 import 'calendar_export.dart';
 import 'device_settings.dart';
 import 'drive_sync_record.dart';
+import 'forecast_baseline.dart';
 
 export '../data/stores/household_store.dart' show HouseholdNotReadyException, StartupPhase;
 export '../domain/household/backup_format.dart' show BackupFormatException, BackupProblem;
@@ -49,6 +50,7 @@ class HouseholdSession extends ChangeNotifier {
   HouseholdSession({DateTime Function()? clock, this._backupDirectory, this._backupSupported, this._tabs, this._storage = const KeyValueStore()})
       : clock = clock ?? DateTime.now {
     store.tabs.onLost = _stopForOtherTab;
+    addListener(_keepForecastBaseline);
   }
 
   /// 今の日時（注入した時計）
@@ -82,6 +84,15 @@ class HouseholdSession extends ChangeNotifier {
 
   /// ドライブ同期の記録（端末ごと。Phase 5-7a）
   late final DriveSyncRecord driveSyncRecord = DriveSyncRecord(store.putOwnedValue)..addListener(notifyListeners);
+
+  /// 「見込みが変わった理由」で比べる前回の記録（端末ごと。Phase 7c）
+  late final ForecastBaseline forecastBaseline = ForecastBaseline(store.putOwnedValue);
+
+  // 比べる記録がまだ無ければ、いまの見込みで取る。💡 残高を一度も入力していない間は取らない（見込みになっていないため）
+  void _keepForecastBaseline() {
+    if (!isLoaded || dataLocked || store.state.balanceUpdatedAt == null) return;
+    forecastBaseline.keep(() => calc.forecast.record(), month: clock());
+  }
 
   /// カレンダーへの書き出しの段取り（lib/app/calendar_export.dart。Phase 5-4a）
   late final CalendarExport calendarExport = CalendarExport(
@@ -277,6 +288,7 @@ class HouseholdSession extends ChangeNotifier {
       rethrow;
     }
     store.markImportSaved(); // 💡 取り込み直し・復元が保存まで成功した＝整った状態になった
+    if (byUser) forecastBaseline.forget(); // 復元した中身を、復元の前の見込みと比べない（鍵を外すときに取り直す）
     _loadError = null; // 読めなかった端末の保存も、確かめた中身で置き換わった
     _importSucceededUnderLock = true;
     // 💡 画面への通知は、鍵を外すとき（releaseDataLock）にまとめて行う
@@ -497,7 +509,7 @@ class HouseholdSession extends ChangeNotifier {
     // ── 端末ごとの設定・ドライブ同期の記録（家計データではない。書き出し・ドライブ同期に入らない） ──
     // 💡 家計データより先に読む（家計データを読めなくても、ドライブからの復元で同期の設定を既定値で上書きしない）。
     //   ⚠️ これが読めなくても家計データは読む（既定値のまま。設定の値 1 つで家計簿を開けなくしない）
-    for (final read in [deviceSettings.load, driveSyncRecord.load]) {
+    for (final read in [deviceSettings.load, driveSyncRecord.load, forecastBaseline.load]) {
       try {
         read(pv);
       } catch (_) {}

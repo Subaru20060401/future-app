@@ -18,6 +18,7 @@ import '../../planned/widgets/planned_expense_sheet.dart';
 import '../../planned/widgets/planned_income_sheet.dart';
 import '../../../core/routes.dart';
 import '../view_models/home_view_model.dart';
+import 'forecast_change_sheet.dart';
 
 String _md(DateTime d) => '${d.month}/${d.day}';
 
@@ -168,6 +169,7 @@ class ForecastCard extends ConsumerWidget {
               ],
             ],
           ),
+          const ForecastChangeLine(),
           if (low != null) ...[
             const Divider(height: AppSpace.xl),
             Semantics(
