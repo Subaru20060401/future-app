@@ -126,6 +126,11 @@ void main() {
     expectVerdict('80001', SpendingVerdict.belowReserve);
     expectVerdict('100000', SpendingVerdict.belowReserve);
     expectVerdict('100001', SpendingVerdict.shortfall);
+    // 口座からすぐ払って、残高がマイナスになる（このあと引き落としが 1 つも無くても「足りない」）
+    vm.setWay(PayWay.account);
+    expectVerdict('80000', SpendingVerdict.enough);
+    expectVerdict('80001', SpendingVerdict.belowReserve);
+    expectVerdict('100001', SpendingVerdict.shortfall);
     vm.setWay(PayWay.cash);
     expectVerdict('5000', SpendingVerdict.enough);
     expectVerdict('5001', SpendingVerdict.overWallet);

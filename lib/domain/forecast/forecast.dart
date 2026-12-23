@@ -155,6 +155,20 @@ List<({DateTime date, int balance, List<String> labels})> shortfallDays({
         if (d.balance < 0 && d.draws.isNotEmpty) (date: d.date, balance: d.balance, labels: d.draws),
     ];
 
+/// 残高が足りなくなる最初の日（同じ日は出金が先）。いまの残高がもう足りなければ、今日。
+///   ⚠️ shortfallDays は引き落としがある日だけなので、「口座からすぐ払って、もう足りない」が出てこない
+({DateTime date, int balance})? firstShortage({
+  required int start,
+  required List<ForecastLine> events,
+  required DateTime today,
+}) {
+  final r = _dailyLows(start: start, events: events, today: today);
+  final day = DateTime(today.year, today.month, today.day);
+  final first = r.days.where((d) => d.balance < 0 && d.draws.isNotEmpty).firstOrNull;
+  if (r.now < 0 && first?.date != day) return (date: day, balance: r.now);
+  return first == null ? null : (date: first.date, balance: first.balance);
+}
+
 /// 自由に使える金額（設計 §9.2・§15 A5）。いまから期間の終わりまでに、いちばん少なくなる残高から、確保しておきたい金額を引く。
 ///   月末だけでなく途中の日も見る（給料日の前にカードが落ちると、月末は足りていても途中で足りない）
 class FreeToSpend {

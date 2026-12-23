@@ -82,7 +82,7 @@ class PlannedIncomesViewModel extends Notifier<PlannedIncomesState> {
     return PlannedIncomesState(
       due: [for (final e in calc.pending.duePlannedIncomes) lineOf(e.income, e.date)],
       lines: lines,
-      today: calc.now,
+      today: DateTime(calc.now.year, calc.now.month, calc.now.day),
     );
   }
 

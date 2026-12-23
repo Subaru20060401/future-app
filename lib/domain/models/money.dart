@@ -419,7 +419,9 @@ class PlannedExpense {
 
   DateTime? dateIn(DateTime month) {
     if (!monthly) {
-      return (date.year == month.year && date.month == month.month) ? date : null;
+      // 💡 時刻は落とす（以前の版が、最初から入っている「今日」のまま保存すると、そのときの時刻が付いた。
+      //   付いたままだと、同じ日のほかの入出金と別の日に見えて、残高が足りない日や「残高に入っている」の判定がずれる）
+      return (date.year == month.year && date.month == month.month) ? DateTime(date.year, date.month, date.day) : null;
     }
     if (DateTime(month.year, month.month).isBefore(DateTime(date.year, date.month))) {
       return null;
@@ -670,7 +672,9 @@ class PlannedIncome {
   // 指定月の入金予定日（毎月繰り返しなら、その月の同じ日）
   DateTime? dateIn(DateTime month) {
     if (!monthly) {
-      return (date.year == month.year && date.month == month.month) ? date : null;
+      // 💡 時刻は落とす（以前の版が、最初から入っている「今日」のまま保存すると、そのときの時刻が付いた。
+      //   付いたままだと、同じ日のほかの入出金と別の日に見えて、残高が足りない日や「残高に入っている」の判定がずれる）
+      return (date.year == month.year && date.month == month.month) ? DateTime(date.year, date.month, date.day) : null;
     }
     // 繰り返しは登録日以降の月だけ
     if (DateTime(month.year, month.month).isBefore(DateTime(date.year, date.month))) {

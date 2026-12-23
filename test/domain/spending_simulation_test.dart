@@ -106,6 +106,27 @@ void main() {
       expect(_after(later), [100000, 40000, 40000]);
     });
 
+    test('口座からすぐ: 払った時点で足りなければ、今日が最初の日になる', () {
+      // ⚠️ 残高を今日書いていると、今日の支払いは「行」ではなく残高そのものが減る。引き落としのある日だけを見ると、
+      //   100,000 − 120,000 = −20,000 なのに「足りる」と出ていた（2026-12-24）
+      final s = _state()..plannedExpenses = []; // このあとに引き落としが 1 つも無い
+      for (final (enteredAt, planned) in [
+        (DateTime(2026, 12, 18, 9), true),
+        (DateTime(2026, 12, 18, 9), false), // 入金の予定も無い
+        (DateTime(2026, 12, 17, 9), true), // 昨日書いた残高なら、今日の行として出る
+      ]) {
+        final own = s.copy()..balanceUpdatedAt = enteredAt;
+        if (!planned) own.plannedIncomes.clear();
+        final r = simulateSpending(_calc(own), SpendingPlan(amount: 120000, date: _now, way: PayWay.account));
+        expect(r.shortfall.before, null);
+        expect(r.shortfall.after, (date: DateTime(2026, 12, 18), balance: -20000), reason: '$enteredAt $planned');
+        expect(_after(r).last, planned ? 30000 : -20000);
+      }
+      // 払ったあとの残高がちょうど 0 なら、足りている
+      final zero = simulateSpending(_calc(s), SpendingPlan(amount: 100000, date: _now, way: PayWay.account));
+      expect(zero.shortfall.after, null);
+    });
+
     test('現金: 財布だけが減り、口座の予想は変わらない', () {
       final r = simulateSpending(_calc(), SpendingPlan(amount: 5000, date: _now, way: PayWay.cash));
       expect(_after(r), _before(r));
@@ -175,6 +196,7 @@ void main() {
             final total = r.installment?.total ?? amount;
             final skipped = r.billConfirmed ? (r.installment?.monthly ?? amount) : 0;
             expect(shown + r.later + skipped, total, reason: reason);
+            expect(r.later, greaterThanOrEqualTo(0), reason: '$reason: 買った額より多く引かれない');
             // 一括は「出る・確定で足さない・範囲の外」のどれか 1 つ。範囲の中に落ちる日なのに「範囲の外」と言わない
             final drawDate = calc.billing.drawDateForUsage(card, date)!;
             final inRange = !drawDate.isAfter(DateTime(now.year, now.month + 3, 0));

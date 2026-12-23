@@ -145,6 +145,10 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - 分割払いの金利は、変換・追加・編集とも `installment_rules.dart` のカードの規則。「手数料なし」を選んだときだけ 0%
 - 入出金の履歴の「記録を追加」の行（`BalanceEntry.recordOnly`）は残高を動かしていない。取り消しても残高を動かさない
   （以前の版の行は印が無く、取り消すと残高が動く。推測で印を付けない）
+- **確認待ちと予想は同じ判定を使う**。銀行の確定 1 通の「まだ処理していない額」は `ForecastEngine.unhandledBankAmountOf` 1 か所
+  （見込み・ローンの方で処理したあとに確定が届いても、もう一度出さない）。予想で引くものは必ず確認待ちにも出す（引き落とし日を設定していない
+  カード・カード未設定の分割払いも。残高を書いた日より後のものは 62 日より古くても）。`test/forecast_pending_gaps_test.dart`
+- 日付の行に時刻を付けない（`PlannedExpense`・`PlannedIncome` の `dateIn` が落とす）。同じ日かの判定・ゲートは日付だけで比べる
 - **確認待ちは二重に引かない**: `applyDraw`・`skipDraw` は処理済みなら何もしない（判定は `BalanceRepository` の取引の中。画面ではしない）。
   「入力した残高に含まれているか」は `drawReflectionOf` の推定で、断定しない（同じ日は判断できない）。
   判断には `balanceEnteredAt`（残高そのものを入力した時刻）を使い、入金・引落の反映で進む `balanceUpdatedAt` は使わない
@@ -221,7 +225,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - **「元に戻す」**: ViewModel の操作を `ref.read(undoProvider.notifier).offer('◯◯を削除しました', () => repo.x())` で包む（`lib/app/undo.dart`）。
   操作の前後の差を逆向きに当てる（`lib/domain/household/household_change.dart`）ので、逆の操作を書かない。足したら `test/undo_operations_test.dart` の表にも足す。
   `HouseholdState` に項目を足したら `_parts` にも足す（足し忘れるとテストが落ちる）。取り込み・復元・ゴミ箱を空にする・カードをまとめる・
-  勤務先の削除には使わず、実行の前に確認を出す。案内は SnackBar にしない（下から出るシートの後ろに隠れる。`lib/widgets/undo_bar.dart`）
+  勤務先の削除には使わず、実行の前に確認を出す。案内は SnackBar にしない（下から出るシートの後ろに隠れる。`lib/widgets/notice_host.dart`）
 - **「買ったらどうなるか」の試算**（`lib/domain/simulation/spending_simulation.dart`）は、支払いを 1 つ足した見え方を同じ `HouseholdCalc` に渡す。
   試算だけの式を書かない・Repository を持たせない（どこにも書かない）
 - **編集画面を足したら `EditCheck` を付ける**（`lib/widgets/edit_check.dart`。開くときに作り、保存の直前に `confirm`）。別のタブで変えたものを、

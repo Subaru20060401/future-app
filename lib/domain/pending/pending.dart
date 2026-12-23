@@ -1,4 +1,6 @@
 // 💡 確認待ち（日付が過ぎた支払い・入金）。処理したかどうか（handledDrawIds など）で消える。予想のゲートでは消さない。
+import 'dart:math';
+
 import '../expense/expense.dart';
 import '../forecast/forecast_engine.dart';
 import '../household/household_data.dart';
@@ -89,12 +91,26 @@ class PendingQueue with HouseholdView {
   final ExpenseCalc expense;
   final ForecastEngine forecast;
 
+  /// 確認待ちに出すいちばん古い日。直近 62 日（kReceiptWindowDays）と、残高を書いた日の次の日の、早い方。
+  /// ⚠️ 残高を書いた日より後のものは、まだ残高に入っていないので予想に入っている。62 日で切ると、残高を長く書き直して
+  ///   いないとき、聞かれないまま予想に残り、次に残高が動いた瞬間に予想から黙って消える（2026-12-24）
+  DateTime get _oldest {
+    final window = DateTime(now.year, now.month, now.day - kReceiptWindowDays);
+    final since = balanceUpdatedAt;
+    if (since == null) return window;
+    final afterSnapshot = DateTime(since.year, since.month, since.day + 1);
+    return afterSnapshot.isBefore(window) ? afterSnapshot : window;
+  }
+
+  /// さかのぼる月の数（[recent] か月か、残高を書いた月の前の月まで）
+  int _monthsBack(int recent) => max(recent, forecast.monthsBackToSnapshot + 2);
+
   // 予定日が過ぎて、まだ受け取っていない入金
   List<({PlannedIncome income, DateTime date})> get duePlannedIncomes {
     final today = DateTime(now.year, now.month, now.day);
-    final oldest = today.subtract(const Duration(days: 62));
+    final oldest = _oldest;
     final out = <({PlannedIncome income, DateTime date})>[];
-    for (var back = 0; back < 3; back++) {
+    for (var back = 0; back < _monthsBack(3); back++) {
       for (final e in income.plannedIncomesIn(DateTime(now.year, now.month - back))) {
         if (e.date.isAfter(today) || e.date.isBefore(oldest)) continue;
         out.add(e);
@@ -104,14 +120,14 @@ class PendingQueue with HouseholdView {
     return out;
   }
 
-  // 💡 給料日が過ぎて、まだ受け取っていない給料（確認待ちに出す。直近 62 日）。
+  // 💡 給料日が過ぎて、まだ受け取っていない給料（確認待ちに出す。直近 62 日か、残高を書いた日より後）。
   //   ⚠️ 以前は入金のお知らせメールが来ないと確認が出ず、残高を書き直すと（基準日が進むと）
   //     受け取っていない給料まで予想から黙って消えた。
   //   金額は予想と同じ見込み（takeHomeOfWorkplace）。入金のお知らせ（pendingDeposits）がその給料日の近くに
   //   来ていて、その勤務先が候補なら出さない（お知らせのほうで勤務先を選んで反映する。二重にしない）。
   List<({Payday payday, int amount})> get dueSalaries {
     final today = DateTime(now.year, now.month, now.day);
-    final oldest = DateTime(now.year, now.month, now.day - kReceiptWindowDays);
+    final oldest = _oldest;
     final out = <({Payday payday, int amount})>[];
     for (final w in workplaces) {
       // 💡 入金日で探す（1 日払い・前営業日の 7/30 は、支払月が 8 月でも 7/30 から出す）
@@ -166,10 +182,10 @@ class PendingQueue with HouseholdView {
     final out = <PendingDraw>[];
     final today = DateTime(now.year, now.month, now.day);
 
-    // 💡 対象は「直近2か月以内に引き落とし日が過ぎたもの」。
+    // 💡 対象は「直近2か月以内に引き落とし日が過ぎたもの」（残高を長く書き直していなければ、その日より後のもの全部）。
     //   残高の編集日では絞らない（入金を反映すると編集日が今日になり、
     //   それ以前の引き落としが消えてしまうため）。重複は handledDrawIds で防ぐ。
-    final oldest = today.subtract(const Duration(days: 62));
+    final oldest = _oldest;
     bool inWindow(DateTime d) => !d.isAfter(today) && !d.isBefore(oldest);
 
     // ① 銀行確定の引き落とし（カードごと・金額はメールに載っている）
@@ -179,9 +195,9 @@ class PendingQueue with HouseholdView {
       // 💡 請求の月で記録する（休みで翌月にずれた引落の確定が、翌月の別の請求を隠さないように）
       bankDone.add('${p.cardName}|${monthKey(billing.billMonthOf(p).month)}');
       if (!inWindow(p.paymentDate)) continue;
-      final id = bankDrawId(p);
-      if (handledDrawIds.contains(id)) continue;
-      out.add((id: id, label: p.cardName, amount: p.amount, date: p.paymentDate));
+      final rest = forecast.unhandledBankAmountOf(p); // 見込みの方で処理していれば、もう出さない（予想と同じ判定）
+      if (rest <= 0) continue;
+      out.add((id: bankDrawId(p), label: p.cardName, amount: rest, date: p.paymentDate));
     }
 
     // ①' 事前お知らせメールが来ていないカードは、設定した引き落とし日で知らせる。
@@ -189,10 +205,17 @@ class PendingQueue with HouseholdView {
     // 💡 日付・金額は予想と同じ規則（cardDrawDateOf・cardBillAmountOf）。締め日が月末以外のカードは
     //   締め期間で集計し、分割払い・カード払いのローン・頭金も合算する（以前は暦月の利用合計だけ）。
     //   ⚠️ 予想のゲート（残高を書いた日）はここでは使わない。確認待ちは「処理したか」で消える。
-    for (final card in cardPaymentDays.keys) {
-      if (billing.excludedFromDraw(card)) continue; // デビットなどは口座の引き落としではない
-      for (var back = 0; back < 4; back++) {
-        final m = DateTime(now.year, now.month - back); // 請求の月
+    //   引き落とし日を設定していないカード（「その他」など）・カードを決めていない分割払いも、予想は 27 日に引いているので出す。
+    //   ⚠️ 以前は設定したカードだけで、聞かれないまま、残高の基準日が進むと予想から黙って消えた（2026-12-24）
+    for (var back = 0; back < _monthsBack(4); back++) {
+      final m = DateTime(now.year, now.month - back); // 請求の月
+      final cards = {
+        ...cardPaymentDays.keys,
+        for (final e in expense.expenseBreakdownOf(DateTime(m.year, m.month - 1)))
+          if (e.kind == ExpenseKind.card || e.kind == ExpenseKind.unassignedInstallment) e.label,
+      };
+      for (final card in cards) {
+        if (billing.excludedFromDraw(card)) continue; // デビットなどは口座の引き落としではない
         final date = billing.cardDrawDateOf(card, m); // 土日祝・年末年始は翌営業日
         if (!inWindow(date)) continue;
         final ym = monthKey(m); // 請求の月
@@ -216,7 +239,7 @@ class PendingQueue with HouseholdView {
     //   カード払いはカード請求に含まれるので対象外（①' の額に足してある）。
     //   一度「引く」か「スキップ」した月は handledDrawIds に入り、二度と出ない。
     for (final sub in subscriptions.where((e) => !e.isCardPayment)) {
-      for (var back = 0; back < 3; back++) {
+      for (var back = 0; back < _monthsBack(3); back++) {
         final m = DateTime(now.year, now.month - back);
         // 💡 開始月より前の月は払っていない（口座振替・手動払いは、利用した月に払う）
         if (!sub.isUsedIn(m)) continue;
@@ -234,7 +257,7 @@ class PendingQueue with HouseholdView {
     // ⚠️ 以前は確認待ちに出ず、日付が過ぎても「いまの残高」から引かれなかった。さらに、入金などで
     //   残高の基準日が進むと予想からも黙って消えた（払ったお金が口座にも予想にも反映されない）。
     //   日付・金額は予想（plannedExpensesIn）と同じ。払い済みにしたもの（paidPlannedExpenseKeys）は出さない。
-    for (var back = 0; back < 3; back++) {
+    for (var back = 0; back < _monthsBack(3); back++) {
       final m = DateTime(now.year, now.month - back);
       for (final e in expense.plannedExpensesIn(m)) {
         if (!inWindow(e.date)) continue;
@@ -246,7 +269,7 @@ class PendingQueue with HouseholdView {
 
     // ④ 口座払いのローンの月々の返済。銀行の引落確定がある月は ① に出るので、ここでは出さない。
     //   日付・金額は予想（accountLoanDrawsIn）と同じ。
-    for (var back = 0; back < 4; back++) {
+    for (var back = 0; back < _monthsBack(4); back++) {
       final payMonth = DateTime(now.year, now.month - back);
       for (final d in forecast.accountLoanDrawsIn(payMonth)) {
         if (!inWindow(d.date)) continue;

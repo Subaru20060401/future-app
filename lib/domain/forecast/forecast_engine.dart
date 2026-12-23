@@ -13,7 +13,6 @@ import '../pending/draw_ids.dart';
 import '../rules/billing_dates.dart';
 import '../rules/billing_rules.dart';
 import '../rules/date_keys.dart';
-import '../rules/japanese_holidays.dart';
 import 'forecast.dart';
 import 'forecast_change.dart';
 
@@ -100,10 +99,7 @@ class ForecastEngine with HouseholdView {
     if (!l.hasDownPayment || !l.isDownPaymentFromAccount || d == null) return null;
     final month = DateTime(d.year, d.month);
     // ⚠️ 頭金は日付どおりの月。翌月の請求では消さない。
-    if (billing.hasLoanBankBill(l, month, onDate: nextBusinessDay(d), minimumAmount: l.downPayment)) {
-      return null;
-    }
-    return d;
+    return billing.hasDownPaymentBankBill(l, month) ? null : d;
   }
 
   // 💡 その月に一度だけ出ていくお金（ローンの頭金＋予定支出）。
@@ -158,7 +154,14 @@ class ForecastEngine with HouseholdView {
   bool forecastInclude(DateTime d) {
     final since = balanceUpdatedAt;
     if (since == null) return true;
-    return d.isAfter(DateTime(since.year, since.month, since.day));
+    // 日付で比べる（時刻が付いた日付でも、その日は「残高に入っている」）
+    return DateTime(d.year, d.month, d.day).isAfter(DateTime(since.year, since.month, since.day));
+  }
+
+  /// 残高を書いた月まで、何か月さかのぼるか（まだ反映していない古い行を拾うため。長くても 1 年）
+  int get monthsBackToSnapshot {
+    final since = balanceUpdatedAt;
+    return since == null ? 0 : ((now.year - since.year) * 12 + now.month - since.month).clamp(0, 12);
   }
 
   // n月に口座から引き落とされる支出の内訳。＝ n-1月の「月ごとの支出詳細」から
@@ -227,15 +230,27 @@ class ForecastEngine with HouseholdView {
   int _unhandledPart(String card, DateTime payMonth, int amount) {
     if (handledDrawIds.contains(cardDrawId(card, payMonth))) return 0;
     for (final p in payments) {
-      if (p.source == PaymentSource.bank &&
-          !p.infoOnly &&
-          p.cardName == card &&
-          billing.isBillOf(p, payMonth) &&
-          handledDrawIds.contains(bankDrawId(p))) {
-        amount -= p.amount;
+      if (p.source == PaymentSource.bank && !p.infoOnly && p.cardName == card && billing.isBillOf(p, payMonth)) {
+        amount -= p.amount - unhandledBankAmountOf(p);
       }
     }
     return amount;
+  }
+
+  /// 銀行の確定 1 通のうち、まだ処理していない額（予想と確認待ちで同じものを見る）。
+  /// ⚠️ 確定メールは、見込みの方で処理したあとに届くことがある。確定の ID だけを見ていて、届いたとたんに
+  ///   「まだ残高に入っていない」ともう一度出ていた（押すと二重に引く。2026-12-24）
+  int unhandledBankAmountOf(Payment p) {
+    if (handledDrawIds.contains(bankDrawId(p))) return 0;
+    final month = billing.billMonthOf(p).month;
+    if (handledDrawIds.contains(cardDrawId(p.cardName, month))) return 0;
+    final loan = billing.loanForBankBillingName(p.cardName);
+    if (loan == null || !loan.isFromAccount) return p.amount;
+    // 口座払いのローンの請求。頭金と月々が 1 通で来ることもあるので、処理した方だけを外す
+    final down = billing.isDownPaymentBill(p, loan) ? loan.downPayment : 0;
+    final monthly = p.amount - down;
+    return (handledDrawIds.contains(downPaymentDrawId(loan.id)) ? 0 : down) +
+        (handledDrawIds.contains(loanDrawId(loan.id, month)) ? 0 : monthly);
   }
 
   // 💡 そのカードの payMonth の請求額（ゲートなし）。予想（drawBreakdownOf）と確認待ち（pendingDraws）が使う。
@@ -338,15 +353,14 @@ class ForecastEngine with HouseholdView {
     int bucketOf(DateTime d) =>
         (d.year - first.year) * 12 + (d.month - first.month); // 0 = 今月
     final buckets = List.generate(count, (_) => <ForecastLine>[]);
-    final since = balanceUpdatedAt;
     // 残高を書いた月の前の月まで戻る（その月の行が、休みで翌月にずれて残高を書いた日より後になることがある）。長くても 1 年
-    final back = since == null ? 1 : (1 - bucketOf(since)).clamp(1, 12);
+    final back = (monthsBackToSnapshot + 1).clamp(1, 12);
     // 今月以降の分を先に、先月より前の分を後に並べる（今月の並びを今までと同じにするため）
     for (final s in [for (var i = 0; i <= count; i++) i, for (var i = 1; i <= back; i++) -i]) {
       final source = DateTime(first.year, first.month + s, 1);
       for (final l in _forecastLinesOf(source)) {
         var b = bucketOf(l.date);
-        if (b < 0 && (s >= 0 || since != null)) b = 0; // まだ残高に入っていない → 今月に入れる
+        if (b < 0 && (s >= 0 || balanceUpdatedAt != null)) b = 0; // まだ残高に入っていない → 今月に入れる
         if (b < 0 || b >= count) continue;
         // 入金のまとめ名は、入った月で決める（今月だけ「編集後」）
         buckets[b].add(l.kind == ForecastKind.income
@@ -642,6 +656,10 @@ class ForecastEngine with HouseholdView {
   FreeToSpend freeToSpendAhead() =>
       freeToSpend(start: forecastStart, events: forecastLinesAhead(), today: now, reserve: data.reserveAmount);
 
+  /// 残高が足りなくなる最初の日（いまの残高がもう足りなければ、今日）。無ければ null
+  ({DateTime date, int balance})? firstShortageAhead() =>
+      firstShortage(start: forecastStart, events: forecastLinesAhead(), today: now);
+
   // 💡 残高が足りなくなる日と、その日の引き落とし。
   //   最低残高（＝いちばん低い1日）だけだと「どの引き落としで割ったか」が分からず、
   //   どれを遅らせればいいか判断できないので、割る日を全部返す。
@@ -731,7 +749,7 @@ class ForecastEngine with HouseholdView {
     final out = <({String title, String subtitle, int amount})>[];
     if (bank.fold(0, (s, p) => s + p.amount) > 0) {
       out.addAll(bank.map(expense.paymentDetailOf));
-    } else {
+    } else if (!expense.isCardConfirmedByBank(card, useMonth)) {
       final r = billing.cardClosingPeriodOf(card, payMonth);
       for (final p in payments) {
         if (p.source == PaymentSource.bank || p.infoOnly || p.cardName != card) continue;
@@ -755,6 +773,8 @@ class ForecastEngine with HouseholdView {
       if (billing.isBillOf(p, payMonth)) bank += p.amount;
     }
     if (bank > 0) return bank;
+    // ⚠️ Amazonマスターは三井(OLIVE)の確定に含まれる。月末締めの方だけ見ていて、締め日を変えると二重に引いていた（2026-12-24）
+    if (expense.isCardConfirmedByBank(cardName, DateTime(payMonth.year, payMonth.month - 1))) return 0;
 
     final r = billing.cardClosingPeriodOf(cardName, payMonth);
     var total = 0;

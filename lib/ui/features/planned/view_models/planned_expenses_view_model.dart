@@ -93,7 +93,7 @@ class PlannedExpensesViewModel extends Notifier<PlannedExpensesState> {
       final c = a.date.compareTo(b.date);
       return c != 0 ? c : a.id.compareTo(b.id);
     });
-    return PlannedExpensesState(lines: lines, today: calc.now);
+    return PlannedExpensesState(lines: lines, today: DateTime(calc.now.year, calc.now.month, calc.now.day));
   }
 
   /// 追加（[id] が null）・変更。入力に問題があれば理由を返す（保存しない）

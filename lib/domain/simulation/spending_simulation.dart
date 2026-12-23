@@ -69,7 +69,7 @@ class SpendingImpact {
   /// 自由に使える金額と、いちばん少ない残高
   final ({FreeToSpend before, FreeToSpend after}) free;
 
-  /// 引き落としで残高が足りなくなる最初の日（無ければ null）
+  /// 残高が足りなくなる最初の日（もう足りなければ今日。無ければ null）
   final ({({DateTime date, int balance})? before, ({DateTime date, int balance})? after}) shortfall;
 
   /// この支払いで、口座から出ていく日と額（予想の範囲のもの。財布の現金なら空）
@@ -114,7 +114,7 @@ SpendingImpact simulateSpending(HouseholdCalc calc, SpendingPlan plan) {
       for (var i = 0; i < was.length; i++) (month: was[i].month, before: was[i].end, after: will[i].end),
     ],
     free: (before: calc.forecast.freeToSpendAhead(), after: after.forecast.freeToSpendAhead()),
-    shortfall: (before: _firstShortfall(calc), after: _firstShortfall(after)),
+    shortfall: (before: calc.forecast.firstShortageAhead(), after: after.forecast.firstShortageAhead()),
     draws: draws,
     firstDraw: switch (plan.way) {
       PayWay.cash => null,
@@ -175,11 +175,6 @@ List<({DateTime date, int amount})> _newDraws(List<MonthForecast> before, List<M
       if ((was[key] ?? 0) - value.amount case final more when more != 0) (date: value.date, amount: more),
   ];
   return out..sort((a, b) => a.date.compareTo(b.date));
-}
-
-({DateTime date, int balance})? _firstShortfall(HouseholdCalc calc) {
-  final d = calc.forecast.shortfallDaysAhead().firstOrNull;
-  return d == null ? null : (date: d.date, balance: d.balance);
 }
 
 bool _billConfirmed(HouseholdCalc calc, String card, DateTime usageDate) {

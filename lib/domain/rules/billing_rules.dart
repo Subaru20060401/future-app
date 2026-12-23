@@ -5,6 +5,7 @@ import '../household/keys.dart';
 import '../models/models.dart';
 import 'billing_dates.dart';
 import 'date_keys.dart';
+import 'japanese_holidays.dart';
 
 // 引き落としの請求の月の決まり方
 enum BillMonthStatus {
@@ -130,14 +131,25 @@ class BillingRules with HouseholdView {
         },
       };
 
-  bool hasLoanBankBill(Loan loan, DateTime payMonth,
-      {DateTime? onDate, int minimumAmount = 0}) => payments.any((p) =>
-      p.source == PaymentSource.bank && !p.infoOnly &&
+  bool hasLoanBankBill(Loan loan, DateTime payMonth) => _loanBankBills(loan, payMonth).isNotEmpty;
+
+  /// 口座払いの頭金が入った確定が来ているか
+  bool hasDownPaymentBankBill(Loan loan, DateTime payMonth) =>
+      _loanBankBills(loan, payMonth).any((p) => isDownPaymentBill(p, loan));
+
+  Iterable<Payment> _loanBankBills(Loan loan, DateTime payMonth) => payments.where((p) =>
+      p.source == PaymentSource.bank &&
+      !p.infoOnly &&
       isBillOf(p, payMonth) &&
-      p.amount >= minimumAmount &&
-      (onDate == null || (p.paymentDate.year == onDate.year &&
-          p.paymentDate.month == onDate.month && p.paymentDate.day == onDate.day)) &&
       loanForBankBillingName(p.cardName)?.id == loan.id);
+
+  /// ローンの請求元の確定 [p] に、口座払いの頭金が入っているか（頭金の引き落とし日と同じ日で、頭金以上の額）
+  bool isDownPaymentBill(Payment p, Loan loan) {
+    final d = loan.downPaymentDate;
+    if (!loan.hasDownPayment || !loan.isDownPaymentFromAccount || d == null || p.amount < loan.downPayment) return false;
+    final due = nextBusinessDay(d);
+    return p.paymentDate.year == due.year && p.paymentDate.month == due.month && p.paymentDate.day == due.day;
+  }
 
   /// [usedMonth] に使ったぶんが、口座から落ちる月（画面の説明用。開始月なら最初、終了月なら最後に落ちる月）。
   /// 口座振替・手動払いは使った月そのもの、カード払いは翌月（カードの請求として落ちる）。
