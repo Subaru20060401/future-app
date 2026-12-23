@@ -178,7 +178,7 @@ class ForecastEngine with HouseholdView {
       // ⚠️ 締め期間で集計するのは「利用明細」だけ。分割払い・カード払いのローン・
       //   頭金は月ごとに積まれるので、ここで足さないと丸ごと消える
       //   （注記には「うち分割払い」と出るのに合計に入っていない状態になる）。
-      final amount = cardBillAmountOf(card, payMonth);
+      final amount = _unhandledPart(card, payMonth, cardBillAmountOf(card, payMonth));
       if (amount <= 0) continue;
       out.add((label: card, amount: amount, kind: ExpenseKind.card));
     }
@@ -194,7 +194,12 @@ class ForecastEngine with HouseholdView {
       if (e.label == '定期支払い') continue; // 下で 1 件ずつ足す
       if (handledLoans.contains(e.label)) continue;
       if (!afterEdit(e.label)) continue;
-      out.add(e);
+      final amount = _unhandledPart(e.label, payMonth, e.amount);
+      if (amount == e.amount) {
+        out.add(e);
+      } else if (amount > 0) {
+        out.add((label: e.label, amount: amount, kind: e.kind));
+      }
     }
     // ⚠️ 定期はまとめて1行だが、支払日は1件ずつ違う。まとめた行の日付（いちばん早い支払日）で
     //   判断すると、早い定期が過ぎただけで、まだ落ちていない月末の定期まで消えていた。
@@ -210,6 +215,24 @@ class ForecastEngine with HouseholdView {
 
     out.sort((a, b) => b.amount.compareTo(a.amount));
     return out;
+  }
+
+  // 💡 請求のうち、確認待ちでまだ処理していない分（残高から引いた／残高に入っていると確かめた分は、もう引かない）。
+  //   銀行の確定は 1 通ごとに処理するので、確かめた分の額だけ外す。
+  //   ⚠️ 以前はカードだけ処理済みを見ていなかった。日付が残高を書いた日より後の引き落としを「残高に入っている」と
+  //     確かめても、予想でもう一度引いていた（二重。2026-12-23）
+  int _unhandledPart(String card, DateTime payMonth, int amount) {
+    if (handledDrawIds.contains(cardDrawId(card, payMonth))) return 0;
+    for (final p in payments) {
+      if (p.source == PaymentSource.bank &&
+          !p.infoOnly &&
+          p.cardName == card &&
+          billing.isBillOf(p, payMonth) &&
+          handledDrawIds.contains(bankDrawId(p))) {
+        amount -= p.amount;
+      }
+    }
+    return amount;
   }
 
   // 💡 そのカードの payMonth の請求額（ゲートなし）。予想（drawBreakdownOf）と確認待ち（pendingDraws）が使う。
@@ -242,7 +265,8 @@ class ForecastEngine with HouseholdView {
       if (!s.isUsedIn(s.isCardPayment ? useMonth : payMonth)) continue;
       // 💡 確認待ちで処理した口座振替・手動払いの定期は、もう残高に反映した（または入っていると確かめた）。
       //   ⚠️ 以前は「スキップ（入っている）」を選んでも、日付が残高を書いた日より後なら予想でも引いていた（二重）
-      if (!s.isCardPayment && handledDrawIds.contains(subDrawId(s.id, payMonth))) continue;
+      //   カード払いの定期はカードの請求の中なので、その請求を処理したら一緒に外す
+      if (handledDrawIds.contains(s.isCardPayment ? cardDrawId(s.method, payMonth) : subDrawId(s.id, payMonth))) continue;
       final date = s.isCardPayment
           ? billing.cardDrawDateOf(s.method, payMonth)
           : drawDateInMonth(s.payDay, payMonth);
@@ -295,20 +319,25 @@ class ForecastEngine with HouseholdView {
   ///   （月末払いの 10/31 土 → 11/2、12/31 → 1/4、1日払いの給料が前営業日へ など）、
   ///   元の月の月末予想ではなく、実際に動く月の予想に入る。
   ///   ⚠️ 以前は元の月で引いていたので、日ごとの並び（谷）と月末予想が食い違っていた。
-  ///   ・前月分の行は、今月以降にずれ込んだものだけ拾う（前月中の動きは今まで通り予想に入れない）
-  ///   ・今月分で、日付が今月より前にずれたものは今月に入れる（まだ残高に入っていない可能性があるため。
-  ///     残高を書いた日より前のものは、行を作る時点でゲートが外している）
+  ///   ・日付が今月より前でも、残高を書いた日より後で、まだ処理していないもの（確認待ち）は今月に入れる（残高に入っていないため。
+  ///     残高を書いた日より前のもの・処理したものは、行を作る時点で外している）
+  ///     ⚠️ 以前は先月中の動きを入れず、確認待ちの引き落としが、月が変わった瞬間に見込みから黙って消えていた
+  ///       （残高からも引かれていないので、その分だけ見込みが多く出る。2026-12-23）
+  ///   ・残高を一度も書いていなければ、どこから数えるかが無いので、先月より前は入れない
   List<MonthForecast> forecastMonths({int count = 3}) {
     final first = DateTime(now.year, now.month, 1);
     int bucketOf(DateTime d) =>
         (d.year - first.year) * 12 + (d.month - first.month); // 0 = 今月
     final buckets = List.generate(count, (_) => <ForecastLine>[]);
-    // 今月以降の分を先に、前月からずれ込んだ分を後に並べる（今月の並びを今までと同じにするため）
-    for (final s in [for (var i = 0; i <= count; i++) i, -1]) {
+    final since = balanceUpdatedAt;
+    // 残高を書いた月の前の月まで戻る（その月の行が、休みで翌月にずれて残高を書いた日より後になることがある）。長くても 1 年
+    final back = since == null ? 1 : (1 - bucketOf(since)).clamp(1, 12);
+    // 今月以降の分を先に、先月より前の分を後に並べる（今月の並びを今までと同じにするため）
+    for (final s in [for (var i = 0; i <= count; i++) i, for (var i = 1; i <= back; i++) -i]) {
       final source = DateTime(first.year, first.month + s, 1);
       for (final l in _forecastLinesOf(source)) {
         var b = bucketOf(l.date);
-        if (s >= 0 && b < 0) b = 0; // 今月以降の分が前月の日付にずれた → 今月に入れる
+        if (b < 0 && (s >= 0 || since != null)) b = 0; // まだ残高に入っていない → 今月に入れる
         if (b < 0 || b >= count) continue;
         // 入金のまとめ名は、入った月で決める（今月だけ「編集後」）
         buckets[b].add(l.kind == ForecastKind.income

@@ -2,7 +2,6 @@
 import '../expense/expense.dart';
 import '../forecast/forecast_engine.dart';
 import '../household/household_data.dart';
-import '../household/keys.dart';
 import '../income/income.dart';
 import '../models/models.dart';
 import '../rules/billing_dates.dart';
@@ -174,7 +173,7 @@ class PendingQueue with HouseholdView {
       // 💡 請求の月で記録する（休みで翌月にずれた引落の確定が、翌月の別の請求を隠さないように）
       bankDone.add('${p.cardName}|${monthKey(billing.billMonthOf(p).month)}');
       if (!inWindow(p.paymentDate)) continue;
-      final id = 'bank:${p.sourceId.isNotEmpty ? p.sourceId : paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source)}';
+      final id = bankDrawId(p);
       if (handledDrawIds.contains(id)) continue;
       out.add((id: id, label: p.cardName, amount: p.amount, date: p.paymentDate));
     }
@@ -200,7 +199,7 @@ class PendingQueue with HouseholdView {
         //     ここでは使わない（使うと翌月の正当な請求まで処理済みに見える）。そのため、ずれた引落が
         //     一度だけ再び出ることがあるが、「入力した残高に含まれている可能性」が表示され、
         //     基本の操作は「残高はそのまま確認」なので二重には引かれにくい。
-        final id = 'card:$card:$ym';
+        final id = cardDrawId(card, m);
         if (handledDrawIds.contains(id)) continue;
         out.add((id: id, label: '$card（予定）', amount: amount, date: date));
       }

@@ -1,7 +1,16 @@
 // 💡 確認待ちの ID（処理済みの記録 handledDrawIds のキー）。
 //   予想も同じ ID で「処理済み（残高に反映した／入っていると確かめた）」を見て、二重に引かない。
 //   ⚠️ 形を変えると、保存してある処理済みの記録と一致しなくなる。
+import '../household/keys.dart';
+import '../models/money.dart';
 import '../rules/date_keys.dart';
+
+/// カードの請求（[billMonth]＝請求の月。休みで翌月にずれても変わらない）
+String cardDrawId(String card, DateTime billMonth) => 'card:$card:${monthKey(billMonth)}';
+
+/// 銀行の引落確定（メール 1 通ごと）
+String bankDrawId(Payment p) =>
+    'bank:${p.sourceId.isNotEmpty ? p.sourceId : paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source)}';
 
 String subDrawId(String subId, DateTime payMonth) =>
     'sub:$subId:${monthKey(payMonth)}';
