@@ -177,6 +177,33 @@ void main() {
       expect(actions.calls, isEmpty);
     });
 
+    // 💡 GPT 再レビュー R2 の横断確認で見つけた: 以前は「何番目か」だけで書き換えていて、同じ番目に来た別のシフトを上書きした
+    test('編集を開いている間に並びが変わっても、開いたシフトを書き換える。消えていたら何もせず理由を返す', () async {
+      final app = await data();
+      final day = DateTime(2026, 12, 14);
+      ShiftData at(String name, int hour) => ShiftData(
+          workplace: name, hourlyWage: 1000, start: DateTime(2026, 12, 14, hour), end: DateTime(2026, 12, 14, hour + 3));
+      final morning = at('朝', 8), night = at('夜', 18);
+      app.store.transact('2 件', (tx) => tx.data.shifts['2026-12-14'] = [morning, night]);
+      final actions = RecordingCalendarActions();
+      final c = withActions(app, actions);
+      final args = (day: day, index: 1); // 夜のシフトを開いた
+      c.listen(shiftFormViewModelProvider(args), (_, _) {});
+      final vm = c.read(shiftFormViewModelProvider(args).notifier);
+      final draft = c.read(shiftFormViewModelProvider(args)).initial;
+      expect(draft.manualName, '夜');
+
+      app.store.transact('取り込みで並びが変わった', (tx) => tx.data.shifts['2026-12-14'] = [night, morning]);
+      expect(c.read(shiftFormViewModelProvider(args)).initial.manualName, '夜');
+      expect(vm.save(draft), isNull);
+      expect(actions.calls, ['updateShift:2026-12-14:0'], reason: '朝ではなく、夜のシフトの今の番目');
+
+      app.store.transact('夜が消えた', (tx) => tx.data.shifts['2026-12-14'] = [at('別', 12), morning]);
+      expect(c.read(shiftFormViewModelProvider(args)).found, isFalse);
+      expect(vm.save(draft), 'このシフトは削除されています');
+      expect(actions.calls, hasLength(1));
+    });
+
     test('履歴から追加: 新しい順に重複なく出し、押すとその日に足す（日をまたぐ定型は翌日まで）', () async {
       final app = await data();
       addShift(app, ShiftData(

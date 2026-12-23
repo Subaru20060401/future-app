@@ -283,7 +283,8 @@ class _ShiftFormDialogState extends ConsumerState<ShiftFormDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
         ElevatedButton(
           onPressed: () {
-            vm.save(ShiftDraft(
+            final messenger = ScaffoldMessenger.of(context);
+            final problem = vm.save(ShiftDraft(
               workplaceId: selected,
               manualName: _title.text,
               hourlyWage: int.tryParse(_wage.text) ?? 0,
@@ -292,6 +293,7 @@ class _ShiftFormDialogState extends ConsumerState<ShiftFormDialog> {
               end: _clockOf(_end),
             ));
             Navigator.pop(context);
+            if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem)));
           },
           child: const Text('保存'),
         )

@@ -126,11 +126,16 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
 
   DateTime get _day => DateTime(args.day.year, args.day.month, args.day.day);
 
+  // 編集で開いたシフトの ID。⚠️ 開いたあとは「何番目か」ではなく ID で探す。開いている間に取り込みなどで並びが変わると、
+  //   同じ番目の別のシフトを書き換えて、その日の給料の見込みが狂う（GPT 再レビュー R2 の横断確認で見つけた）
+  String? _openedId;
+
   @override
   ShiftFormState build() {
     final calc = ref.watch(householdCalcProvider);
     final workplaces = workplaceChoicesOf(calc);
     final existing = _find(calc);
+    _openedId ??= existing?.id;
     final ShiftDraft initial;
     if (existing != null) {
       // ⚠️ 勤務先は、そのシフトの勤務先が今もあるときだけ選ぶ。以前は手動で入れたシフト（勤務先なし）を編集すると
@@ -165,12 +170,18 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
     );
   }
 
+  // 編集するシフトが、いま何番目にあるか（新規・もう無ければ null）
+  int? _indexOf(HouseholdCalc calc) {
+    final opened = args.index, id = _openedId;
+    if (opened == null) return null;
+    final list = calc.shifts[dayKey(_day)] ?? const [];
+    final i = id == null ? opened : list.indexWhere((s) => s.id == id);
+    return i < 0 || i >= list.length ? null : i;
+  }
+
   ShiftData? _find(HouseholdCalc calc) {
-    final i = args.index;
-    if (i == null) return null;
-    final list = calc.shifts[dayKey(_day)];
-    if (list == null || i < 0 || i >= list.length) return null;
-    return list[i];
+    final i = _indexOf(calc);
+    return i == null ? null : calc.shifts[dayKey(_day)]![i];
   }
 
   int? _wageOf(HouseholdCalc calc, String? workplaceId) {
@@ -182,8 +193,8 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
   /// 勤務先を選び直したときの時給（その日の給料の期間）。勤務先・期間が無ければ null（欄はそのまま）
   int? wageFor(String? workplaceId) => _wageOf(ref.read(householdCalcProvider), workplaceId);
 
-  /// 保存する（新規は足す・編集は置き換える。カレンダーにも書く）。編集するシフトがもう無ければ何もしない
-  void save(ShiftDraft d) {
+  /// 保存する（新規は足す・編集は置き換える。カレンダーにも書く）。編集するシフトがもう無ければ、何もせず理由を返す
+  String? save(ShiftDraft d) {
     final calc = ref.read(householdCalcProvider);
     final shift = shiftFromInput(
       calc,
@@ -196,12 +207,13 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
       end: d.end,
     );
     final actions = ref.read(calendarLinkedActionsProvider);
-    final i = args.index;
-    if (i == null) {
+    if (args.index == null) {
       actions.addShift(_day, shift);
-    } else {
-      if (_find(calc) == null) return;
-      actions.updateShift(dayKey(_day), i, shift);
+      return null;
     }
+    final i = _indexOf(calc);
+    if (i == null) return 'このシフトは削除されています';
+    actions.updateShift(dayKey(_day), i, shift);
+    return null;
   }
 }
