@@ -21,7 +21,7 @@ class _FakeCalendar implements CalendarSyncHook {
   @override
   void upsertEvent(EventData event) => upserted.add(event);
   @override
-  void deleteEvent(String calendarEventId) {}
+  Future<bool> deleteEvent(String calendarEventId) async => true;
   @override
   Future<bool> enableAndSyncAll() async => true;
   @override

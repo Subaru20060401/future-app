@@ -74,6 +74,7 @@ class SyncCoordinator {
   int _attended = 0, _unattended = 0;
   bool _calendarWaiting = false; // つながっていなくて、カレンダーの見直しができていない
   final Set<_Channel> _queued = {}; // 順番を待っているもの（時刻が来ても、別に始めない）
+  bool _watching = false; // 次の確認のタイマーを掛けられる状態だったか
   Timer? _next, _send, _calendar;
   void Function()? _unwatchNetwork;
 
@@ -85,6 +86,11 @@ class SyncCoordinator {
   bool get _canRun =>
       _started && _visible && _online && _session.isLoaded && !_session.stoppedForOtherTab && !_auth.isRedirecting;
 
+  /// 連携の更新のために、ページごと移動してよいか。
+  /// ⚠️ 移動すると、入力の途中の内容と、端末に保存できていない変更は消える。つながっていなければ、アプリの代わりに
+  ///   ブラウザの「接続できません」が出る
+  bool get _canLeavePage => _online && !_editing.active && !_session.store.hasUnsaved;
+
   bool _isEnabled(_Channel c) => identical(c, _driveChannel) ? _driveEnabled : _auth.signedInOnce;
 
   // ════════════════ きっかけ ════════════════
@@ -92,12 +98,14 @@ class SyncCoordinator {
   /// ふだんの画面が出たとき（起動・画面ロックの解除）。最初の同期が終わるまで待つ
   Future<void> start() async {
     await _session.ready;
+    await _session.store.drain(); // 起動時の保存（移行など）の途中は、ページを移動できない
     if (_started || !_session.isLoaded) return; // 読めなかったら、同期を始めない
     _started = true;
     _online = _network.online;
     // 設定の画面などから本人が動かしたもの（ここを通らない）は、今までどおり移動してよい
-    _auth.mayLeavePage = () => !_editing.active && (_attended > 0 || _unattended == 0);
+    _auth.mayLeavePage = () => _canLeavePage && (_attended > 0 || _unattended == 0);
     _unwatchNetwork = _network.watch(_onNetwork);
+    _session.addListener(_onSession);
     _session.store.addRevisionListener(_onChanged);
     _session.driveSyncRecord.addListener(_publish);
     _auth.linkChanges.addListener(_onLink);
@@ -120,6 +128,7 @@ class SyncCoordinator {
     _started = false;
     _auth.mayLeavePage = () => true;
     _unwatchNetwork?.call();
+    _session.removeListener(_onSession);
     _session.store.removeRevisionListener(_onChanged);
     _session.driveSyncRecord.removeListener(_publish);
     _auth.linkChanges.removeListener(_onLink);
@@ -156,11 +165,14 @@ class SyncCoordinator {
   // 💡 ウィンドウを切り替えるたびに呼ばれることがある。間隔より空いていなければ、通信しない
   Future<void> _resumed() async {
     if (!_started) return;
+    _auth.stayedOnPage(); // 移動した先から「戻る」で戻ったときは、開いたままの画面が続きから動く
     // 止まっていたタブには、別のタブの保存の知らせが届かないことがある
     await _session.checkOtherTabs();
+    await _session.store.drain();
     await Future<void>.value(); // 止める印は、確かめた次の処理で付く
     if (_session.stoppedForOtherTab) {
-      if (_editing.active) return; // 入力の途中なら、覆いの「このタブで続ける」を押してもらう
+      // ⚠️ 読み直すと、入力の途中の内容と、保存できていない変更は消える。覆いの「このタブで続ける」を本人に押してもらう
+      if (_editing.active || _session.store.hasUnsaved) return;
       try {
         await _session.continueInThisTab();
       } catch (_) {
@@ -168,7 +180,7 @@ class SyncCoordinator {
       }
     }
     await _whileAttended(() async {
-      if (!_editing.active && _auth.signedInOnce && await _auth.tryRestoreSilently()) return;
+      if (_canLeavePage && _auth.signedInOnce && await _auth.tryRestoreSilently()) return;
       for (final c in _channels) {
         if (c.failure == SyncFailure.auth) c.retryAt = _now; // 別のタブで連携を更新したかもしれない
       }
@@ -179,7 +191,7 @@ class SyncCoordinator {
   /// 戻ってきたら画面ロックが掛かった。連携の期限が切れていれば、解除を待たずに更新する
   /// 💡 更新はページごと移動して、戻るとまたロックから始まる。解除した後に移動すると、パスワードを 2 回入れることになる
   Future<void> returnedLocked() async {
-    if (_started && !_editing.active && _auth.signedInOnce) await _auth.tryRestoreSilently();
+    if (_started && _canLeavePage && _auth.signedInOnce) await _auth.tryRestoreSilently();
   }
 
   /// 日付が変わった（表示中の 0 時・日をまたいで戻ったとき）。給料日・残高不足のカレンダーの予定を見直す
@@ -229,15 +241,20 @@ class SyncCoordinator {
     }
     if (_session.store.state.calendarAutoSync) {
       _calendar?.cancel();
-      _calendar = Timer(calendarDelay, () => unawaited(_session.calendarExport.syncShortfalls()));
+      _calendar = Timer(calendarDelay, () => unawaited(_syncShortfalls()));
     }
     _publish();
+  }
+
+  // 自動で動けない状態から戻った（「このタブで続ける」など）。止まっている間に外したタイマーを掛け直す
+  void _onSession() {
+    if (_canRun && !_watching) _schedule();
   }
 
   // 💡 取り込みでもリビジョンは上がるが、送るものは無い（同期の繰り返しにしない）
   void _sendIfChanged() {
     _send = null;
-    if (!_started || !_online || !_driveEnabled || !_drive.hasUnsent(_session)) return _publish();
+    if (!_started || !_online || _session.stoppedForOtherTab || !_driveEnabled || !_drive.hasUnsent(_session)) return _publish();
     // 失敗して待っている間・連携の更新が要る間は、その再試行に任せる（変更のたびに繰り返さない）
     if (_driveChannel.failure != null) return;
     unawaited(_unattendedly(() => _run(_driveChannel, again: true)));
@@ -284,16 +301,17 @@ class SyncCoordinator {
   /// 次に動かす時刻。動かさないなら null
   DateTime? _dueAt(_Channel c) {
     if (!_isEnabled(c) || c.current != null || _queued.contains(c)) return null;
-    if (c.retryAt case final at?) return at;
+    // 💡 どちらも、時計が巻き戻っていたら、待たずに確認する
+    if (c.retryAt case final at?) return at.isAfter(_now.add(longestRetry * 1.2)) ? _now : at;
     if (c.failure == SyncFailure.auth) return null;
     final last = c.attemptedAt;
-    // 時計が巻き戻っていたら、待たずに確認する
     return last == null || last.isAfter(_now) ? _now : last.add(c.every);
   }
 
   void _schedule() {
     _next?.cancel();
-    if (!_canRun) return;
+    _watching = _canRun;
+    if (!_watching) return;
     final dues = [for (final c in _channels) ?_dueAt(c)];
     if (dues.isEmpty) return;
     final wait = dues.reduce((a, b) => a.isBefore(b) ? a : b).difference(_now);
@@ -342,6 +360,7 @@ class SyncCoordinator {
         case DriveSyncState.remoteNewer:
           if (_editing.active) {
             _waitingForEditing = true;
+            _driveChannel.reset(); // 確認はできた（前の失敗を出したままにしない）
             return;
           }
           final taken = await _drive.pullNow(_session, basedOn: r);
@@ -358,6 +377,12 @@ class SyncCoordinator {
     if (!_online) return;
     await _session.calendarExport.syncPaydays();
     await _session.calendarExport.syncShortfalls();
+  }
+
+  // ⚠️ つながっていないときに動かすと、置けなかった・消せなかった予定が、次にデータが変わるまでそのままになる
+  Future<void> _syncShortfalls() async {
+    if (_online) return _session.calendarExport.syncShortfalls();
+    _calendarWaiting = true;
   }
 
   // ════════════════ 結果 ════════════════
@@ -387,6 +412,11 @@ class SyncCoordinator {
         _failed(c, SyncFailure.auth, r.message);
       case DriveSyncState.error:
         _failed(c, classifySyncError(r.error ?? ''), r.message);
+      case DriveSyncState.upToDate when r.unverified: // 送れたが、重ならなかったかは次の確認で分かる。まだ「最新」と言わない
+        c
+          ..reset()
+          ..unverified = true;
+        _publish();
       case DriveSyncState.upToDate:
         _succeeded(c);
       case DriveSyncState.conflict: // 通信はできている。選ぶまで「最新」とは言わない
@@ -432,6 +462,7 @@ class SyncCoordinator {
           failure: c.failure,
           message: c.message,
           retryAt: c.retryAt,
+          unverified: c.unverified,
         );
     _status.value = SyncStatus(
       online: _online,
@@ -456,6 +487,7 @@ class _Channel {
   int failures = 0;
   SyncFailure? failure;
   String? message;
+  bool unverified = false; // 送ったあとの確認がまだ
 
   /// 失敗の記録を消す（成功した・本人がやり直した）
   void reset() {
@@ -463,5 +495,6 @@ class _Channel {
     failure = null;
     message = null;
     retryAt = null;
+    unverified = false;
   }
 }

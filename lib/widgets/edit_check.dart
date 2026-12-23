@@ -15,20 +15,22 @@ enum EditedRow { workplace, shift, event, todo, loan, installment, subscription,
 
 class EditCheck {
   /// ⚠️ 編集を始めたとき（initState・ダイアログを開く前）に作る。[id] が null（新しく足す）なら、いつでも保存してよい
-  EditCheck(WidgetRef ref, this._kind, this._id) : _session = ref.read(householdSessionProvider) {
+  EditCheck(WidgetRef ref, EditedRow kind, String? id)
+      : this._(ref, id == null ? (_) => null : (d) => _rowOf(d, kind, id));
+
+  /// 値を 1 つだけ書き直すダイアログ（残高・予算など）。[read]: その値（JSON にできる形）
+  EditCheck.value(WidgetRef ref, Object? Function(HouseholdData d) read) : this._(ref, (d) => jsonEncode(read(d)));
+
+  EditCheck._(WidgetRef ref, this._read) : _session = ref.read(householdSessionProvider) {
     _seen = _now;
   }
 
   final HouseholdSession _session;
-  final EditedRow _kind;
-  final String? _id;
+  final String? Function(HouseholdData d) _read;
   late final String? _seen;
 
   /// いまの中身（比べるための文字）。無ければ null
-  String? get _now => switch (_id) {
-        final id? => _rowOf(_session.store.state, _kind, id),
-        null => null,
-      };
+  String? get _now => _read(_session.store.state);
 
   /// 保存してよいか。変わっていれば上書きするかを聞き、消えていれば知らせて false
   Future<bool> confirm(BuildContext context) async {

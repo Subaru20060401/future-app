@@ -23,7 +23,10 @@ class FakeCalendar implements CalendarSyncHook {
   }
 
   @override
-  void deleteEvent(String calendarEventId) => calls.add('消す: $calendarEventId');
+  Future<bool> deleteEvent(String calendarEventId) async {
+    calls.add('消す: $calendarEventId');
+    return true;
+  }
   @override
   Future<bool> enableAndSyncAll() async => true;
   @override

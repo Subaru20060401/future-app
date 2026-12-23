@@ -304,6 +304,7 @@ class GoogleAuthService {
 
   bool _redirecting = false;
   bool get isRedirecting => _redirecting;
+  void stayedOnPage() => _redirecting = false;
   Future<GoogleAccessState>? _restoringAccess;
 
   // 💡 Gmail・Driveで同じ復帰経路を使い、同時更新は一度の認証にまとめる。

@@ -124,6 +124,8 @@ class GmailService implements GmailSyncSource, SyncAuth {
   @override
   bool get isRedirecting => _auth.isRedirecting;
   @override
+  void stayedOnPage() => _auth.stayedOnPage();
+  @override
   set mayLeavePage(bool Function() value) => _auth.mayLeavePage = value;
   @override
   Listenable get linkChanges => _auth.linkChanges;

@@ -77,7 +77,7 @@ class _Calendar implements CalendarSyncHook {
   @override
   void upsertEvent(EventData event) {}
   @override
-  void deleteEvent(String calendarEventId) {}
+  Future<bool> deleteEvent(String calendarEventId) async => true;
   @override
   void upsertShift(DateTime date, ShiftData shift) {}
   @override

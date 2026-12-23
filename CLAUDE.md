@@ -150,8 +150,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   押したときの明細は `cardBillDetailOnDay`（同じ請求から作り、合計は額と一致する。乱数のデータで確かめている）
 - **財布の現金は口座の予想に入れない**（`forecastStart` は口座の残高だけ）。財布は記録・表示だけ。
   ATM の引き出しは口座から引いて財布に足す（`movedToWallet`。以前の版の引き出しは動かしていないので戻さない）
-- **定期支払いの開始月**（`Subscription.startMonth`＝最初の利用月。null は以前のデータで、どの月にも載せる）。
-  判定は `isUsedIn` 1 か所。口座振替・手動払いは利用した月に、カード払いは翌月に口座から落ちる。
+- **定期支払いの開始月・終了月**（`Subscription.startMonth`＝最初の利用月。null は以前のデータで、どの月にも載せる。
+  `endMonth`＝最後の利用月で、その月は含む。null は続いている）。終わったものは消さずに「終了」で一覧に残す。判定は `isUsedIn` 1 か所。口座振替・手動払いは利用した月に、カード払いは翌月に口座から落ちる。
   支出・予想・確認待ちで同じ判定を使う（カレンダーは定期を出していない）
 - 引き落としは「**n 月の引き落とし＝n-1 月の利用ぶん**」。
   ただし頭金・予定支出など **一度きりの出費は月ズレさせず、日付どおりの月に引く**（`oneTimeExpensesIn`）
@@ -205,10 +205,11 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - **自動の更新・同期を始めるのは `SyncCoordinator`（`lib/app/sync/sync_coordinator.dart`）だけ**（`architecture_test`）。画面にタイマー・復帰の処理を書かない。
   状態は `syncStatusProvider`、表示は `lib/ui/features/sync/`。守ること: 同じ種類は 1 本だけ／見えていない・オフライン・別のタブが引き受けている間は動かない／
   失敗は倍々で待つ／連携切れは自動で繰り返さない／**裏の処理でページを移動しない**（連携の更新はページごと移動する。`mayLeavePage`）
+  ⚠️ 読み直す・ページを移動する処理は、その前に `HouseholdStore.hasUnsaved`（保存できていない変更があるか）を見る。あれば本人に決めてもらう
 - 入力・確認の画面（根の画面の上に開いているもの全部）が開いている間は、ドライブの自動の取り込みを待つ。**見るだけの画面は `viewRoute` で開く**
   （`lib/ui/core/routes.dart`。入力欄・確認がある画面には使わない）
 - **編集画面を足したら `EditCheck` を付ける**（`lib/widgets/edit_check.dart`。開くときに作り、保存の直前に `confirm`）。別のタブで変えたものを、
-  開いたままの画面の古い値で黙って戻さないため。`test/edit_check_test.dart` の表にも足す
+  開いたままの画面の古い値で黙って戻さないため。値を 1 つ書き直すダイアログは `EditCheck.value`。`test/edit_check_test.dart` の表にも足す
 - 画面ロックは `LockGate`（`MaterialApp.builder` の中＝Navigator の上）。画面の中に置くと、開いているダイアログ・画面が隠れない
 - 1 件ずつの行（`Workplace`・`BalanceEntry` など）に項目を足したら、`kRowFieldsAddedIn`（`lib/domain/household/newer_fields.dart`）にも足す。
   足さないと、公開中の版で開いて保存し直したときに消える（`test/domain/newer_fields_test.dart` が落ちる）

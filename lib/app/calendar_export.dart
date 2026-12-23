@@ -31,7 +31,8 @@ abstract class CalendarSyncHook {
   // 💡 待てる版（通知の設定を変えたときに、先のシフトを1件ずつ書き直す）
   Future<void> syncShiftNow(DateTime date, ShiftData shift);
   void upsertEvent(EventData event);
-  void deleteEvent(String calendarEventId);
+  /// 予定を消す。カレンダーにもう無ければ true（通信の失敗などで残っているかもしれなければ false）
+  Future<bool> deleteEvent(String calendarEventId);
   // 給料日・引き落とし日などの特殊イベント同期。keyは内部管理用(カレンダーIDを返す)。
   // remind=true なら、その日に通知が出るようにする（カレンダー側の既定任せにしない）。
   Future<String?> upsertSpecialEvent({
@@ -311,21 +312,32 @@ class CalendarExport implements CalendarLinkedActions {
     // 見込みが無くなった日を片付ける（取り込み中なら終わってから）
     // ⚠️ 「要らない日」はこの回の中身で求めたもの。待っている間に取り込みで中身が変わったら、
     //   取り込んだ中身では必要な通知を消してしまうので片付けず、新しい中身でやり直す（GPT 再レビュー 6880887）。
-    await runWhenEditable(() {
+    final stale = await runWhenEditable(() {
       if (gen != _dataGeneration) {
         _shortfallSyncAgain = true;
-        return;
+        return const <String, String>{};
       }
-      final stale =
-          _s.specialCalendarIds.keys.where((k) => k.startsWith(_shortfallPrefix) && !wanted.contains(k)).toList();
-      for (final key in stale) {
-        final placed = sigDate(_s.specialCalendarSigs[key]);
-        // ⚠️ もう来た日は通知済み。予定は記録として残し、管理からだけ外す
-        if (placed == null || !placed.isBefore(today)) {
-          hook!.deleteEvent(_s.specialCalendarIds[key]!);
-        }
+      return {
+        for (final MapEntry(:key, value: id) in _s.specialCalendarIds.entries)
+          if (key.startsWith(_shortfallPrefix) && !wanted.contains(key)) key: id,
+      };
+    });
+    final gone = <String, String>{};
+    for (final MapEntry(:key, value: id) in stale.entries) {
+      final placed = sigDate(_s.specialCalendarSigs[key]);
+      // ⚠️ もう来た日は通知済み。予定は記録として残し、管理からだけ外す
+      if (placed != null && placed.isBefore(today)) {
+        gone[key] = id;
+      } else if (await hook!.deleteEvent(id)) {
+        // ⚠️ 消せなかったものは覚えておき、次の見直しでまた消す（以前は忘れて、「足りない見込み」の予定がずっと残った）
+        gone[key] = id;
       }
-      _items.forgetSpecialEvents(stale); // 無ければ保存しない（以前と同じ）
+    }
+    if (gone.isEmpty) return;
+    // 消している間に中身が変わっても、消した予定の ID は外す（残すと「もう置いてある」と思って、要る日に置かない）
+    await runWhenEditable(() {
+      _items.forgetSpecialEvents([for (final e in gone.entries) if (_s.specialCalendarIds[e.key] == e.value) e.key]);
+      if (gen != _dataGeneration) _shortfallSyncAgain = true;
     });
   }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../domain/rules/value_limits.dart' show rateText;
 import '../../../../money_format.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../../card_icon.dart';
 import '../../../number_dialog.dart';
 import '../view_models/card_rates_view_model.dart';
@@ -20,6 +21,7 @@ class CardSettingsScreen extends ConsumerWidget {
       decoration: const InputDecoration(labelText: '年率(%)', hintText: '例: 15.0'),
       decimal: true,
       action: '保存',
+      check: EditCheck.value(ref, (d) => d.cardInterestRates[row.card]),
       submit: (text) => vm.setRate(row.card, text),
     );
   }

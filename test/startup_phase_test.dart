@@ -85,7 +85,10 @@ class _Calendar implements CalendarSyncHook {
   }
 
   @override
-  void deleteEvent(String calendarEventId) => calls.add('delete');
+  Future<bool> deleteEvent(String calendarEventId) async {
+    calls.add('delete');
+    return true;
+  }
   @override
   Future<bool> enableAndSyncAll() async {
     calls.add('all');

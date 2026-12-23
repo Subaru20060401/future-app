@@ -113,6 +113,20 @@ class StoppedForOtherTabNotifier extends Notifier<bool> {
   }
 }
 
+/// 端末に保存できていない変更があるか（止めたタブの覆いで、続けると消えることを知らせる）
+final unsavedChangesProvider = NotifierProvider<UnsavedChangesNotifier, bool>(UnsavedChangesNotifier.new);
+
+class UnsavedChangesNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    final session = ref.watch(householdSessionProvider);
+    void onChange() => state = session.store.hasUnsaved;
+    session.addListener(onChange);
+    ref.onDispose(() => session.removeListener(onChange));
+    return session.store.hasUnsaved;
+  }
+}
+
 /// この端末に自分のデータ（シフトか明細）があるか。ログインの画面で「この端末のデータで続ける」を出すかに使う
 final hasLocalDataProvider = Provider<bool>((ref) {
   ref.watch(householdRevisionProvider);

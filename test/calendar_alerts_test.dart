@@ -35,8 +35,12 @@ class FakeCalendar implements CalendarSyncHook {
     return existingCalId.isNotEmpty ? existingCalId : 'ev${_n++}';
   }
 
+  bool deleteWorks = true;
   @override
-  void deleteEvent(String calendarEventId) => deleted.add(calendarEventId);
+  Future<bool> deleteEvent(String calendarEventId) async {
+    deleted.add(calendarEventId);
+    return deleteWorks;
+  }
   @override
   Future<bool> enableAndSyncAll() async => true;
   @override
@@ -170,6 +174,19 @@ void main() {
       await app.syncShortfallsToCalendar();
       expect(cal.deleted, ['ev0']);
       expect(app.specialCalendarIds.keys.where((k) => k.startsWith('shortfall_')), isEmpty);
+    });
+
+    // ⚠️ 以前は、消せなくても ID を忘れていた。「足りない見込み」の予定が、カレンダーにずっと残る（独立レビュー 5）
+    test('消せなかったら（通信の失敗など）覚えておき、次の見直しで消す', () async {
+      await app.syncShortfallsToCalendar();
+      app.currentBalance = 100000;
+      cal.deleteWorks = false;
+      await app.syncShortfallsToCalendar();
+      expect(app.specialCalendarIds.values, ['ev0']);
+      cal.deleteWorks = true;
+      await app.syncShortfallsToCalendar();
+      expect(app.specialCalendarIds, isEmpty);
+      expect(cal.deleted, ['ev0', 'ev0']);
     });
 
     test('通知をOFFにしたら、置いた予定を消す', () async {

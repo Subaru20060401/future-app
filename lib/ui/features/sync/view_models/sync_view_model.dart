@@ -120,7 +120,9 @@ final syncViewProvider = Provider<SyncViewState>((ref) {
               ? '別の端末の変更があります。開いている入力が終わったら取り込みます'
               : s.unsent
                   ? 'この端末の変更を、まもなく送ります'
-                  : null);
+                  : s.drive.unverified
+                      ? '送りました。ほかの端末の保存と重ならなかったかは、次の確認で確かめます'
+                      : null);
 
   final used = s.gmail.enabled || s.drive.enabled;
   final (tone, label, detail, action) = _headline(s, storage.issue != null, gmail, drive, at);
@@ -177,6 +179,7 @@ final syncViewProvider = Provider<SyncViewState>((ref) {
   final oldest = times.whereType<DateTime>().reduce((a, b) => a.isBefore(b) ? a : b);
   if (unsaved) return (SyncTone.problem, '保存できていない変更があります', null, SyncAction.none);
   if (s.unsent) return (SyncTone.waiting, 'まもなくドライブへ送ります', null, SyncAction.none);
+  if (s.drive.enabled && s.drive.unverified) return (SyncTone.waiting, 'ドライブへ送りました（確認待ち）', null, SyncAction.none);
   return (SyncTone.ok, '最新（${at(oldest)}）', null, SyncAction.none);
 }
 

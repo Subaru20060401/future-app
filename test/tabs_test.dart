@@ -110,6 +110,34 @@ void main() {
     });
   });
 
+  // 読み直す・ページを移動する前の確認に使う（消えると困る変更が残っているか）。間違って false になると、変更が黙って消える
+  test('保存できていない変更があるか: 端末に入り終えるまで・失敗した後は「ある」。入った瞬間に「ない」', () async {
+    final b = FakeBrowser();
+    final s = await b.open(testClock);
+    await s.store.drain();
+    expect(s.store.hasUnsaved, false);
+    final sizes = <int>[];
+    for (var i = 1; i <= 3; i++) {
+      s.balanceRepository.updateBalance(i); // 1 つ目を書いている間に、2 つ目・3 つ目が並ぶ
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    while (s.store.hasUnsaved) {
+      sizes.add(balanceIn(b) as int? ?? 0);
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect((balanceIn(b), b.storage['saved_pending_write']), (3, null));
+    expect(sizes, contains(1)); // 1 つ目が入っても、まだ「ある」
+
+    b.storage.failing.add('saved_pending_write');
+    s.balanceRepository.updateBalance(4);
+    await s.store.drain();
+    expect((s.store.hasUnsaved, balanceIn(b)), (true, 3));
+    b.storage.failing.clear();
+    s.balanceRepository.updateBalance(5); // 次の保存は全項目なので、失敗した分も入る
+    await s.store.drain();
+    expect((s.store.hasUnsaved, balanceIn(b)), (false, 5));
+  });
+
   group('途中で重なるとき', () {
     test('読み込む前に作った写しではなく、引き受けた時点の中身を読む', () async {
       final b = FakeBrowser();
@@ -336,6 +364,7 @@ void main() {
     await t.pump();
     expect(find.text('別のタブで開いています'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing); // 待っても終わらないので、待たせる表示にしない
+    expect(find.textContaining('保存できていません'), findsNothing);
     await t.tap(find.text('下のボタン'), warnIfMissed: false);
     expect(taps, 1);
     await t.runAsync(() async {
@@ -348,5 +377,24 @@ void main() {
     expect((first.store.state.currentBalance, second.stoppedForOtherTab), (5000, true));
     await t.tap(find.text('下のボタン'));
     expect(taps, 2);
+  });
+
+  testWidgets('止まっている画面: 保存できていない変更があれば、続けると消えることを知らせる', (t) async {
+    late HouseholdSession first;
+    await t.runAsync(() async {
+      final b = FakeBrowser(events: false); // 別のタブが開いた知らせが届かない
+      first = await b.open(testClock);
+      await b.open(testClock);
+      first.balanceRepository.updateBalance(4321); // まだ止まっていないので受け付け、保存で断られる
+      await first.store.drain();
+      await settle();
+    });
+    await t.pumpWidget(ProviderScope(
+      retry: noAutomaticRetry,
+      overrides: [householdSessionProvider.overrideWithValue(first)],
+      child: MaterialApp(builder: (_, child) => DataLockOverlay(child: child!), home: const Scaffold()),
+    ));
+    expect(first.store.hasUnsaved, true);
+    expect(find.textContaining('このタブで最後に変えた内容は、保存できていません'), findsOneWidget);
   });
 }

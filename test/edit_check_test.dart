@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_counter_app/data/stores/household_store.dart' show HouseholdTx;
 import 'package:my_counter_app/domain/household/household_data.dart';
+import 'package:my_counter_app/ui/features/budget/widgets/budget_screen.dart';
+import 'package:my_counter_app/ui/features/cards/widgets/card_settings_screen.dart';
 import 'package:my_counter_app/ui/features/events/widgets/event_edit_screen.dart';
 import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
 import 'package:my_counter_app/ui/features/planned/widgets/planned_expense_sheet.dart';
@@ -272,6 +274,50 @@ void main() {
       await press(t, c.submit);
       expect(find.text('編集している間に変わりました'), findsNothing);
       expect(c.read(app.store.state), c.mine);
+    });
+  }
+
+  // 値を 1 つだけ書き直すダイアログ。開いたまま別のタブで変わり、「このタブで続ける」で読み直した後に、そのまま保存すると古い値に戻る
+  final values = <String, ({Widget home, String open, String field, void Function(HouseholdTx tx) other, Object? Function(HouseholdData d) read, Object? others, Object? mine})>{
+    '予算': (
+      home: const BudgetScreen(),
+      open: 'A',
+      field: '30000',
+      other: (tx) => tx.data.budgets['A'] = 50000,
+      read: (d) => d.budgets['A'],
+      others: 50000,
+      mine: 30000,
+    ),
+    'カードの金利': (
+      home: const CardSettingsScreen(),
+      open: 'A',
+      field: '12.5',
+      other: (tx) => tx.data.cardInterestRates['A'] = 9.0,
+      read: (d) => d.cardInterestRates['A'],
+      others: 9.0,
+      mine: 12.5,
+    ),
+  };
+  for (final MapEntry(key: name, value: c) in values.entries) {
+    testWidgets('$name（値 1 つ）: 開いている間に変わっていたら聞く', (t) async {
+      final app = await data();
+      app.store.transact('準備', (tx) => tx.data
+        ..budgets['A'] = 30000
+        ..cardInterestRates['A'] = 12.5);
+      await t.pumpWidget(hostApp(app, MaterialApp(home: c.home)));
+      await t.pumpAndSettle();
+      await tap(t, find.textContaining(c.open).first);
+      expect(find.widgetWithText(TextField, c.field), findsOneWidget);
+      app.store.transact('別のタブ', c.other);
+      await t.pumpAndSettle();
+      await tap(t, find.byType(ElevatedButton).last);
+      expect(find.text('編集している間に変わりました'), findsOneWidget);
+      await press(t, 'やめる');
+      expect(c.read(app.store.state), c.others);
+      await tap(t, find.byType(ElevatedButton).last);
+      await press(t, '上書きする');
+      expect(c.read(app.store.state), c.mine);
+      expect(find.byType(TextField), findsNothing);
     });
   }
 }

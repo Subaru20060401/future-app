@@ -232,6 +232,21 @@ void main() {
       expect(w.mails, 2);
     });
 
+    sync('失敗した後に時計が巻き戻っても、再試行が止まらない', (t) async {
+      await w.boot(drive: false);
+      w.gmail.error = Exception('Failed to fetch');
+      await w.wait(const Duration(minutes: 5));
+      w
+        ..gmail.error = null
+        ..skew = const Duration(days: -2);
+      final before = w.mails;
+      for (var i = 0; i < 6; i++) {
+        await w.wait(const Duration(minutes: 10));
+      }
+      expect(w.mails, greaterThan(before));
+      expect(w.status.gmail.failure, null);
+    });
+
     sync('時計が巻き戻っても止まらない', (t) async {
       await w.boot();
       w.skew = const Duration(days: -2);
@@ -279,6 +294,23 @@ void main() {
       await w.wait(const Duration(minutes: 30));
       expect(w.drive.writes, 2);
       expect(w.status.unsent, false);
+    });
+
+    // 設計 §15 S3 の 4: 重ならなかったかを確かめられるまで「最新」と言わない（独立レビュー 4）
+    sync('送ったあとの確認ができなければ「確認できた」にしない。確かめられたら元に戻る', (t) async {
+      await w.boot();
+      final synced = w.status.drive.succeededAt;
+      w.drive.noRevisionList = true;
+      await w.edit(1100);
+      await w.wait(const Duration(seconds: 15));
+      expect(w.driveBalance, 1100);
+      expect((w.status.drive.unverified, w.status.drive.succeededAt, w.status.drive.failure), (true, synced, null));
+      await w.wait(const Duration(minutes: 2));
+      expect(w.status.drive.unverified, true);
+      w.drive.noRevisionList = false;
+      await w.wait(const Duration(minutes: 2));
+      expect((w.status.drive.unverified, w.status.drive.succeededAt), (false, w.now()));
+      expect(w.drive.writes, 2);
     });
 
     sync('隠れたら、待っている変更をすぐ送る（隠れたまま閉じられることが多い）', (t) async {
@@ -434,6 +466,44 @@ void main() {
       expect((w.status.online, w.mails, w.driveBalance), (true, 1, 1100));
     });
 
+    sync('保存の途中なら、終わるのを待ってから連携を更新する（起動時・戻ったとき）', (t) async {
+      await w.boot(drive: false, start: false);
+      w.auth.expired = true;
+      w.session.balanceRepository.updateBalance(1);
+      await w.finish(w.sync.start());
+      expect(w.gmail.mayLeave, [true]);
+      w.session.balanceRepository.updateBalance(2);
+      expect(w.session.store.hasUnsaved, true);
+      await w.finish(w.sync.setVisible(true));
+      expect(w.auth.restores, 1);
+    });
+
+    // ⚠️ つながっていないときにページを移動すると、アプリの代わりに「接続できません」が出る。移動すると、
+    //   保存できていない変更（メモリにだけある）も消える（独立レビュー 3）
+    sync('つながっていない間・保存できていない変更がある間は、連携の更新のためにページを移動しない', (t) async {
+      final browser = FakeBrowser();
+      await w.boot(on: await w.finish(browser.open(w.now)), drive: false);
+      w.auth.expired = true;
+      await w.sync.setVisible(false);
+      w.network.online = false;
+      await w.wait(const Duration(minutes: 20));
+      await w.sync.setVisible(true);
+      await w.sync.returnedLocked();
+      expect((w.auth.restores, w.auth.policy()), (0, false));
+      w.network.online = true;
+      browser.storage.failing.add('saved_pending_write');
+      w.session.balanceRepository.updateBalance(4321);
+      await w.finish(w.session.store.drain());
+      await w.sync.setVisible(true);
+      await w.sync.returnedLocked();
+      expect((w.auth.restores, w.auth.policy()), (0, false));
+      browser.storage.failing.clear();
+      await w.finish(w.session.retryStorage());
+      expect(w.auth.policy(), true);
+      await w.sync.returnedLocked();
+      expect(w.auth.restores, 1);
+    });
+
     sync('通信の失敗で待っていたものは、つながったらすぐ試す', (t) async {
       await w.boot(drive: false);
       w.gmail.error = Exception('Failed to fetch');
@@ -482,6 +552,18 @@ void main() {
       w.editing.end();
       await w.flush();
       expect((w.balance, w.status.waitingForEditing), (5000, false));
+    });
+
+    sync('通信に失敗した後でも、別の端末の変更を待っていることを出す（前の失敗を残さない）', (t) async {
+      await w.boot();
+      w.drive.offline = true;
+      await w.wait(const Duration(minutes: 2));
+      expect(w.status.drive.failure, SyncFailure.network);
+      w.drive.offline = false;
+      await w.otherDevice(5000);
+      w.editing.begin();
+      await w.wait(const Duration(minutes: 1));
+      expect((w.status.drive.failure, w.status.waitingForEditing), (null, true));
     });
 
     sync('待っている間にこの端末でも変えたら、取り込まずに選んでもらう', (t) async {
@@ -573,6 +655,70 @@ void main() {
       await w.finish(w.sync.setVisible(true));
       expect((a.stoppedForOtherTab, w.balance, w.driveBalance), (false, 7000, 7000));
     });
+
+    // ⚠️ 読み直すと、保存できていない変更は消える。本人が覆いのボタンを押すまで、勝手に捨てない（独立レビュー 1）
+    for (final (name, events) in [('気づく前の変更が断られた', false), ('保存に失敗していた', true)]) {
+      sync('保存できていない変更があれば、戻ってきただけでは読み直さない: $name', (t) async {
+        final browser = FakeBrowser(events: events);
+        final a = await w.finish(browser.open(w.now));
+        await w.boot(on: a, drive: false);
+        if (events) {
+          browser.storage.failing.add('saved_pending_write');
+          a.balanceRepository.updateBalance(4321);
+          await w.finish(a.store.drain());
+          browser.storage.failing.clear();
+        }
+        final b = await w.finish(browser.open(w.now));
+        await w.finish(b.store.drain());
+        if (!events) a.balanceRepository.updateBalance(4321);
+        await w.finish(a.store.drain());
+        await w.finish(w.sync.setVisible(true));
+        expect((a.stoppedForOtherTab, w.balance), (true, 4321));
+        await w.finish(a.continueInThisTab()); // 本人が押した
+        expect((a.stoppedForOtherTab, w.balance, a.store.hasUnsaved), (false, 0, false));
+      });
+    }
+
+    // ⚠️ 入力の画面を開いたまま戻ると、続けるのは覆いのボタンから。定期の確認も、送れなかった変更も、そこから再開する（独立レビュー 2）
+    for (final unsent in [false, true]) {
+      sync('覆いの「このタブで続ける」を押したら、同期も再開する（${unsent ? '止まる前に送れなかった' : '送るものは無い'}）', (t) async {
+        final browser = FakeBrowser();
+        final a = await w.finish(browser.open(w.now));
+        await w.boot(on: a);
+        if (unsent) {
+          await w.edit(1100);
+          await w.finish(a.store.drain());
+        }
+        final b = await w.finish(browser.open(w.now));
+        await w.finish(b.store.drain());
+        final heads = w.drive.heads_;
+        await w.wait(const Duration(minutes: 30));
+        expect((w.drive.heads_, w.status.drive.failure), (heads, null)); // 止まっている間は、送るのも試さない
+        w.editing.begin();
+        await w.finish(w.sync.setVisible(true));
+        expect(a.stoppedForOtherTab, true);
+        await w.finish(a.continueInThisTab());
+        w.editing.end();
+        final before = w.mails;
+        if (unsent) await w.edit(1200); // 何も変えなくても、定期の確認が動き出す
+        for (var i = 0; i < 40; i++) {
+          await w.wait(const Duration(minutes: 1));
+        }
+        expect((w.driveBalance, w.status.drive.failure), (unsent ? 1200 : 0, null));
+        expect(w.mails, greaterThan(before + 5));
+      });
+    }
+  });
+
+  sync('移動した先から「戻る」で戻ったら、開いたままの画面で続ける', (t) async {
+    await w.boot(drive: false);
+    w.auth.isRedirecting = true;
+    final before = w.mails;
+    await w.wait(const Duration(minutes: 10));
+    expect(w.mails, before);
+    await w.sync.setVisible(true);
+    await w.flush();
+    expect(w.mails, before + 1);
   });
 
   group('カレンダーの見直し', () {
@@ -616,6 +762,33 @@ void main() {
       w.network.online = true;
       await w.flush();
       expect(paydays(), 1);
+    });
+
+    sync('つながっていない間に変わった残高不足の見込みは、つながったら置く・片付ける', (t) async {
+      await w.boot(drive: false, start: false);
+      w.session.store.transact('準備', (tx) => tx.data
+        ..calendarAutoSync = true
+        ..currentBalance = 10000
+        ..subscriptions.add(Subscription(id: 's1', title: '家賃', amount: 5000, payDay: 25, endMonth: DateTime(2026, 12))));
+      await w.start();
+      int shortfalls() => w.calendar.calls.where((c) => c.contains('足りない')).length;
+      Future<void> offlineEdit(int balance) async {
+        w.network.online = false;
+        await w.edit(balance);
+        await w.wait(const Duration(minutes: 1));
+      }
+
+      await offlineEdit(1000);
+      expect(shortfalls(), 0);
+      w.network.online = true;
+      await w.flush();
+      expect(shortfalls(), 1);
+      await offlineEdit(9000);
+      expect(w.calendar.calls.where((c) => c.startsWith('消す')), isEmpty);
+      w.network.online = true;
+      await w.flush();
+      expect(w.calendar.calls.last, '消す: ev0');
+      expect(w.session.store.state.specialCalendarIds, isEmpty);
     });
   });
 

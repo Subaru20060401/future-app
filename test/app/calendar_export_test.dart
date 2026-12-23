@@ -39,7 +39,10 @@ class _Hook implements CalendarSyncHook {
   }
 
   @override
-  void deleteEvent(String calendarEventId) => calls.add('delete:$calendarEventId');
+  Future<bool> deleteEvent(String calendarEventId) async {
+    calls.add('delete:$calendarEventId');
+    return true;
+  }
   @override
   Future<bool> enableAndSyncAll() async => true;
   @override

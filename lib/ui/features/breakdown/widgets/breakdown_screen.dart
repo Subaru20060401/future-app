@@ -3,6 +3,8 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../card_styles.dart' show expenseColorValueOf;
 import '../../../../widgets/app_sheet.dart';
+import '../../../../widgets/edit_check.dart';
+import '../../../../domain/rules/date_keys.dart';
 import '../../../../domain/rules/value_limits.dart';
 import '../../../../money_format.dart';
 import '../../../number_dialog.dart';
@@ -287,19 +289,20 @@ class _BreakdownScreenState extends ConsumerState<BreakdownScreen> {
 }
 
 // 💡 収入の月の補足: 総労働時間・給料見込み・実給料（勤務先ごとにタップで実給料を入力）。以前は収入の画面にあった
-class _IncomeSummaryCard extends StatelessWidget {
+class _IncomeSummaryCard extends ConsumerWidget {
   const _IncomeSummaryCard({required this.summary, required this.month, required this.onEdit});
 
   final IncomeSummary summary;
   final DateTime month;
   final void Function(String workplaceKey, int amount) onEdit;
 
-  void _edit(BuildContext context, WorkplaceIncome w) => showNumberDialog(
+  void _edit(BuildContext context, WidgetRef ref, WorkplaceIncome w) => showNumberDialog(
         context,
         title: '${w.name} の実給料（${month.month}月） を編集',
         initial: '${w.actual ?? w.estimated}',
         decoration: const InputDecoration(labelText: '金額(円)'),
         action: '保存',
+        check: EditCheck.value(ref, (d) => d.actualSalariesByWp['${monthKey(month)}|${w.key}']),
         submit: (text) {
           final r = readYenInput(text, label: '実給料', empty: 0);
           if (r.value case final v?) onEdit(w.key, v);
@@ -308,7 +311,7 @@ class _IncomeSummaryCard extends StatelessWidget {
       );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     Widget headerRow(String label, String value, Color color) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
           child: Row(
@@ -339,7 +342,7 @@ class _IncomeSummaryCard extends StatelessWidget {
             // 勤務先ごとに見込み・実給料を入力
             ...summary.workplaces.map((w) => InkWell(
                   borderRadius: BorderRadius.circular(8),
-                  onTap: () => _edit(context, w),
+                  onTap: () => _edit(context, ref, w),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
                     child: Row(

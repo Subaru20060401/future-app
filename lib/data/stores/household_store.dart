@@ -164,7 +164,11 @@ class HouseholdStore {
   bool get isLoaded => _load == _LoadResult.loaded;
 
   void beginLoad() => _load = _LoadResult.notYet;
-  void markLoaded() => _load = _LoadResult.loaded;
+  void markLoaded() {
+    _load = _LoadResult.loaded;
+    _engine.hasUnwritten = false; // いまの中身は、端末から読んだもの
+  }
+
   void markLoadFailed() => _load = _LoadResult.failed;
 
   void _ensureLoaded() {
@@ -197,6 +201,10 @@ class HouseholdStore {
     }
     return _queueSave(persistedValues());
   }
+
+  /// まだ端末に入っていない変更があるか（並んでいる・書いている途中・失敗した・別のタブが引き受けて断られた）。
+  /// ⚠️ メモリにしか無いので、読み直す・ページを移動すると消える。その前に確かめる
+  bool get hasUnsaved => _engine.hasUnwritten;
 
   Future<void> _queueSave(Map<String, Object> values) {
     final f = write(values);

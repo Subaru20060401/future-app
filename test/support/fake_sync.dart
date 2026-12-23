@@ -8,6 +8,8 @@ class FakeAuth implements SyncAuth {
   bool signedInOnce = true;
   @override
   bool isRedirecting = false;
+  @override
+  void stayedOnPage() => isRedirecting = false;
   bool expired = false; // 期限が切れていて、ページの移動で更新できる
   int restores = 0;
 

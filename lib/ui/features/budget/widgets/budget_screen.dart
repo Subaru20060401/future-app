@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../card_styles.dart';
 import '../../../../domain/rules/value_limits.dart';
 import '../../../../money_format.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../../number_dialog.dart';
 import '../view_models/budget_view_model.dart';
 
@@ -18,6 +19,7 @@ class BudgetScreen extends ConsumerWidget {
       title: '${row.label} の月予算',
       initial: row.hasBudget ? '${row.budget}' : '',
       decoration: const InputDecoration(suffixText: '円', labelText: '予算（0=未設定）'),
+      check: EditCheck.value(ref, (d) => d.budgets[row.label]),
       submit: (text) {
         final r = readYenInput(text, label: '予算', empty: 0);
         if (r.value case final v?) vm.setBudget(row.label, v);

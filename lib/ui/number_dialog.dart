@@ -3,19 +3,28 @@
 //   読み方と範囲は lib/domain/rules/value_limits.dart（ここでは判定しない）
 import 'package:flutter/material.dart';
 
+import '../widgets/edit_check.dart';
+
 Future<void> showNumberDialog(
   BuildContext context, {
   required String title,
   required String initial,
   required InputDecoration decoration,
   required String? Function(String text) submit, // 保存する。入力に問題があれば理由（保存しない）
+  EditCheck? check, // 保存する値を直接書き直すとき（開いている間に、別のタブなどで変わっていないか）
   bool decimal = false,
   String action = '決定',
 }) =>
     showDialog<void>(
       context: context,
       builder: (_) => _NumberDialog(
-          title: title, initial: initial, decoration: decoration, submit: submit, decimal: decimal, action: action),
+          title: title,
+          initial: initial,
+          decoration: decoration,
+          submit: submit,
+          check: check,
+          decimal: decimal,
+          action: action),
     );
 
 class _NumberDialog extends StatefulWidget {
@@ -24,6 +33,7 @@ class _NumberDialog extends StatefulWidget {
     required this.initial,
     required this.decoration,
     required this.submit,
+    required this.check,
     required this.decimal,
     required this.action,
   });
@@ -32,6 +42,7 @@ class _NumberDialog extends StatefulWidget {
   final String initial;
   final InputDecoration decoration;
   final String? Function(String text) submit;
+  final EditCheck? check;
   final bool decimal;
   final String action;
 
@@ -49,7 +60,10 @@ class _NumberDialogState extends State<_NumberDialog> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (widget.check case final check?) {
+      if (!await check.confirm(context) || !mounted) return;
+    }
     final problem = widget.submit(_text.text);
     if (problem == null) {
       Navigator.pop(context);

@@ -12,9 +12,12 @@ class TimeoutClient extends http.BaseClient {
   /// 返事が始まるまで・本文の続きが届くまでの待ち時間
   final Duration limit;
 
+  // 💡 返事は送り終えてから始まる。大きい中身（ドライブへの保存）は、遅い回線でも送り終えられるように長く待つ（毎秒 10 KB を見込む）
+  Duration _limitOf(http.BaseRequest r) => limit + Duration(seconds: (r.contentLength ?? 0) ~/ 10240);
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final r = await _inner.send(request).timeout(limit);
+    final r = await _inner.send(request).timeout(_limitOf(request));
     return http.StreamedResponse(
       r.stream.timeout(limit),
       r.statusCode,

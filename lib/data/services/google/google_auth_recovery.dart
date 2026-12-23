@@ -13,6 +13,9 @@ abstract interface class SyncAuth {
   /// 連携の更新のため、ページを移動している途中か
   bool get isRedirecting;
 
+  /// 画面がまた見えたので、移動の途中ではなかった（移動した先から「戻る」と、開いたままの画面が続きから動く）
+  void stayedOnPage();
+
   /// 期限が切れていて、本人の操作なしで更新できそうなら、ページを移動する（移動するなら true）
   Future<bool> tryRestoreSilently();
 
@@ -25,6 +28,11 @@ abstract interface class SyncAuth {
   Listenable get linkChanges;
 }
 
+/// 静かなサインインを待つ長さ。
+/// ⚠️ ブラウザでは、Google が重ねて出した画面に答えないままだと、いつまでも返ってこないことがある。
+///   復帰は Gmail・ドライブで 1 本にまとめて待つので、返ってこないと、どちらの同期も手動の更新も止まったままになる
+const silentSignInLimit = Duration(minutes: 1);
+
 Future<GoogleAccessState> recoverGoogleAccess({
   required Future<bool> Function() isUsable,
   required Future<bool> Function() restorePlugin,
@@ -35,7 +43,7 @@ Future<GoogleAccessState> recoverGoogleAccess({
   if (preferRedirect) {
     if (await restoreRedirect()) return GoogleAccessState.redirecting;
   } else {
-    await restorePlugin();
+    await restorePlugin().timeout(silentSignInLimit, onTimeout: () => false);
     if (await isUsable()) return GoogleAccessState.ready;
     if (await restoreRedirect()) return GoogleAccessState.redirecting;
   }

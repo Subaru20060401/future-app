@@ -65,8 +65,13 @@ class PersistenceEngine {
   Completer<void>? _queuedDone;
   Future<void>? _runningWrite;
 
+  /// 頼まれた保存のうち、まだ端末に入っていないものがあるか（並んでいる・書いている途中・失敗した・断られた）。
+  /// 💡 書くのは毎回いまの全項目なので、後の保存が 1 回成功すれば、前に失敗した分も入っている
+  bool hasUnwritten = false;
+
   /// 保存を列に並べる。終わる（後ろに並んだ保存も含めて端末に入る）と完了する。
   Future<void> write(Map<String, Object> values) {
+    hasUnwritten = true;
     final queued = _queuedValues;
     if (queued != null) {
       _queuedValues = {...queued, ...values};
@@ -89,6 +94,7 @@ class PersistenceEngine {
       StackTrace? stack;
       try {
         await f;
+        hasUnwritten = _queuedValues != null;
         onWriteSucceeded();
       } catch (e, st) {
         onWriteFailed(e);

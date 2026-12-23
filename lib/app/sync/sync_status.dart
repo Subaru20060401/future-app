@@ -35,6 +35,7 @@ class ChannelStatus {
     this.failure,
     this.message,
     this.retryAt,
+    this.unverified = false,
   });
 
   /// 使っているか（メール＝連携したことがある、ドライブ＝同期が ON）
@@ -51,6 +52,9 @@ class ChannelStatus {
   /// 次に自動で試す時刻（失敗していて、自動で直せるときだけ）
   final DateTime? retryAt;
 
+  /// ドライブへ送れたが、ほかの端末の保存と重ならなかったかを、まだ確かめられていない（「最新」と言わない）
+  final bool unverified;
+
   @override
   bool operator ==(Object other) =>
       other is ChannelStatus &&
@@ -59,10 +63,11 @@ class ChannelStatus {
       other.succeededAt == succeededAt &&
       other.failure == failure &&
       other.message == message &&
-      other.retryAt == retryAt;
+      other.retryAt == retryAt &&
+      other.unverified == unverified;
 
   @override
-  int get hashCode => Object.hash(enabled, running, succeededAt, failure, message, retryAt);
+  int get hashCode => Object.hash(enabled, running, succeededAt, failure, message, retryAt, unverified);
 }
 
 @immutable

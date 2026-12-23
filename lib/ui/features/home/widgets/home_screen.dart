@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../money_format.dart';
 import '../../../../widgets/app_sheet.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../../../widgets/status_banners.dart';
 import '../../sync/widgets/sync_widgets.dart';
 import '../../../components.dart';
@@ -39,9 +40,11 @@ class HomeScreen extends ConsumerWidget {
     }
 
     void editBalance() => showAmountEditDialog(context, '口座の残高', ref.read(balanceCardProvider).enteredBalance,
-        ref.read(homeActionsProvider).updateBalance);
-    void editWallet() => showAmountEditDialog(
-        context, '財布の現金', ref.read(balanceCardProvider).walletCash, ref.read(homeActionsProvider).updateWalletCash);
+        ref.read(homeActionsProvider).updateBalance,
+        check: EditCheck.value(ref, (d) => d.currentBalance));
+    void editWallet() => showAmountEditDialog(context, '財布の現金', ref.read(balanceCardProvider).walletCash,
+        ref.read(homeActionsProvider).updateWalletCash,
+        check: EditCheck.value(ref, (d) => d.walletCash));
 
     // ── 読む順: いまの残高 → 月末の見込み → 注意 → 次の引き落とし → 確認待ち → 操作 → 予定 → 内訳 → 目安 ──
     final primary = <Widget>[
@@ -127,18 +130,21 @@ class HomeScreen extends ConsumerWidget {
 
 /// 金額を書き直すダイアログ（口座の残高・財布の現金）。[onSave] は入力に問題があれば理由を返す（保存しない）
 /// ⚠️ 以前は読めない入力（空・桁区切り）が 0 円として保存された
-Future<void> showAmountEditDialog(BuildContext context, String title, int current, String? Function(String) onSave) =>
+Future<void> showAmountEditDialog(
+        BuildContext context, String title, int current, String? Function(String) onSave,
+        {EditCheck? check}) =>
     showDialog<void>(
       context: context,
-      builder: (_) => _AmountEditDialog(title: title, current: current, onSave: onSave),
+      builder: (_) => _AmountEditDialog(title: title, current: current, onSave: onSave, check: check),
     );
 
 class _AmountEditDialog extends StatefulWidget {
-  const _AmountEditDialog({required this.title, required this.current, required this.onSave});
+  const _AmountEditDialog({required this.title, required this.current, required this.onSave, this.check});
 
   final String title;
   final int current;
   final String? Function(String) onSave;
+  final EditCheck? check;
 
   @override
   State<_AmountEditDialog> createState() => _AmountEditDialogState();
@@ -154,7 +160,10 @@ class _AmountEditDialogState extends State<_AmountEditDialog> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (widget.check case final check?) {
+      if (!await check.confirm(context) || !mounted) return;
+    }
     final err = widget.onSave(_ctrl.text);
     if (err != null) {
       setState(() => _error = err);

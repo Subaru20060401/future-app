@@ -108,6 +108,11 @@ class _OtherTabState extends ConsumerState<_OtherTab> {
           const SizedBox(height: AppSpace.xs),
           Text('変更が消えないように、このタブは止めています。続けると、別のタブで保存した最新の内容を読み直します',
               style: AppText.caption, textAlign: TextAlign.center),
+          if (ref.watch(unsavedChangesProvider)) ...[
+            const SizedBox(height: AppSpace.s),
+            Text('⚠️ このタブで最後に変えた内容は、保存できていません。続けると消えます。必要なら、控えてから続けてください',
+                style: AppText.caption.copyWith(color: AppColors.expense, fontWeight: FontWeight.w600), textAlign: TextAlign.center),
+          ],
           const SizedBox(height: AppSpace.m),
           FilledButton(
             onPressed: _reading ? null : _continue,

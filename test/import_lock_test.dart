@@ -497,7 +497,10 @@ class _GatedCalendar implements CalendarSyncHook {
   }
 
   @override
-  void deleteEvent(String calendarEventId) => deleted.add(calendarEventId);
+  Future<bool> deleteEvent(String calendarEventId) async {
+    deleted.add(calendarEventId);
+    return true;
+  }
   @override
   Future<bool> enableAndSyncAll() async => true;
   @override

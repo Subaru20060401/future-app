@@ -7,6 +7,9 @@ import 'google_auth_recovery.dart';
 import '../key_value_store.dart';
 import 'google_auth_service.dart';
 
+/// 予定がもう無い、という返事か（404＝見つからない・410＝削除済み）
+bool isAlreadyGone(Object e) => e is gcal.DetailedApiRequestError && (e.status == 404 || e.status == 410);
+
 class GoogleCalendarApi {
   static const String _calendarName = 'ポケットメイド';
   static const String _kCalendarId = 'saved_gcal_id';
@@ -153,15 +156,17 @@ class GoogleCalendarApi {
     }
   }
 
-  // 予定を消す（既に消えていれば何もしない）
-  Future<void> deleteEvent(String calendarEventId) async {
-    if (!await ensureCalendar()) return;
+  /// 予定を消す。カレンダーにもう無ければ true（消した・既に消えていた）。
+  /// ⚠️ false（通信の失敗など）なら、まだ残っている。ID を忘れると、二度と消せない
+  Future<bool> deleteEvent(String calendarEventId) async {
+    if (!await ensureCalendar()) return false;
     final api = await GoogleAuthService.instance.calendarApi();
-    if (api == null) return;
+    if (api == null) return false;
     try {
       await api.events.delete(_calendarId!, calendarEventId);
-    } catch (_) {
-      // 既に消えている場合は何もしない
+      return true;
+    } catch (e) {
+      return isAlreadyGone(e);
     }
   }
 }

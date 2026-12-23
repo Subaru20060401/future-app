@@ -77,9 +77,7 @@ class GoogleCalendarSync implements CalendarSyncHook {
   }
 
   @override
-  void deleteEvent(String calendarEventId) {
-    _api.deleteEvent(calendarEventId);
-  }
+  Future<bool> deleteEvent(String calendarEventId) => _api.deleteEvent(calendarEventId);
 
   @override
   Future<String?> upsertSpecialEvent({
