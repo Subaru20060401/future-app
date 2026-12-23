@@ -31,7 +31,8 @@
 | 失敗 | 通信失敗・認証切れ（画面を出さない）・クォータ・一部失敗（反映しない） | `test/sync/`・`test/data/` |
 | 保存の途中終了・復旧 | 入口（`HouseholdHarness`）を通した試験（`storage_recovery`・`save_paths`・`import_lock`）はそのまま残し、Store の部品を直接試す試験を足す（4-4: `test/data/household_store_test.dart`・`import_gate_test.dart`・`startup_writes_test.dart`） | `test/data/` |
 | 日付 | 0 時・月末・年末年始・うるう年をまたぐ | `test/domain/`・`test/sync/` |
-| 移行 | 古いバックアップ（2026-11 以前の形・メールから予定のデータ入り）を読む | `test/data/migration_test.dart` |
+| 移行 | 古いバックアップ（以前の版が書いたもの）を読む・取り込めないものを断る | `test/backup_import_test.dart`・`test/fixtures/backups/` |
+| 起動・入金の守り | 読めないときの保護、連打・再起動・保存失敗のあとの再操作 | `test/startup_phase_test.dart`・`test/double_receipt_test.dart`・`test/save_retry_stamp_test.dart` |
 | 依存の向き | `docs/architecture-plan.md` §1 の規則 | `test/architecture_test.dart` |
 | 撮影（手動） | 全画面の前後比較 | `test/screenshots/capture_test.dart`（`--dart-define=CAPTURE=...` のときだけ動く） |
 
@@ -50,6 +51,14 @@
 - タイムゾーン: UTC（CI）と `TZ=Asia/Tokyo` の両方で全テストが通ることを確かめた（2026-12-18）
 - ⚠️ 試してだめだったこと: `faketime`（libfaketime 0.9.10）で日付をずらして全テストを流そうとしたが、`flutter_tester` が止まる・
   Dart VM が異常終了する（`os_linux.cc: unreachable code`）ため使えなかった。日付をずらした実行は、時計の注入（上）で代える
+
+### 4.2 Windows（2026-12-23）
+- `architecture_test` は Windows でも同じに動く: パスを `/` にそろえてから比べ、**検査するファイルが 0 件なら失敗** にする
+  （区切りの違いで何も見つからずに成功するのを防ぐ）。PR の CI の `windows-architecture` で、ソースを読むテスト 3 つを Windows で流す
+
+### 4.3 守りのテストの確かめ方（2026-12-23）
+- 守り（検証・二重の防止・起動の保護など）を足したら、その守りを外してテストが落ちるかを見る。落ちなければテストが足りない
+- 以前の版との互換は、以前の版が実際に書いた架空データ（`test/fixtures/backups/`）で確かめる。手で作った JSON だけにしない
 
 ## 5. 各段階で流すもの
 各 Phase の終わりに: 全テスト・解析・Web ビルド・撮影（画面に触れた段階）。結果は `docs/migration-progress.md` に記録。

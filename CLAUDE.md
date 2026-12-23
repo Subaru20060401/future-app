@@ -66,9 +66,16 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
     `saveData` を直接呼ぶのは `HouseholdSession` の読込・取り込み・保存のやり直しだけ（これも `architecture_test` で検査）。
     カレンダーへの書き出しなど外部への副作用は Repository でしない（戻り値を見て `CalendarExport` が行う）
   - Gmail の作り直しの照合は `lib/domain/gmail/reconcile.dart`、シフトの CSV は `lib/domain/shifts/shift_csv.dart`（反映はそれぞれの Repository）
-  - ⚠️ モデル（`Payment` など）は変更できるクラスのまま（Phase 4-7 で不変にしないと決めた）。だから:
-    画面はモデルの中身を直接書き換えない（書き換えは `updateLoan(id, (l) => ...)` のように Repository に渡し、取引の中で当てる）。
-    計算は家計データを書き換えない（`test/regression/parity_test.dart` で確かめる）。派生の値は `revision` ごとに作り直す
+  - モデル（`Payment` など）は **不変**（`final` と `copyWith`。2026-12-23 に 4-7 の判断を変えた。setter を足すと `architecture_test` が落ちる）。
+    変えるときは `updateLoan(id, (l) => l.copyWith(...))` のように Repository に渡し、取引の中で行を差し替える。
+    計算・画面が受け取るのは全項目の読み取り専用の見え方（`HouseholdData`）。同じ行かは `identical` ではなく ID で比べる
+  - 取引（`transact`）は **正本の写しに書き、終わってから差し替える**。途中で例外なら何も残らない。本文は同期だけ・入れ子は不可
+  - 起動の段階は `StartupPhase`（読込中・正常・回復・失敗）。**失敗の間は編集・保存・ドライブ・Gmail の反映・カレンダー・自動バックアップを
+    全部断る**（`isLoaded` を見る）。外へ書く入口を足したら同じ確認を足す（`test/startup_phase_test.dart`）
+  - 端末の値は厳しく読む（`HouseholdCodec.readStorage`）: 読めない値を黙って捨てない（捨てると次の保存で消える）。例外にして失敗の段階にする
+- バックアップの取り込み（手動・復元・ドライブ）は `parseHouseholdBackup`（`lib/domain/household/backup_format.dart`）で形式・項目・型を
+  確かめ、新しい入れ物に読んでから差し替える。⚠️ **書き出しに項目を足す・意味を変えるときは `kBackupVersion` を上げ、`_laterKeys` の最後と
+  `_schema` に足す**。以前の版が書いた `test/fixtures/backups/` が取り込めることを確かめる
 - 「今日」は注入した時計（`HouseholdSession.clock`。画面は `todayProvider`・`nowProvider`）。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
 - カードのアイコンは `lib/ui/card_icon.dart` の `CardIcon` 1 つ（自分の画像 `cardIcons`＝`saved_card_icons`、無ければ既定のマーク）。
   画像は端末で 96×96 の PNG に縮小して保存（`card_icon_image.dart`）。⚠️ 公式ロゴは同梱しない（配布できる条件の素材が無い）
@@ -100,6 +107,11 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   口座振替/手動の定期・予定支出・口座払いのローン（月々・頭金）・給料・予定入金。⚠️ 出さないと、残高を書き直す
   （基準日が進む）だけで予想から黙って消える。処理済み（引いた／入っていると確かめた）は予想からも外す
   （`handledDrawIds`・`paidPlannedExpenseKeys`・`paidSalaryKeys`）。新しい支払いの種類を足すときは確認待ちにも足す
+- **入金・反映の操作は「もう処理したか」を取引の中で見る**（`receivePlannedIncome`・`receiveSalary`・`applyDepositNotice` など）。
+  処理しなければ false を返し、画面が理由を出す。印は予定・勤務先と月・通知の ID で見る（金額では見ない＝同じ額の別の入金は受け取れる）。
+  入金の操作を足したら `test/double_receipt_test.dart` の表に足す
+- 給料の取り消しは、履歴の `paidSalaryKey` の月だけ外す。以前の行で月が決まらなければ外さずに知らせる（推測しない）
+- 分割払いの金利は、変換・追加・編集とも `installment_rules.dart` のカードの規則。「手数料なし」を選んだときだけ 0%
 - 入出金の履歴の「記録を追加」の行（`BalanceEntry.recordOnly`）は残高を動かしていない。取り消しても残高を動かさない
   （以前の版の行は印が無く、取り消すと残高が動く。推測で印を付けない）
 - **確認待ちは二重に引かない**: `applyDraw`・`skipDraw` は処理済みなら何もしない（判定は `BalanceRepository` の取引の中。画面ではしない）。
@@ -151,7 +163,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   ドライブの取り込みは取得の前から鍵を持つ（`runWithDataLock`）
 - **家計データのキーを書く入口は `saveData` だけ**（カード設定も含む）。SharedPreferences に直接書くと保存の列を飛ばして、
   古い値で上書きされる。保存・削除の戻り値 false も失敗として扱う（`_checked`）
-- 変更時刻・同期の基準時刻は `issueStamp()`（必ず増える）。Drive の取り込みは、取り込みを始める前の時刻までを同期済みにする
+- 変更時刻・同期の基準時刻は `issueStamp()`（必ず増える）。発行するのは編集のときだけ、**書くのは毎回**（保存のやり直しで抜くと、
+  再起動後に未同期の変更が「同期済み」に見える）。Drive の取り込みは、取り込みを始める前の時刻までを同期済みにする
 - ドライブ同期は「新しい方で黙って上書き」しない。両方変わっていたら選ばせる（`decideSyncState`）。
   マージもしない
 
