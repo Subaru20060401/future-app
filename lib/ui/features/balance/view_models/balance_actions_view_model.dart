@@ -10,13 +10,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/models/money.dart' show DepositNotice;
-import '../../../../domain/pending/pending.dart' show DrawReflection;
 import '../../../../domain/repositories/balance_repository.dart';
 
-export '../../../../domain/pending/pending.dart' show DrawReflection;
-
-/// 確認待ちの引き落とし（予想と同じ日付・金額の規則）
-typedef PendingDraw = ({String id, String label, int amount, DateTime date});
+export '../../../../domain/pending/pending.dart' show DrawReflection, PendingDraw;
 
 /// 給料日が過ぎて、まだ受け取っていない給料
 typedef SalaryDue = ({String workplaceId, String workplaceName, DateTime payDate, int amount});
@@ -183,25 +179,31 @@ class BalanceActions {
     return v;
   }
 
-  /// 「残高はそのまま（確認した）」。状態を変えたら true（処理済みなら false）
-  bool skipDraw(String id) => _repo.skipDraw(id);
+  // ⚠️ 引く・確認するのは、画面が見せたもの（[PendingDraw] をそのまま渡す）だけ。開いている間に額・日付が変わった・処理が済んだ・
+  //   見込みが銀行の確定に置き換わったなら、Repository が断る（GPT 再レビュー R2）。画面では判定しない
 
-  /// 残高から引く。実際に引いたら true（処理済みなら何もせず false＝二重に引かない）
-  bool applyDraw(PendingDraw draw, int amount) => _repo.applyDraw(draw.id, amount, label: draw.label);
+  /// 残高を動かさなかったときの知らせ（処理済みか、開いている間に内容が変わった）
+  static const String drawChanged = '残高は変えていません。処理済みか、開いている間に内容が変わりました。もう一度確認してください';
 
-  /// まだ残高に入っていない見込みのものだけをまとめて引く（含まれている可能性があるもの・判断できないものは引かない）
-  /// 💡 推定は残高を入力した時刻で決まり、引いても変わらないので、先に選んでよい
-  ({int count, int amount}) applyLikelyNotIncluded() {
-    final calc = _calc;
-    return _repo.applyDraws([
-      for (final d in calc.pending.pendingDraws)
-        if (calc.pending.drawReflectionOf(d.date) == DrawReflection.likelyNotIncluded)
-          (id: d.id, amount: d.amount, label: d.label),
-    ]);
-  }
+  /// 「残高はそのまま（確認した）」。状態を変えたら true（処理済み・内容が変わったなら false）
+  bool skipDraw(PendingDraw seen) => _repo.skipDraw(seen);
 
-  /// すべて確認済みにする（残高はそのまま）
-  void skipAll() => _repo.skipDraws([for (final d in pendingDraws()) d.id]);
+  /// 残高から引く。実際に引いたら true（処理済み・内容が変わったなら何もせず false）。
+  /// [reflection] は画面が見せた「残高に含まれているか」。[amount] が見込みの額と違えば、利用者が入力した実際の額として扱う
+  bool applyDraw(PendingDraw seen, int amount, {required DrawReflection reflection}) =>
+      _repo.applyDraw(seen, reflection: reflection, actual: amount == seen.amount ? null : amount);
+
+  /// 確認の画面に並べた、まだ残高に入っていない見込みのもの（[DrawSheetState.notIncluded]）をまとめて引く。
+  /// 引けなかったものがあれば知らせる言葉を返す（全部引けたら null）
+  String? applyNotIncluded(List<PendingDraw> seen) =>
+      _missedText(seen.length, _repo.applyDraws(seen, reflection: DrawReflection.likelyNotIncluded).count, '引きました');
+
+  /// 確認の画面に出したものを、すべて確認済みにする（残高はそのまま）。できなかったものがあれば知らせる言葉を返す
+  String? skipAll(List<PendingDraw> seen) => _missedText(seen.length, _repo.skipDraws(seen), '確認済みにしました');
+
+  static String? _missedText(int asked, int done, String verb) => done == asked
+      ? null
+      : '$asked件のうち$done件を$verb。残りの${asked - done}件は、処理済みか、開いている間に内容が変わりました。もう一度確認してください';
 
   /// 手入力で引く（通知に無い引き落とし・現金払いなど）。入力に問題があれば理由を返す（引かない）
   String? subtract(String amountText) {
@@ -262,15 +264,17 @@ class BalanceActions {
   /// 入金のお知らせを「スキップ」（残高は変えない。同じお知らせは二度と出さない）
   void skipDeposit(String sourceId) => _repo.skipDepositNotice(sourceId);
 
-  /// 開いている間にほかの操作（取り込み・別のお知らせ）で処理が済んでいて、残高に足さなかったときの知らせ。
-  /// ⚠️ これが返ったら、選択肢が古いのでダイアログを閉じる（入力の直しではない）
-  static const String alreadyReceived = '残高には足していません。この入金か、選んだ給料・出金は受け取り済みです';
+  /// 開いている間にほかの操作（取り込み・別のお知らせ・シフトの変更）で処理が済んだか内容が変わり、残高に足さなかったときの知らせ。
+  /// ⚠️ これが返ったら、選択肢・見込みの額が古いのでダイアログを閉じる（入力の直しではない）
+  static const String alreadyReceived = '残高には足していません。受け取り済みか、開いている間に内容が変わりました。もう一度確認してください';
 
-  /// 入金のお知らせに金額を入れて残高へ足す。足さなかったら理由を返す（入力の問題か [alreadyReceived]）
-  String? applyDeposit(String sourceId, String amountText, {String? workplaceId, String? transferId}) {
+  /// 入金のお知らせに金額を入れて残高へ足す。足さなかったら理由を返す（入力の問題か [alreadyReceived]）。
+  /// [prefilled]: 画面が金額欄に入れておいた額（見込みの手取り・出金の額。入れていなければ null）
+  String? applyDeposit(String sourceId, String amountText, {String? workplaceId, String? transferId, int? prefilled}) {
     final amount = amountOf(amountText) ?? 0;
     if (amount <= 0) return '入金額を入力してください';
-    return _repo.applyDepositNotice(sourceId, amount, workplaceId: workplaceId, transferId: transferId)
+    return _repo.applyDepositNotice(sourceId, amount,
+            workplaceId: workplaceId, transferId: transferId, prefilled: prefilled)
         ? null
         : alreadyReceived;
   }
@@ -302,9 +306,13 @@ class BalanceActions {
   }
 
   /// 給料を受け取った → 残高に足して、その月の給料を受け取り済みにする（実給料にも記録）。
-  /// もう受け取り済みなら何もせず false（二重に足さない）
-  bool receiveSalary(SalaryDue s, int amount) => _repo.receiveSalary(s.workplaceId, s.payDate, amount);
+  /// もう受け取り済み・給料日や見込みが変わったなら何もせず false。
+  /// [amount] が見込みの額と違えば、利用者が入力した実際の額として扱う（見込みが変わっていても、入力した額で受け取る）
+  bool receiveSalary(SalaryDue s, int amount) =>
+      _repo.receiveSalary(_seen(s), actual: amount == s.amount ? null : amount);
 
-  /// 給料はもう入力した残高に入っている → 残高は変えず、受け取り済みにする。もう受け取り済みなら何もせず false
-  bool markSalaryIncluded(SalaryDue s) => _repo.markSalaryIncluded(s.workplaceId, s.payDate);
+  /// 給料はもう入力した残高に入っている → 残高は変えず、受け取り済みにする。receiveSalary と同じ条件で false
+  bool markSalaryIncluded(SalaryDue s) => _repo.markSalaryIncluded(_seen(s));
+
+  static SeenSalary _seen(SalaryDue s) => (workplaceId: s.workplaceId, payDate: s.payDate, amount: s.amount);
 }

@@ -86,7 +86,7 @@ void main() {
       final (a, c) = await setup(seedBalance);
       final actions = c.read(balanceActionsProvider);
       // 93,000 を引く: 200,000 − 93,000 = 107,000
-      expect(actions.applyLikelyNotIncluded(), (count: 2, amount: 93000));
+      expect(actions.applyNotIncluded(c.read(drawSheetProvider).notIncluded), isNull, reason: '全部引けた');
       expect(a.currentBalance, 107000);
       expect(actions.pendingDraws().map(byLabel).toSet(), {'古い買い物（予定支出）', '同じ日（予定支出）'});
       expect(actions.effectiveBalance, 107000);
@@ -98,20 +98,20 @@ void main() {
       final iphone = actions.pendingDraws().singleWhere((d) => d.label == 'I Phone（予定支出）');
       final old = actions.pendingDraws().singleWhere((d) => d.label == '古い買い物（予定支出）');
       expect(actions.isPending(old.id), isTrue);
-      expect(actions.skipDraw(old.id), isTrue);
-      expect(actions.skipDraw(old.id), isFalse, reason: '2 回目は状態を変えない');
+      expect(actions.skipDraw(old), isTrue);
+      expect(actions.skipDraw(old), isFalse, reason: '2 回目は状態を変えない');
       expect(actions.isPending(old.id), isFalse);
       expect(a.currentBalance, 200000, reason: '「そのまま」は残高を変えない');
       // 実際は 80,000 だった: 200,000 − 80,000 = 120,000
-      expect(actions.applyDraw(iphone, 80000), isTrue);
-      expect(actions.applyDraw(iphone, 80000), isFalse, reason: '二重に引かない');
+      expect(actions.applyDraw(iphone, 80000, reflection: DrawReflection.likelyNotIncluded), isTrue);
+      expect(actions.applyDraw(iphone, 80000, reflection: DrawReflection.likelyNotIncluded), isFalse, reason: '二重に引かない');
       expect(a.currentBalance, 120000);
     });
 
     test('すべて確認済み: 残高は変えずに 4 件とも消える', () async {
       final (a, c) = await setup(seedBalance);
       final actions = c.read(balanceActionsProvider);
-      actions.skipAll();
+      expect(actions.skipAll(actions.pendingDraws()), isNull, reason: '全部確認済みにできた');
       expect(actions.pendingDraws(), isEmpty);
       expect(a.currentBalance, 200000);
     });
@@ -269,9 +269,12 @@ void main() {
       expect(s.today, today);
     });
 
+    PlannedExpenseLine line(ProviderContainer c, String id) =>
+        c.read(plannedExpensesViewModelProvider).lines.singleWhere((l) => l.id == id);
+
     test('払った（残高から引く）: 200,000 − 80,000 = 120,000。取り消すと戻る', () async {
       final (a, c, vm) = await open();
-      vm.pay('car', DateTime(2026, 12, 20), subtract: true);
+      expect(vm.pay(line(c, 'car'), DateTime(2026, 12, 20), subtract: true), isTrue);
       expect(a.currentBalance, 120000);
       var car = c.read(plannedExpensesViewModelProvider).lines.singleWhere((l) => l.id == 'car');
       expect((car.paidOnce, car.next), (true, null));
@@ -283,7 +286,7 @@ void main() {
 
     test('払った（もう残高に入っている）: 残高は変えず、毎月のものは次の月が次回になる', () async {
       final (a, c, vm) = await open();
-      vm.pay('gym', DateTime(2026, 12, 10), subtract: false);
+      expect(vm.pay(line(c, 'gym'), DateTime(2026, 12, 10), subtract: false), isTrue);
       expect(a.currentBalance, 200000);
       final gym = c.read(plannedExpensesViewModelProvider).lines.singleWhere((l) => l.id == 'gym');
       expect((gym.paidOnce, gym.next), (false, DateTime(2027, 1, 10)));

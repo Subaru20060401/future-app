@@ -86,7 +86,10 @@ class _PlannedExpenseSheet extends ConsumerWidget {
                           final next = e.next!;
                           final choice = await _confirmPaid(context, e, next);
                           if (choice == null) return;
-                          vm.pay(e.id, next, subtract: choice);
+                          // ⚠️ 確認の画面で見せた額・日付のまま渡す（開いている間に変わっていたら、取引の中で断る）
+                          if (vm.pay(e, next, subtract: choice) || !context.mounted) return;
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(const SnackBar(content: Text(PlannedExpensesViewModel.changed)));
                         },
                       ),
                     IconButton(

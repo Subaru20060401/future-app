@@ -61,7 +61,7 @@ void main() {
       a.cardPaymentDays['C'] = 27;
       a.payments.add(usage('C', 3000, DateTime(2026, 10, 7, 12))); // 11/27 に落ちる
       now = DateTime(2026, 11, 28, 10);
-      expect(a.applyDraw(id, 10000, label: 'A（予定）'), isTrue);
+      expect(a.applyDraw(id, 10000), isTrue);
       expect(a.balanceEnteredAt, DateTime(2026, 11, 25, 20));
       expect(a.drawReflectionOf(DateTime(2026, 11, 27)), DrawReflection.likelyNotIncluded);
     });

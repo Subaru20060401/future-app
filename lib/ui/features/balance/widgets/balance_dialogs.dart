@@ -110,6 +110,7 @@ class _DepositDialog extends ConsumerStatefulWidget {
 class _DepositDialogState extends ConsumerState<_DepositDialog> {
   late final DepositSetup _setup;
   final _amount = TextEditingController();
+  int? _prefilled; // 金額欄に入れておいた見込みの額（利用者が直したかを、保存のときに見分ける）
   String? _workplaceId;
   late bool _useTransfer;
 
@@ -122,7 +123,12 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
     _setup = _actions.depositSetupOf(widget.notice);
     _workplaceId = _setup.initialWorkplaceId;
     _useTransfer = _setup.transfer != null;
-    _amount.text = _setup.initialAmountText;
+    _prefill(BalanceActions.amountOf(_setup.initialAmountText));
+  }
+
+  void _prefill(int? amount) {
+    _prefilled = amount;
+    _amount.text = amount == null ? '' : '$amount';
   }
 
   @override
@@ -136,7 +142,7 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
     final id = _workplaceId;
     if (id == null) return;
     final est = _actions.estimateOf(id, widget.notice.date);
-    if (est > 0) _amount.text = '$est';
+    if (est > 0) _prefill(est);
   }
 
   // ⚠️ 閉じるアニメーションの間にもう一度押されても、2 回保存・2 回閉じるをしない（下の画面まで閉じてしまう）
@@ -156,6 +162,7 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
       _amount.text,
       workplaceId: _workplaceId,
       transferId: _useTransfer ? _setup.transfer?.id : null,
+      prefilled: _prefilled,
     );
     if (err == BalanceActions.alreadyReceived) return _close(err);
     if (err != null) {
@@ -220,7 +227,7 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
                       onSelected: (_) => setState(() {
                         _useTransfer = true;
                         _workplaceId = null;
-                        _amount.text = '${transfer.amount}';
+                        _prefill(transfer.amount);
                       }),
                     ),
                   for (final w in _setup.workplaces)
@@ -482,16 +489,16 @@ Future<void> showDrawDialog(BuildContext context, PendingDraw draw) async {
   );
   if (result == null || !context.mounted) return;
   if (!result.subtract) {
-    if (!_actions(context).skipDraw(draw.id)) _toast(context, 'この引き落としは処理済みです');
+    if (!_actions(context).skipDraw(draw)) _toast(context, BalanceActions.drawChanged);
     return;
   }
   final ok = await confirmSubtract(context,
       items: [(label: draw.label, date: draw.date, amount: result.amount)], reflection: reflection);
   if (!ok || !context.mounted) return;
-  if (_actions(context).applyDraw(draw, result.amount)) {
+  if (_actions(context).applyDraw(draw, result.amount, reflection: reflection)) {
     _toast(context, '¥${yenNum(result.amount)} を口座残高から引きました');
   } else {
-    _toast(context, 'この引き落としは処理済みです（二重には引いていません）');
+    _toast(context, BalanceActions.drawChanged);
   }
 }
 
@@ -634,7 +641,9 @@ class _DrawSheet extends ConsumerWidget {
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
                                 TextButton(
-                                  onPressed: () => actions.skipDraw(l.draw.id),
+                                  onPressed: () {
+                                    if (!actions.skipDraw(l.draw)) _toast(context, BalanceActions.drawChanged);
+                                  },
                                   child: const Text('残高はそのまま'),
                                 ),
                                 TextButton(
@@ -642,7 +651,10 @@ class _DrawSheet extends ConsumerWidget {
                                     final ok = await confirmSubtract(context,
                                         items: [(label: l.draw.label, date: l.draw.date, amount: l.draw.amount)],
                                         reflection: l.reflection);
-                                    if (ok) actions.applyDraw(l.draw, l.draw.amount);
+                                    if (!ok || !context.mounted) return;
+                                    if (!actions.applyDraw(l.draw, l.draw.amount, reflection: l.reflection)) {
+                                      _toast(context, BalanceActions.drawChanged);
+                                    }
                                   },
                                   child: const Text('残高から引く…'),
                                 ),
@@ -664,7 +676,8 @@ class _DrawSheet extends ConsumerWidget {
                     final ok = await confirmSubtract(context,
                         items: [for (final d in notIncluded) (label: d.label, date: d.date, amount: d.amount)],
                         reflection: DrawReflection.likelyNotIncluded);
-                    if (ok) actions.applyLikelyNotIncluded();
+                    if (!ok || !context.mounted) return;
+                    if (actions.applyNotIncluded(notIncluded) case final missed?) _toast(context, missed);
                   },
                   child: Text('まだ入っていない見込みの${notIncluded.length}件を引く（−¥${yenNum(s.notIncludedTotal)}）…'),
                 ),
@@ -682,7 +695,8 @@ class _DrawSheet extends ConsumerWidget {
                     ],
                   ),
                 );
-                if (ok == true) actions.skipAll();
+                if (ok != true || !context.mounted) return;
+                if (actions.skipAll([for (final l in s.lines) l.draw]) case final missed?) _toast(context, missed);
               },
               child: const Text('すべて確認済みにする（残高はそのまま）'),
             ),
@@ -760,13 +774,13 @@ Future<void> showSalaryDialog(BuildContext context, SalaryDue salary) async {
   );
   if (result == null || !context.mounted) return;
   if (result.included) {
-    if (!_actions(context).markSalaryIncluded(salary)) _toast(context, 'この給料は受け取り済みです');
+    if (!_actions(context).markSalaryIncluded(salary)) _toast(context, BalanceActions.alreadyReceived);
     return;
   }
   if (!await confirmDrawsBeforeDeposit(context)) return;
   if (!context.mounted) return;
   if (!_actions(context).receiveSalary(salary, result.amount)) {
-    _toast(context, 'この給料は受け取り済みです（二重には足していません）');
+    _toast(context, BalanceActions.alreadyReceived);
   }
 }
 

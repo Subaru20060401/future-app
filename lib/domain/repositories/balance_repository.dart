@@ -7,7 +7,17 @@
 //     同じ金額でも別の入金なら、別のお知らせ・手入力・別の予定入金としてそれぞれ足せる。
 //   ⚠️ 残高を「増減で」動かす前に、それまでのデビットの利用を残高へ畳み込む（基準日が進むと、それより前のデビットは
 //     反映済みとみなされるため）。手で残高を書き直したときは畳み込まずに「済み」とだけ記録する（引くと二重になる）。
+//   ⚠️ 受け取り・引き落としの操作には、**画面が見せた内容**（ID・金額・日付）をそのまま渡す（GPT 再レビュー R2）。
+//     取引の中で最新の内容と比べ、変わっていれば何もせず false（開いたままの画面の古い金額・古い日付で残高を動かさない）。
+//     利用者が実際の額を入力できる操作では、その額を actual として見込みと分けて渡す
+//     （見込みが変わっていても、相手（ID・日付）が同じなら入力した額で受け取る・引く）。
 import '../models/models.dart';
+import '../pending/pending.dart' show DrawReflection, PendingDraw;
+
+export '../pending/pending.dart' show DrawReflection, PendingDraw;
+
+/// 画面が見せた給料 1 件（給料日と見込みの額）
+typedef SeenSalary = ({String workplaceId, DateTime payDate, int amount});
 
 /// 入出金の取り消しの結果
 enum UndoOutcome {
@@ -57,15 +67,17 @@ abstract interface class BalanceRepository {
   // ───── 入金 ─────
 
   /// 入金を残高へ足す（勤務先なら実給料と受け取り済みにも記録）。
-  /// 0 円・その勤務先のその月の給料をもう受け取っているなら何もせず false
+  /// 0 円・その勤務先のその月の給料をもう受け取っている・もう無い勤務先なら何もせず false
   bool addDeposit(int amount, {String? workplaceId, DateTime? date, String? sourceKey, String? label});
 
   /// メールから見つけた入金通知を足す（処理済み・既にあるものは足さない）。足した件数
   int addDepositNotices(Iterable<({String sourceId, DateTime date})> notices);
 
   /// 入金通知に金額を入れて残高へ反映する（PayPay の出金の着金なら [transferId] を受け取り済みにする）。
-  /// 処理済みのお知らせ・もう受け取った給料や出金なら何もせず false
-  bool applyDepositNotice(String sourceId, int amount, {String? workplaceId, String? transferId});
+  /// 処理済み・もう無いお知らせ、もう受け取った・もう無い給料（勤務先）や出金なら何もせず false。
+  /// [prefilled]: 画面が金額欄に入れておいた額（選んだ給料の見込み・出金の額）。[amount] がこの額のまま（利用者が直していない）で、
+  /// いまの見込み・出金の額と違うなら、古い額なので何もせず false
+  bool applyDepositNotice(String sourceId, int amount, {String? workplaceId, String? transferId, int? prefilled});
 
   /// 入金通知を飛ばす（残高は変えない。同じ通知は二度と出さない）
   void skipDepositNotice(String sourceId);
@@ -75,33 +87,38 @@ abstract interface class BalanceRepository {
 
   // ───── 確認待ちの引き落とし ─────
 
-  /// 残高から引いて処理済みにする。処理済み・元の支払い（予定支出・定期・ローン）を消していたら何もしない。実際に処理したら true
-  bool applyDraw(String id, int amount, {String? label});
+  /// 残高から引いて処理済みにする。実際に処理したら true。
+  /// [seen] が、いまの確認待ちに同じ ID・日付・額で無ければ何もせず false（処理済み・元の支払いを消した・変えた・
+  /// 見込みが銀行の確定に置き換わった）。[actual]: 利用者が入力した実際の額（見込みの額は比べない。0 円なら処理済みにだけする）。
+  /// [reflection]: 画面が見せた「残高に含まれているか」。残高が入れ直されて変わっていたら引かない（二重に引くおそれ）
+  bool applyDraw(PendingDraw seen, {required DrawReflection reflection, int? actual});
 
-  /// 残高は変えずに処理済み（確認した）にする。処理済みなら何もしない。状態を変えたら true
-  bool skipDraw(String id);
+  /// 残高は変えずに処理済み（確認した）にする。状態を変えたら true。[seen] の条件は applyDraw と同じ
+  bool skipDraw(PendingDraw seen);
 
-  /// まとめて引く（処理済みは飛ばす）。引いた件数と金額
-  ({int count, int amount}) applyDraws(List<({String id, int amount, String label})> draws);
+  /// まとめて引く。1 件ずつ applyDraw と同じ条件で比べ、違うものは飛ばす。引いた件数と金額
+  ({int count, int amount}) applyDraws(List<PendingDraw> seen, {required DrawReflection reflection});
 
-  /// まとめて処理済みにする（残高は変えない。1 件ずつの skipDraw と同じく予定支出は払い済みにもする）。何も変わらなければ保存しない
-  void skipDraws(List<String> ids);
+  /// まとめて処理済みにする（残高は変えない）。1 件ずつ skipDraw と同じ条件。処理した件数（0 なら保存しない）
+  int skipDraws(List<PendingDraw> seen);
 
-  /// 予定支出を払った。[subtract] なら残高から引く（確認待ちと同じ ID。二重に引かない）。
-  /// false なら、もう残高に入っているとして払い済みにだけする。無い予定支出なら false
-  bool payPlannedExpense(String id, DateTime date, {required bool subtract, int? amount});
+  /// 予定支出の [date] の回を払った（[amount]・[date] は画面が見せた額と日付）。[subtract] なら残高から引く
+  /// （確認待ちと同じ ID。二重に引かない）。false なら、もう残高に入っているとして払い済みにだけする。
+  /// 処理済み・消した・額か日付が変わった予定支出なら何もせず false
+  bool payPlannedExpense(String id, int amount, DateTime date, {required bool subtract});
 
   /// 払い済みを取り消す（残高から引いていたら、その履歴の取り消しで戻す）
   void unmarkPlannedExpensePaid(String id, DateTime date);
 
   // ───── 給料・予定入金 ─────
 
-  /// 給料を受け取った（残高に足し、受け取り済み・実給料に記録）。0 円以下なら受け取り済みにだけする。
-  /// もう受け取った月・消した勤務先なら何もせず false
-  bool receiveSalary(String workplaceId, DateTime payDate, int amount);
+  /// 給料を受け取った（残高に足し、受け取り済み・実給料に記録）。
+  /// もう受け取った月・消した勤務先・給料日が変わった・見込みの額が変わったなら何もせず false。
+  /// [actual]: 利用者が入力した実際の額（見込みの額は比べない。0 円以下なら受け取り済みにだけする）
+  bool receiveSalary(SeenSalary seen, {int? actual});
 
-  /// 給料はもう入力した残高に入っている（残高は変えず受け取り済みにする）。もう受け取った月・消した勤務先なら false
-  bool markSalaryIncluded(String workplaceId, DateTime payDate);
+  /// 給料はもう入力した残高に入っている（残高は変えず受け取り済みにする）。receiveSalary と同じ条件で false
+  bool markSalaryIncluded(SeenSalary seen);
 
   /// 勤務先の実給料（労働月ごと）。null・0 以下なら消す
   void setActualSalaryOfWorkplace(DateTime month, String wpKey, int? amount);
@@ -114,10 +131,10 @@ abstract interface class BalanceRepository {
   /// 予定入金と、その受け取り済みの記録を消す
   void removePlannedIncome(String id);
 
-  /// 予定入金のその月の回を受け取った（残高に足して履歴に残す。0 円以下なら受け取り済みにだけする）。
-  /// もう受け取った・スキップした回、消した予定、日付を変えてその月には無い予定なら何もせず false
+  /// 予定入金の [date] の回を受け取った（残高に足して履歴に残す。0 円以下なら受け取り済みにだけする）。
+  /// [amount]・[date] は画面が見せた額と日付。もう受け取った・スキップした回、消した予定、額か日付を変えた予定なら何もせず false
   bool receivePlannedIncome(String id, int amount, DateTime date);
 
-  /// 予定入金のその月の回を受け取らなかったことにする（残高は変えない）。receivePlannedIncome と同じ条件で false
-  bool skipPlannedIncome(String id, DateTime date);
+  /// 予定入金の [date] の回を受け取らなかったことにする（残高は変えない）。receivePlannedIncome と同じ条件で false
+  bool skipPlannedIncome(String id, int amount, DateTime date);
 }

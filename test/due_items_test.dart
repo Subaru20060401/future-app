@@ -67,7 +67,7 @@ void main() {
   test('確認待ちを順に処理すると、いまの残高と予想がそろう', () async {
     final a = await build();
     // I Phone を引く: 200,000 − 83,000 = 117,000
-    expect(a.applyDraw(draw(a, 'I Phone（予定支出）').id, 83000, label: 'I Phone（予定支出）'), isTrue);
+    expect(a.applyDraw(draw(a, 'I Phone（予定支出）').id, 83000), isTrue);
     expect(a.currentBalance, 117000);
     expect(a.isPlannedExpensePaid('pe', DateTime(2026, 11, 24)), isTrue, reason: '予定支出の一覧でも払い済み');
     // ローンを引く: 117,000 − 10,000 = 107,000
@@ -135,7 +135,7 @@ void main() {
 
   test('入出金の履歴から取り消すと、予定支出は未払い・確認待ちに戻る', () async {
     final a = await build();
-    a.applyDraw(draw(a, 'I Phone（予定支出）').id, 83000, label: 'I Phone（予定支出）');
+    a.applyDraw(draw(a, 'I Phone（予定支出）').id, 83000);
     a.undoBalanceEntry(a.balanceHistory.first.id);
     expect(a.currentBalance, 200000);
     expect(a.isPlannedExpensePaid('pe', DateTime(2026, 11, 24)), isFalse);

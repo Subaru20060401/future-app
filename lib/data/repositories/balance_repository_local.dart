@@ -7,6 +7,7 @@ import '../../domain/household/keys.dart';
 import '../../domain/models/models.dart';
 import '../../domain/pending/draw_ids.dart';
 import '../../domain/repositories/balance_repository.dart';
+import '../../domain/rules/date_keys.dart';
 import '../stores/household_store.dart';
 
 class BalanceRepositoryLocal implements BalanceRepository {
@@ -127,44 +128,36 @@ class BalanceRepositoryLocal implements BalanceRepository {
   bool _salaryAlreadyPaid(HouseholdState s, String? workplaceId, DateTime payDate) =>
       workplaceId != null && s.paidSalaryKeys.contains(salaryPaidKey(workplaceId, payDate));
 
-  // 実際に処理したら true。⚠️ 処理済み・元の支払いが消えていたら何もしない（二重に引かない・古い画面から引かない）
-  bool _applyDraw(HouseholdState s, String id, int amount, String? label) {
-    if (s.handledDrawIds.contains(id) || _drawSourceGone(s, id)) return false;
+  // 選んだ勤務先が、もう無い（開いている間に消した・取り込みで置き換わった）。給料として記録できないので受け取らない
+  static bool _workplaceGone(HouseholdState s, String? workplaceId) =>
+      workplaceId != null && !s.workplaces.any((w) => w.id == workplaceId);
+
+  // 画面が見せた引き落としと同じものが、いまの確認待ちにあれば返す（ID・日付。[amountToo] なら額も）。
+  // ⚠️ 処理済み・元の支払いを消した・日付や額を変えた・見込み（card:）が銀行の確定（bank:）に置き換わったものは null。
+  //   比べずに引くと、古い額で引く・同じ請求を見込みと確定で二重に引く（GPT 再レビュー R2）
+  static PendingDraw? _seenDraw(List<PendingDraw> pending, PendingDraw seen, {bool amountToo = true}) => pending
+      .where((d) => d.id == seen.id && d.date == seen.date && (!amountToo || d.amount == seen.amount))
+      .firstOrNull;
+
+  // 残高から引いて処理済みにする。⚠️ いまの確認待ちにあること（_seenDraw）は呼ぶ側で確かめる
+  void _applyDraw(HouseholdState s, String id, int amount, String label) {
     if (amount != 0) {
       _foldDebits(s);
       s.currentBalance -= amount;
       s.balanceUpdatedAt = _now();
-      _record(s, kind: BalanceEntryKind.draw, label: label ?? '引き落とし', amount: amount, sourceKey: id);
+      _record(s, kind: BalanceEntryKind.draw, label: label, amount: amount, sourceKey: id);
     }
+    _markDrawHandled(s, id);
+  }
+
+  // 💡 予定支出は「払い済み」にもする（予定の一覧と予想から外れる。基準日が進まなくても二重に引かない）
+  static void _markDrawHandled(HouseholdState s, String id) {
     s.handledDrawIds.add(id);
-    // 💡 予定支出は「払い済み」にもする（予定の一覧と予想から外れる。基準日が進まなくても二重に引かない）
     final planned = plannedKeyOfDrawId(id);
     if (planned != null) s.paidPlannedExpenseKeys.add(planned);
-    return true;
   }
 
-  // 引き落としの元（予定支出・定期支払い・ローン）が、もう無い。
-  // 💡 確認待ちには元があるものしか出ないので、無いのは開いたままの画面・ダイアログからの操作（後で消した・取り込みで置き換わった）
-  static bool _drawSourceGone(HouseholdState s, String drawId) {
-    bool gone(String prefix, Iterable<String> ids) {
-      if (!drawId.startsWith(prefix)) return false;
-      final rest = drawId.substring(prefix.length); // ID か「ID:yyyy-MM」
-      return !ids.any((id) => rest == id || rest.startsWith('$id:'));
-    }
-
-    return gone('plan:', s.plannedExpenses.map((e) => e.id)) ||
-        gone('sub:', s.subscriptions.map((e) => e.id)) ||
-        gone('loan:', s.loans.map((e) => e.id)) ||
-        gone('down:', s.loans.map((e) => e.id));
-  }
-
-  // 状態を変えたら true
-  bool _skipDraw(HouseholdState s, String id) {
-    if (!s.handledDrawIds.add(id)) return false;
-    final planned = plannedKeyOfDrawId(id);
-    if (planned != null) s.paidPlannedExpenseKeys.add(planned);
-    return true;
-  }
+  static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
   // 💡 履歴を取り消して残高を元に戻す（入力ミスの修正用）。元の通知も未処理に戻すので、もう一度入力し直せる。
   void _undoEntryAt(HouseholdState s, int i) {
@@ -215,7 +208,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
     final sameAmount = <String>[];
     for (final k in s.paidSalaryKeys) {
       if (w == null || !k.startsWith('$wp|')) continue;
-      final payMonth = DateTime.tryParse('${k.substring(wp.length + 1)}-01');
+      final payMonth = parseMonthKey(k.substring(wp.length + 1));
       if (payMonth == null) continue;
       if (income.actualSalaryOfWorkplace(income.workMonthForPayday(w, payMonth), wp) == e.amount) sameAmount.add(k);
     }
@@ -334,7 +327,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
   @override
   bool addDeposit(int amount, {String? workplaceId, DateTime? date, String? sourceKey, String? label}) =>
       _store.transact('入金', (tx) {
-        if (amount == 0 || _salaryAlreadyPaid(tx.data, workplaceId, date ?? _now())) {
+        if (amount == 0 || _workplaceGone(tx.data, workplaceId) || _salaryAlreadyPaid(tx.data, workplaceId, date ?? _now())) {
           tx.unchanged();
           return false;
         }
@@ -362,34 +355,48 @@ class BalanceRepositoryLocal implements BalanceRepository {
       });
 
   @override
-  bool applyDepositNotice(String sourceId, int amount, {String? workplaceId, String? transferId}) =>
+  bool applyDepositNotice(String sourceId, int amount, {String? workplaceId, String? transferId, int? prefilled}) =>
       _store.transact('入金通知を反映', (tx) {
         final s = tx.data;
-        final idx = s.pendingDeposits.indexWhere((e) => e.sourceId == sourceId);
-        final date = idx >= 0 ? s.pendingDeposits[idx].date : _now();
+        final notice = s.pendingDeposits.where((e) => e.sourceId == sourceId).firstOrNull;
+        final transfer = s.paypayTransfers.where((t) => t.id == transferId).firstOrNull;
         // ⚠️ 同じお知らせは一度だけ。選んだ給料・PayPay の出金を、別のお知らせでもう受け取っていたら足さない
         //   （開いたままのダイアログの金額は、その給料・出金の見込みが入っている。開き直すと「その他」を選べる）
-        if (s.handledDepositIds.contains(sourceId) ||
-            (transferId != null && s.receivedTransfers.containsKey(transferId)) ||
-            (amount != 0 && _salaryAlreadyPaid(s, workplaceId, date))) {
+        if (notice == null ||
+            s.handledDepositIds.contains(sourceId) ||
+            _workplaceGone(s, workplaceId) ||
+            (transferId != null && (transfer == null || s.receivedTransfers.containsKey(transferId))) ||
+            (amount != 0 && _salaryAlreadyPaid(s, workplaceId, notice.date))) {
           tx.unchanged();
           return false;
         }
-        if (idx >= 0) s.pendingDeposits.removeAt(idx);
+        // ⚠️ 画面が入れておいた額のまま（利用者が入力していない）なら、いまの見込みと同じかを確かめる
+        final expected = transfer?.amount ?? _salaryEstimate(s, workplaceId, notice.date);
+        if (prefilled != null && amount == prefilled && expected != null && expected != prefilled) {
+          tx.unchanged();
+          return false;
+        }
+        s.pendingDeposits.remove(notice);
         s.handledDepositIds.add(sourceId);
         // 💡 PayPayの出金の着金なら「受け取り済み」にする。
         //   ⚠️ しないと、予定日がまだ先のとき予想でもう一度足してしまう。
         if (transferId != null) s.receivedTransfers[transferId] = sourceId;
         if (amount != 0) {
-          _deposit(s,
-              amount,
+          _deposit(s, amount,
               workplaceId: workplaceId,
-              date: date,
+              date: notice.date,
               sourceKey: sourceId,
               label: transferId != null ? 'PayPayからの入金' : null);
         }
         return true;
       });
+
+  // その勤務先の、[payDate] の月に払われる給料の見込み（入金のダイアログが金額欄に入れる額と同じ）。勤務先が無ければ null
+  int? _salaryEstimate(HouseholdState s, String? workplaceId, DateTime payDate) {
+    final income = _calc(s).income;
+    final w = income.workplaceById(workplaceId);
+    return w == null ? null : income.takeHomeOfWorkplace(income.workMonthForPayday(w, payDate), w.id);
+  }
 
   @override
   void skipDepositNotice(String sourceId) => _store.transact('入金通知を飛ばす', (tx) {
@@ -427,68 +434,78 @@ class BalanceRepositoryLocal implements BalanceRepository {
 
   // 💡 確認待ちの引き落としを残高から引く（残高の編集日時も更新するので二重計上しない）。
   // ⚠️ 同じ引き落とし（同じ ID）は一度だけ。処理済みなら何もしない（連打・古い画面からの再操作・
-  //   再起動後の再操作で二重に引かない）。判定は画面ではなくここ（取引の中）で行う。
+  //   再起動後の再操作で二重に引かない）。判定は画面ではなくここ（取引の中）で、いまの確認待ちと比べて行う。
   @override
-  bool applyDraw(String id, int amount, {String? label}) => _store.transact('引き落としを引く', (tx) {
-        final applied = _applyDraw(tx.data, id, amount, label);
-        if (!applied) tx.unchanged();
-        return applied;
+  bool applyDraw(PendingDraw seen, {required DrawReflection reflection, int? actual}) =>
+      _store.transact('引き落としを引く', (tx) {
+        final now = _calc(tx.data).pending;
+        final d = _seenDraw(now.pendingDraws, seen, amountToo: actual == null);
+        if (d == null || now.drawReflectionOf(d.date) != reflection) {
+          tx.unchanged();
+          return false;
+        }
+        _applyDraw(tx.data, d.id, actual ?? d.amount, d.label);
+        return true;
       });
 
   // 引き落としを「確認した」にする（残高は変えない。同じものは二度と出さない）。
   // 💡 入力した残高に含まれている可能性があるときの基本の操作。
   @override
-  bool skipDraw(String id) => _store.transact('引き落としを確認', (tx) {
-        final changed = _skipDraw(tx.data, id);
-        if (!changed) tx.unchanged();
-        return changed;
-      });
+  bool skipDraw(PendingDraw seen) => skipDraws([seen]) == 1;
 
   @override
-  ({int count, int amount}) applyDraws(List<({String id, int amount, String label})> draws) =>
+  ({int count, int amount}) applyDraws(List<PendingDraw> seen, {required DrawReflection reflection}) =>
       _store.transact('引き落としをまとめて引く', (tx) {
-        var count = 0, amount = 0;
-        for (final d in draws) {
-          if (_applyDraw(tx.data, d.id, d.amount, d.label)) {
-            count++;
-            amount += d.amount;
-          }
+        final now = _calc(tx.data).pending;
+        // 💡 引く前の確認待ちと比べる（引いても、ほかの引き落としの額・日付は変わらない）
+        final pending = now.pendingDraws;
+        final targets = {
+          for (final e in seen)
+            if (_seenDraw(pending, e) case final d? when now.drawReflectionOf(d.date) == reflection) d.id: d,
+        }.values;
+        for (final d in targets) {
+          _applyDraw(tx.data, d.id, d.amount, d.label);
         }
-        if (count == 0) tx.unchanged();
-        return (count: count, amount: amount);
+        if (targets.isEmpty) tx.unchanged();
+        return (count: targets.length, amount: targets.fold<int>(0, (sum, d) => sum + d.amount));
       });
 
   // 💡 過去分の一括整理用。1 件ずつの「確認した」と同じ手順（予定支出は払い済みにもする）。
   // ⚠️ 2026-12-18 まで処理済みの印だけを付けていて、予定支出が予想から外れなかった（repair.markHandledPlannedExpensesPaid で直す）
   @override
-  void skipDraws(List<String> ids) => _store.transact('引き落としをまとめて確認', (tx) {
-        var changed = false;
+  int skipDraws(List<PendingDraw> seen) => _store.transact('引き落としを確認', (tx) {
+        final pending = _calc(tx.data).pending.pendingDraws;
+        final ids = {
+          for (final e in seen)
+            if (_seenDraw(pending, e) != null) e.id,
+        };
         for (final id in ids) {
-          if (_skipDraw(tx.data, id)) changed = true;
+          _markDrawHandled(tx.data, id);
         }
-        if (!changed) tx.unchanged();
+        if (ids.isEmpty) tx.unchanged();
+        return ids.length;
       });
 
   // 💡 確認待ちと同じ ID で処理するので、確認待ちにも二度と出ない（二重に引かない）。
   @override
-  bool payPlannedExpense(String id, DateTime date, {required bool subtract, int? amount}) =>
+  bool payPlannedExpense(String id, int amount, DateTime date, {required bool subtract}) =>
       _store.transact('予定支出を払った', (tx) {
         final s = tx.data;
         final e = s.plannedExpenses.where((x) => x.id == id).firstOrNull;
-        if (e == null) {
+        final on = e?.dateIn(DateTime(date.year, date.month));
+        final drawId = plannedDrawId(id, date);
+        final done = s.handledDrawIds.contains(drawId) || s.paidPlannedExpenseKeys.contains(plannedExpenseKey(id, date));
+        // ⚠️ 確認のダイアログを開いている間に、消した・額か日付を変えた・もう払い済みにしたなら、何もしない
+        if (e == null || on == null || !_sameDay(on, date) || e.amount != amount || done) {
           tx.unchanged();
           return false;
         }
-        final drawId = plannedDrawId(id, date);
-        if (!subtract) {
-          final changed = _skipDraw(s, drawId);
-          final marked = s.paidPlannedExpenseKeys.add(plannedExpenseKey(id, date));
-          if (!changed && !marked) tx.unchanged();
-          return changed;
+        if (subtract) {
+          _applyDraw(s, drawId, e.amount, '${e.title}（予定支出）');
+        } else {
+          _markDrawHandled(s, drawId);
         }
-        final applied = _applyDraw(s, drawId, amount ?? e.amount, '${e.title}（予定支出）');
-        if (!applied) tx.unchanged();
-        return applied;
+        return true;
       });
 
   // 💡 「払った」で残高から引いていたら、その引いた分も戻す（入出金の履歴の取り消しと同じ）。
@@ -508,33 +525,40 @@ class BalanceRepositoryLocal implements BalanceRepository {
   // ════════════ 給料・予定入金 ════════════
 
   @override
-  bool receiveSalary(String workplaceId, DateTime payDate, int amount) => _store.transact('給料を受け取った', (tx) {
-        if (!_canReceiveSalary(tx.data, workplaceId, payDate)) {
+  bool receiveSalary(SeenSalary seen, {int? actual}) => _store.transact('給料を受け取った', (tx) {
+        if (!_canReceiveSalary(tx.data, seen, amountToo: actual == null)) {
           tx.unchanged();
           return false;
         }
+        final amount = actual ?? seen.amount;
         if (amount <= 0) {
-          tx.data.paidSalaryKeys.add(salaryPaidKey(workplaceId, payDate));
+          tx.data.paidSalaryKeys.add(salaryPaidKey(seen.workplaceId, seen.payDate));
           return true;
         }
-        _deposit(tx.data, amount, workplaceId: workplaceId, date: payDate);
+        _deposit(tx.data, amount, workplaceId: seen.workplaceId, date: seen.payDate);
         return true;
       });
 
   @override
-  bool markSalaryIncluded(String workplaceId, DateTime payDate) => _store.transact('給料は残高に入っている', (tx) {
-        if (!_canReceiveSalary(tx.data, workplaceId, payDate)) {
+  bool markSalaryIncluded(SeenSalary seen) => _store.transact('給料は残高に入っている', (tx) {
+        if (!_canReceiveSalary(tx.data, seen)) {
           tx.unchanged();
           return false;
         }
-        tx.data.paidSalaryKeys.add(salaryPaidKey(workplaceId, payDate));
+        tx.data.paidSalaryKeys.add(salaryPaidKey(seen.workplaceId, seen.payDate));
         return true;
       });
 
-  // 💡 給料は勤務先ごとに月 1 回。もう受け取った月・消した勤務先（開いたままの画面から）は受け取れない
-  bool _canReceiveSalary(HouseholdState s, String workplaceId, DateTime payDate) {
+  // 💡 給料は勤務先ごとに月 1 回。もう受け取った月・消した勤務先（開いたままの画面から）は受け取れない。
+  // ⚠️ 給料日を変えた・見込みの額が変わった（シフトを直した・取り込んだ）ときも、見直してもらう（[amountToo] なら額も比べる）
+  bool _canReceiveSalary(HouseholdState s, SeenSalary seen, {bool amountToo = true}) {
     final income = _calc(s).income;
-    return income.workplaceById(workplaceId) != null && !income.isSalaryPaid(workplaceId, payDate);
+    final w = income.workplaceById(seen.workplaceId);
+    if (w == null || income.isSalaryPaid(w.id, seen.payDate)) return false;
+    final payMonth = income.payMonthOf(w, seen.payDate);
+    if (payMonth == null) return false; // もう、この日は給料日ではない
+    // 💡 確認待ち（dueSalaries）と同じ見込み
+    return !amountToo || income.takeHomeOfWorkplace(income.workMonthForPayday(w, payMonth), w.id) == seen.amount;
   }
 
   @override
@@ -568,7 +592,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
   @override
   bool receivePlannedIncome(String id, int amount, DateTime date) => _store.transact('予定入金を受け取った', (tx) {
         final s = tx.data;
-        final p = _plannedIncomeToReceive(s, id, date);
+        final p = _plannedIncomeToReceive(s, id, amount, date);
         if (p == null) {
           tx.unchanged();
           return false;
@@ -589,8 +613,8 @@ class BalanceRepositoryLocal implements BalanceRepository {
       });
 
   @override
-  bool skipPlannedIncome(String id, DateTime date) => _store.transact('予定入金を受け取らなかった', (tx) {
-        if (_plannedIncomeToReceive(tx.data, id, date) == null) {
+  bool skipPlannedIncome(String id, int amount, DateTime date) => _store.transact('予定入金を受け取らなかった', (tx) {
+        if (_plannedIncomeToReceive(tx.data, id, amount, date) == null) {
           tx.unchanged();
           return false;
         }
@@ -598,10 +622,12 @@ class BalanceRepositoryLocal implements BalanceRepository {
         return true;
       });
 
-  // まだ受け取っていない回の予定入金。消した・受け取り済み（スキップ済み）・日付を変えてその月には無いなら null
-  static PlannedIncome? _plannedIncomeToReceive(HouseholdState s, String id, DateTime date) {
+  // 画面が見せた額・日付のとおりの、まだ受け取っていない回の予定入金。
+  // 消した・受け取り済み（スキップ済み）・額か日付を変えた（同じ月の別の日も）なら null
+  static PlannedIncome? _plannedIncomeToReceive(HouseholdState s, String id, int amount, DateTime date) {
     if (s.receivedPlannedKeys.contains(plannedIncomeKey(id, date))) return null;
     final p = s.plannedIncomes.where((e) => e.id == id).firstOrNull;
-    return p?.dateIn(DateTime(date.year, date.month)) == null ? null : p;
+    final on = p?.dateIn(DateTime(date.year, date.month));
+    return on != null && _sameDay(on, date) && p!.amount == amount ? p : null;
   }
 }

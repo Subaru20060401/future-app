@@ -101,10 +101,14 @@ class PlannedIncomesViewModel extends Notifier<PlannedIncomesState> {
 
   void remove(String id) => ref.read(balanceRepositoryProvider).removePlannedIncome(id);
 
-  /// 受け取った（その回の金額を残高に足し、受け取り済みにする）。もう処理済み・消えていたら何もせず false
+  /// 残高を動かさなかったときの知らせ
+  static const String changed = '残高には足していません。受け取り済みか、予定の内容が変わりました。もう一度確認してください';
+
+  /// 受け取った（その回の金額を残高に足し、受け取り済みにする）。もう処理済み・消した・額か日付が変わったなら何もせず false
   bool receive(PlannedIncomeLine due) =>
       ref.read(balanceRepositoryProvider).receivePlannedIncome(due.id, due.amount, due.date);
 
-  /// 今回は無し（残高は変えず、その回を受け取り済みにする）。もう処理済み・消えていたら何もせず false
-  bool skip(PlannedIncomeLine due) => ref.read(balanceRepositoryProvider).skipPlannedIncome(due.id, due.date);
+  /// 今回は無し（残高は変えず、その回を受け取り済みにする）。receive と同じ条件で false
+  bool skip(PlannedIncomeLine due) =>
+      ref.read(balanceRepositoryProvider).skipPlannedIncome(due.id, due.amount, due.date);
 }

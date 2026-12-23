@@ -534,7 +534,7 @@ class HouseholdHarness extends ChangeNotifier {
   void receivePlannedIncome(String id, int amount, DateTime date) => _balanceRepo.receivePlannedIncome(id, amount, date);
 
   // 予定入金を「受け取らなかった」ことにする（残高は変えない）
-  void skipPlannedIncome(String id, DateTime date) => _balanceRepo.skipPlannedIncome(id, date);
+  void skipPlannedIncome(String id, int amount, DateTime date) => _balanceRepo.skipPlannedIncome(id, amount, date);
 
   // ════════════ 残高の増減履歴 ════════════
   List<BalanceEntry> get balanceHistory => _h.balanceHistory;
@@ -549,11 +549,21 @@ class HouseholdHarness extends ChangeNotifier {
 
   /// 給料を受け取った → 残高に足して、その月の給料を受け取り済みにする（実給料にも記録）。
   /// [amount] が 0 以下なら、残高は変えずに受け取り済みだけにする。
-  void receiveSalary(String workplaceId, DateTime payDate, int amount) =>
-      _balanceRepo.receiveSalary(workplaceId, payDate, amount);
+  /// 💡 画面と同じ操作（BalanceActions）を通す。見込みの額と違う [amount] は、利用者が入力した実際の額として扱われる
+  bool receiveSalary(String workplaceId, DateTime payDate, int amount) =>
+      _balanceActions((a) => a.receiveSalary(_seenSalary(a, workplaceId, payDate), amount));
+
+  // 画面がいま見せている給料
+  static SalaryDue _seenSalary(BalanceActions a, String workplaceId, DateTime payDate) => (
+        workplaceId: workplaceId,
+        workplaceName: '',
+        payDate: payDate,
+        amount: a.estimateOf(workplaceId, payDate),
+      );
 
   /// 給料はもう入力した残高に入っている → 残高は変えず、受け取り済みにする（予想でも二重に足さない）。
-  void markSalaryIncluded(String workplaceId, DateTime payDate) => _balanceRepo.markSalaryIncluded(workplaceId, payDate);
+  bool markSalaryIncluded(String workplaceId, DateTime payDate) =>
+      _balanceActions((a) => a.markSalaryIncluded(_seenSalary(a, workplaceId, payDate)));
 
   // 💡 入出金の一覧（入出金の履歴＋デビットの明細。中身は lib/domain/household/household_calc.dart。Phase 4-8）
   List<LedgerRow> balanceLedger() => _calc.balanceLedger();
@@ -599,7 +609,7 @@ class HouseholdHarness extends ChangeNotifier {
   int addDepositNotices(Iterable<({String sourceId, DateTime date})> notices) => _balanceRepo.addDepositNotices(notices);
 
   // 入金通知に金額を入力して残高へ反映
-  void applyDepositNotice(String sourceId, int amount, {String? workplaceId, String? transferId}) =>
+  bool applyDepositNotice(String sourceId, int amount, {String? workplaceId, String? transferId}) =>
       _balanceRepo.applyDepositNotice(sourceId, amount, workplaceId: workplaceId, transferId: transferId);
 
   // ════════════ 口座からの引き落とし ════════════
@@ -613,30 +623,43 @@ class HouseholdHarness extends ChangeNotifier {
   // 💡 確認待ちの引き落としを残高から引く（残高の編集日時も更新するので二重計上しない）。戻り値: 実際に引いたら true。
   // ⚠️ 同じ引き落とし（同じ ID）は一度だけ。処理済みなら何もしない（連打・古い画面からの再操作・
   //   再起動後の再操作で二重に引かない）。判定は画面ではなく BalanceRepository の取引の中で行う。
-  bool applyDraw(String id, int amount, {String? label}) => _balanceRepo.applyDraw(id, amount, label: label);
+  // 💡 画面と同じく、いま出ている確認待ち（[id]）を「見た内容」として渡す。見込みと違う [amount] は利用者が入力した額
+  bool applyDraw(String id, int amount) => _balanceActions(
+      (a) => a.applyDraw(_seenDraw(id), amount, reflection: a.reflectionOf(_seenDraw(id).date)));
+
+  // いま出ている確認待ち。出ていなければ、もう消えた 1 件（どの確認待ちとも一致しない）
+  PendingDraw _seenDraw(String id) =>
+      pendingDraws.where((d) => d.id == id).firstOrNull ?? (id: id, label: '', amount: 0, date: DateTime(1));
 
   // 引き落としを「確認した」にする（残高は変えない。同じものは二度と出さない）。
   // 💡 入力した残高に含まれている可能性があるときの基本の操作。戻り値: 状態を変えたら true。
-  bool skipDraw(String id) => _balanceRepo.skipDraw(id);
+  bool skipDraw(String id) => _balanceRepo.skipDraw(_seenDraw(id));
 
   // 💡 未反映の見込みの引き落としだけをまとめて引く（含まれている可能性があるもの・判断できないものは引かない）。
   //   戻り値: 引いた件数と金額。
-  ({int count, int amount}) applyLikelyNotIncludedDraws() => _balanceActions((a) => a.applyLikelyNotIncluded());
+  ({int count, int amount}) applyLikelyNotIncludedDraws() => _balanceRepo.applyDraws(
+        _drawSheet().notIncluded,
+        reflection: DrawReflection.likelyNotIncluded,
+      );
 
   // 未反映の引き落としをまとめてスキップ（過去分の一括整理用）
-  void skipAllDraws() => _balanceActions((a) => a.skipAll());
+  void skipAllDraws() => _balanceRepo.skipDraws([for (final l in _drawSheet().lines) l.draw]);
 
-  // 💡 どれをまとめて処理するかは本番の画面の操作（BalanceActions）が決める。ここに同じ判定を書かない（写しを試しても意味がない）。
+  // 💡 どれをまとめて処理するかは本番の画面の状態（drawSheetProvider）が決める。ここに同じ判定を書かない（写しを試しても意味がない）。
   //   呼ぶたびに作って捨てる（「今」を分ごとに覚える Provider に、テストで進めた時計を毎回読ませる）
-  T _balanceActions<T>(T Function(BalanceActions a) body) {
+  T _withScreen<T>(T Function(ProviderContainer c) body) {
     final c = ProviderContainer(
         retry: noAutomaticRetry, overrides: [householdSessionProvider.overrideWithValue(session)]);
     try {
-      return body(c.read(balanceActionsProvider));
+      return body(c);
     } finally {
       c.dispose();
     }
   }
+
+  T _balanceActions<T>(T Function(BalanceActions a) body) => _withScreen((c) => body(c.read(balanceActionsProvider)));
+
+  DrawSheetState _drawSheet() => _withScreen((c) => c.read(drawSheetProvider));
 
   // 口座からの支払いを手入力で引く（引き落とし・現金払いなど）
   void subtractFromBalance(int amount, {String label = '手入力'}) => _balanceRepo.subtractFromBalance(amount, label: label);
@@ -871,8 +894,8 @@ class HouseholdHarness extends ChangeNotifier {
   /// [subtract] が true なら残高から引く（確認待ちの「引く」と同じ。入出金の履歴に残る）。
   /// false なら、もう残高に入っているとして払い済みにだけする。どちらも予想から外れる。
   /// 💡 確認待ちと同じ ID で処理するので、確認待ちにも二度と出ない（二重に引かない）。
-  bool payPlannedExpense(String id, DateTime date, {required bool subtract, int? amount}) =>
-      _balanceRepo.payPlannedExpense(id, date, subtract: subtract, amount: amount);
+  bool payPlannedExpense(String id, int amount, DateTime date, {required bool subtract}) =>
+      _balanceRepo.payPlannedExpense(id, amount, date, subtract: subtract);
 
   // 払い済みを取り消す（押し間違えたとき）。
   // 💡 「払った」で残高から引いていたら、その引いた分も戻す（入出金の履歴の取り消しと同じ）。

@@ -37,9 +37,21 @@ Future<HouseholdSession> _start() async {
     ]);
   s.shiftRepository.addWorkplace(Workplace(id: 'w1', name: 'カフェ', closingDay: 31, paydayMonthOffset: 1, paydayDay: 25));
   s.commitmentRepository.addPlannedExpense(title: '車検', amount: 30000, date: DateTime(2026, 12, 21));
+  // カード A: 11 月に 12,000 円使い、12/10 に落ちる見込み（確認待ちの card:A:2026-12）
+  s.cardRepository
+    ..setCardPaymentDay('A', 10)
+    ..addPayment(cardName: 'A', amount: 12000, date: DateTime(2026, 11, 5));
   await s.store.drain();
   return s;
 }
+
+// 画面が見せていた内容（2026-12-23 から、操作には見せた内容をそのまま渡す。GPT 再レビュー R2）
+final PendingDraw _cardA = (id: 'card:A:2026-12', label: 'A（予定）', amount: 12000, date: DateTime(2026, 12, 10));
+const _included = DrawReflection.maybeIncluded; // 残高を入力したのは 12/23。12/10 の引き落としは含まれている可能性
+final _oct = DateTime(2026, 10, 23); // 10 月の給料日（25 日が日曜なので前の営業日）
+// シフトを入れていないので見込みは 0 円。受け取った額は actual（利用者の入力）で渡す
+SeenSalary _salary(DateTime payDate, {String wp = 'w1'}) => (workplaceId: wp, payDate: payDate, amount: 0);
+PendingDraw _draw(String id, int amount) => (id: id, label: '', amount: amount, date: DateTime(2026, 12, 21));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -51,15 +63,15 @@ void main() {
       balance: 105000, // 100,000 + 5,000
     ),
     '予定入金を受け取らなかった': (
-      run: (s) => s.balanceRepository.skipPlannedIncome(s.store.state.plannedIncomes.first.id, DateTime(2026, 12, 20)),
+      run: (s) => s.balanceRepository.skipPlannedIncome(s.store.state.plannedIncomes.first.id, 5000, DateTime(2026, 12, 20)),
       balance: 100000,
     ),
     '給料を受け取った': (
-      run: (s) => s.balanceRepository.receiveSalary('w1', _payday, 80000),
+      run: (s) => s.balanceRepository.receiveSalary(_salary(_payday), actual: 80000),
       balance: 180000, // 100,000 + 80,000
     ),
     '給料は残高に入っている': (
-      run: (s) => s.balanceRepository.markSalaryIncluded('w1', _payday),
+      run: (s) => s.balanceRepository.markSalaryIncluded(_salary(_payday)),
       balance: 100000,
     ),
     '入金の手入力（給料として）': (
@@ -79,20 +91,20 @@ void main() {
       balance: 103000, // 100,000 + 3,000
     ),
     '引き落としを引く': (
-      run: (s) => s.balanceRepository.applyDraw('card:A:2026-12', 12000),
+      run: (s) => s.balanceRepository.applyDraw(_cardA, reflection: _included),
       balance: 88000, // 100,000 − 12,000
     ),
     '引き落としを確認した': (
-      run: (s) => s.balanceRepository.skipDraw('card:A:2026-12'),
+      run: (s) => s.balanceRepository.skipDraw(_cardA),
       balance: 100000,
     ),
     '引き落としをまとめて引く': (
-      run: (s) => s.balanceRepository.applyDraws([(id: 'card:A:2026-12', amount: 12000, label: 'A')]).count == 1,
+      run: (s) => s.balanceRepository.applyDraws([_cardA], reflection: _included).count == 1,
       balance: 88000,
     ),
     '予定支出を払った': (
       run: (s) => s.balanceRepository
-          .payPlannedExpense(s.store.state.plannedExpenses.first.id, DateTime(2026, 12, 21), subtract: true),
+          .payPlannedExpense(s.store.state.plannedExpenses.first.id, 30000, DateTime(2026, 12, 21), subtract: true),
       balance: 70000, // 100,000 − 30,000
     ),
   };
@@ -147,7 +159,7 @@ void main() {
     test('スキップした予定入金は受け取れない。受け取った予定入金はスキップできない', () async {
       final s = await _start();
       final id = s.store.state.plannedIncomes.first.id, on = DateTime(2026, 12, 20);
-      expect(s.balanceRepository.skipPlannedIncome(id, on), isTrue);
+      expect(s.balanceRepository.skipPlannedIncome(id, 5000, on), isTrue);
       expect(s.balanceRepository.receivePlannedIncome(id, 5000, on), isFalse);
       expect(s.store.state.currentBalance, 100000);
     });
@@ -161,13 +173,13 @@ void main() {
       expect(s.store.state.currentBalance, 105000);
       s.balanceRepository.removePlannedIncome(id);
       expect(s.balanceRepository.receivePlannedIncome(id, 5000, DateTime(2027, 1, 20)), isFalse);
-      expect(s.balanceRepository.skipPlannedIncome(id, DateTime(2027, 1, 20)), isFalse);
+      expect(s.balanceRepository.skipPlannedIncome(id, 5000, DateTime(2027, 1, 20)), isFalse);
       expect(s.store.state.currentBalance, 105000);
     });
 
     test('同じ月の給料は、確認待ち・入金通知・手入力のどれから受け取っても 1 回だけ', () async {
       final ways = <String, bool Function(HouseholdSession)>{
-        '確認待ち': (s) => s.balanceRepository.receiveSalary('w1', _payday, 80000),
+        '確認待ち': (s) => s.balanceRepository.receiveSalary(_salary(_payday), actual: 80000),
         '入金通知': (s) => s.balanceRepository.applyDepositNotice('mail1', 80000, workplaceId: 'w1'),
         '手入力': (s) => s.balanceRepository.addDeposit(80000, workplaceId: 'w1', date: _payday),
       };
@@ -183,7 +195,7 @@ void main() {
 
     test('断った入金通知は、確認待ちに残る（「その他」・スキップを選び直せる）', () async {
       final s = await _start();
-      s.balanceRepository.receiveSalary('w1', _payday, 80000);
+      s.balanceRepository.receiveSalary(_salary(_payday), actual: 80000);
       expect(s.balanceRepository.applyDepositNotice('mail1', 80000, workplaceId: 'w1'), isFalse);
       expect(s.store.state.pendingDeposits.map((d) => d.sourceId), contains('mail1'));
       expect(s.store.state.handledDepositIds, isNot(contains('mail1')));
@@ -211,12 +223,12 @@ void main() {
       final expense = s.store.state.plannedExpenses.first.id;
       s.shiftRepository.removeWorkplace('w1');
       s.commitmentRepository.removePlannedExpense(expense);
-      expect(s.balanceRepository.receiveSalary('w1', _payday, 80000), isFalse);
-      expect(s.balanceRepository.markSalaryIncluded('w1', _payday), isFalse);
-      expect(s.balanceRepository.payPlannedExpense(expense, DateTime(2026, 12, 21), subtract: true), isFalse);
-      expect(s.balanceRepository.applyDraw(plannedDrawId(expense, DateTime(2026, 12, 21)), 30000), isFalse);
-      expect(s.balanceRepository.applyDraw('sub:none:2026-12', 990), isFalse);
-      expect(s.balanceRepository.applyDraw('loan:none:2026-12', 990), isFalse);
+      expect(s.balanceRepository.receiveSalary(_salary(_payday), actual: 80000), isFalse);
+      expect(s.balanceRepository.markSalaryIncluded(_salary(_payday)), isFalse);
+      expect(s.balanceRepository.payPlannedExpense(expense, 30000, DateTime(2026, 12, 21), subtract: true), isFalse);
+      expect(s.balanceRepository.applyDraw(_draw(plannedDrawId(expense, DateTime(2026, 12, 21)), 30000), reflection: _included), isFalse);
+      expect(s.balanceRepository.applyDraw(_draw('sub:none:2026-12', 990), reflection: _included), isFalse);
+      expect(s.balanceRepository.applyDraw(_draw('loan:none:2026-12', 990), reflection: _included), isFalse);
       expect(s.store.state.currentBalance, 100000);
     });
   });
@@ -248,9 +260,9 @@ void main() {
       expect(r.applyDepositNotice('mail2', 7000), isTrue);
       expect(r.addDeposit(7000), isTrue);
       expect(r.addDeposit(7000), isTrue);
-      expect(r.receiveSalary('w1', _payday, 7000), isTrue);
-      expect(r.receiveSalary('w1', DateTime(2027, 1, 25), 7000), isTrue);
-      expect(r.receiveSalary('w2', _payday, 7000), isTrue);
+      expect(r.receiveSalary(_salary(_payday), actual: 7000), isTrue);
+      expect(r.receiveSalary(_salary(DateTime(2027, 1, 25)), actual: 7000), isTrue);
+      expect(r.receiveSalary(_salary(_payday, wp: 'w2'), actual: 7000), isTrue);
       expect(s.store.state.currentBalance, 149000); // 100,000 + 7,000 × 7
       expect(s.store.state.balanceHistory, hasLength(7));
     });
@@ -277,11 +289,11 @@ void main() {
       final s = await _start();
       final r = s.balanceRepository;
       s.shiftRepository.addWorkplace(Workplace(id: 'w2', name: '書店', paydayDay: 25));
-      r.receiveSalary('w1', DateTime(2026, 10, 25), 60000);
-      r.receiveSalary('w1', DateTime(2026, 11, 25), 70000);
+      r.receiveSalary(_salary(_oct), actual: 60000);
+      r.receiveSalary(_salary(DateTime(2026, 11, 25)), actual: 70000);
       final november = s.store.state.balanceHistory.first.id;
-      r.receiveSalary('w1', _payday, 80000);
-      r.receiveSalary('w2', DateTime(2026, 11, 25), 70000);
+      r.receiveSalary(_salary(_payday), actual: 80000);
+      r.receiveSalary(_salary(DateTime(2026, 11, 25), wp: 'w2'), actual: 70000);
       expect(s.store.state.currentBalance, 380000); // 100,000 + 60,000 + 70,000 + 80,000 + 70,000
       await s.store.drain();
 
@@ -293,8 +305,8 @@ void main() {
         salaryPaidKey('w1', DateTime(2026, 12)),
         salaryPaidKey('w2', DateTime(2026, 11)),
       });
-      expect(b.balanceRepository.receiveSalary('w1', DateTime(2026, 11, 25), 70000), isTrue);
-      expect(b.balanceRepository.receiveSalary('w1', _payday, 80000), isFalse);
+      expect(b.balanceRepository.receiveSalary(_salary(DateTime(2026, 11, 25)), actual: 70000), isTrue);
+      expect(b.balanceRepository.receiveSalary(_salary(_payday), actual: 80000), isFalse);
       expect(b.store.state.currentBalance, 380000);
     });
 
@@ -302,8 +314,8 @@ void main() {
       Future<HouseholdSession> withOldEntry({required int amount, required DateTime at}) async {
         final s = await _start();
         s.balanceRepository
-          ..receiveSalary('w1', DateTime(2026, 10, 25), 60000)
-          ..receiveSalary('w1', DateTime(2026, 11, 25), 70000);
+          ..receiveSalary(_salary(_oct), actual: 60000)
+          ..receiveSalary(_salary(DateTime(2026, 11, 25)), actual: 70000);
         s.store.transact('以前の版の行', (tx) {
           tx.data.balanceHistory = [
             BalanceEntry(id: 'old', kind: BalanceEntryKind.deposit, label: 'カフェ', amount: amount, at: at, balanceAfter: 0, workplaceId: 'w1'),

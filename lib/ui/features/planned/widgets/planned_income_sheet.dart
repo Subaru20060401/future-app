@@ -62,8 +62,8 @@ class _PlannedIncomeSheet extends ConsumerWidget {
                           if (!await confirmDrawsBeforeDeposit(context)) return;
                           // ⚠️ 引き落としを確かめている間に処理されていたら、二重に足さない（判定は取引の中）
                           if (!vm.receive(e) && context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('この入金は処理済みです（二重には足していません）')));
+                            ScaffoldMessenger.of(context)
+                                .showSnackBar(const SnackBar(content: Text(PlannedIncomesViewModel.changed)));
                           }
                         },
                         child: const Text('受け取った'),
@@ -72,7 +72,11 @@ class _PlannedIncomeSheet extends ConsumerWidget {
                         visualDensity: VisualDensity.compact,
                         tooltip: '今回は無し',
                         icon: const Icon(Icons.close, size: 16),
-                        onPressed: () => vm.skip(e),
+                        onPressed: () {
+                          if (vm.skip(e)) return;
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(const SnackBar(content: Text(PlannedIncomesViewModel.changed)));
+                        },
                       ),
                     ],
                   ),

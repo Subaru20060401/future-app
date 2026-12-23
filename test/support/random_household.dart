@@ -227,7 +227,7 @@ Future<HouseholdHarness> randomHousehold(int seed) async {
   // 確認待ちの一部を処理する（引いた・引かない・給料の受け取り）
   for (final d in List.of(app.pendingDraws)) {
     if (g.p(0.25)) {
-      app.applyDraw(d.id, d.amount, label: d.label);
+      app.applyDraw(d.id, d.amount);
     } else if (g.p(0.15)) {
       app.skipDraw(d.id);
     }

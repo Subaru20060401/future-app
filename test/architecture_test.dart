@@ -241,7 +241,7 @@ void main() {
         final code = l.replaceFirst(RegExp(r'\s*//.*$'), '');
         if (member != null && code.endsWith(' {')) blocks.add(_memberName.firstMatch(member)?.group(1) ?? member);
       }
-      expect(blocks, {'HouseholdHarness', '_balanceActions'});
+      expect(blocks, {'HouseholdHarness', '_withScreen'});
     });
 
     // 💡 ViewModel は画面の部品（色・Widget）を持たない。状態は不変の値で、計算は domain（householdCalcProvider 経由）

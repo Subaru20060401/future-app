@@ -113,9 +113,13 @@ class PlannedExpensesViewModel extends Notifier<PlannedExpensesState> {
 
   void remove(String id) => ref.read(commitmentRepositoryProvider).removePlannedExpense(id);
 
-  /// 払い済みにする。[subtract] が true なら残高から引く（false＝もう残高に入っている）。どちらも予想からは外れる
-  void pay(String id, DateTime date, {required bool subtract}) =>
-      ref.read(balanceRepositoryProvider).payPlannedExpense(id, date, subtract: subtract);
+  /// 残高を動かさなかったときの知らせ
+  static const String changed = '払い済みにしていません。処理済みか、予定の内容が変わりました。もう一度確認してください';
+
+  /// [line] の [date] の回を払い済みにする。[subtract] が true なら残高から引く（false＝もう残高に入っている）。どちらも予想からは外れる。
+  /// もう処理済み・消した・確認の画面で見せた額や日付から変わったなら何もせず false
+  bool pay(PlannedExpenseLine line, DateTime date, {required bool subtract}) =>
+      ref.read(balanceRepositoryProvider).payPlannedExpense(line.id, line.amount, date, subtract: subtract);
 
   /// 払い済みを取り消す
   void unmarkPaid(String id, DateTime date) => ref.read(balanceRepositoryProvider).unmarkPlannedExpensePaid(id, date);

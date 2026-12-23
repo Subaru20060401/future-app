@@ -17,6 +17,9 @@ enum DrawReflection {
   unknown, // 判断できない（同じ日・残高を入力した記録が無い）
 }
 
+/// 確認待ちの引き落とし（予想と同じ日付・金額の規則）
+typedef PendingDraw = ({String id, String label, int amount, DateTime date});
+
 enum HomeNoticeKind {
   draw, // 引き落としの反映待ち
   deposit, // 入金の反映待ち（メールに金額が無いので入力が要る）
@@ -36,7 +39,7 @@ class HomeNotice {
   final DateTime? date;
   final int? amount;
   // 操作に使う元データ（種類に応じてどれか1つ）
-  final ({String id, String label, int amount, DateTime date})? draw;
+  final PendingDraw? draw;
   final DepositNotice? deposit;
   final ({PlannedIncome income, DateTime date})? planned;
   final ({Workplace workplace, DateTime payDate, int amount})? salary;
@@ -116,8 +119,8 @@ class PendingQueue with HouseholdView {
   //   ・銀行の引き落とし事前お知らせ（金額つき）で、引き落とし日が過ぎたもの
   //   ・口座振替の定期支払いで、支払日が過ぎたもの
   //   残高を編集した日より後のものだけが対象（それ以前は残高に反映済みとみなす）。
-  List<({String id, String label, int amount, DateTime date})> get pendingDraws {
-    final out = <({String id, String label, int amount, DateTime date})>[];
+  List<PendingDraw> get pendingDraws {
+    final out = <PendingDraw>[];
     final today = DateTime(now.year, now.month, now.day);
 
     // 💡 対象は「直近2か月以内に引き落とし日が過ぎたもの」。
@@ -227,9 +230,8 @@ class PendingQueue with HouseholdView {
   //   基準日が今日に進み、日付の過ぎた引き落としが予想からも残高からも抜ける
   //   （画面は壊れず、予想が実際より多く見えるだけなので気づけない）。
   //   入金を反映する前に、これを先に確認してもらう。
-  List<({String id, String label, int amount, DateTime date})>
-      get drawsAtRiskOnSnapshotAdvance =>
-          pendingDraws.where((d) => forecast.forecastInclude(d.date)).toList();
+  List<PendingDraw> get drawsAtRiskOnSnapshotAdvance =>
+      pendingDraws.where((d) => forecast.forecastInclude(d.date)).toList();
 
   // 💡 ホームの「確認待ち」。重要な順（＝処理すべき順）に並べる。
   //   引き落としを入金より先に置く（上の drawsAtRiskOnSnapshotAdvance の理由）。

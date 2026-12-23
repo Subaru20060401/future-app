@@ -127,6 +127,17 @@ class IncomeCalc with HouseholdView {
   DateTime workMonthForPayday(Workplace w, DateTime payDate) =>
       DateTime(payDate.year, payDate.month - w.paydayMonthOffset);
 
+  // 💡 実際の給料日（土日祝でずれた後の日付）の、もとの支払月。その勤務先の給料日でなければ null。
+  //   ⚠️ 月末・月初が給料日だと、ずれて隣の月の日付になることがある（5/31 が日曜 → 6/1）
+  DateTime? payMonthOf(Workplace w, DateTime payDate) {
+    for (final back in const [0, 1, -1]) {
+      final m = DateTime(payDate.year, payDate.month - back);
+      final d = w.paydayIn(m);
+      if (d.year == payDate.year && d.month == payDate.month && d.day == payDate.day) return m;
+    }
+    return null;
+  }
+
   // 💡 その日が給料日にあたる勤務先（土日ズレを見込んで前後 tolerance 日まで許容）。
   //   入金通知のポップアップで「どのバイトの給料か」を推測するために使う。
   List<Workplace> workplacesWithPaydayNear(DateTime date, {int tolerance = 3}) {

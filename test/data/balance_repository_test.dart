@@ -10,9 +10,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/data/repositories/balance_repository_local.dart';
 import 'package:my_counter_app/data/stores/household_store.dart';
+import 'package:my_counter_app/domain/household/household_calc.dart';
 import 'package:my_counter_app/domain/household/keys.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:my_counter_app/domain/pending/draw_ids.dart';
+import 'package:my_counter_app/domain/repositories/balance_repository.dart';
 
 import '../support/failing_prefs.dart';
 
@@ -34,13 +36,22 @@ void main() {
 
   HouseholdState s() => store.debugMutableState;
 
+  // 画面が見せる確認待ち（2026-12-23 から、操作には見せた内容をそのまま渡す。いまの確認待ちに無いものは断る。GPT 再レビュー R2）
+  List<PendingDraw> pending() => HouseholdCalc(store.state, now).pending.pendingDraws;
+  PendingDraw draw(String label) => pending().singleWhere((d) => d.label.startsWith(label));
+  const included = DrawReflection.maybeIncluded, notIncluded = DrawReflection.likelyNotIncluded;
+  // 予定支出を 1 件置く。残高を入力したのは 12/10 なので、12/5 は「含まれている可能性」・12/12 は「まだ入っていない見込み」
+  void plan(String id, String title, int amount, int day) =>
+      s().plannedExpenses.add(PlannedExpense(id: id, title: title, amount: amount, date: DateTime(2026, 12, day)));
+
   group('確認待ちの引き落とし', () {
     test('引く: 同じ ID は一度だけ（2 回目は何もせず保存もしない）。予定支出なら払い済みにもする', () {
-      // 💡 元の予定支出を置く（2026-12-23 から、消えた予定の引き落としは引かない）
-      s().plannedExpenses.add(PlannedExpense(id: 'e1', title: '車検', amount: 30000, date: DateTime(2026, 12, 5)));
+      plan('e1', '車検', 30000, 5);
       final id = plannedDrawId('e1', DateTime(2026, 12, 5));
-      expect(repo.applyDraw(id, 30000, label: '車検（予定支出）'), isTrue);
-      expect(repo.applyDraw(id, 30000, label: '車検（予定支出）'), isFalse);
+      final seen = draw('車検');
+      expect(seen.id, id);
+      expect(repo.applyDraw(seen, reflection: included), isTrue);
+      expect(repo.applyDraw(seen, reflection: included), isFalse);
       expect(s().currentBalance, 70000); // 100,000 − 30,000（1 回だけ）
       expect(s().balanceUpdatedAt, now);
       expect(s().balanceHistory.single.sourceKey, id);
@@ -49,28 +60,35 @@ void main() {
       expect(store.revision, 1);
     });
 
-    test('確認した: 残高は変えない。2 回目は false で保存しない。0 円の引き落としは履歴に残さず処理済みにだけする', () {
-      expect(repo.skipDraw('sub:s1:2026-12'), isTrue);
-      expect(repo.skipDraw('sub:s1:2026-12'), isFalse);
+    test('確認した: 残高は変えない。2 回目は false で保存しない。実際は 0 円だった引き落としは履歴に残さず処理済みにだけする', () {
+      s().subscriptions.add(Subscription(id: 's1', title: '水道', amount: 990, payDay: 4, startMonth: DateTime(2026, 12)));
+      plan('e1', '車検', 30000, 5);
+      final sub = draw('水道');
+      expect(sub.id, 'sub:s1:2026-12');
+      expect(repo.skipDraw(sub), isTrue);
+      expect(repo.skipDraw(sub), isFalse);
       expect(s().currentBalance, 100000);
       expect(store.revision, 1);
-      expect(repo.applyDraw('sub:s1:2026-12', 990), isFalse); // 確認済みは後から引けない
-      expect(repo.applyDraw('zero', 0), isTrue);
+      expect(repo.applyDraw(sub, reflection: included), isFalse); // 確認済みは後から引けない
+      final zero = draw('車検');
+      expect(repo.applyDraw(zero, reflection: included, actual: 0), isTrue);
+      expect(s().currentBalance, 100000);
       expect(s().balanceHistory, isEmpty);
-      expect(s().handledDrawIds, contains('zero'));
+      expect(s().handledDrawIds, contains(zero.id));
     });
 
     test('まとめて引く: 処理済みは飛ばし、引いた件数と金額を返す（1 回の保存）。1 件も無ければ保存しない', () {
-      s().handledDrawIds.add('a');
-      final r = repo.applyDraws([
-        (id: 'a', amount: 10000, label: 'A'),
-        (id: 'b', amount: 5000, label: 'B'),
-        (id: 'c', amount: 2500, label: 'C'),
-      ]);
+      plan('a', 'A', 10000, 11);
+      plan('b', 'B', 5000, 12);
+      plan('c', 'C', 2500, 14);
+      final seen = pending();
+      expect(seen, hasLength(3));
+      s().handledDrawIds.add(draw('A').id);
+      final r = repo.applyDraws(seen, reflection: notIncluded);
       expect((r.count, r.amount), (2, 7500));
       expect(s().currentBalance, 92500); // 100,000 − 5,000 − 2,500
       expect(store.revision, 1);
-      final again = repo.applyDraws([(id: 'b', amount: 5000, label: 'B')]);
+      final again = repo.applyDraws(seen, reflection: notIncluded);
       expect((again.count, again.amount), (0, 0));
       expect(store.revision, 1);
     });
@@ -78,8 +96,8 @@ void main() {
     test('予定支出の「払った」: 引くのは一度だけ。取り消すと残高・払い済み・処理済みが戻る', () {
       s().plannedExpenses.add(PlannedExpense(id: 'e1', title: '車検', amount: 80000, date: DateTime(2026, 12, 5)));
       final d = DateTime(2026, 12, 5);
-      expect(repo.payPlannedExpense('e1', d, subtract: true), isTrue);
-      expect(repo.payPlannedExpense('e1', d, subtract: true), isFalse);
+      expect(repo.payPlannedExpense('e1', 80000, d, subtract: true), isTrue);
+      expect(repo.payPlannedExpense('e1', 80000, d, subtract: true), isFalse);
       expect(s().currentBalance, 20000); // 100,000 − 80,000
       expect(s().balanceHistory.single.label, '車検（予定支出）');
 
@@ -88,14 +106,14 @@ void main() {
       expect(s().balanceHistory, isEmpty);
       expect(s().paidPlannedExpenseKeys, isEmpty);
       expect(s().handledDrawIds, isEmpty);
-      expect(repo.payPlannedExpense('無い', d, subtract: true), isFalse);
+      expect(repo.payPlannedExpense('無い', 80000, d, subtract: true), isFalse);
     });
 
     test('予定支出の「もう残高に入っている」: 残高は変えずに払い済みと処理済みにする。2 回目は false で保存しない', () {
       s().plannedExpenses.add(PlannedExpense(id: 'e1', title: '車検', amount: 80000, date: DateTime(2026, 12, 5)));
       final d = DateTime(2026, 12, 5);
-      expect(repo.payPlannedExpense('e1', d, subtract: false, amount: 1), isTrue);
-      expect(repo.payPlannedExpense('e1', d, subtract: false), isFalse);
+      expect(repo.payPlannedExpense('e1', 80000, d, subtract: false), isTrue);
+      expect(repo.payPlannedExpense('e1', 80000, d, subtract: false), isFalse);
       expect(s().currentBalance, 100000);
       expect(s().handledDrawIds, {plannedDrawId('e1', d)});
       expect(s().paidPlannedExpenseKeys, {plannedExpenseKey('e1', d)});
@@ -107,13 +125,15 @@ void main() {
     });
 
     test('まとめて確認: 1 件ずつの「確認した」と同じ（予定支出は払い済みにもする）。何も変わらなければ保存しない', () {
-      final plan = plannedDrawId('e1', DateTime(2026, 12, 5));
-      repo.skipDraws(['a', plan]);
-      expect(s().handledDrawIds, {'a', plan});
+      s().subscriptions.add(Subscription(id: 's1', title: '水道', amount: 990, payDay: 4, startMonth: DateTime(2026, 12)));
+      plan('e1', '車検', 30000, 5);
+      final seen = pending();
+      expect(repo.skipDraws(seen), 2);
+      expect(s().handledDrawIds, {'sub:s1:2026-12', plannedDrawId('e1', DateTime(2026, 12, 5))});
       expect(s().paidPlannedExpenseKeys, {plannedExpenseKey('e1', DateTime(2026, 12))});
       expect(s().currentBalance, 100000);
-      repo.skipDraws([]);
-      repo.skipDraws(['a']);
+      expect(repo.skipDraws([]), 0);
+      expect(repo.skipDraws(seen), 0);
       expect(store.revision, 1);
     });
   });
@@ -217,9 +237,11 @@ void main() {
 
   group('入金・給料', () {
     setUp(() => store.debugMutableState.workplaces.add(Workplace(id: 'wp1', name: 'カフェ'))); // 翌月 25 日払い
+    // シフトを入れていないので見込みは 0 円。受け取った額は actual（利用者の入力）で渡す
+    SeenSalary salary(DateTime payDate) => (workplaceId: 'wp1', payDate: payDate, amount: 0);
 
     test('給料の入金: 残高・労働月の実給料・受け取り済み・履歴を 1 回の保存で', () {
-      repo.receiveSalary('wp1', DateTime(2026, 12, 25), 150000);
+      repo.receiveSalary(salary(DateTime(2026, 12, 25)), actual: 150000);
       expect(s().currentBalance, 250000); // 100,000 ＋ 150,000
       expect(s().actualSalariesByWp, {workplaceSalaryKey(DateTime(2026, 11), 'wp1'): 150000}); // 12/25 払い＝11 月の労働
       expect(s().paidSalaryKeys, {salaryPaidKey('wp1', DateTime(2026, 12))});
@@ -228,9 +250,9 @@ void main() {
     });
 
     test('給料 0 円は受け取り済みにだけする。履歴から取り消すと、その月の受け取り済みだけを外す', () {
-      repo.receiveSalary('wp1', DateTime(2026, 11, 25), 0);
+      repo.receiveSalary(salary(DateTime(2026, 11, 25)));
       expect(s().currentBalance, 100000);
-      repo.receiveSalary('wp1', DateTime(2026, 12, 25), 150000);
+      repo.receiveSalary(salary(DateTime(2026, 12, 25)), actual: 150000);
       expect(s().paidSalaryKeys, hasLength(2));
       repo.undoBalanceEntry(s().balanceHistory.single.id);
       expect(s().currentBalance, 100000);
@@ -240,6 +262,9 @@ void main() {
 
     test('入金通知: PayPay の出金の着金なら受け取り済みにする。取り消すと戻る', () {
       s().pendingDeposits.add(DepositNotice(sourceId: 'mail#1', date: DateTime(2026, 12, 17, 15)));
+      // 💡 出金そのものも置く（2026-12-23 から、もう無い出金の着金としては受け取れない）
+      s().paypayTransfers.add(PayPayTransfer(
+          id: 'T1', amount: 12000, acceptedAt: DateTime(2026, 12, 15), scheduledDate: DateTime(2026, 12, 17), bank: '三井住友銀行'));
       repo.applyDepositNotice('mail#1', 12000, transferId: 'T1');
       expect(s().pendingDeposits, isEmpty);
       expect(s().handledDepositIds, {'mail#1'});
@@ -290,10 +315,14 @@ void main() {
       // 💡 毎月の入金にする（一度きりの予定に、別の月の回は無い。2026-12-23 から、無い回は受け取れない）
       repo.addPlannedIncome(title: '返金', amount: 3000, date: DateTime(2026, 12, 20), monthly: true);
       final id = s().plannedIncomes.single.id;
-      repo.receivePlannedIncome(id, 3200, DateTime(2026, 12, 20));
-      expect(s().currentBalance, 103200);
+      // 💡 期待値を変えた（2026-12-23・GPT 再レビュー R2）: 以前は予定 3,000 円に 3,200 円を渡すと、そのまま 3,200 円を足していた。
+      //   画面には実際の額を入れる欄が無く、違う額が渡るのは「変える前の額」だけなので、断る
+      expect(repo.receivePlannedIncome(id, 3200, DateTime(2026, 12, 20)), isFalse);
+      expect(s().currentBalance, 100000);
+      expect(repo.receivePlannedIncome(id, 3000, DateTime(2026, 12, 20)), isTrue);
+      expect(s().currentBalance, 103000); // 100,000 + 3,000
       expect(s().balanceHistory.single.label, '返金');
-      repo.skipPlannedIncome(id, DateTime(2027, 1, 20));
+      repo.skipPlannedIncome(id, 3000, DateTime(2027, 1, 20));
       expect(s().receivedPlannedKeys, {plannedIncomeKey(id, DateTime(2026, 12)), plannedIncomeKey(id, DateTime(2027, 1))});
       repo.removePlannedIncome(id);
       expect(s().plannedIncomes, isEmpty);
@@ -308,6 +337,7 @@ void main() {
     s().balanceHistory.add(BalanceEntry(id: 'h1', kind: BalanceEntryKind.draw, label: 'x', amount: 1, at: now, balanceAfter: 0));
     s().pendingDeposits.add(DepositNotice(sourceId: 'mail#1', date: now));
     final before = store.persistedValues();
+    final d = pending().first;
     store.gate.acquire('取り込み');
     final calls = <String, Object? Function()>{
       'updateBalance': () => repo.updateBalance(1),
@@ -323,20 +353,20 @@ void main() {
       'applyDepositNotice': () => repo.applyDepositNotice('mail#1', 1),
       'skipDepositNotice': () => repo.skipDepositNotice('mail#1'),
       'addPayPayTransfers': () => repo.addPayPayTransfers(const []),
-      'applyDraw': () => repo.applyDraw('d', 1),
-      'skipDraw': () => repo.skipDraw('d'),
-      'applyDraws': () => repo.applyDraws([(id: 'd', amount: 1, label: 'x')]),
-      'skipDraws': () => repo.skipDraws(['d']),
-      'payPlannedExpense': () => repo.payPlannedExpense('e1', DateTime(2026, 12, 5), subtract: true),
+      'applyDraw': () => repo.applyDraw(d, reflection: included),
+      'skipDraw': () => repo.skipDraw(d),
+      'applyDraws': () => repo.applyDraws([d], reflection: included),
+      'skipDraws': () => repo.skipDraws([d]),
+      'payPlannedExpense': () => repo.payPlannedExpense('e1', 1, DateTime(2026, 12, 5), subtract: true),
       'unmarkPlannedExpensePaid': () => repo.unmarkPlannedExpensePaid('e1', DateTime(2026, 12, 5)),
-      'receiveSalary': () => repo.receiveSalary('wp1', now, 1),
-      'markSalaryIncluded': () => repo.markSalaryIncluded('wp1', now),
+      'receiveSalary': () => repo.receiveSalary((workplaceId: 'wp1', payDate: now, amount: 1)),
+      'markSalaryIncluded': () => repo.markSalaryIncluded((workplaceId: 'wp1', payDate: now, amount: 1)),
       'setActualSalaryOfWorkplace': () => repo.setActualSalaryOfWorkplace(now, 'wp1', 1),
       'addPlannedIncome': () => repo.addPlannedIncome(title: 'x', amount: 1, date: now),
       'updatePlannedIncome': () => repo.updatePlannedIncome('i1', amount: 2),
       'removePlannedIncome': () => repo.removePlannedIncome('i1'),
       'receivePlannedIncome': () => repo.receivePlannedIncome('i1', 1, now),
-      'skipPlannedIncome': () => repo.skipPlannedIncome('i1', now),
+      'skipPlannedIncome': () => repo.skipPlannedIncome('i1', 1, now),
     };
     for (final c in calls.entries) {
       expect(c.value, throwsA(isA<DataLockedException>()), reason: c.key);

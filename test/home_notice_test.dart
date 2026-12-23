@@ -137,7 +137,7 @@ void main() {
       app.balanceUpdatedAt = lastWeek;
       app.payments.add(bankDraw('三井OLIVE', 30000, yesterday));
       final d = app.drawsAtRiskOnSnapshotAdvance.single;
-      app.applyDraw(d.id, d.amount, label: d.label);
+      app.applyDraw(d.id, d.amount);
       expect(app.drawsAtRiskOnSnapshotAdvance, isEmpty);
       expect(app.homeNotices, isEmpty);
     });
