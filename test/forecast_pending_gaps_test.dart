@@ -339,6 +339,52 @@ void main() {
     });
   });
 
+  group('同じ請求の月に、銀行の確定が 2 通ある', () {
+    // 楽天カード（毎月 10 日）。12/3 に 4,000（名前をまとめた別のカード・再振替など）、12/10 に 10,000 が落ちる。
+    //   残高 100,000 は 12/5 に入力 → 12/3 の 4,000 はもう入っている。これから落ちるのは 10,000 だけ = 90,000
+    //   ⚠️ 以前は「いちばん遅い確定の日付」1 つで両方を見込みに入れ、86,000 と出ていた（公開中の版にもある）
+    for (final closing in [null, 15]) {
+      test('残高を書いた日までに落ちた確定は、もう一度引かない（${closing == null ? '月末' : '$closing 日'}締め）', () async {
+        now = DateTime(2026, 12, 5, 9);
+        final a = await clockApp(() => now);
+        a.cardPaymentDays['楽天カード'] = 10;
+        if (closing != null) a.cardClosingDays['楽天カード'] = closing;
+        a.payments
+          ..add(bank('楽天カード', 4000, DateTime(2026, 12, 3)))
+          ..add(bank('楽天カード', 10000, DateTime(2026, 12, 10)));
+        a.balanceRepository.updateBalance(100000);
+        expect(_ends(a), '90000 90000 90000');
+
+        // 12/10 の分を引いても、「12/3 の分は残高に入っている」と確かめても、月末は変わらない
+        now = DateTime(2026, 12, 12, 9);
+        for (final d in [...a.pendingDraws]) {
+          d.date.day == 10 ? a.applyDraw(d.id, d.amount) : a.skipDraw(d.id);
+        }
+        expect((_pending(a), a.currentBalance, _ends(a)), ('', 90000, '90000 90000 90000'));
+      });
+    }
+
+    test('落ちる日が違えば、それぞれの日・それぞれの月に引く', () async {
+      // 月末払いカード（毎月 31 日）。10/1 に 58,490、11/2（10/31 は土曜）に 9,720。残高 100,000 は 9/20 に入力
+      //   10 月末 = 100,000 − 58,490 = 41,510、11 月末 = 41,510 − 9,720 = 31,790
+      //   ⚠️ 以前は合計の 68,210 を遅い方の 11/2 に置き、10 月末が 100,000 のまま多く見えていた
+      now = DateTime(2026, 9, 20, 9);
+      final a = await clockApp(() => now);
+      a.cardPaymentDays['月末払いカード'] = 31;
+      a.balanceRepository.updateBalance(100000);
+      a.payments
+        ..add(bank('月末払いカード', 58490, DateTime(2026, 10, 1)))
+        ..add(bank('月末払いカード', 9720, DateTime(2026, 11, 2)));
+      now = DateTime(2026, 10, 30, 9);
+      expect(_ends(a), '41510 31790 31790');
+      expect(a.cashEventsAhead().map((e) => '${e.date.month}/${e.date.day} ${e.amount}').join('、'), '10/1 -58490、11/2 -9720');
+
+      // 10/1 の分を処理しても、月末は変わらない
+      a.applyDraw(a.pendingDraws.single.id, 58490);
+      expect((a.currentBalance, _ends(a)), (41510, '41510 31790 31790'));
+    });
+  });
+
   test('処理済みの ID の形は変えない（保存してある記録と一致しなくなる）', () {
     expect(cardDrawId('楽天カード', DateTime(2026, 12)), 'card:楽天カード:2026-12');
   });

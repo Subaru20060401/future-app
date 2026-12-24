@@ -227,11 +227,13 @@ class ForecastEngine with HouseholdView {
   //   銀行の確定は 1 通ごとに処理するので、確かめた分の額だけ外す。
   //   ⚠️ 以前はカードだけ処理済みを見ていなかった。日付が残高を書いた日より後の引き落としを「残高に入っている」と
   //     確かめても、予想でもう一度引いていた（二重。2026-12-23）
+  //   ⚠️ 残高を書いた日までに落ちた確定の分も外す。請求の行は「いちばん遅い確定の日付」1 つで見込みに入れるので、
+  //     同じ月の先に落ちた 1 通まで、もう一度引いていた（2026-12-24）
   int _unhandledPart(String card, DateTime payMonth, int amount) {
     if (handledDrawIds.contains(cardDrawId(card, payMonth))) return 0;
     for (final p in payments) {
       if (p.source == PaymentSource.bank && !p.infoOnly && p.cardName == card && billing.isBillOf(p, payMonth)) {
-        amount -= p.amount - unhandledBankAmountOf(p);
+        amount -= p.amount - (forecastInclude(p.paymentDate) ? unhandledBankAmountOf(p) : 0);
       }
     }
     return amount;
@@ -583,18 +585,31 @@ class ForecastEngine with HouseholdView {
         }
         continue;
       }
-      out.add(ForecastLine(
-        key: cardDrawId(e.label, m),
-        bill: (card: e.label, month: m),
-        kind: ForecastKind.draw,
-        label: e.label,
-        group: group,
-        amount: -e.amount,
-        date: billing.drawDateOf(e.label, m), // 判定と同じ日付に置く
-        certainty: _drawCertainty(e.label, m),
-        // 💡 請求の月を判定できない銀行確定があるカードは、その前後の請求を「要確認」にする
-        needsReview: review.contains('${e.label}|${ymNoPad(m)}'),
-      ));
+      final date = billing.drawDateOf(e.label, m); // 判定と同じ日付に置く
+      void add(String key, int amount, DateTime at) => out.add(ForecastLine(
+            key: key,
+            bill: (card: e.label, month: m),
+            kind: ForecastKind.draw,
+            label: e.label,
+            group: group,
+            amount: -amount,
+            date: at,
+            certainty: _drawCertainty(e.label, m),
+            // 💡 請求の月を判定できない銀行確定があるカードは、その前後の請求を「要確認」にする
+            needsReview: review.contains('${e.label}|${ymNoPad(m)}'),
+          ));
+      // 💡 同じ請求の月に、落ちる日の違う確定が 2 通以上あれば、先に落ちる分はその日の行にする。
+      //   ⚠️ 以前は合計を遅い方の日に置いていた。月をまたぐと、今月末が先に落ちた分だけ多く見えた（2026-12-24）
+      var rest = e.amount;
+      for (final p in payments) {
+        if (p.source != PaymentSource.bank || p.infoOnly || p.cardName != e.label || !billing.isBillOf(p, m)) continue;
+        final at = DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day);
+        final part = unhandledBankAmountOf(p);
+        if (at == date || part <= 0 || part > rest || !forecastInclude(at)) continue;
+        add(bankDrawId(p), part, at);
+        rest -= part;
+      }
+      if (rest > 0) add(cardDrawId(e.label, m), rest, date);
     }
 
     // ── 一度きりの出費（頭金・予定支出。月ズレさせず日付どおり） ──

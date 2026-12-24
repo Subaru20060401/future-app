@@ -265,6 +265,7 @@
 | 見込みが変わった理由（合計が月末の差と一致するか） | `lib/domain/forecast/forecast_change.dart` | `forecast_change_test` |
 | 月またぎ: 日付が進むだけで見込みが変わらないか | `ForecastEngine.forecastMonths` | `forecast_month_turn_test`・`forecast_pending_gaps_test` |
 | 分割・頭金を締め日で請求の月に入れる（以前より 1 か月後になる場合がある） | `BillingRules.payMonthOf` | `installment_closing_test` |
+| 確認待ちを処理しても月末が変わらないか（予想・確認待ち・残高の一致） | `ForecastEngine.drawBreakdownOf`・`lib/domain/pending/pending.dart` | `forecast_handling_invariant_test` |
 | 予想の行を 1 つの計算の中で覚える（古い値が残らないか） | `ForecastEngine._linesMemo`・`householdCalcProvider` | `forecast_shared_calc_test` |
 | 退職済みの勤務先・公開中の版との行き来 | `lib/domain/household/newer_fields.dart` ほか | `workplace_archive_test`・`domain/newer_fields_test` |
 
@@ -275,6 +276,10 @@
 - 給料日が隣の月にずれるときの、給料の月と受け取り済みの扱い（R4）
 - 最低残高・足りない日（同じ日は出金を先に数える）
 - 残高を書いた日と時刻つきの予定の比べ方（日付だけで比べる）
+- 三井OLIVE の確定に入っている Amazon・処理済みの確定・同じ請求の月の 2 通目の確定（二重に引いていた）
+- 確認待ちのカードの額に、カード払いの定期を足す。カードを決めていない分割払いも確認待ちに出す
+
+乱数の家計データ 300 件を両方の版に取り込ませて比べ、違いが全部この一覧のどれかだと確かめた（`docs/migration-progress.md` の 10-2）。
 
 ### 4. 確かめていないこと
 実機（iPhone・Android・Mac）、Chromium 以外のブラウザ、本物の Google との通信、実際の銀行メールの書式、本人の実際のデータ
