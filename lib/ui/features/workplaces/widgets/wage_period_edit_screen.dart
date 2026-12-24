@@ -165,7 +165,8 @@ class _WagePeriodEditScreenState extends State<WagePeriodEditScreen> {
             // ⚠️ ここでは勤務先の画面に渡すだけ。家計データに入るのは、勤務先の「保存する」を押したとき
             child: WideButton('決定', onPressed: _save),
           ),
-          const PageNote('勤務先の画面で「保存する」を押すと、給料の見込みに反映されます'),
+          const PageNote('勤務先の画面で「保存する」を押したあとに入れるシフトから使います。\n'
+              'もう入れてあるシフトの時給は変わりません（カレンダーでシフトを開くと直せます）'),
         ],
       ),
     );

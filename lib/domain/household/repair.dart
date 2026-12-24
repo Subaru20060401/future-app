@@ -113,8 +113,10 @@ class InstallmentSources {
 
   /// この明細が、分割払いにした買い物そのものか（まだもとの明細が分からない分割があれば、その分割のものとして記録する）
   bool takes(String card, int amount, DateTime date, {required String sourceId, required PaymentSource source}) {
-    final id = sourceId.isNotEmpty ? sourceId : paymentDupKey(card, amount, date, source);
-    if (_installments.any((i) => i.sourceIds.contains(id))) return true;
+    final sameContent = paymentDupKey(card, amount, date, source);
+    final id = sourceId.isNotEmpty ? sourceId : sameContent;
+    // 💡 メールの ID が無い以前の明細は「カード・額・時刻」で控えてある。同じメールが ID つきで届いても、その買い物
+    if (_installments.any((i) => i.sourceIds.contains(id) || i.sourceIds.contains(sameContent))) return true;
     final at = _installments.indexWhere((i) =>
         i.cardName == card &&
         i.totalAmount == amount &&

@@ -293,9 +293,11 @@ class IncomeCalc with HouseholdView {
   // 💡 指定月・指定勤務先の収入明細（円グラフの収入詳細用）。シフト1件ごと。
   List<({String title, String subtitle, int amount})> incomeDetailOf(DateTime month, String label) {
     final out = <({String title, String subtitle, int amount})>[];
-    for (final s in shiftsInMonth(month)) {
-      final name = workplaceById(s.workplaceId)?.name ?? s.workplace;
-      if (name != label) continue;
+    final rows = [
+      for (final s in shiftsInMonth(month))
+        if ((workplaceById(s.workplaceId)?.name ?? s.workplace) == label) s,
+    ]..sort((a, b) => a.start.compareTo(b.start)); // 日付順（古い→新しい）
+    for (final s in rows) {
       final d = s.start;
       out.add((
         title: '${d.month}/${d.day}（${s.workHours.toStringAsFixed(1)}h）',
@@ -305,10 +307,9 @@ class IncomeCalc with HouseholdView {
         amount: s.earnings,
       ));
     }
-    out.sort((a, b) {
-      // 日付順（古い→新しい）
-      return a.title.compareTo(b.title);
-    });
+    // 💡 交通費の月の上限は、月でまとめたときに効く。1 件ずつ足しても内訳の額にならないので、その差を行にする
+    final over = aggregateByWorkplace(rows).values.fold<int>(0, (s, v) => s + v) - out.fold<int>(0, (s, e) => s + e.amount);
+    if (over != 0) out.add((title: '交通費の上限を超えた分', subtitle: '勤務先の設定の月の上限', amount: over));
     return out;
   }
 

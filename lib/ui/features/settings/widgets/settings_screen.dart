@@ -430,35 +430,55 @@ Future<void> _fetchMails(BuildContext context, WidgetRef ref, String progress, {
 }
 
 // 診断・メールの本文をダイアログで出す（読み取りの調整用）
-Future<void> _showDebug(BuildContext context, String title, Future<String> Function() load) async {
-  showDialog(
-    context: context,
-    builder: (_) => const AlertDialog(content: Center(child: Padding(
-      padding: EdgeInsets.all(24), child: CircularProgressIndicator()))),
-  );
-  final raw = await load();
-  if (!context.mounted) return;
-  Navigator.pop(context); // ローディングを閉じる
-  showDialog(
-    context: context,
-    builder: (_) => AlertDialog(
-      title: Text(title),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(child: SelectableText(raw)),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            Clipboard.setData(ClipboardData(text: raw));
-            showNotice(context, 'コピーしました');
-          },
-          child: const Text('コピー'),
-        ),
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('閉じる')),
-      ],
-    ),
-  );
+// ⚠️ 読み込み中と結果は 1 つのダイアログの中で切り替える。以前は読み終えてから「いちばん上の画面」を閉じていて、
+//   待っている間に外側を押して閉じていると、アプリの画面そのものを閉じて真っ白になっていた
+Future<void> _showDebug(BuildContext context, String title, Future<String> Function() load) => showDialog<void>(
+      context: context,
+      builder: (_) => _DebugDialog(title: title, load: load),
+    );
+
+class _DebugDialog extends StatefulWidget {
+  const _DebugDialog({required this.title, required this.load});
+
+  final String title;
+  final Future<String> Function() load;
+
+  @override
+  State<_DebugDialog> createState() => _DebugDialogState();
+}
+
+class _DebugDialogState extends State<_DebugDialog> {
+  late final Future<String> _text = widget.load();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: _text,
+        builder: (context, snapshot) {
+          final text = snapshot.hasError ? '取得できませんでした（${snapshot.error.runtimeType}）' : snapshot.data;
+          return AlertDialog(
+            title: Text(widget.title),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: text == null
+                  ? const Center(
+                      heightFactor: 1,
+                      child: Padding(padding: EdgeInsets.all(AppSpace.xl), child: CircularProgressIndicator()))
+                  : SingleChildScrollView(child: SelectableText(text)),
+            ),
+            actions: [
+              if (text != null)
+                TextButton(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: text));
+                    showNotice(context, 'コピーしました');
+                  },
+                  child: const Text('コピー'),
+                ),
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('閉じる')),
+            ],
+          );
+        },
+      );
 }
 
 // 背景色（グラデーション）を選ぶ

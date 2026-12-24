@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../widgets/app_sheet.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../../card_icon.dart';
 import '../../../card_icon_image.dart';
 import '../../payments/widgets/billing_link_sheet.dart';
@@ -202,6 +203,14 @@ class _CardDaysDialogState extends ConsumerState<_CardDaysDialog> {
   String? _iconError;
   String? _error;
   var _busy = false;
+  late final EditCheck _check;
+
+  @override
+  void initState() {
+    super.initState();
+    final name = widget.card.name;
+    _check = EditCheck.value(ref, (d) => [d.cardClosingDays[name], d.cardPaymentDays[name], d.cardIcons[name]]);
+  }
 
   @override
   void dispose() {
@@ -224,7 +233,8 @@ class _CardDaysDialogState extends ConsumerState<_CardDaysDialog> {
     });
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (!await _check.confirm(context) || !mounted) return;
     final err = ref.read(cardDaysActionsProvider).saveDays(widget.card.name, _closing.text, _payment.text);
     if (err != null) {
       setState(() => _error = err);

@@ -87,12 +87,15 @@ class WageFit {
 }
 
 /// CSV（シフトの実績一覧）を書き出す。表計算で見たい人向けの簡易版。
-String shiftsToCsv(Map<String, List<ShiftData>> shifts) {
+/// 💡 勤務先はいまの名前で書く。シフトに残っている名前（入れたときの名前）で書くと、名前を変えた勤務先が別の勤務先に見え、
+///   読み直したときに前の名前の勤務先ができる
+String shiftsToCsv(Map<String, List<ShiftData>> shifts, List<Workplace> workplaces) {
+  final names = {for (final w in workplaces) w.id: w.name};
   final rows = <String>[kShiftCsvColumns.join(',')];
   final keys = shifts.keys.toList()..sort();
   for (final k in keys) {
     for (final s in shifts[k]!) {
-      rows.add('$k,${_csvCell(s.workplace)},${s.start.toIso8601String()},'
+      rows.add('$k,${_csvCell(names[s.workplaceId] ?? s.workplace)},${s.start.toIso8601String()},'
           '${s.end.toIso8601String()},${s.breakMinutes},${s.hourlyWage},${s.earnings}');
     }
   }
@@ -203,11 +206,16 @@ CsvImportResult applyShiftCsvRows(
   final fits = {for (final e in byWorkplace.entries) e.key: fitWageSettings(e.value)};
 
   // 既存シフトの重複判定キー（日付+勤務先+開始+終了）
-  String keyOf(String dateKey, ShiftData s) =>
-      '$dateKey|${s.workplace}|${s.start.toIso8601String()}|${s.end.toIso8601String()}';
+  String keyOf(String dateKey, String workplace, ShiftData s) =>
+      '$dateKey|$workplace|${s.start.toIso8601String()}|${s.end.toIso8601String()}';
+  // 💡 名前を変えた勤務先のシフトは、いまの名前でも、入れたときの名前（変える前に書き出した CSV）でも同じシフトとみなす
+  final names = {for (final w in workplaces) w.id: w.name};
   final before = <String, ShiftData>{
     for (final MapEntry(key: k, value: list) in shifts.entries)
-      for (final s in list) keyOf(k, s): s,
+      for (final s in list) ...{
+        keyOf(k, s.workplace, s): s,
+        if (names[s.workplaceId] case final name?) keyOf(k, name, s): s,
+      },
   };
   if (replace) shifts.clear();
   final existing = replace ? <String>{} : before.keys.toSet();
@@ -235,7 +243,7 @@ CsvImportResult applyShiftCsvRows(
       holidayMultiplier: fit.holidayMultiplier,
     );
     final key = dayKey(r.start);
-    final k = keyOf(key, s);
+    final k = keyOf(key, r.workplace, s);
     if (existing.contains(k)) {
       skipped++;
       continue;
@@ -243,7 +251,7 @@ CsvImportResult applyShiftCsvRows(
     existing.add(k);
     if (before[k] case final old?) {
       final same = old.hourlyWage == r.hourlyWage && old.breakMinutes == r.breakMinutes && old.earnings == r.earnings;
-      s = same ? old : s.copyWith(id: old.id, calendarEventId: old.calendarEventId);
+      s = same ? old : s.copyWith(id: old.id, calendarEventId: old.calendarEventId, workplaceId: old.workplaceId);
     }
     shifts.putIfAbsent(key, () => []).add(s);
     imported++;
@@ -252,8 +260,10 @@ CsvImportResult applyShiftCsvRows(
   }
 
   // 新しい勤務先は推定した給料情報つきで作る（以後の手入力にも効く）
+  // ⚠️ つなぐ勤務先の無いシフトを足したときだけ。以前は、全部の行が重複でも、その名前の勤務先ができていた
+  final needed = {for (final s in shifts.values.expand((l) => l)) if (s.workplaceId == null) s.workplace};
   for (final entry in byWorkplace.entries) {
-    if (workplaces.any((w) => w.name == entry.key)) continue;
+    if (!needed.contains(entry.key) || workplaces.any((w) => w.name == entry.key)) continue;
     final fit = fits[entry.key]!;
     final latest = entry.value.reduce((a, b) => a.start.isAfter(b.start) ? a : b);
     workplaces.add(Workplace(

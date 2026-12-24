@@ -278,7 +278,7 @@ class _CardPaymentsTabState extends ConsumerState<CardPaymentsTab> with Automati
                 ]),
                 const SizedBox(height: AppSpace.s),
                 DetailRow('種別', paymentSourceLabel(p.source)),
-                DetailRow(p.source == PaymentSource.usage ? '利用日' : '支払日',
+                DetailRow(p.source == PaymentSource.usage || p.source == PaymentSource.manual ? '利用日' : '支払日',
                     DateFormat('yyyy/M/d HH:mm').format(p.paymentDate)),
                 DetailRow('利用先', p.note.isEmpty ? '未入力' : p.note),
                 // 💡 どの引き落としに数えているか（手入力の日付がずれていないか確かめられる）

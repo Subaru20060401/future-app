@@ -955,7 +955,7 @@ class HouseholdHarness extends ChangeNotifier {
   String exportJson() => session.exportJson();
 
   // CSV（シフトの実績一覧）を書き出す。表計算で見たい人向けの簡易版（lib/domain/shifts/shift_csv.dart）。
-  String exportShiftsCsv() => shiftsToCsv(shifts);
+  String exportShiftsCsv() => shiftsToCsv(shifts, workplaces);
 
   // ────── CSVインポート ──────
   // exportShiftsCsv() が書き出した形式のシフトCSVを取り込む（シフトの Repository。中身は lib/domain/shifts/shift_csv.dart）。

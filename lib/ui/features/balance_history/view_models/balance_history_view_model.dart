@@ -113,7 +113,8 @@ class BalanceHistoryViewModel extends Notifier<BalanceHistoryState> {
   /// 記録を追加するときの日付の初期値（今。時計に従う）
   DateTime now() => ref.read(householdCalcProvider).now;
 
-  /// その行を取り消したあとの残高（確認の案内に出す）。記録だけの行は今の残高のまま
+  /// その行を取り消したあとの残高（確認の案内に出す）。記録だけの行は今の残高のまま。
+  /// 💡 残高はデビットの利用を引いた額（ホームに出ている額。取り消すときに残高へ畳み込む）
   int balanceAfterUndo(LedgerItem row) => row.recordOnly ? state.currentBalance : state.currentBalance - row.signedAmount;
 
   /// 過去の入出金を履歴だけに書き足す（残高は変えない）。入力が足りなければ理由を返し、何もしない
@@ -174,7 +175,7 @@ class BalanceHistoryViewModel extends Notifier<BalanceHistoryState> {
       },
       depositTotal: deposits,
       drawTotal: draws,
-      currentBalance: calc.currentBalance,
+      currentBalance: calc.forecast.effectiveBalance,
     );
   }
 }

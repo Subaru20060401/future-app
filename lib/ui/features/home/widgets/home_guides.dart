@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../money_format.dart';
+import '../../../../widgets/edit_check.dart';
 import '../../../components.dart';
 import '../../../core/routes.dart';
 import '../../../tokens.dart';
@@ -121,7 +122,14 @@ class _GoalDialog extends ConsumerStatefulWidget {
 class _GoalDialogState extends ConsumerState<_GoalDialog> {
   late final _amount = TextEditingController(text: widget.goal.hasGoal ? '${widget.goal.amount}' : '');
   late DateTime _date = widget.goal.date ?? DateTime(widget.goal.today.year, widget.goal.today.month + 6);
+  late final EditCheck _check;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _check = EditCheck.value(ref, (d) => [d.goalAmount, d.goalDate?.toIso8601String()]);
+  }
 
   @override
   void dispose() {
@@ -129,7 +137,8 @@ class _GoalDialogState extends ConsumerState<_GoalDialog> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (!await _check.confirm(context) || !mounted) return;
     final err = ref.read(homeActionsProvider).setGoal(_amount.text, _date);
     if (err != null) {
       setState(() => _error = err);

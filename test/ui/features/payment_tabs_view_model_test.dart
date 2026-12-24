@@ -253,20 +253,21 @@ void main() {
       expect(vm.preview(LoanInput(name: ' ', countText: '3', startMonth: DateTime(2027, 1))).valid, isFalse);
     });
 
-    test('追加: 名前・回数が無ければ断る。頭金は額と支払日の両方があるときだけ入れる（1 回の保存）', () async {
+    test('追加: 名前・回数が無ければ断る。頭金は額と支払日の両方が要る（1 回の保存）', () async {
       final (app, c, vm) = await open();
       expect(vm.save(null, LoanInput(name: '', countText: '3', startMonth: DateTime(2027, 1))), '名前を入力してください');
       expect(vm.save(null, LoanInput(name: 'x', countText: '0', startMonth: DateTime(2027, 1))), '返済回数を入力してください');
       expect(vm.save(null, LoanInput(name: 'x', countText: '1201', startMonth: DateTime(2027, 1))), '返済回数は1200回までで入力してください');
       expect(app.loans.length, 2);
 
-      // 頭金の額だけ（日付なし）→ 頭金なしで足す
+      // 頭金の額だけ（日付なし）→ 断る
+      // ⚠️ 2026-12-24 に期待値を変えた: 以前は頭金を黙って捨てて、頭金なしのローンを足していた（見込みに頭金が入らない）
       var rev = c.read(householdRevisionProvider);
-      expect(
-          vm.save(null,
-              LoanInput(name: 'PC', principalText: '120000', countText: '12', downText: '30000', downMethod: 'テストカード',
-                  startMonth: DateTime(2027, 2))),
-          isNull);
+      LoanInput pc(String down) => LoanInput(name: 'PC', principalText: '120000', countText: '12', downText: down,
+          downMethod: 'テストカード', startMonth: DateTime(2027, 2));
+      expect(vm.save(null, pc('30000')), '頭金の支払日を選んでください');
+      expect(c.read(householdRevisionProvider), rev);
+      expect(vm.save(null, pc('')), isNull);
       expect(c.read(householdRevisionProvider), rev + 1, reason: '保存は 1 回');
       var l = app.loans.last;
       expect((l.name, l.principal, l.totalCount, l.payDay, l.downPayment, l.downPaymentDate, l.downPaymentMethod),

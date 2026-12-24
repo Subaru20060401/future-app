@@ -285,11 +285,12 @@ class LoansViewModel extends Notifier<LoansState> {
     if (v.count <= 0) return '返済回数を入力してください';
     if (paymentCountProblem(v.count) case final problem?) return '返済回数は$problem';
     if (v.problem case final problem?) return problem;
+    // ⚠️ 以前は額だけのとき、追加では頭金を黙って捨て、編集では見込みに入らないまま保存していた
+    if (v.down > 0 && input.downDate == null) return '頭金の支払日を選んでください';
     final repo = ref.read(commitmentRepositoryProvider);
     final start = DateTime(input.startMonth.year, input.startMonth.month);
     if (id == null) {
-      // 💡 頭金も同じ取引で入れる（頭金は額と支払日の両方があるときだけ）
-      final hasDown = v.down > 0 && input.downDate != null;
+      final hasDown = v.down > 0; // 頭金も同じ取引で入れる
       repo.addLoan(
         name: input.name,
         principal: v.principal,

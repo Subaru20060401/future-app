@@ -79,7 +79,7 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
         final idx = s.payments.indexWhere((e) => e.id == paymentId);
         if (idx < 0) return tx.unchanged();
         final p = s.payments[idx];
-        if (!canInstallment(p.cardName, p.amount)) return tx.unchanged(); // 最低金額未満は不可
+        if (!canConvertToInstallment(p)) return tx.unchanged(); // 最低金額未満・記録のみ・引落確定は不可
         final rate = effectiveInstallmentRate(s.cardInterestRates, p.cardName, count);
         // 再取得で復活しないよう変換済みとして記録。
         //   dupKey は日時・金額が変わると外れるため、sourceId でも記録する。

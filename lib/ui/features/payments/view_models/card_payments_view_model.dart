@@ -44,7 +44,7 @@ class PaymentLine {
         paid: p.paid,
         infoOnly: p.infoOnly,
         canMoveCard: isAmazonSourceId(p.sourceId),
-        canInstallment: installment_rules.canInstallment(p.cardName, p.amount),
+        canInstallment: installment_rules.canConvertToInstallment(p),
       );
 
   final String id;
@@ -61,7 +61,7 @@ class PaymentLine {
   /// 支払いカードを付け替えられるか（Amazon の明細だけ）
   final bool canMoveCard;
 
-  /// 分割へ変えられる金額・カードか
+  /// 分割へ変えられるか（金額・カード・明細の種類）
   final bool canInstallment;
 
   /// 状態を文字で（色や取り消し線だけで伝えない）。ふつうの明細は null

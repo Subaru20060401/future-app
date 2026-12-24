@@ -2,13 +2,17 @@
 //   「このタブで続ける」は、開いている編集画面を残して中身を読み直す。そのまま保存すると、画面に残っていた古い値で
 //   別のタブの変更が黙って戻る。どの編集画面でも、保存の前に確かめて選んでもらう。データは架空。
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:my_counter_app/data/stores/household_store.dart' show HouseholdTx;
 import 'package:my_counter_app/domain/household/household_data.dart';
 import 'package:my_counter_app/ui/features/budget/widgets/budget_screen.dart';
+import 'package:my_counter_app/ui/features/cards/widgets/card_days_sheet.dart';
 import 'package:my_counter_app/ui/features/cards/widgets/card_settings_screen.dart';
 import 'package:my_counter_app/ui/features/events/widgets/event_edit_screen.dart';
+import 'package:my_counter_app/ui/features/home/view_models/home_guides_view_model.dart';
+import 'package:my_counter_app/ui/features/home/widgets/home_guides.dart';
 import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
 import 'package:my_counter_app/ui/features/planned/widgets/planned_expense_sheet.dart';
 import 'package:my_counter_app/ui/features/planned/widgets/planned_income_sheet.dart';
@@ -297,16 +301,44 @@ void main() {
       others: 9.0,
       mine: 12.5,
     ),
+    '目標貯金': (
+      home: Consumer(
+          builder: (context, ref, _) => TextButton(
+              onPressed: () => showGoalDialog(context, ref.read(goalProvider)), child: const Text('目標'))),
+      open: '目標',
+      field: '500000',
+      other: (tx) => tx.data.goalAmount = 800000,
+      read: (d) => d.goalAmount,
+      others: 800000,
+      mine: 500000,
+    ),
+    'カードの締め日・引落日': (
+      home: Builder(
+          builder: (context) => TextButton(onPressed: () => showCardDaysSheet(context), child: const Text('カードの日'))),
+      open: 'カードの日',
+      field: '26',
+      other: (tx) => tx.data.cardPaymentDays['A'] = 4,
+      read: (d) => d.cardPaymentDays['A'],
+      others: 4,
+      mine: 26,
+    ),
   };
   for (final MapEntry(key: name, value: c) in values.entries) {
     testWidgets('$name（値 1 つ）: 開いている間に変わっていたら聞く', (t) async {
       final app = await data();
       app.store.transact('準備', (tx) => tx.data
         ..budgets['A'] = 30000
+        ..goalAmount = 500000
+        ..goalDate = DateTime(2027, 6)
         ..cardInterestRates['A'] = 12.5);
-      await t.pumpWidget(hostApp(app, MaterialApp(home: c.home)));
+      await t.pumpWidget(hostApp(app, MaterialApp(home: Scaffold(body: c.home))));
       await t.pumpAndSettle();
       await tap(t, find.textContaining(c.open).first);
+      if (find.byTooltip('操作').evaluate().isNotEmpty) {
+        // カードの一覧からは、メニューを通って開く
+        await tap(t, find.descendant(of: find.widgetWithText(ListTile, 'A'), matching: find.byTooltip('操作')));
+        await tap(t, find.text('締め日・引落日・アイコンを変更'));
+      }
       expect(find.widgetWithText(TextField, c.field), findsOneWidget);
       app.store.transact('別のタブ', c.other);
       await t.pumpAndSettle();

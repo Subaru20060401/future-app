@@ -203,7 +203,7 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
   /// 保存する（新規は足す・編集は置き換える。カレンダーにも書く）。編集するシフトがもう無ければ、何もせず理由を返す
   String? save(ShiftDraft d) {
     final calc = ref.read(householdCalcProvider);
-    final shift = shiftFromInput(
+    var shift = shiftFromInput(
       calc,
       day: _day,
       workplaceId: d.workplaceId,
@@ -220,6 +220,17 @@ class ShiftFormViewModel extends Notifier<ShiftFormState> {
     }
     final i = _indexOf(calc);
     if (i == null) return 'このシフトは削除されています';
+    // ⚠️ 勤務先が見つからないシフト（勤務先を消した・以前の記録）は手動として開く。勤務先を選び直していなければ、
+    //   手当と元の勤務先の記録は残す（以前は開いて保存しただけで消え、給料が減り、「勤務先が見つからないシフト」からも外れた）
+    final old = calc.shifts[dayKey(_day)]![i];
+    if (d.workplaceId == null && calc.income.workplaceById(old.workplaceId) == null) {
+      shift = old.copyWith(
+          workplace: shift.workplace,
+          hourlyWage: shift.hourlyWage,
+          start: shift.start,
+          end: shift.end,
+          breakMinutes: shift.breakMinutes);
+    }
     ref
         .read(undoProvider.notifier)
         .offer('「${shift.workplace}」のシフトを変更しました', () => actions.updateShift(dayKey(_day), i, shift));

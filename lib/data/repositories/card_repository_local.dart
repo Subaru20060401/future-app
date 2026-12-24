@@ -220,12 +220,12 @@ class CardRepositoryLocal implements CardRepository {
     }
 
     for (final d in calc.pending.pendingDraws) {
-      if (besideHandled(d.id)) return (card: card, handled: other, date: d.date, amount: d.amount);
+      if (besideHandled(d.id)) return (card: card, handled: other, date: d.date, amount: d.amount, waiting: true);
     }
     // まだ引き落とし日が来ていない分（確認待ちには出ていない）
     for (final l in linesByDate(calc.forecast.forecastMonths())) {
       if (l.certainty != Certainty.confirmed && besideHandled(l.key)) {
-        return (card: card, handled: other, date: l.date, amount: -l.amount);
+        return (card: card, handled: other, date: l.date, amount: -l.amount, waiting: false);
       }
     }
     return null;

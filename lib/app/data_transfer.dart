@@ -58,7 +58,7 @@ class SessionDataTransfer implements DataTransfer {
 
   // 表計算で見たい人向けの簡易版（lib/domain/shifts/shift_csv.dart）
   @override
-  String exportShiftsCsv() => shiftsToCsv(_session.store.state.shifts);
+  String exportShiftsCsv() => shiftsToCsv(_session.store.state.shifts, _session.store.state.workplaces);
 
   @override
   Future<void> importJson(String text) => _session.importJson(text);

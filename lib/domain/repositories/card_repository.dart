@@ -8,7 +8,8 @@ import '../gmail/reconcile.dart';
 import '../models/models.dart';
 
 /// まだ処理していない請求（[card]）。同じ月の [handled] の請求は処理済み
-typedef UnsettledBill = ({String card, String handled, DateTime date, int amount});
+///   [UnsettledBill.waiting]＝いま確認待ちに出ているか（false なら、引き落とし日を過ぎると出る）
+typedef UnsettledBill = ({String card, String handled, DateTime date, int amount, bool waiting});
 
 abstract interface class CardRepository {
   /// 明細を足す（ID は新しく振る。メモは前後の空白を落とす）

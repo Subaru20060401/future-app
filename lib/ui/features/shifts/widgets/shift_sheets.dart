@@ -386,6 +386,8 @@ class _RecurringShiftDialogState extends ConsumerState<RecurringShiftDialog> {
                 }
               },
             ),
+            if (vm.wageChangesWithin(selected, _rangeStart, _rangeEnd))
+              const Text('期間の途中で時給が変わります。時給の欄を変えなければ、その日の時給で追加します。', style: AppText.caption),
             if (_error != null) FormErrorLine(_error!),
           ],
         ),

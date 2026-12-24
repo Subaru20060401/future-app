@@ -19,6 +19,13 @@ String? installmentCountProblem(int count) =>
 // この金額で分割可能か
 bool canInstallment(String name, int amount) => amount >= minInstallmentAmount(name);
 
+/// この明細を分割払いに変えられるか。
+/// ⚠️ 次の 2 つは変えられない（2026-12-24 まで変えられて、同じ買い物を 2 回数えていた）
+///   ・記録のみ: ほかのカードの明細で数えている
+///   ・銀行の引落確定: ひと月分の請求そのもの。外すと、確定に含まれていた利用がもう一度数えられる
+bool canConvertToInstallment(Payment p) =>
+    !p.infoOnly && p.source != PaymentSource.bank && canInstallment(p.cardName, p.amount);
+
 // 手数料無料になる条件（Amazonカードは2・3回払いが無料）
 bool isInstallmentInterestFree(String name, int count) {
   final isAmazon = name.contains('Amazon') || name.contains('アマゾン');

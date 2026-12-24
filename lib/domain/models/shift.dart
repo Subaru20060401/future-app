@@ -47,14 +47,24 @@ class ShiftData {
   }) : id = id ?? newShiftId();
 
   /// 固定 ID・カレンダーの予定の ID・勤務先の ID だけを変えたもの（勤務の中身は変えない）
-  ShiftData copyWith({String? id, Object? calendarEventId = _keep, String? workplaceId}) => ShiftData(
+  ShiftData copyWith({
+    String? id,
+    Object? calendarEventId = _keep,
+    String? workplaceId,
+    String? workplace,
+    int? hourlyWage,
+    DateTime? start,
+    DateTime? end,
+    int? breakMinutes,
+  }) =>
+      ShiftData(
         id: id ?? this.id,
         legacyId: legacyId,
-        workplace: workplace,
-        hourlyWage: hourlyWage,
-        start: start,
-        end: end,
-        breakMinutes: breakMinutes,
+        workplace: workplace ?? this.workplace,
+        hourlyWage: hourlyWage ?? this.hourlyWage,
+        start: start ?? this.start,
+        end: end ?? this.end,
+        breakMinutes: breakMinutes ?? this.breakMinutes,
         workplaceId: workplaceId ?? this.workplaceId,
         transportPerDay: transportPerDay,
         transportMonthlyCap: transportMonthlyCap,

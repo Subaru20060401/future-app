@@ -82,7 +82,20 @@ class RecurringShiftViewModel extends Notifier<RecurringShiftState> {
   int? wageFor(String? workplaceId, DateTime rangeStart) =>
       _wageOf(ref.read(householdCalcProvider), workplaceId, rangeStart);
 
-  /// 期間の中の選んだ曜日に足す。曜日を選んでいなければ理由を返す（足さない）。足した件数を返す
+  /// 期間の途中で、その勤務先の時給が変わるか
+  bool wageChangesWithin(String? workplaceId, DateTime rangeStart, DateTime rangeEnd) {
+    final w = ref.read(householdCalcProvider).income.workplaceById(workplaceId);
+    final from = DateTime(rangeStart.year, rangeStart.month, rangeStart.day);
+    final wage = wageFor(workplaceId, rangeStart);
+    return w != null &&
+        w.wagePeriods.any((p) =>
+            p.effectiveFrom != null &&
+            p.effectiveFrom!.isAfter(from) &&
+            !p.effectiveFrom!.isAfter(rangeEnd) &&
+            p.hourlyWage != wage);
+  }
+
+  /// 期間の中の選んだ曜日に足す。足す日が無ければ理由を返す（足さない）
   String? add(
     ShiftDraft d, {
     required Set<int> weekdays,
@@ -91,6 +104,9 @@ class RecurringShiftViewModel extends Notifier<RecurringShiftState> {
   }) {
     if (weekdays.isEmpty) return '曜日を選んでください';
     final calc = ref.read(householdCalcProvider);
+    // ⚠️ 時給の欄が自動で入れた値のままなら、その日の時給を使う。以前は最初の日の時給で全部足していて、
+    //   期間の途中で時給が変わると、その後の給料がずれていた
+    final keepsWage = d.hourlyWage == _wageOf(calc, d.workplaceId, rangeStart);
     final entries = <({DateTime date, ShiftData shift})>[];
     final last = DateTime(rangeEnd.year, rangeEnd.month, rangeEnd.day);
     for (var day = DateTime(rangeStart.year, rangeStart.month, rangeStart.day);
@@ -104,13 +120,14 @@ class RecurringShiftViewModel extends Notifier<RecurringShiftState> {
           day: day,
           workplaceId: d.workplaceId,
           manualName: d.manualName,
-          hourlyWage: d.hourlyWage,
+          hourlyWage: keepsWage ? _wageOf(calc, d.workplaceId, day) ?? d.hourlyWage : d.hourlyWage,
           breakMinutes: d.breakMinutes,
           start: d.start,
           end: d.end,
         ),
       ));
     }
+    if (entries.isEmpty) return 'この期間に、選んだ曜日の日がありません';
     ref
         .read(undoProvider.notifier)
         .offer('${entries.length}件のシフトを追加しました', () => ref.read(calendarLinkedActionsProvider).addShiftsBulk(entries));

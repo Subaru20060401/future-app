@@ -227,7 +227,7 @@ class _AddInstallmentDialogState extends ConsumerState<_AddInstallmentDialog> {
             _InterestFreeSwitch(value: _free, onChanged: (v) => setState(() => _free = v)),
             if (plan != null)
               InstallmentPlanPreview(
-                  plan: plan, cardName: card!, count: int.parse(_count.text.trim()), interestFree: _free),
+                  plan: plan, cardName: card!, count: parseIntInput(_count.text)!, interestFree: _free),
             if (_error != null) FormErrorLine(_error!),
           ],
         ),

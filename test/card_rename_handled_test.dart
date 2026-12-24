@@ -84,7 +84,7 @@ void main() {
         final before = _now(a);
         final revision = a.store.revision;
         final bill = a.renameOrMergeCard('A', 'B');
-        expect(bill, (card: left, handled: done, date: DateTime(2026, 12, 10), amount: amount));
+        expect(bill, (card: left, handled: done, date: DateTime(2026, 12, 10), amount: amount, waiting: true));
         expect(unsettledBillText(bill!), contains('「$left」の 12/10 の引き落とし（¥${amount ~/ 1000},000）'));
         expect((_now(a), a.store.revision), (before, revision));
         expect(a.cardAliases, isEmpty);
@@ -98,7 +98,7 @@ void main() {
       final a = await two(day: 28); // B は 12/28（月）
       applyOf(a, 'A');
       expect(_now(a), (70000, 60000, ''));
-      expect(a.renameOrMergeCard('A', 'B'), (card: 'B', handled: 'A', date: DateTime(2026, 12, 28), amount: 10000));
+      expect(a.renameOrMergeCard('A', 'B'), (card: 'B', handled: 'A', date: DateTime(2026, 12, 28), amount: 10000, waiting: false));
       expect(_now(a), (70000, 60000, ''));
     });
 
