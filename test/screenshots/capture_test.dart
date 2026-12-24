@@ -146,6 +146,16 @@ Future<HouseholdHarness> bigData() async {
 
 Future<HouseholdHarness> emptyData() => fixedApp(now);
 
+// 背景が「ナイト」（背景に直接置く文字・少し透けたカードの読みやすさを見る）
+Future<HouseholdHarness> _night(Future<HouseholdHarness> data) async {
+  final app = await data;
+  await app.setBackgroundTheme('night');
+  return app;
+}
+
+Future<HouseholdHarness> nightData() => _night(richData());
+Future<HouseholdHarness> nightEmpty() => _night(emptyData());
+
 // マイナス残高・大きな金額
 Future<HouseholdHarness> negativeData() async {
   final app = await richData();
@@ -260,6 +270,10 @@ void main() {
       testWidgets('$name 文字1.3倍', (t) => shoot(t, '${name}__w390_text1.3', s, sizes['w390']!, textScale: 1.3),
           skip: skip != null);
       testWidgets('$name 空', (t) => shoot(t, '${name}__w390_empty', s, sizes['w390']!, data: emptyData),
+          skip: skip != null);
+      testWidgets('$name ナイト', (t) => shoot(t, '${name}__w390_night', s, sizes['w390']!, data: nightData),
+          skip: skip != null);
+      testWidgets('$name ナイト 空', (t) => shoot(t, '${name}__w390_night_empty', s, sizes['w390']!, data: nightEmpty),
           skip: skip != null);
       testWidgets('$name 大量', (t) => shoot(t, '${name}__w390_big', s, sizes['w390']!, data: bigData),
           skip: skip != null);

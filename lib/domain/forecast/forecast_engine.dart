@@ -706,6 +706,13 @@ class ForecastEngine with HouseholdView {
                 : cardBillDetailOf(cardName, b.payMonth!)),
       ];
 
+  // 💡 その日の請求と一緒に落ちるが、カレンダーの額（cardPaymentSummaryOnDay）には入れていない、カード払いの定期の合計。
+  //   カレンダーは定期を出さない決まりなので、確認待ち・予想の額と違って見える理由を画面で言えるようにする。
+  //   銀行の確定が来ていれば、確定額に含まれるので 0（subscriptionsUsedIn の判定）
+  int cardSubscriptionsBesideBillOnDay(String cardName, DateTime date) => _billsOnDay(date)
+      .where((b) => b.cardName == cardName && b.payMonth != null)
+      .fold(0, (s, b) => s + cardSubscriptionTotalOf(cardName, b.payMonth!));
+
   // その日に落ちる請求（カードと請求の月）。月が null は、設定していない名前の銀行確定（その日の確定の明細）
   List<({String cardName, DateTime? payMonth, List<Payment> bankOnly})> _billsOnDay(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);

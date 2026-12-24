@@ -67,6 +67,32 @@ void main() {
     return [for (final e in c.read(householdCalcProvider).forecast.cardBillDetailOnDay(card, d)) (e.title, e.amount)];
   }
 
+  // 💡 カレンダーは定期を出さないので、確認待ちの額（定期を含む）と違って見える。その差を画面で言う
+  test('カレンダーの額に入れていないカード払いの定期: 確認待ちの額との差と同じ。確定が来ていれば 0', () async {
+    int beside(HouseholdHarness a, String card, DateTime d) {
+      final c = containerFor(a);
+      addTearDown(c.dispose);
+      return c.read(householdCalcProvider).forecast.cardSubscriptionsBesideBillOnDay(card, d);
+    }
+
+    // 11/28 に見ると、11/27 の楽天は確認待ち。定期の動画配信 990 は楽天で払っている
+    final a = await richApp(DateTime(2026, 11, 28, 10));
+    final d = DateTime(2026, 11, 27);
+    expect(beside(a, '楽天カード', d), 990);
+    expect(beside(a, '三井OLIVE', DateTime(2026, 11, 26)), 0); // 定期は無い
+    expect(beside(a, '楽天カード', DateTime(2026, 11, 26)), 0); // 引落日ではない
+    // 確認待ち 30,390 ＝ カレンダー 29,400 ＋ 定期 990
+    final pending = a.pendingDraws.singleWhere((p) => p.label.startsWith('楽天カード') && p.date == d);
+    expect(pending.amount, 30390);
+    expect(on(a, d)['楽天カード'], (29400, false));
+
+    // 銀行の確定が来ると、定期は確定額の中（別に落ちるとは言わない）
+    a.payments.add(Payment(
+        id: 'bk', cardName: '楽天カード', amount: 30390, paymentDate: d, source: PaymentSource.bank, sourceId: 'bank-r-1127'));
+    expect(on(a, d)['楽天カード'], (30390, true));
+    expect(beside(a, '楽天カード', d), 0);
+  });
+
   test('引き落としの詳細は見出しの額と同じものを並べる（締め期間・分割・ずれた引落・確定）', () async {
     final a = await richApp(DateTime(2026, 11, 1, 10));
     // 楽天 11/27: 10 月の利用 8,900 ＋ 分割（パソコン）20,500 ＝ 29,400（大きい順）

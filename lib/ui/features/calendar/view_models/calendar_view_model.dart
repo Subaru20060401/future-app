@@ -277,6 +277,10 @@ class CalendarViewModel extends Notifier<CalendarState> {
   List<DrawDetailRow> drawDetailOf(String cardName) =>
       ref.read(householdCalcProvider).forecast.cardBillDetailOnDay(cardName, _selected!);
 
+  /// 同じ日に一緒に落ちるが、カレンダーの額には入れていないカード払いの定期（無ければ 0）
+  int subscriptionsBeside(String cardName) =>
+      ref.read(householdCalcProvider).forecast.cardSubscriptionsBesideBillOnDay(cardName, _selected!);
+
   /// 選んだ日のシフトを消す（カレンダーの予定も消す）
   void removeShift(String id) {
     final day = dayKey(_selected!);

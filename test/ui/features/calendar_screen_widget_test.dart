@@ -76,6 +76,18 @@ void main() {
     expect(find.text('−¥1,500'), findsOneWidget);
   });
 
+  testWidgets('引き落としの詳細: カレンダーに出していない定期があれば、同じ日に落ちると書く', (t) async {
+    final app = await data();
+    app.subscriptions.add(Subscription(id: 's', title: '動画', amount: 990, payDay: 5, method: 'A'));
+    await pump(t, app);
+    await t.tap(find.text('28'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('A'));
+    await t.pumpAndSettle();
+    expect(find.text('−¥7,500'), findsNWidgets(2)); // 額は変えない
+    expect(find.text('このカードで払う定期 ¥990 も同じ日に落ちます（カレンダーには出していません）'), findsOneWidget);
+  });
+
   testWidgets('シフトの日を選んで、シフトを編集すると保存まで届く', (t) async {
     final app = await data();
     await pump(t, app);

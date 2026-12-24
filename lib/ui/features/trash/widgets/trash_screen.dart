@@ -23,7 +23,7 @@ class TrashScreen extends ConsumerWidget {
         actions: [
           if (trash.isNotEmpty)
             TextButton(
-              style: TextButton.styleFrom(foregroundColor: AppColors.warning),
+              style: backdropButton(context),
               onPressed: () async {
                 final ok = await confirmAction(context,
                     title: 'ゴミ箱を空にする', message: '完全に削除します。元に戻せません。よろしいですか？', action: '空にする', danger: true);

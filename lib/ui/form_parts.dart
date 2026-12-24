@@ -25,6 +25,10 @@ InputDecoration yenInput(String label, {String? error, String? helper, String? h
       hintText: hint,
     );
 
+/// 背景の上（アプリバー・カードの外）に置く文字のボタン。背景が「ナイト」のとき、明るい文字にする
+ButtonStyle backdropButton(BuildContext context) =>
+    TextButton.styleFrom(foregroundColor: BackdropColors.of(context).title);
+
 /// 取り返しのつきにくい操作（取り消す・消す・置き換える）
 ButtonStyle dangerButton() => FilledButton.styleFrom(backgroundColor: AppColors.warning, foregroundColor: Colors.white);
 
@@ -160,7 +164,7 @@ class MonthStepper extends StatelessWidget {
     );
     return Row(
       children: [
-        IconButton(tooltip: previousTooltip, icon: const Icon(Icons.chevron_left), onPressed: onPrevious),
+        IconButton(tooltip: previousTooltip, color: colors.title, icon: const Icon(Icons.chevron_left), onPressed: onPrevious),
         Expanded(
           child: onTap == null
               ? text
@@ -173,7 +177,7 @@ class MonthStepper extends StatelessWidget {
                   ),
                 ),
         ),
-        IconButton(tooltip: nextTooltip, icon: const Icon(Icons.chevron_right), onPressed: onNext),
+        IconButton(tooltip: nextTooltip, color: colors.title, icon: const Icon(Icons.chevron_right), onPressed: onNext),
       ],
     );
   }

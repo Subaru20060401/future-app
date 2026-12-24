@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 import '../../../../domain/rules/japanese_holidays.dart' show isJapaneseHoliday;
+import '../../../../money_format.dart';
 import '../../../../widgets/app_sheet.dart';
 import '../../../../widgets/legend_dot.dart';
 import '../../../../widgets/swipe_to_delete.dart';
@@ -50,7 +51,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
 
   // 💡 引き落としの中身。並べる明細の合計は見出しの額と一致する（domain の cardBillDetailOnDay）
   void _showCardPaymentDetail(BuildContext context, DrawRow summary, DateTime date) {
-    final details = ref.read(calendarViewModelProvider.notifier).drawDetailOf(summary.cardName);
+    final vm = ref.read(calendarViewModelProvider.notifier);
+    final details = vm.drawDetailOf(summary.cardName);
+    final subscriptions = vm.subscriptionsBeside(summary.cardName);
     showAppSheet(
         context,
         (_) => SheetBody(
@@ -71,6 +74,11 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                       amountStyle: AppText.bodyBold,
                     ),
                   ],
+                // 💡 カレンダーは定期を出さない。確認待ち・月末の見込みの額と違って見える理由を書く
+                if (subscriptions > 0) ...[
+                  const SizedBox(height: AppSpace.m),
+                  Text('このカードで払う定期 ${yen(subscriptions)} も同じ日に落ちます（カレンダーには出していません）', style: AppText.caption),
+                ],
               ],
             ));
   }
@@ -91,7 +99,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       appBar: AppBar(
         title: const Text('カレンダー'),
         actions: [
-          if (!s.isToday) TextButton(onPressed: vm.selectToday, child: const Text('今日へ')),
+          if (!s.isToday) TextButton(style: backdropButton(context), onPressed: vm.selectToday, child: const Text('今日へ')),
           const SizedBox(width: AppSpace.xs),
         ],
       ),
@@ -195,7 +203,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                   ),
                 ),
                 defaultBuilder: (_, d, _) => number(d, color: colorOf(d)),
-                outsideBuilder: (_, d, _) => number(d, color: AppColors.outline),
+                outsideBuilder: (_, d, _) => number(d, color: AppColors.subtle),
                 todayBuilder: (_, d, _) => number(d,
                     color: AppColors.brandDeep,
                     bold: true,

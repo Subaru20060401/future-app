@@ -88,7 +88,10 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - 「今日」は注入した時計（`HouseholdSession.clock`。画面は `todayProvider`・`nowProvider`）。計算・判定で `DateTime.now()` を直接読まない（テストで時刻を固定するため）
 - カードのアイコンは `lib/ui/card_icon.dart` の `CardIcon` 1 つ（自分の画像 `cardIcons`＝`saved_card_icons`、無ければ既定のマーク）。
   画像は端末で 96×96 の PNG に縮小して保存（`card_icon_image.dart`）。⚠️ 公式ロゴは同梱しない（配布できる条件の素材が無い）
-- 見た目の決まりと共通部品は `lib/ui/`（`tokens.dart`・`components.dart`）。色だけで区別しない
+- 見た目の決まりと共通部品は `lib/ui/`（`tokens.dart`・`theme.dart`・`components.dart`・`form_parts.dart`・`chart_parts.dart`。一覧は
+  `docs/design-system.md`）。画面に色・文字の大きさを直接書かない。コントラスト 4.5 以上（`test/ui/theme_test.dart`）。
+  背景に直接置く文字は `BackdropColors.of(context)`（背景がナイトのとき明るくなる）。短い知らせは `showNotice`（`SnackBar` を直接使わない）、
+  戻せない操作の確認は `confirmAction`。色だけで区別しない
   （金額は +/− と言葉、状態は「確定」「見込み」「要確認」の文字、カレンダーの印は形も変える）。
   金額の表記は `money_format.dart` の `yen()` 1 か所（¥85,000 ／ −¥5,000 ／ +¥5,000）
 - Google 連携（Gmail・Drive・Calendar）の窓口は `lib/gmail_service.dart` の `GmailService.instance`。同じトークンを使う。

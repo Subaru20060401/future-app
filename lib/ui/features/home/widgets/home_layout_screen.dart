@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../form_parts.dart';
+import '../../../theme.dart';
 import '../../../tokens.dart';
 import '../view_models/home_layout_view_model.dart';
 
@@ -31,11 +33,13 @@ class HomeLayoutScreen extends ConsumerWidget {
       actions.move(section, place, at - head - 1);
     }
 
+    final colors = BackdropColors.of(context);
     return Scaffold(
       appBar: AppBar(
         title: const Text('ホームの並びと表示'),
         actions: [
           TextButton(
+            style: backdropButton(context),
             onPressed: layout == HomeLayout.initial ? null : actions.reset,
             child: const Text('初期に戻す'),
           ),
@@ -51,13 +55,16 @@ class HomeLayoutScreen extends ConsumerWidget {
               header: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('右のつまみを動かすと、並びと置き場所が変わります。この端末だけの設定です。', style: AppText.caption),
-                  const Text('残高不足・保存や同期の問題などの大事なお知らせは、いつもいちばん上に出ます。', style: AppText.caption),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('「詳しく見る」を開いておく', style: AppText.body),
-                    value: layout.moreOpen,
-                    onChanged: actions.setMoreOpen,
+                  Text('右のつまみを動かすと、並びと置き場所が変わります。この端末だけの設定です。\n'
+                      '残高不足・保存や同期の問題などの大事なお知らせは、いつもいちばん上に出ます。', style: AppText.caption.copyWith(color: colors.subtle)),
+                  const SizedBox(height: AppSpace.s),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: SwitchListTile(
+                      title: const Text('「詳しく見る」を開いておく', style: AppText.body),
+                      value: layout.moreOpen,
+                      onChanged: actions.setMoreOpen,
+                    ),
                   ),
                 ],
               ),
@@ -87,8 +94,10 @@ class _GroupHeader extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Semantics(header: true, child: Text(place.label, style: AppText.title)),
-            if (empty) const Text('ありません', style: AppText.caption),
+            Semantics(
+                header: true,
+                child: Text(place.label, style: AppText.bodyBold.copyWith(color: BackdropColors.of(context).title))),
+            if (empty) Text('ありません', style: AppText.caption.copyWith(color: BackdropColors.of(context).subtle)),
           ],
         ),
       );

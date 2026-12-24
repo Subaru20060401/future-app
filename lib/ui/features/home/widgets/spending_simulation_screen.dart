@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../domain/rules/value_limits.dart' show rateText;
 import '../../../../money_format.dart';
 import '../../../components.dart';
+import '../../../theme.dart';
 import '../../../tokens.dart';
 import '../view_models/free_to_spend_view_model.dart';
 import '../view_models/spending_simulation_view_model.dart';
@@ -133,10 +134,10 @@ class _Result extends ConsumerWidget {
     final cautions = ref.watch(freeToSpendProvider.select((f) => f.cautions));
     final r = s.impact;
     if (r == null) {
-      return const Padding(
-        padding: EdgeInsets.all(AppSpace.l),
+      return Padding(
+        padding: const EdgeInsets.all(AppSpace.l),
         child: Text('金額を入れると、引き落としの日と、月末の残高がどう変わるかを出します。',
-            style: AppText.caption, textAlign: TextAlign.center),
+            style: AppText.caption.copyWith(color: BackdropColors.of(context).subtle), textAlign: TextAlign.center),
       );
     }
     return Semantics(

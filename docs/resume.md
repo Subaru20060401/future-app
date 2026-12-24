@@ -10,18 +10,19 @@
 
 ## 位置
 - ブランチ `claude/zen-heisenberg-xq1194`・下書き PR https://github.com/Subaru20060401/future-app/pull/4 ・公開中の版 `58d564a`
-- 完了: Phase 0〜5、GPT の指摘 R1〜R5、勤務先の退職済み、6a 複数タブの排他、6b ドライブの判定（版の ID・系譜・中身）、6c Gmail に変化がなければ保存しない、6d 自動の更新・同期（SyncCoordinator。独立レビューの指摘も修正済み）、7a 定期の終了月、7b 自由に使える金額、7c 見込みが変わった理由、7d 元に戻す、7e 支出シミュレーション（あわせて、締め日を過ぎた分割の初回が 1 か月早かったのを修正）、7f ホームの並びと表示、7g 動作の記録、7h バックアップの案内
-- **作業中: Phase 8（UI/UX 全面改善）**
-- 未完了: 8 UI/UX → 9 性能・総合テスト → 10 最終レビュー
+- 完了: Phase 0〜5、GPT の指摘 R1〜R5、勤務先の退職済み、6a 複数タブの排他、6b ドライブの判定（版の ID・系譜・中身）、6c Gmail に変化がなければ保存しない、6d 自動の更新・同期（SyncCoordinator。独立レビューの指摘も修正済み）、7a 定期の終了月、7b 自由に使える金額、7c 見込みが変わった理由、7d 元に戻す、7e 支出シミュレーション（あわせて、締め日を過ぎた分割の初回が 1 か月早かったのを修正）、7f ホームの並びと表示、7g 動作の記録、7h バックアップの案内、Phase 8 UI/UX 全面改善
+- **作業中: Phase 9（性能・総合テスト）**
+- 未完了: 9 性能・総合テスト → 10 最終レビュー
 
 ## 次に行うこと
-Phase 8。デザインの決まりは `docs/design-system.md`・`docs/architecture-plan.md` §10。全画面の写真は
-`flutter test test/screenshots/capture_test.dart --update-goldens --dart-define=CAPTURE=<名前>`
+Phase 9。変更前の数値は `docs/architecture-survey.md` §1、計測のテストは `docs/perf/`。同じ方法で比べる。
+デザインの決まりは `docs/design-system.md`
 
 ## 再開時に読むもの
 `CLAUDE.md` → この文書 → `git status`・`git log -5` → `docs/migration-progress.md` の最後の章 → 作業中の Phase の設計
 
 ## 確かめ方
+- ⚠️ **push の前に、全テストを流したコミットが HEAD と同じか確かめる**（1a0b1f0 で取り違えて、CI が落ちたまま push した）
 - `flutter test` を UTC と `TZ=Asia/Tokyo` の両方で。`dart analyze lib test`（エラー・警告 0）。Web のビルド。実ブラウザ（Chromium）での起動
 - 金額・保存・同期の確認を足したら、その確認を外した写しでテストが落ちることを確かめる
 
