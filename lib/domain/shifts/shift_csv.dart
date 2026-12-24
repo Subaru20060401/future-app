@@ -92,11 +92,17 @@ String shiftsToCsv(Map<String, List<ShiftData>> shifts) {
   final keys = shifts.keys.toList()..sort();
   for (final k in keys) {
     for (final s in shifts[k]!) {
-      rows.add('$k,${s.workplace},${s.start.toIso8601String()},'
+      rows.add('$k,${_csvCell(s.workplace)},${s.start.toIso8601String()},'
           '${s.end.toIso8601String()},${s.breakMinutes},${s.hourlyWage},${s.earnings}');
     }
   }
   return rows.join('\n');
+}
+
+// 区切り・引用符が入った値は "" で囲む（囲まないと列がずれて、書き出した CSV を読み直せない）。改行は 1 行に収まらないので空白にする
+String _csvCell(String value) {
+  final v = value.replaceAll(RegExp(r'[\r\n]+'), ' ');
+  return v.contains(',') || v.contains('"') ? '"${v.replaceAll('"', '""')}"' : v;
 }
 
 // カンマ区切りを1行ぶん分解する（"" のエスケープに対応）
@@ -176,7 +182,8 @@ List<String> splitCsvLine(String line) {
   return (rows: parsed, failed: failed);
 }
 
-/// 読んだ行をシフトと勤務先に入れる。[replace] なら先に全部のシフトを消す。
+/// 読んだ行をシフトと勤務先に入れる。[replace] なら、行に無いシフトは消す（同じシフトは ID・カレンダーの予定・
+/// CSV に載らない設定を引き継ぐ。作り直すと、書いてあるカレンダーの予定をどこからも消せなくなる）。
 /// 同じシフト（日付＋勤務先＋開始＋終了）は足さない。新しい勤務先は推定した給料の設定つきで作り、
 /// 最後にシフトへ勤務先の ID を紐づける（repair.migrateWorkplaces）。
 /// [workplacePalette]: 自動で作る勤務先の色（ARGB）。[newWorkplaceId]: 勤務先の ID の採番。
@@ -195,17 +202,15 @@ CsvImportResult applyShiftCsvRows(
   }
   final fits = {for (final e in byWorkplace.entries) e.key: fitWageSettings(e.value)};
 
-  if (replace) shifts.clear();
-
   // 既存シフトの重複判定キー（日付+勤務先+開始+終了）
   String keyOf(String dateKey, ShiftData s) =>
       '$dateKey|${s.workplace}|${s.start.toIso8601String()}|${s.end.toIso8601String()}';
-  final existing = <String>{};
-  shifts.forEach((k, list) {
-    for (final s in list) {
-      existing.add(keyOf(k, s));
-    }
-  });
+  final before = <String, ShiftData>{
+    for (final MapEntry(key: k, value: list) in shifts.entries)
+      for (final s in list) keyOf(k, s): s,
+  };
+  if (replace) shifts.clear();
+  final existing = replace ? <String>{} : before.keys.toSet();
 
   // 💡 同じ名前が退職済みの勤務先だけにあれば、そこにつなぐ（新しく作らない・勤務中に戻さない）。取り込みの結果で件数を知らせる
   final retiredNames = {
@@ -218,7 +223,7 @@ CsvImportResult applyShiftCsvRows(
   var imported = 0, skipped = 0, mismatched = 0, retired = 0;
   for (final r in parsed.rows) {
     final fit = fits[r.workplace]!;
-    final s = ShiftData(
+    var s = ShiftData(
       workplace: r.workplace,
       hourlyWage: r.hourlyWage,
       start: r.start,
@@ -236,6 +241,10 @@ CsvImportResult applyShiftCsvRows(
       continue;
     }
     existing.add(k);
+    if (before[k] case final old?) {
+      final same = old.hourlyWage == r.hourlyWage && old.breakMinutes == r.breakMinutes && old.earnings == r.earnings;
+      s = same ? old : s.copyWith(id: old.id, calendarEventId: old.calendarEventId);
+    }
     shifts.putIfAbsent(key, () => []).add(s);
     imported++;
     if (retiredNames.contains(r.workplace)) retired++;

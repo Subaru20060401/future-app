@@ -264,6 +264,9 @@
 | 自由に使える金額・最低残高（同じ日は出金が先） | `lib/domain/forecast/forecast_engine.dart`・`forecast.dart` | `free_to_spend_test` |
 | 見込みが変わった理由（合計が月末の差と一致するか） | `lib/domain/forecast/forecast_change.dart` | `forecast_change_test` |
 | 月またぎ: 日付が進むだけで見込みが変わらないか | `ForecastEngine.forecastMonths` | `forecast_month_turn_test`・`forecast_pending_gaps_test` |
+| 分割払いにした買い物の見分け（別の買い物を消さないか・同じ買い物を二重に数えないか） | `InstallmentSources`（`lib/domain/household/repair.dart`）・`lib/domain/gmail/reconcile.dart` | `installment_sources_test` |
+| カード名を変える・まとめる（処理済みの印が外れて二重に引かないか・処理していない分が消えないか） | `renameOrMergeCard`（`card_repository_local.dart`） | `card_rename_handled_test`・`card_alias_test` |
+| 口座払いのローン（同じ名前の 2 本が混ざらないか） | `ForecastEngine._drawsOf`・`accountLoanDrawsIn` | `same_name_loan_test` |
 | 分割・頭金を締め日で請求の月に入れる（以前より 1 か月後になる場合がある） | `BillingRules.payMonthOf` | `installment_closing_test` |
 | 確認待ちを処理しても月末が変わらないか（予想・確認待ち・残高の一致） | `ForecastEngine.drawBreakdownOf`・`lib/domain/pending/pending.dart` | `forecast_handling_invariant_test` |
 | 予想の行を 1 つの計算の中で覚える（古い値が残らないか） | `ForecastEngine._linesMemo`・`householdCalcProvider` | `forecast_shared_calc_test` |
@@ -279,7 +282,10 @@
 - 三井OLIVE の確定に入っている Amazon・処理済みの確定・同じ請求の月の 2 通目の確定（二重に引いていた）
 - 確認待ちのカードの額に、カード払いの定期を足す。カードを決めていない分割払いも確認待ちに出す
 
-乱数の家計データ 300 件を両方の版に取り込ませて比べ、違いが全部この一覧のどれかだと確かめた（`docs/migration-progress.md` の 10-2）。
+- 同じ日に同じ額の買い物が 2 件あるときの、分割払いにしていない方（消えていた）。同じ名前のローン 2 本の日付と処理済みの印
+- 残高を 62 日より長く書き直していないときの、古い確認待ち（1 件処理すると残りが消えていた）・カード名を変えたあとの処理済みの請求（もう一度引いていた）
+
+乱数の家計データ 300 件を両方の版に取り込ませて比べ（最後の 2 行を直す前の版で）、違いが全部この一覧のどれかだと確かめた（`docs/migration-progress.md` の 10-2）。
 
 ### 4. 確かめていないこと
 実機（iPhone・Android・Mac）、Chromium 以外のブラウザ、本物の Google との通信、実際の銀行メールの書式、本人の実際のデータ

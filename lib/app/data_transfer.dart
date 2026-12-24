@@ -66,7 +66,7 @@ class SessionDataTransfer implements DataTransfer {
   // 💡 CSV には交通費・割増が載らないので、「給与」列から逆算して復元する（シフトの Repository）
   @override
   CsvImportResult importShiftsCsv(String text, {required bool replace}) =>
-      _session.shiftRepository.importShiftsCsv(text, replace: replace);
+      _session.calendarExport.importShiftsCsv(text, replace: replace);
 
   @override
   Future<List<BackupFile>> listBackups() async => [

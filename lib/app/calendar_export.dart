@@ -18,6 +18,7 @@ import '../domain/repositories/calendar_item_repository.dart';
 import '../domain/repositories/shift_repository.dart';
 import '../domain/rules/calendar_reminders.dart';
 import '../domain/rules/date_keys.dart';
+import '../domain/shifts/shift_csv.dart' show CsvImportResult;
 import '../money_format.dart';
 import 'calendar_linked_actions.dart';
 
@@ -397,6 +398,27 @@ class CalendarExport implements CalendarLinkedActions {
         hook?.upsertShift(e.date, e.shift);
       }
     }
+  }
+
+  /// シフトの CSV を取り込む。書き出してある予定のうち、置き換えで無くなったシフトのものは消し、変わったものは書き直す
+  /// （新しく入ったシフトは書かない。別の端末の CSV なら、その端末が同じカレンダーに書いた予定と 2 つになる）
+  CsvImportResult importShiftsCsv(String text, {required bool replace}) {
+    final written = {
+      for (final list in shifts.values)
+        for (final s in list)
+          if (s.calendarEventId != null) s.id: s,
+    };
+    final result = _shiftRepo.importShiftsCsv(text, replace: replace);
+    if (autoSync) {
+      for (final MapEntry(key: dateKey, value: list) in shifts.entries) {
+        for (final s in list) {
+          final old = written.remove(s.id);
+          if (old != null && !identical(old, s)) hook?.upsertShift(DateTime.parse(dateKey), s);
+        }
+      }
+      written.values.map((s) => s.calendarEventId!).forEach(_delete);
+    }
+    return result;
   }
 
   // ───── 勤務先マスタ ─────

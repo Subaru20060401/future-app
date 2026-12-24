@@ -17,6 +17,7 @@ import 'package:my_counter_app/app/drive_link.dart';
 import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/app/providers.dart';
 import 'package:my_counter_app/domain/household/backup_format.dart' show kBackupVersion;
+import '../support/fake_calendar.dart';
 import '../support/household_harness.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -327,6 +328,28 @@ void main() {
       final replaced = t.importShiftsCsv(csv, replace: true);
       expect((replaced.imported, replaced.skipped), (1, 0), reason: '置き換えるときは全部入れ直す');
       expect(s.store.state.shifts[dateKey(start)], hasLength(1));
+
+      // カレンダーに書いてある予定: 置き換えで無くなったシフトのものは消し、時給が変わったものは書き直す。
+      //   新しく入ったシフトは書かない（別の端末が同じカレンダーに書いているかもしれない）
+      final calendar = s.calendarExport.hook = FakeCalendar();
+      s.store.debugMutableState.calendarAutoSync = true;
+      s.store.debugMutableState.shifts
+        ..clear()
+        ..addAll({
+          for (final day in [10, 11, 12])
+            '2026-12-$day': [
+              shiftAt(w, DateTime(2026, 12, day, 9), DateTime(2026, 12, day, 13)).copyWith(calendarEventId: 'ev$day'),
+            ],
+        });
+      final lines = t.exportShiftsCsv().split('\n');
+      t.importShiftsCsv(
+          [lines[0], lines[1], lines[2].replaceAll('0,1000,4000', '0,1100,4400'), lines[1].replaceAll('2026-12-10', '2026-12-20')]
+              .join('\n'),
+          replace: true);
+      expect(calendar.calls, ['シフト', '消す: ev12']);
+      expect([for (final e in s.store.state.shifts.values) e.single.calendarEventId], ['ev10', 'ev11', null]);
+      s.calendarExport.hook = null;
+      s.store.debugMutableState.calendarAutoSync = false;
 
       await s.autoBackup.run();
       final list = await t.listBackups();

@@ -113,6 +113,47 @@ void main() {
       expect((r.imported, r.failed, app.shifts.keys.single), (1, 2, '2026-06-03'));
     });
 
+    test('置き換えで同じシフトは、ID・カレンダーの予定・CSV に載らない設定を引き継ぐ', () {
+      final app = HouseholdHarness(clock: testClock);
+      ShiftData shift(int day, String id) => ShiftData(
+            id: id,
+            workplace: 'カフェ',
+            workplaceId: 'w',
+            hourlyWage: 1000,
+            start: DateTime(2026, 6, day, 9),
+            end: DateTime(2026, 6, day, 13),
+            transportPerDay: 500,
+            transportMonthlyCap: 3000,
+            calendarEventId: 'ev-$id',
+          );
+      app.addWorkplace(Workplace(id: 'w', name: 'カフェ'));
+      for (final (day, id) in [(1, 'a'), (2, 'b'), (3, 'c')]) {
+        app.addShift(DateTime(2026, 6, day), shift(day, id));
+      }
+      // a はそのまま・b は時給を 1,100 円に直し（4 時間 4,400 ＋ 交通費 500）・c は消した
+      final lines = app.exportShiftsCsv().split('\n');
+      app.importShiftsCsv([lines[0], lines[1], lines[2].replaceAll('1000,4500', '1100,4900')].join('\n'), replace: true);
+      expect(
+        [
+          for (final list in app.shifts.values)
+            for (final s in list) (s.id, s.calendarEventId, s.earnings, s.transportMonthlyCap),
+        ],
+        [('a', 'ev-a', 4500, 3000), ('b', 'ev-b', 4900, 0)],
+      );
+    });
+
+    test('勤務先の名前に区切り・引用符があっても、書き出した CSV を読み直せる', () {
+      final src = HouseholdHarness(clock: testClock);
+      src.addShift(
+          DateTime(2026, 6, 1),
+          ShiftData(
+              workplace: 'カフェ, "本店"', hourlyWage: 1000, start: DateTime(2026, 6, 1, 9), end: DateTime(2026, 6, 1, 13)));
+      final dst = HouseholdHarness(clock: testClock);
+      final r = dst.importShiftsCsv(src.exportShiftsCsv());
+      expect((r.imported, r.failed), (1, 0));
+      expect((dst.shifts['2026-06-01']!.single.workplace, dst.shifts['2026-06-01']!.single.earnings), ('カフェ, "本店"', 4000));
+    });
+
     test('書き出したCSVを読み直すと給与が一致する（往復）', () {
       final src = HouseholdHarness(clock: testClock);
       src.importShiftsCsv([
