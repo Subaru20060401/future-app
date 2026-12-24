@@ -46,15 +46,23 @@ bool isRefOfLoan(String ref, String id) => ref == downPaymentRef(id) || ref.star
 /// カード払いの定期の 1 か月（[useMonth]＝利用月）
 String subscriptionRef(String id, DateTime useMonth) => 's:$id:${monthKey(useMonth)}';
 
-// ── 確認待ちで処理した、デビットで払う支払い（handledDebitDues の値） ──
-/// どの利用の明細か: カード・引いた額・支払日。💡 処理したときの中身を残す。⚠️ いまの設定から決め直すと、定期を消した・支払い方法や
+// ── 済んだ支払いを、どこで数えたか（settledAt。キーは handledDrawIds と同じ） ──
+// 💡 確認待ちの ID だけでは「済んだ」しか分からない。支払い方・カードを変えたあとも正しく数えるために、どこで数えたかを残す:
+//   ・`カード|額|支払日` … デビットで払う支払いを、確認待ちで処理した。その明細（あとから届くこともある）は、もう引かない
+//   ・`m:…`・`p:…`（明細の見分け方） … その明細で数えた。その明細は、ほかの支払いのものとみなさない
+//   ・`card:…`（請求の ID） … そのカードの請求で数えた。その請求の処理を取り消したら、まだに戻す。確定で数えたなら、確定のある請求
+//     （三井住友の確定に入っている Amazonマスターの分は、三井住友の請求）
+//   ・空 … どこかは分からない（ローンの請求元の確定など）
+//   無ければ（以前のデータ・口座振替の支払い）、確認待ちで処理した
+
+/// デビットで払った支払い: カード・引いた額・支払日。💡 処理したときの中身を残す。⚠️ いまの設定から決め直すと、定期を消した・支払い方法や
 ///   支払日を変えた・違う額で引いたときに、あとから届いた明細（届いていた明細も）を別の利用とみなして、もう一度引く（2026-12-24）
 typedef DebitDue = ({String card, int amount, DateTime date});
 
-String debitDueText(DebitDue d) => '${d.card}|${d.amount}|${dayKey(d.date)}';
+/// [at]（settledAt の値）は、明細で数えたという記録か
+bool isSettledByRow(String at) => (at.startsWith('m:') || at.startsWith('p:')) && parseDebitDue(at) == null;
 
-/// 明細がほかで数えてある支払い（明細が先に届いていた・カードの請求で引いた）。どの明細とも対応させない
-const kDebitDueWithoutRow = '';
+String debitDueText(DebitDue d) => '${d.card}|${d.amount}|${dayKey(d.date)}';
 
 /// 読めなければ null（いまの設定の中身で探す）
 DebitDue? parseDebitDue(String text) {

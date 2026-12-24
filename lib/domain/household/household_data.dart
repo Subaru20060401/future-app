@@ -36,7 +36,7 @@ class HouseholdData {
     required Map<String, String> bankBillMonths,
     required Map<String, CardType> cardTypes,
     required Map<String, String> chargeLinks,
-    required Map<String, String> handledDebitDues,
+    required Map<String, String> settledAt,
     required List<PlannedIncome> plannedIncomes,
     required Set<String> receivedPlannedKeys,
     required List<SalaryReceipt> salaryReceipts,
@@ -87,7 +87,7 @@ class HouseholdData {
         bankBillMonths = UnmodifiableMapView(bankBillMonths),
         cardTypes = UnmodifiableMapView(cardTypes),
         chargeLinks = UnmodifiableMapView(chargeLinks),
-        handledDebitDues = UnmodifiableMapView(handledDebitDues),
+        settledAt = UnmodifiableMapView(settledAt),
         plannedIncomes = UnmodifiableListView(plannedIncomes),
         receivedPlannedKeys = UnmodifiableSetView(receivedPlannedKeys),
         salaryReceipts = UnmodifiableListView(salaryReceipts),
@@ -130,7 +130,7 @@ class HouseholdData {
   final Map<String, String> bankBillMonths; // 銀行確定のキー → 利用者が選んだ請求の月 "yyyy-MM"
   final Map<String, CardType> cardTypes; // カード → 支払い方（読むときは BillingRules.typeOf）
   final Map<String, String> chargeLinks; // 請求の中身 → 入る請求の ID（card_bills.dart）
-  final Map<String, String> handledDebitDues; // 処理した、デビットで払う支払いの ID → どの利用か（BillingRules）
+  final Map<String, String> settledAt; // 済んだ支払いの ID → どこで数えたか（bill_link.dart）
   final List<Payment> payments;
   final List<Payment> trashedPayments; // ゴミ箱（削除した明細。復元できる）
   final List<Installment> installments;
@@ -218,7 +218,7 @@ mixin HouseholdView {
   Map<String, String> get bankBillMonths => data.bankBillMonths;
   Map<String, CardType> get cardTypes => data.cardTypes;
   Map<String, String> get chargeLinks => data.chargeLinks;
-  Map<String, String> get handledDebitDues => data.handledDebitDues;
+  Map<String, String> get settledAt => data.settledAt;
   List<Payment> get payments => data.payments;
   List<Payment> get trashedPayments => data.trashedPayments;
   List<Installment> get installments => data.installments;

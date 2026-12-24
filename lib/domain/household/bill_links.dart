@@ -22,8 +22,15 @@ import 'household_state.dart';
 
 /// [card] の設定を変える（[change] の中で変える）
 void changeCardSettings(HouseholdState s, DateTime now, String card, void Function() change) {
+  final type = BillingRules(s.view()).typeOf(card);
+  if (!type.hasBill) return _asBilled(s, {card}, () => changeCardSettings(s, now, card, change), after: (card, type));
+
+  pinConfirmedBills(s, now, {card});
+  changeRows(s, now, () => _changeSettings(s, now, card, change)); // 確定の月が変わることがある
+}
+
+void _changeSettings(HouseholdState s, DateTime now, String card, void Function() change) {
   final before = _CardBefore(s, now, card);
-  final inSmbc = _amazonInSmbc(s, now, before);
   change();
   _dropLinks(s, {card});
   before.pinRowMonths(s, card, before.handled);
@@ -33,7 +40,18 @@ void changeCardSettings(HouseholdState s, DateTime now, String card, void Functi
     for (final b in before.known)
       if (!fits.contains(b.id)) (bill: b, part: b.part, handled: before.isHandled(b)),
   ]).run(fits: fits);
-  _keepAmazon(s, now, inSmbc);
+}
+
+// 💡 デビットに直しても、クレジットの頃に処理した請求（処理済みの印・行き先）は残る。締め日・名前を変えるときは、請求のあるカードとして
+//   変えてから、支払い方を戻す。⚠️ デビットのまま変えると、請求が無いように見えて記録が崩れ、クレジットに戻したときに、
+//   引いた利用がもう一度出る・まだの利用が引かれないまま消える（2026-12-24）
+void _asBilled(HouseholdState s, Set<String> cards, void Function() change, {required (String card, CardType type) after}) {
+  for (final c in cards) {
+    s.cardTypes[c] = CardType.credit;
+  }
+  change();
+  cards.forEach(s.cardTypes.remove);
+  _putType(s, after.$1, after.$2);
 }
 
 /// [card] の支払い方を変える（呼ぶ側で、分割払い・ローンに使っているカードをデビットなどに変えないことを確かめる）
@@ -41,20 +59,29 @@ void changeCardType(HouseholdState s, DateTime now, String card, CardType type) 
   void put() => _putType(s, card, type);
   final before = BillingRules(s.view()).typeOf(card);
   if (before.settlesLike(type)) return changeCardSettings(s, now, card, put);
+  // プリペイドは、請求はあるが口座からは引かないカードとして見る: 記録はクレジットのまま残し、デビットとの間はクレジットを通す。
+  //   ⚠️ 通さないと、請求で引いた利用・確認待ちで処理した利用が分からなくなり、もう一度引く（2026-12-24）
+  if (before == CardType.prepaid) {
+    s.cardTypes[card] = CardType.credit;
+    return changeCardType(s, now, card, type);
+  }
+  if (before == CardType.debit && type == CardType.prepaid) {
+    changeCardType(s, now, card, CardType.credit);
+    return changeCardType(s, now, card, type);
+  }
 
   // 💡 請求として処理した利用は、もう残高から引いてある（入っている）。デビットにしても、もう一度は引かない。戻すときはその逆。
   //   まだ処理していない利用は、新しい支払い方で数える（デビットなら使った日に、クレジットなら請求で引く）
   List<Payment> billed() {
-    final calc = HouseholdCalc(s.view(), now);
     final before = _CardBefore(s, now, card);
     final refs = {
       for (final b in before.settled)
         for (final c in b.charges) c.ref,
-      // ⚠️ 引いた請求の、銀行の確定の行も。デビットでは「使った額」の 1 行に見えるので、もう一度引いてしまう
-      for (final r in before.rows)
-        if (r.handled || calc.bills.settledPartOf(r.payment) > 0) paymentRef(r.payment),
+      // この請求で数えたと記録してある利用（設定を変えて、いまの設定ではほかの月に入るもの）
+      for (final e in s.settledAt.entries)
+        if (parseCardBillId(e.value) != null) e.key,
     };
-    return [for (final p in calc.payments) if (refs.contains(paymentRef(p))) p];
+    return [for (final p in s.payments) if (p.cardName == card && refs.contains(paymentRef(p))) p];
   }
 
   // 定期・ローンの済んだ回も、支払い方が変わっても済んだまま（commitment_changes.dart）
@@ -64,25 +91,30 @@ void changeCardType(HouseholdState s, DateTime now, String card, CardType type) 
     for (final i in s.installments) if (i.cardName.trim() == card) i.id,
   };
   if (before.hasBill) {
-    final paid = billed(), inSmbc = _amazonInSmbc(s, now, _CardBefore(s, now, card));
+    pinConfirmedBills(s, now, {card});
+    final paid = billed();
     changeCommitments(s, now, commitments, put);
-    _keepAmazon(s, now, inSmbc);
     if (type != CardType.debit) return;
+    _clearReturned(s, now, card);
     final rules = BillingRules(s.view()); // 確認待ちで処理した支払いの明細は、もともと残高から引かない
     putInDebitLedger(s.foldedDebitKeys, [for (final p in paid) if (!rules.isHandledAsDue(p)) p]);
   } else {
     final rules = BillingRules(s.view());
     final paid = [for (final p in rules.payments) if (p.cardName == card && rules.isHandledAsDue(p)) p];
     changeCommitments(s, now, commitments, put);
-    if (!type.hasBill) return;
     takeFromDebitLedger(s.foldedDebitKeys, billed());
-    // 確認待ちで処理した支払いの明細は、もう引いてある
-    final calc = HouseholdCalc(s.view(), now), parts = HandledParts(s, calc);
-    for (final p in paid) {
-      final b = calc.bills.billOf(p);
-      if (b != null && !b.isConfirmed && !calc.bills.isHandled(b)) parts.put(paymentRef(p), card, b.month);
-    }
+    _clearReturned(s, now, card);
+    markUsageSettled(s, card, paid); // 確認待ちで処理した支払いの明細は、もう引いてある
   }
+}
+
+// 💡 デビットでなくなったカードの台帳の行（請求で引くことにした利用）は、いまの残高には戻してある。残高（currentBalance）の方へ移して、
+//   行を消す。いまの残高は変わらない。デビットに直すときにも呼ぶ（公開中の版で名前を変えたカードの行が残っている）。
+//   ⚠️ 残したままだと、またデビットに直したときに「請求で引いた利用」の行と見分けられず、同じ利用を残高から 2 回引く。メールが
+//     なくなったときに「引いたまま」の印が付いて、残高が減る（2026-12-24）
+void _clearReturned(HouseholdState s, DateTime now, String card) {
+  if (s.balanceEnteredAt == null && s.balanceStartedAt == null) return; // 以前のデータの行は、残高に戻していない（_debitsNotFolded）
+  s.currentBalance += clearCardInDebitLedger(s.foldedDebitKeys, card, HouseholdCalc(s.view(), now).forecast.afterSnapshot);
 }
 
 // 名前から決まる既定と同じなら書かない
@@ -94,8 +126,12 @@ void _putType(HouseholdState s, String card, CardType type) =>
 void mergeCardBills(HouseholdState s, DateTime now, String from, String to, void Function(String Function(String id) newId) rename) {
   final rules = BillingRules(s.view());
   if (!rules.canMerge(from, to)) throw ArgumentError('引かれ方の違うカードはまとめられない');
+  if (!rules.typeOf(from).hasBill) {
+    final type = _mergedType(s, rules, from, to, toIsCard: rules.isCardInUse(to));
+    return _asBilled(s, {from, to}, () => mergeCardBills(s, now, from, to, rename), after: (to, type));
+  }
   final fromIsCard = rules.isCardInUse(from), toIsCard = rules.isCardInUse(to);
-  final inSmbc = [for (final b in _amazonInSmbc(s, now, _CardBefore(s, now, from))) if (b.card != from && b.card != to) b];
+  pinConfirmedBills(s, now, {from, to});
   _putType(s, to, _mergedType(s, rules, from, to, toIsCard: toIsCard));
 
   // 設定がある方の設定にそろえる（どちらにもあれば、まとめ先の設定になる）
@@ -111,8 +147,8 @@ void mergeCardBills(HouseholdState s, DateTime now, String from, String to, void
 
   final x = _CardBefore(s, now, from), y = _CardBefore(s, now, to);
   final used = <String>{for (final b in y.bills) b.id, ...y.handled};
-  int freePart(DateTime month) {
-    var part = 1;
+  // ⚠️ 前の番号から探す。2 件目を 1 件目にすると、これからの利用（いつも 1 件目に入る）が処理済みに紛れて、引かれないまま消える
+  int freePart(DateTime month, int part) {
     while (!used.add(cardBillId(to, month, part))) {
       part++;
     }
@@ -122,14 +158,14 @@ void mergeCardBills(HouseholdState s, DateTime now, String from, String to, void
   final kept = [for (final b in y.settled) (bill: b, part: b.part, handled: y.isHandled(b))];
   final newIds = <String, String>{};
   for (final b in x.settled) {
-    final part = _isSameBill(b, x, y, fromIsCard: fromIsCard, toIsCard: toIsCard) ? 1 : freePart(b.month);
+    final part = _isSameBill(b, x, y, fromIsCard: fromIsCard, toIsCard: toIsCard) ? 1 : freePart(b.month, b.part);
     kept.add((bill: b, part: part, handled: x.isHandled(b)));
     newIds[b.id] = cardBillId(to, b.month, part);
   }
   for (final id in x.handled) {
     if (newIds.containsKey(id)) continue; // 中身がもう無い、処理済みの印
-    final month = parseCardBillId(id)!.month;
-    newIds[id] = cardBillId(to, month, freePart(month));
+    final (card: _, :month, :part) = parseCardBillId(id)!;
+    newIds[id] = cardBillId(to, month, freePart(month, part));
   }
 
   rename((id) => newIds[id] ?? renameCardInDrawId(id, from, to));
@@ -139,7 +175,6 @@ void mergeCardBills(HouseholdState s, DateTime now, String from, String to, void
   _Keeper(s, now, to, [x, y], kept)
     ..run()
     ..keepCovered();
-  _keepAmazon(s, now, inSmbc);
 }
 
 // 名前を変えた・まとめたあとの支払い方。
@@ -171,28 +206,6 @@ void forgetLoanLinks(HouseholdState s, String id) => s.chargeLinks.removeWhere((
 
 typedef _Kept = ({CardBill bill, int part, bool handled});
 
-// 💡 三井住友の確定に入っている（別に数えていない）Amazonマスターの請求のうち、確定の額からも、入っていると分かるもの。
-//   どちらかのカードの支払い方を変えて、入らない決まりになっても、もう引いた分は引かない。
-//   額から分からない（三井住友の中身が無い・額が合わない）ものは、変えたとおり別の請求として確認待ちで聞く
-List<CardBill> _amazonInSmbc(HouseholdState s, DateTime now, _CardBefore changed) {
-  final calc = HouseholdCalc(s.view(), now);
-  return [
-    for (final m in changed.months)
-      for (final b in calc.bills.of(m))
-        if (b.covered && calc.billing.typeOf(b.card) == CardType.amazon)
-          if (calc.bills.isExplained(b)) b,
-  ];
-}
-
-void _keepAmazon(HouseholdState s, DateTime now, List<CardBill> before) {
-  if (before.isEmpty) return;
-  final calc = HouseholdCalc(s.view(), now);
-  for (final b in before) {
-    // 支払い方がデビットなどになった分は、請求ではなくなる
-    if (calc.bills.ofCard(b.card, b.month).any((n) => n.part == b.part && !n.isConfirmed)) s.handledDrawIds.add(b.id);
-  }
-}
-
 /// 変える前の、カード 1 枚の請求
 class _CardBefore {
   _CardBefore(HouseholdState s, this.now, this.card) {
@@ -207,6 +220,7 @@ class _CardBefore {
       for (var i = -13; i <= 3; i++) DateTime(now.year, now.month + i),
     };
     bills = [for (final m in months) ...calc.bills.ofCard(card, m)];
+    accounted = {for (final b in bills) if (calc.bills.isAccounted(b.card, b.month, b.part)) b.id};
     paid = {
       for (final e in s.balanceHistory.reversed)
         if (e.kind == BalanceEntryKind.draw && !e.recordOnly && handled.contains(e.sourceKey)) e.sourceKey!: e.amount,
@@ -229,6 +243,7 @@ class _CardBefore {
   late final Set<String> handled; // 処理済みの請求の ID
   late final Set<DateTime> months; // 調べる請求の月（予想・確認待ちがさかのぼる 1 年と、処理済みの請求の月）
   late final List<CardBill> bills;
+  late final Set<String> accounted; // 確定の額が、何の分か分かっている請求（ほかの支払いは入っていない）
   late final Map<String, int> paid; // 引いた額（請求の ID ごと。「入っている」と確かめただけなら無い）
   late final Map<String, DateTime> firstMonths; // 分割の初回の請求の月
   late final List<({Payment payment, ({DateTime month, BillMonthStatus status}) bill, bool handled})> rows;
@@ -236,13 +251,13 @@ class _CardBefore {
   bool isHandled(CardBill b) => handled.contains(b.id);
   late final List<CardBill> settled = [for (final b in bills) if (isHandled(b) || b.isConfirmed) b];
 
-  /// 中身がもう引かれたと分かっている請求（設定を変えても動かさない）: 処理済みのもの・確定の額と中身がぴったり合うもの・
+  /// 中身がもう引かれたと分かっている請求（設定を変えても動かさない）: 処理済みのもの・確定の額が何の分か分かっているもの・
   /// 同じ月に 2 件以上あるうちの 1 件。
   /// ⚠️ 確定が来ているだけで額が合わない請求は、中身がどこまで入っているか分からないので、設定どおりに数える。残すと、締め日を
   ///   間違えて変えて戻しただけで、間違えていた間に入った利用がその請求に残り、引かれないまま消える（2026-12-24）
   late final List<CardBill> known = [
     for (final b in settled)
-      if (isHandled(b) || calc.bills.isExplained(b) || bills.any((o) => o.month == b.month && o.part != b.part)) b,
+      if (isHandled(b) || accounted.contains(b.id) || bills.any((o) => o.month == b.month && o.part != b.part)) b,
   ];
 
   // 💡 銀行の確定が何月の請求かも、設定の引落日から決めている。設定を変えて決められなくなった・処理したあとで月が変わる・
@@ -280,7 +295,7 @@ bool _isSameBill(CardBill x, _CardBefore from, _CardBefore to, {required bool fr
   if (y == null) return false;
   final xHandled = from.isHandled(x), yHandled = to.isHandled(y);
   if (x.covered && y.rows.isNotEmpty || y.covered && x.rows.isNotEmpty) return true; // Amazonマスターを三井住友カードにまとめた
-  if (!yHandled && !y.isConfirmed) return !xHandled && _confirms(x, y.estimate);
+  if (!yHandled && !y.isConfirmed) return !xHandled && x.mayInclude(y.estimate);
   if (x.rows.isNotEmpty && y.rows.isNotEmpty) return !xHandled && !yHandled; // 確定は 1 通ずつ別に数える
   // 確定だけ（中身なし）の請求と、処理済みの請求。銀行の表記の名前なら、その請求の確定。
   // ⚠️ 使っているカードどうしなら、額が同じときだけ同じ請求とみなす（別の請求なら、処理済みに紛れて引かれないまま消える）
@@ -288,11 +303,6 @@ bool _isSameBill(CardBill x, _CardBefore from, _CardBefore to, {required bool fr
       row.rows.isNotEmpty && !handled && !row.hasContents && (!isCard || row.amount == (of.paid[bill.id] ?? bill.total));
   return isRowOf(x, xHandled, fromIsCard, y, to) || isRowOf(y, yHandled, toIsCard, x, from);
 }
-
-// 確定 [b] の額に、[extra] も入っているか（中身が分からない確定なら、入っている）。
-//   ⚠️ 入れると差が半分より小さくなるときだけ。少し近づくだけで入れると、別に引かれる利用が、引かれないまま消える
-bool _confirms(CardBill b, int extra) =>
-    b.rows.isNotEmpty && (!b.hasContents || (b.amount - b.estimate - extra).abs() * 2 < (b.amount - b.estimate).abs());
 
 void _dropLinks(HouseholdState s, Set<String> cards) =>
     s.chargeLinks.removeWhere((_, link) => cards.contains(parseBillLink(link)?.card));
@@ -323,6 +333,10 @@ class _Keeper {
       }
       if (part > 1) _linkRows(bill, part);
     }
+    // 前のカードの請求などで済んだ回のある分割も、残りの回の月を動かさない
+    for (final i in s.installments) {
+      if (i.cardName.trim() == card && s.handledDrawIds.any((key) => isRefOfInstallment(key, i.id))) _keepFirstMonth(i.id, fresh.billing);
+    }
     _keepRows();
     _keepOthersOut(fits, fresh.billing, defaults);
     _keepRows();
@@ -351,16 +365,19 @@ class _Keeper {
   void _put(BillCharge c, DateTime month, int part, DateTime? date, BillingRules billing, Map<String, DateTime> defaults) {
     if (c.kind == ChargeKind.installment) {
       // 💡 分割は、処理済みの回があれば初回の月を前のままにする（残りの回がずれると、同じ月に 2 回引くか、1 回抜ける）
-      final id = c.ref.substring(installmentRef('').length, c.ref.lastIndexOf(':'));
-      final first = [for (final b in before) ?b.firstMonths[id]].firstOrNull;
-      final item = s.installments.where((i) => i.id == id).firstOrNull;
-      if (first != null && item?.startDate != null && billing.payMonthOf(card, item!.startDate!) != first) {
-        s.chargeLinks[installmentRef(id)] = billLinkText((card: card, month: first, part: 1, date: null));
-      }
+      _keepFirstMonth(c.ref.substring(installmentRef('').length, c.ref.lastIndexOf(':')), billing);
     }
     final moves = (c.kind == ChargeKind.usage || c.kind == ChargeKind.downPayment) && defaults[c.ref] != month;
     if (moves || part != 1 || date != null) {
       s.chargeLinks[c.ref] = billLinkText((card: card, month: month, part: part, date: date));
+    }
+  }
+
+  void _keepFirstMonth(String id, BillingRules billing) {
+    final first = [for (final b in before) ?b.firstMonths[id]].firstOrNull;
+    final item = s.installments.where((i) => i.id == id).firstOrNull;
+    if (first != null && item?.startDate != null && billing.payMonthOf(card, item!.startDate!) != first) {
+      s.chargeLinks[installmentRef(id)] = billLinkText((card: card, month: first, part: 1, date: null));
     }
   }
 
@@ -385,12 +402,9 @@ class _Keeper {
       final here = own[id];
       if (here == null || s.handledDrawIds.contains(id)) return false;
       final rows = [for (final k in here) ...k.bill.rows];
-      if (rows.isEmpty) return false; // 三井住友の確定に入っている Amazonマスター。この利用も入っていたとは言えない
-      return _confirms(
-          CardBill(card: card, month: here.first.bill.month, date: now, rows: rows, charges: [
-            for (final k in here) ...[...k.bill.charges, ...k.bill.subscriptions],
-          ]),
-          extra);
+      if (here.any((k) => before.any((b) => b.accounted.contains(k.bill.id)))) return false;
+      return CardBill(card: card, month: here.first.bill.month, date: now, rows: rows, charges: [for (final k in here) ...k.bill.contents])
+          .mayInclude(extra); // 三井住友の確定に入っている Amazonマスター（rows が無い）は false。この利用も入っていたとは言えない
     }
 
     // 分割を前の月に戻すと残りの回も動くので、落ち着くまで（ふつうは 1 回）
@@ -399,6 +413,8 @@ class _Keeper {
       var moved = false;
       for (final m in _months) {
         for (final b in calc.bills.ofCard(card, m)) {
+          // 前に請求の無かった月の Amazonマスターも、三井住友の確定が来ていれば、入っている（引かれた）ことになる
+          if (b.covered && b.part == 1) settled.add(b.id);
           if (!settled.contains(b.id) || fits.contains(b.id)) continue;
           final refs = {
             for (final k in own[b.id] ?? const <_Kept>[]) ...[
@@ -406,7 +422,7 @@ class _Keeper {
               for (final c in k.bill.subscriptions) c.ref,
             ],
           };
-          final others = [for (final c in [...b.charges, ...b.subscriptions]) if (!refs.contains(c.ref)) c];
+          final others = [for (final c in b.contents) if (!refs.contains(c.ref)) c];
           if (others.isEmpty || takes(b.id, others.fold(0, (sum, c) => sum + c.amount))) continue;
           for (final c in others) {
             final month = home[c.ref] ?? m;

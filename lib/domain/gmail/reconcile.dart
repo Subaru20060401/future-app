@@ -8,6 +8,7 @@
 //   ⚠️ 1 件でも取得に失敗したら呼ばない（決めるのは呼び出し側の lib/app/sync/gmail_sync.dart）。ここは渡された結果を正本として作り直す。
 //   ⚠️ 渡された家計データをその場で作り直す（repair.dart と同じ。渡すのは取引の写しだけ）。
 //   時計を読まない（明細の ID は呼び出し側から受け取る）。
+import '../household/commitment_changes.dart';
 import '../household/debit_ledger.dart';
 import '../household/household_state.dart';
 import '../household/keys.dart';
@@ -141,8 +142,7 @@ const String kAmazonDefaultCard = 'Amazonマスター';
     if (found.count(key) <= known.count(key)) return false;
     final mail = known.addNext(key, found);
     // 処理済みの請求に入っていた手動の行き先は、置き換わった明細が引き継ぐ（次の請求でもう一度引かない）
-    final link = s.chargeLinks.remove(paymentRef(p));
-    if (link != null && mail.isNotEmpty) s.chargeLinks.putIfAbsent(mailRef(mail), () => link);
+    if (mail.isNotEmpty) movePaymentRef(s, paymentRef(p), mailRef(mail));
     return true;
   });
 
@@ -203,11 +203,14 @@ const String kAmazonDefaultCard = 'Amazonマスター';
       if (!gone.contains(p)) p else ?rebuilt[p],
     ...added,
   ];
+  final before = BillingRules(s.view())..spentDrawIds;
+  final lost = [for (final p in replaced) if (!rebuilt.containsKey(p)) p];
   payments
     ..clear()
     ..addAll(next);
-  // もう残高から引いたデビットの利用は、メールがなくなっても戻さない（debit_ledger.dart）
-  settleGoneInDebitLedger(s.foldedDebitKeys, gone: replaced.where((p) => !rebuilt.containsKey(p)), left: payments);
+  // もう残高から引いたデビットの利用は、メールがなくなっても戻さない（debit_ledger.dart）。その明細で数えていた支払いも、済んだまま
+  final deducted = settleGoneInDebitLedger(s.foldedDebitKeys, gone: lost, left: payments);
+  settleGoneRows(s, before, lost, (p) => deducted.contains(p) || before.isInHandledBill(p));
 
   // 💡 期間外として保持したAmazon明細も、今回届いたカード通知と突き合わせる。
   //   付け替え時と同じ判定を使い、重複分は記録だけ残す。
@@ -217,8 +220,7 @@ const String kAmazonDefaultCard = 'Amazonマスター';
     final charge = realChargeLike(payments, p.cardName, p.paymentDate, p.amount, exceptId: p.id);
     if (charge == null) continue;
     s.amazonCardOverrides.remove(p.sourceId);
-    final link = p.infoOnly ? null : s.chargeLinks.remove(paymentRef(p));
-    if (link != null) s.chargeLinks.putIfAbsent(paymentRef(charge), () => link);
+    if (!p.infoOnly) movePaymentRef(s, paymentRef(p), paymentRef(charge));
     payments[i] = p.copyWith(cardName: billing.resolveCardName(kAmazonDefaultCard), infoOnly: true);
   }
   repair.cleanupInstallmentDuplicates(payments, s.installments); // 分割へ移した決済が残っていれば取り除く

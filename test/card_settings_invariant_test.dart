@@ -73,11 +73,12 @@ String _snapshot(HouseholdHarness a) => [
     ].join('\n');
 
 extension on ForecastEngine {
-  /// [card] をデビットにしたら残高から引くもの（まだの利用と、まだの確定）の合計
-  int openAsDebit(String card, Map<String, (_State, int)> charges, int Function(Payment p) settledPart) => payments
-      .where((p) => p.cardName == card && !p.infoOnly && afterSnapshot(p.paymentDate))
-      .where((p) => p.source != PaymentSource.bank || settledPart(p) == 0) // 見込みで一部を引いてある確定は、もう引いたとみなす
-      .where((p) => (charges[p.source == PaymentSource.bank ? '確定 ${p.id}' : paymentRef(p)]?.$1 ?? _State.open) == _State.open)
+  /// [card] をデビットにしたら残高から引くもの（まだの利用）の合計。
+  /// 💡 まだの確定は、クレジットの頃の請求なので、請求のまま（確認待ち・見込みに残る）。残高からも引くと 2 回引く
+  ///   （2026-12-24 の独立レビュー。それまでは、ここの期待値も、残高から引くとしていて、見込みにも残ることを見ていなかった）
+  int openAsDebit(String card, Map<String, (_State, int)> charges) => payments
+      .where((p) => p.cardName == card && p.source != PaymentSource.bank && !p.infoOnly && afterSnapshot(p.paymentDate))
+      .where((p) => (charges[paymentRef(p)]?.$1 ?? _State.open) == _State.open)
       .fold(0, (s, p) => s + p.amount);
 }
 
@@ -142,10 +143,12 @@ void main() {
         // デビットに直しても、済んだ分（処理した請求・確定に入っている利用）はもう一度引かない。間に残高を動かしても、戻せば元どおり
         for (final card in [...a.cardPaymentDays.keys]) {
           final type = a.session.calc.billing.typeOf(card), was = _snapshot(a), charges = _charges(a), balance = a.effectiveBalance;
-          final open = a.session.calc.forecast.openAsDebit(card, charges, a.session.calc.bills.settledPartOf);
+          final open = a.session.calc.forecast.openAsDebit(card, charges);
           if (!a.cardRepository.setCardType(card, CardType.debit)) continue;
           final reason = '種 $seed: ${done.join(' → ')} → $card を debit';
           expect(a.effectiveBalance, balance - open, reason: reason);
+          Map<String, (_State, int)> rows(Map<String, (_State, int)> all) => {for (final e in all.entries) if (e.key.startsWith('確定')) e.key: e.value};
+          expect(rows(_charges(a)), rows(charges), reason: '$reason: 確定は、処理の状態も額もそのまま');
           if (a.pendingTransfers.isEmpty) {
             a.addDeposit(100);
             a.undoBalanceEntry(a.balanceHistory.first.id);

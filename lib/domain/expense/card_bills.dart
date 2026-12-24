@@ -6,6 +6,7 @@
 //     処理したあとで分かった利用など、処理の状態を別に持つもの
 //   ・中身が何月の請求に入るかは、カードの設定（締め日）から決まる。処理済みなどで動かしてはいけないものだけ、行き先を記録している（bill_link.dart）
 //   ・銀行の確定が来ていれば、確定の額が正本（見込みの中身は足さない）
+import '../household/debit_ledger.dart';
 import '../household/household_data.dart';
 import '../models/models.dart';
 import '../pending/draw_ids.dart';
@@ -21,9 +22,10 @@ typedef BillDetail = ({String title, String subtitle, int amount});
 
 /// 請求の中身 1 つ（見込み）
 class BillCharge {
-  const BillCharge(this.ref, this.kind, this.amount, this._detail);
+  const BillCharge(this.ref, this.kind, this.amount, this._detail, {String? key}) : key = key ?? ref;
 
   final String ref; // 見分け方（bill_link.dart）
+  final String key; // 済んだ印（handledDrawIds）での見分け方。定期・ローン・頭金は、口座から払うときの確認待ちの ID と同じ
   final ChargeKind kind;
   final int amount;
   final (String, String) Function() _detail;
@@ -73,6 +75,26 @@ class CardBill {
 
   bool get hasContents => charges.isNotEmpty || subscriptions.isNotEmpty;
 
+  /// 中身の全部（見込み）
+  List<BillCharge> get contents => [...charges, ...subscriptions];
+
+  /// [keys]（BillCharge.key）を除いた請求
+  CardBill without(Set<String> keys) => CardBill(
+        card: card,
+        month: month,
+        part: part,
+        kind: kind,
+        date: date,
+        charges: [for (final c in charges) if (!keys.contains(c.key)) c],
+        subscriptions: [for (final c in subscriptions) if (!keys.contains(c.key)) c],
+        rows: rows,
+        covered: covered,
+      );
+
+  /// 確定の額に、中身に無い [extra] も入っていそうか（中身が分からない確定なら、入っている）。
+  /// ⚠️ 入れると差が半分より小さくなるときだけ。少し近づくだけで入れると、別に引かれる支払いが、引かれないまま消える
+  bool mayInclude(int extra) => rows.isNotEmpty && (!hasContents || (amount - estimate - extra).abs() * 2 < (amount - estimate).abs());
+
   static int _sum(List<BillCharge> list) => list.fold(0, (s, c) => s + c.amount);
   static int _positive(int v) => v > 0 ? v : 0; // 返金の方が多い月は、引き落とし無し
 }
@@ -106,18 +128,55 @@ class CardBills with HouseholdView {
   /// 確定が来ている請求 [b] の中身が、確定の額とぴったり合うか（中身はもう引かれたと言える）。
   /// 💡 通知の来ない利用があると合わない。そのときは、中身がどこまで入っているかは分からない（確定の額だけが正しい）
   bool isExplained(CardBill b) {
-    if (!b.isConfirmed || !b.hasContents) return false;
-    int sum(Iterable<CardBill> bills) => bills.fold(0, (s, x) => s + x.estimate);
+    if (!b.isConfirmed) return false;
     final month = of(b.month), own = month.where((x) => x.card == b.card), type = billing.typeOf(b.card);
     if (b.rows.isNotEmpty && b.amount == b.estimate) return true;
-    final amazon = month.where((x) => billing.typeOf(x.card) == CardType.amazon && x.rows.isEmpty);
-    // 三井住友の確定に、Amazonマスターの分も入っている
-    bool withAmazon(CardBill smbc) => smbc.rows.isNotEmpty && smbc.amount == smbc.estimate + sum(amazon);
-    if (type == CardType.smbc && withAmazon(b)) return true;
-    if (type == CardType.amazon && b.rows.isEmpty) {
-      return month.any((x) => billing.typeOf(x.card) == CardType.smbc && withAmazon(x));
-    }
-    return own.length > 1 && own.fold(0, (s, x) => s + x.amount) == sum(own); // 2 件の合計として届いた
+    if (type == CardType.smbc && _includesAmazon(b)) return true;
+    if (type == CardType.amazon && b.rows.isEmpty) return month.any((x) => _isSmbcRow(x) && _includesAmazon(x));
+    return own.length > 1 && own.fold(0, (s, x) => s + x.amount) == _estimateOf(own); // 2 件の合計として届いた
+  }
+
+  static int _estimateOf(Iterable<CardBill> bills) => bills.fold(0, (s, x) => s + x.estimate);
+
+  // 三井住友の確定 [smbc] に、Amazonマスターの分も入っている（合わせると、ぴったり合う）
+  bool _includesAmazon(CardBill smbc) =>
+      smbc.rows.isNotEmpty &&
+      smbc.amount == smbc.estimate + _estimateOf(of(smbc.month).where((x) => billing.typeOf(x.card) == CardType.amazon && x.covered));
+
+  bool _isSmbcRow(CardBill b) => b.rows.isNotEmpty && billing.typeOf(b.card) == CardType.smbc;
+
+  /// 請求 [b] の額が入っている確定のある請求（ふつうは自分。Amazonマスターなら三井住友・2 件の合計として届いた確定なら、その 1 件）
+  CardBill? confirmationOf(CardBill b) {
+    if (b.rows.isNotEmpty || !b.covered) return b.isConfirmed ? b : null;
+    final all = of(b.month), smbc = all.where(_isSmbcRow);
+    return all.where((o) => o.card == b.card && o.rows.isNotEmpty).firstOrNull ?? smbc.where(_includesAmazon).firstOrNull ?? smbc.firstOrNull;
+  }
+
+  /// [card] の [month] の [part] 件目に来ている確定の額が、何の分か分かっているか（新しく入ってきた支払いは、その確定に入っていないと言える）。
+  /// 中身とぴったり合うか、中身の 1 つずつに「この確定で数えた」と記録してある（そのあとで一部を別のカードに直した請求）。
+  /// 💡 三井住友の確定には Amazonマスターの分も入っているので、2 枚で 1 通として見る（Amazonマスターの請求がまだ無い月も）
+  bool isAccounted(String card, DateTime month, int part) {
+    final all = of(month), type = billing.typeOf(card), smbc = [for (final b in all) if (_isSmbcRow(b)) b];
+    bool known(CardBill b) => isExplained(b) || _countedAt.contains(confirmationOf(b)?.id);
+    bool byAmazon() => all.any((b) => billing.typeOf(b.card) == CardType.amazon && b.covered && known(b));
+    final own = all.where((b) => b.card == card && b.part == part).firstOrNull;
+    if (own != null) return known(own);
+    return type == CardType.amazon && smbc.isNotEmpty && (byAmazon() || smbc.every(known));
+  }
+
+  // 「この確定で数えた」と記録してある支払いのある請求（引いた請求から動かした支払いの記録は、確定の額とは関係が無い）
+  late final Set<String> _countedAt = {
+    for (final e in settledAt.entries)
+      if (handledDrawIds.contains(e.key) && !handledDrawIds.contains(e.value)) e.value,
+  };
+
+  /// [card] の [month] の [part] 件目に、確定が来ているか
+  bool isConfirmedAt(String card, DateTime month, int part) => ofCard(card, month).any((b) => b.part == part && b.isConfirmed);
+
+  /// [b] と同じ確定に入っているかもしれない請求（同じ月の、同じカードの 2 件目・三井住友と Amazonマスター）
+  Iterable<CardBill> sharing(CardBill b) {
+    bool family(CardBill x) => const {CardType.smbc, CardType.amazon}.contains(billing.typeOf(x.card));
+    return of(b.month).where((o) => o.card == b.card || family(o) && family(b));
   }
 
   /// 銀行の確定 [row] が入る請求の ID
@@ -129,7 +188,8 @@ class CardBills with HouseholdView {
 
   /// 銀行の確定 [row] のうち、見込みの方で処理した分（処理したあとで届いた確定を、もう一度引かない）
   int settledPartOf(Payment row) {
-    if (handledDrawIds.contains(bankDrawId(row))) return row.amount;
+    // 台帳にある確定は、デビットの利用として、もう残高から引いてある（公開中の版。debit_ledger.dart）
+    if (handledDrawIds.contains(bankDrawId(row)) || foldedDebitKeys.contains(debitKeyOf(row))) return row.amount;
     of(billing.billMonthOf(row).month);
     return _settledRows[bankDrawId(row)] ?? 0;
   }
@@ -176,6 +236,10 @@ class CardBills with HouseholdView {
     return link == null || link.month != month ? null : link;
   }
 
+  // 💡 ほかの所で済んだもの（口座・デビット・前のカードの請求で引いたあとで、このカードに直した）は、この請求の中身ではない。
+  //   ⚠️ 処理済みの 2 件目の請求として残さない。あとから届いた確定が、その 2 件目のものとみなされて消える（2026-12-24）
+  bool _isSettledElsewhere(String key, String billId) => handledDrawIds.contains(key) && settledAt[key] != billId;
+
   List<CardBill> _build(DateTime month) {
     final useMonth = DateTime(month.year, month.month - 1);
     final drafts = <String, Map<int, _Draft>>{};
@@ -186,13 +250,19 @@ class CardBills with HouseholdView {
       return d;
     }
 
+    void add(String card, BillLink? link, BillCharge c) {
+      if (_isSettledElsewhere(c.key, cardBillId(card, month, link?.part ?? 1))) return;
+      final d = draft(card, link);
+      (c.kind == ChargeKind.subscription ? d.subscriptions : d.charges).add(c);
+    }
+
     final rows = _rows[monthKey(month)] ?? const <Payment>[];
     for (final p in rows) {
       final link = _linkIn(paymentRef(p), p.cardName, month), d = draft(p.cardName, link)..rows.add(p);
       if (link == null) d.late.add(p);
     }
     for (final (:payment, :link) in _usage[monthKey(month)] ?? const <({Payment payment, BillLink? link})>[]) {
-      draft(payment.cardName, link).charges.add(BillCharge(paymentRef(payment), ChargeKind.usage, payment.amount, () {
+      add(payment.cardName, link, BillCharge(paymentRef(payment), ChargeKind.usage, payment.amount, () {
         final d = expense.paymentDetailOf(payment);
         return (d.title, d.subtitle);
       }));
@@ -208,37 +278,34 @@ class CardBills with HouseholdView {
       final amount = i.amountIn(used, now: now);
       if (amount <= 0) continue;
       final ref = installmentPartRef(i.id, start == null ? monthKey(used) : i.countIn(used));
-      draft(card, _linkIn(ref, card, month))
-          .charges
-          .add(BillCharge(ref, ChargeKind.installment, amount, () => ('分割: ${i.name}', '分割 ${i.countLabelIn(used)}')));
+      add(card, _linkIn(ref, card, month),
+          BillCharge(ref, ChargeKind.installment, amount, () => ('分割: ${i.name}', '分割 ${i.countLabelIn(used)}')));
     }
     for (final l in loans) {
       final n = l.countIn(useMonth);
       if (!l.isCardPayment || n == 0 || billing.excludedFromDraw(l.method)) continue;
       final ref = loanPartRef(l.id, n);
-      draft(l.method, _linkIn(ref, l.method, month))
-          .charges
-          .add(BillCharge(ref, ChargeKind.loan, l.amountForCount(n), () => ('ローン: ${l.name}', '$n/${l.totalCount}回目')));
+      add(l.method, _linkIn(ref, l.method, month),
+          BillCharge(ref, ChargeKind.loan, l.amountForCount(n), () => ('ローン: ${l.name}', '$n/${l.totalCount}回目'), key: loanDrawId(l.id, month)));
     }
     for (final l in loans) {
       final d = l.downPaymentDate, card = l.downPaymentMethod;
       if (d == null || !l.hasDownPayment || l.isDownPaymentFromAccount || billing.excludedFromDraw(card)) continue;
       final link = billing.linkOf(downPaymentRef(l.id), card);
       if ((link?.month ?? billing.payMonthOf(card, d)) != month) continue;
-      draft(card, link)
-          .charges
-          .add(BillCharge(downPaymentRef(l.id), ChargeKind.downPayment, l.downPayment, () => ('頭金: ${l.name}', monthDay(d))));
+      add(card, link,
+          BillCharge(downPaymentRef(l.id), ChargeKind.downPayment, l.downPayment, () => ('頭金: ${l.name}', monthDay(d)), key: downPaymentDrawId(l.id)));
     }
     for (final s in subscriptions) {
       if (!s.isCardPayment || !s.isUsedIn(useMonth) || billing.excludedFromDraw(s.method)) continue;
       final ref = subscriptionRef(s.id, useMonth);
-      draft(s.method, _linkIn(ref, s.method, month))
-          .subscriptions
-          .add(BillCharge(ref, ChargeKind.subscription, s.amount, () => ('定期: ${s.title}', '毎月${s.payDay}日')));
+      add(s.method, _linkIn(ref, s.method, month),
+          BillCharge(ref, ChargeKind.subscription, s.amount, () => ('定期: ${s.title}', '毎月${s.payDay}日'), key: subDrawId(s.id, useMonth)));
     }
 
     // 💡 Amazonマスターは三井住友の発行で、引き落としは三井住友の請求に含まれる。三井住友の確定があれば、別に数えない
     final smbcConfirmed = rows.any((p) => billing.typeOf(p.cardName) == CardType.smbc);
+    final notInSmbc = smbcConfirmed ? _amazonNotInSmbc(month, drafts) : const <(String, int)>{};
     final out = <CardBill>[];
     for (final card in {...cardPaymentDays.keys.where(drafts.containsKey), ...drafts.keys}) {
       final parts = drafts[card]!;
@@ -264,7 +331,7 @@ class CardBills with HouseholdView {
           charges: d.charges,
           subscriptions: d.subscriptions,
           rows: d.rows,
-          covered: inSmbc || covered.containsKey(part),
+          covered: inSmbc && !notInSmbc.contains((card, part)) || covered.containsKey(part),
         ));
       }
     }
@@ -279,7 +346,7 @@ class CardBills with HouseholdView {
           if (i.amountIn(useMonth, now: now) case final amount when amount > 0)
             BillCharge(installmentPartRef(i.id, i.startDate == null ? monthKey(useMonth) : i.countIn(useMonth)), ChargeKind.installment, amount,
                 () => (i.name, i.countLabelIn(useMonth))),
-    ];
+    ]..removeWhere((c) => _isSettledElsewhere(c.key, cardDrawId(kUnassignedInstallmentLabel, month)));
     if (unassigned.isNotEmpty && rows.isEmpty) {
       out.add(CardBill(
         card: kUnassignedInstallmentLabel,
@@ -319,6 +386,37 @@ class CardBills with HouseholdView {
       if (first.rows.isEmpty && first.charges.isEmpty && first.subscriptions.isEmpty) parts.remove(1);
     }
     return const {};
+  }
+
+  // 💡 三井住友の確定に入っていない、Amazonマスターの 2 件目以降の請求（カードと番号）。確定が来たあとで、別のカードの利用を
+  //   Amazonマスターに直した・まとめたときなど。額で決める: その請求を除いた方が、差が半分より小さくなるなら、入っていない。
+  //   確定で数えた支払いを記録してある月なら、額ではなく、その記録で決める
+  Set<(String, int)> _amazonNotInSmbc(DateTime month, Map<String, Map<int, _Draft>> drafts) {
+    var rest = 0, recorded = false;
+    final sure = <int>[], others = <(String, int), int>{};
+    for (final MapEntry(key: card, value: parts) in drafts.entries) {
+      final type = billing.typeOf(card);
+      if (type != CardType.smbc && type != CardType.amazon) continue;
+      for (final MapEntry(key: part, value: d) in parts.entries) {
+        if (type == CardType.smbc && d.rows.isNotEmpty) {
+          recorded = recorded || _countedAt.contains(cardBillId(card, month, part));
+          rest += d.rows.fold(0, (s, p) => s + p.amount) - d.estimate;
+        } else if (type == CardType.amazon && d.rows.isEmpty) {
+          part == 1 ? sure.add(d.estimate) : others[(card, part)] = d.estimate;
+        }
+      }
+    }
+    if (recorded) return others.keys.toSet(); // 確定で数えたものは、もうここには無い（_isSettledElsewhere）
+    rest -= sure.fold(0, (s, v) => s + v);
+    if (others.isEmpty || others.length > 6) return const {};
+    final keys = [...others.keys], all = (rest - others.values.fold(0, (s, v) => s + v)).abs();
+    var gap = all, best = const <(String, int)>{};
+    for (var out = 1; out < 1 << keys.length; out++) {
+      final left = {for (var i = 0; i < keys.length; i++) if (out & 1 << i != 0) keys[i]};
+      final g = (rest - others.entries.fold(0, (s, e) => left.contains(e.key) ? s : s + e.value)).abs();
+      if (g < gap) (gap, best) = (g, left);
+    }
+    return gap * 2 < all ? best : const {};
   }
 
   // 💡 三井住友とAmazonマスターの見込みを別々に処理したあとで、2 つを合わせた確定が届いたとき、処理した方の分だけ外す

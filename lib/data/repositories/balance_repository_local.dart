@@ -3,6 +3,7 @@
 //   💡 以前は 1 つの操作の中で別の保存するメソッドを呼んでいた（入金 → 実給料の記録、入金通知 → 入金、予定支出の取り消し →
 //     履歴の取り消し など）。ここでは中身を private の手順にして、1 回の取引・1 回の保存にした。
 import '../../domain/forecast/forecast_engine.dart';
+import '../../domain/household/commitment_changes.dart';
 import '../../domain/household/debit_ledger.dart';
 import '../../domain/household/household_calc.dart';
 import '../../domain/household/keys.dart';
@@ -166,7 +167,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
   static void _markDrawHandled(HouseholdState s, String id, {int amount = 0}) {
     final due = BillingRules(s.view()).debitDueOf(id);
     if (due != null) {
-      s.handledDebitDues[id] = debitDueText((card: due.card, amount: amount == 0 ? due.amount : amount, date: due.date));
+      s.settledAt[id] = debitDueText((card: due.card, amount: amount == 0 ? due.amount : amount, date: due.date));
     }
     s.handledDrawIds.add(id);
     final planned = plannedKeyOfDrawId(id);
@@ -201,8 +202,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
     if (key != null && key.isNotEmpty) {
       final planned = plannedKeyOfDrawId(key);
       if (planned != null) s.paidPlannedExpenseKeys.remove(planned); // 予定支出は未払いに戻る
-      s.handledDrawIds.remove(key);
-      s.handledDebitDues.remove(key);
+      if (s.handledDrawIds.contains(key)) reopenDraw(s, _now(), key);
       s.handledDepositIds.remove(key);
       s.pendingDeposits.removeWhere((d) => d.sourceId == key);
       // PayPayの出金を受け取り済みにしていたら、未着に戻す（予想にまた入る）
@@ -270,7 +270,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
         final calc = _calc(s);
         _putDebitLedger(s, calc.forecast, [
           for (final p in s.payments)
-            if (calc.billing.isDebitCard(p.cardName) && !p.infoOnly && !p.paymentDate.isAfter(_now())) p,
+            if (calc.billing.isDebitUse(p) && !p.paymentDate.isAfter(_now())) p,
         ]);
       });
 

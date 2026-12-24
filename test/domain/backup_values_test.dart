@@ -172,7 +172,7 @@ void main() {
     'cardClosingDays.*': [0, 32, -5],
     'cardTypes.*': ['debitcard', '', null, 1], // 知らない支払い方を黙って捨てると、デビットがクレジットに戻って二重に引く
     'chargeLinks.*': [1, null],
-    'handledDebitDues.*': [1, null],
+    'settledAt.*': [1, null],
     'balanceStartedAt': ['2026-02-30', 'なし', 20261220],
     'workplaces.0.closingDay': [0, 32],
     'workplaces.0.paydayDay': [0, 32],
@@ -219,8 +219,8 @@ void main() {
     'cardTypes.*': ['credit', 'debit', 'prepaid', 'smbc', 'amazon'],
     'chargeLinks': [<String, Object>{}],
     'chargeLinks.*': ['card:カードA:2026-12', 'card:カードA:2026-12#2', '読めない行き先'], // 読めない行き先は、設定どおりの請求に入れる
-    'handledDebitDues': [<String, Object>{}],
-    'handledDebitDues.*': ['生活用|980|2026-12-15', '', '読めない中身'],
+    'settledAt': [<String, Object>{}],
+    'settledAt.*': ['生活用|980|2026-12-15', '', '読めない中身'],
     'balanceStartedAt': [null, ''],
     'workplaces.0.closingDay': [31],
     'workplaces.0.paydayDay': [31],

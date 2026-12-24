@@ -222,12 +222,12 @@ void main() {
       final local = _state()
         ..cardTypes.addAll({'生活用': CardType.debit})
         ..chargeLinks.addAll({'p:1': 'card:A:2026-12'})
-        ..handledDebitDues.addAll({'sub:1:2026-12': '生活用|980|2026-12-15'});
+        ..settledAt.addAll({'sub:1:2026-12': '生活用|980|2026-12-15'});
       final m = _asOldApp(HouseholdCodec.toExport(local.view()));
       final s = from(m).withFieldsKeptFrom(local.view())!.toState(HouseholdState());
       expect(s.cardTypes, {'生活用': CardType.debit});
       expect(s.chargeLinks, {'p:1': 'card:A:2026-12'});
-      expect(s.handledDebitDues, {'sub:1:2026-12': '生活用|980|2026-12-15'});
+      expect(s.settledAt, {'sub:1:2026-12': '生活用|980|2026-12-15'});
       final now = {...HouseholdCodec.toExport(_state().view()), 'version': kBackupVersion, 'exportedAt': m['exportedAt']};
       expect(from(jsonDecode(jsonEncode(now)) as Map<String, dynamic>).withFieldsKeptFrom(local.view()), isNull);
     });

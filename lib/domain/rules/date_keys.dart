@@ -79,3 +79,7 @@ final RegExp _dateTime =
     RegExp(r'^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$');
 
 String _pad(int v, int width) => v.toString().padLeft(width, '0');
+
+/// 2 つの日が何日離れているか（時刻は見ない）
+int daysApart(DateTime a, DateTime b) =>
+    DateTime.utc(a.year, a.month, a.day).difference(DateTime.utc(b.year, b.month, b.day)).inDays.abs();

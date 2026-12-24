@@ -41,7 +41,7 @@ class HouseholdState {
   final Map<String, String> bankBillMonths = {}; // 銀行確定のキー → 利用者が選んだ請求の月 "yyyy-MM"
   final Map<String, CardType> cardTypes = {}; // カード → 支払い方（名前から決まるものと違うときだけ）
   final Map<String, String> chargeLinks = {}; // 請求の中身（明細・分割の 1 回など）→ 入る請求の ID（設定から決まるものと違うときだけ）
-  final Map<String, String> handledDebitDues = {}; // 確認待ちで処理した、デビットで払う支払いの ID → どの利用か（bill_link.dart の DebitDue）
+  final Map<String, String> settledAt = {}; // 済んだ支払いの ID → どこで数えたか（bill_link.dart）
   final Map<String, String> paymentNotes = {}; // メール由来の明細の sourceId → 手書きの利用先メモ
   final Map<String, String> amazonCardOverrides = {}; // Amazon 明細の sourceId → 付け替え先のカード
   List<Payment> payments = [];
@@ -107,7 +107,7 @@ class HouseholdState {
     ..bankBillMonths.addAll(bankBillMonths)
     ..cardTypes.addAll(cardTypes)
     ..chargeLinks.addAll(chargeLinks)
-    ..handledDebitDues.addAll(handledDebitDues)
+    ..settledAt.addAll(settledAt)
     ..paymentNotes.addAll(paymentNotes)
     ..amazonCardOverrides.addAll(amazonCardOverrides)
     ..payments = [...payments]
@@ -172,7 +172,7 @@ class HouseholdState {
         bankBillMonths: bankBillMonths,
         cardTypes: cardTypes,
         chargeLinks: chargeLinks,
-        handledDebitDues: handledDebitDues,
+        settledAt: settledAt,
         plannedIncomes: plannedIncomes,
         receivedPlannedKeys: receivedPlannedKeys,
         salaryReceipts: salaryReceipts,

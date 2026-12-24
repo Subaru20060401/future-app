@@ -3,6 +3,7 @@
 import '../../domain/gmail/reconcile.dart';
 import '../../domain/forecast/forecast.dart';
 import '../../domain/household/bill_links.dart';
+import '../../domain/household/commitment_changes.dart';
 import '../../domain/household/debit_ledger.dart';
 import '../../domain/household/household_calc.dart';
 import '../../domain/household/keys.dart';
@@ -53,7 +54,9 @@ class CardRepositoryLocal implements CardRepository {
         s.trashedPayments.insert(0, p); // 新しい削除を先頭に
         if (p.sourceId.isNotEmpty) s.deletedSourceIds.add(p.sourceId);
         s.deletedDupKeys.add(paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source));
-        s.payments.removeAt(idx);
+        final rules = BillingRules(s.view());
+        settleGoneRows(s, rules, [p], rules.isInHandledBill); // デビットの利用を消すと、残高に戻る
+        changeRows(s, _store.clock(), () => s.payments.removeAt(idx));
       });
 
   // ゴミ箱から復元（墓石も解除し、再び更新対象に戻す）。
@@ -66,6 +69,7 @@ class CardRepositoryLocal implements CardRepository {
         s.deletedSourceIds.remove(p.sourceId);
         s.deletedDupKeys.remove(paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source));
         s.payments.add(p);
+        settleGoneInDebitLedger(s.foldedDebitKeys, gone: const [], left: s.payments); // 引いたままにしてある利用なら、もう一度は引かない
       });
 
   @override
@@ -111,8 +115,10 @@ class CardRepositoryLocal implements CardRepository {
           s.payments[i] = p.copyWith(cardName: BillingRules(s.view()).resolveCardName(kAmazonDefaultCard), infoOnly: true);
           return false;
         }
-        s.amazonCardOverrides[p.sourceId] = cardName;
-        s.payments[i] = p.copyWith(cardName: cardName, infoOnly: false);
+        changeUsageCard(s, _store.clock(), p, () {
+          s.amazonCardOverrides[p.sourceId] = cardName;
+          s.payments[i] = p.copyWith(cardName: cardName, infoOnly: false);
+        });
         return true;
       });
 
@@ -120,11 +126,13 @@ class CardRepositoryLocal implements CardRepository {
   void setBankBillMonth(Payment p, DateTime? billMonth) => _store.transact('請求の月を選ぶ', (tx) {
         final s = tx.data;
         final key = BillingRules(s.view()).billRecordKey(p);
-        if (billMonth == null) {
-          s.bankBillMonths.remove(key);
-        } else {
-          s.bankBillMonths[key] = monthKey(billMonth);
-        }
+        changeRows(s, _store.clock(), () {
+          if (billMonth == null) {
+            s.bankBillMonths.remove(key);
+          } else {
+            s.bankBillMonths[key] = monthKey(billMonth);
+          }
+        });
       });
 
   // ⚠️ カード名は明細・分割・定期・ローン・予算・重複防止キーに「文字列として」散らばっている。1か所でも取りこぼすと、
@@ -183,9 +191,13 @@ class CardRepositoryLocal implements CardRepository {
     _renameInDupKeys(s.deletedDupKeys, from, target);
     _renameInDupKeys(s.convertedPaymentKeys, from, target);
     renameInDebitLedger(s.foldedDebitKeys, from, target);
-    for (final MapEntry(:key, :value) in s.handledDebitDues.entries.toList()) {
+    for (final MapEntry(:key, :value) in s.settledAt.entries.toList()) {
       final due = parseDebitDue(value);
-      if (due != null && due.card == from) s.handledDebitDues[key] = debitDueText((card: target, amount: due.amount, date: due.date));
+      if (due == null) {
+        s.settledAt[key] = newId(value); // 請求で数えたもの
+      } else if (due.card == from) {
+        s.settledAt[key] = debitDueText((card: target, amount: due.amount, date: due.date));
+      }
     }
     for (final k in [for (final k in s.bankBillMonths.keys) if (k.startsWith('$from|')) k]) {
       s.bankBillMonths['$target|${k.substring(from.length + 1)}'] = s.bankBillMonths.remove(k)!;
@@ -342,7 +354,8 @@ class CardRepositoryLocal implements CardRepository {
   ({int added, int removed}) reconcilePayments(Iterable<MailPayment> items,
           {DateTime? since, Map<String, DateTime>? mailReceivedAt}) =>
       _store.transact('Gmail の明細を作り直す', skipIfSame: true,
-          (tx) => reconcileMailPayments(tx.data, items, newId: _newId, since: since, mailReceivedAt: mailReceivedAt));
+          (tx) => changeRows(tx.data, _store.clock(),
+              () => reconcileMailPayments(tx.data, items, newId: _newId, since: since, mailReceivedAt: mailReceivedAt)));
 
   @override
   void markGmailSynced() => _store.transact('Gmail の初回取得済み', (tx) {

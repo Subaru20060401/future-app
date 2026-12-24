@@ -162,7 +162,7 @@ class ForecastEngine with HouseholdView {
   /// 残高を入力したあとのデビット（記録のみは、ほかのカードの明細で数えている。確認待ちで処理した支払いの明細は、もう反映してある）
   late final List<Payment> debitsSinceEntered = [
     for (final p in payments)
-      if (billing.isDebitCard(p.cardName) && !p.infoOnly && afterSnapshot(p.paymentDate) && !billing.isHandledAsDue(p)) p,
+      if (billing.isDebitUse(p) && afterSnapshot(p.paymentDate) && !billing.isHandledAsDue(p)) p,
   ];
 
   // #5 #6 残高を入力したあとのデビットのうち、currentBalance からまだ引いていない額（引いたあとに消した・直したものがあれば負にもなる）。

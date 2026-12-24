@@ -571,6 +571,7 @@ class HouseholdSession extends ChangeNotifier {
     if (report.reassignedIds) repaired = true; // 旧データの重複した明細の ID を振り直した
     if (report.seededCards) firstWrite = true; // 初回起動: 既定のカードを書き込んだ
     if (report.restoredNewerFields) firstWrite = true; // 以前の版のアプリが捨てた項目を戻した
+    if (report.migratedLedger) firstWrite = true; // 以前の版の台帳を、いまの形に移した
     // 💡 一度だけの移行: 2026年8月までの給料は受け取り済みとして扱う
     //   （既存ユーザーは8月分まで入金済みのため、9月分から選択肢に出す）
     //   ⚠️ 家計のキーは保存の列で書く（以前は直接書いていて、一時保存を飛ばしていた）。済み印は保存が成功してから書く

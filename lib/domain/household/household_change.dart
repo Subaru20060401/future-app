@@ -82,7 +82,7 @@ final List<_Part> _parts = [
   _map((s) => s.bankBillMonths),
   _map((s) => s.cardTypes),
   _map((s) => s.chargeLinks),
-  _map((s) => s.handledDebitDues),
+  _map((s) => s.settledAt),
   _map((s) => s.paymentNotes),
   _map((s) => s.amazonCardOverrides),
   _rows((s) => s.payments, (p) => p.id, (p) => p.toJson()),

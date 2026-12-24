@@ -261,8 +261,14 @@ void main() {
       final writesLinks = RegExp(r'chargeLinks(\s*\[[^\]]*\]\s*=[^=]|\s*\.\.|\.(addAll|remove|removeWhere|putIfAbsent|clear)\()');
       expect(using(writesLinks), {
         'lib/domain/household/bill_links.dart',
-        'lib/domain/household/commitment_changes.dart', // 定期・ローンの済んだ回を、新しい支払い方でも済みにする
-        'lib/domain/gmail/reconcile.dart', // 手入力がメールに置き換わるとき、行き先を引き継ぐ
+        'lib/domain/household/commitment_changes.dart', // まだの支払いを、処理済みの請求と別の 1 件にする・見分け方が変わったら引き継ぐ
+        for (final f in ['codec', 'state']) 'lib/domain/household/household_$f.dart',
+      });
+      final writesMarks = RegExp(r'settledAt(\s*\[[^\]]*\]\s*=[^=]|\s*\.\.|\.(addAll|remove|removeWhere|putIfAbsent|updateAll|clear)\()');
+      expect(using(writesMarks), {
+        'lib/domain/household/commitment_changes.dart',
+        'lib/data/repositories/balance_repository_local.dart', // 確認待ちで処理した、デビットで払う支払いの中身
+        'lib/data/repositories/card_repository_local.dart', // カードの名前の張り替え
         for (final f in ['codec', 'state']) 'lib/domain/household/household_$f.dart',
       });
       final writesLedger = RegExp(r'foldedDebitKeys(\s*\[[^\]]*\]\s*=[^=]|\s*\.\.|\.(add|addAll|remove|removeWhere|clear)\()');

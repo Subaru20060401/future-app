@@ -3,7 +3,7 @@
 import 'package:my_counter_app/domain/household/newer_fields.dart';
 
 /// 形式 2 以降で足した、項目ごと新しいもの
-const keysAddedAfterVersion1 = ['salaryReceipts', 'reserveAmount', 'cardTypes', 'chargeLinks', 'handledDebitDues', 'balanceStartedAt'];
+const keysAddedAfterVersion1 = ['salaryReceipts', 'reserveAmount', 'cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt'];
 
 /// 書き出しの表 [m] を、形式 1 の版が読んで書き戻した形にする（知らない項目が無い）。⚠️ [m] を書き換える
 Map<String, dynamic> toVersion1(Map<String, dynamic> m) {

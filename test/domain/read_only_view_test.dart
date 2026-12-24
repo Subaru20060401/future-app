@@ -23,7 +23,7 @@ Map<String, Object> _collections(HouseholdData d) => {
       'trashedPayments': d.trashedPayments, 'installments': d.installments, 'subscriptions': d.subscriptions,
       'loans': d.loans, 'plannedExpenses': d.plannedExpenses, 'paidPlannedExpenseKeys': d.paidPlannedExpenseKeys,
       'withdrawals': d.withdrawals, 'foldedDebitKeys': d.foldedDebitKeys, 'cardAliases': d.cardAliases,
-      'cardTypes': d.cardTypes, 'chargeLinks': d.chargeLinks, 'handledDebitDues': d.handledDebitDues,
+      'cardTypes': d.cardTypes, 'chargeLinks': d.chargeLinks, 'settledAt': d.settledAt,
       'bankBillMonths': d.bankBillMonths, 'plannedIncomes': d.plannedIncomes,
       'receivedPlannedKeys': d.receivedPlannedKeys, 'paidSalaryKeys': d.paidSalaryKeys, 'salaryReceipts': d.salaryReceipts,
       'pendingDeposits': d.pendingDeposits, 'paypayTransfers': d.paypayTransfers,
@@ -192,7 +192,7 @@ void main() {
       c.shifts, c.events, c.todos, c.workplaces, c.cardPaymentDays, c.cardClosingDays, c.cardInterestRates, c.cardIcons,
       c.payments, c.trashedPayments, c.installments, c.subscriptions, c.loans, c.plannedExpenses,
       c.paidPlannedExpenseKeys, c.withdrawals, c.foldedDebitKeys, c.cardAliases, c.bankBillMonths, c.plannedIncomes,
-      c.cardTypes, c.chargeLinks, c.handledDebitDues, //
+      c.cardTypes, c.chargeLinks, c.settledAt, //
       c.receivedPlannedKeys, c.paidSalaryKeys, c.salaryReceipts, c.pendingDeposits, c.paypayTransfers, c.receivedTransfers,
       c.handledDrawIds, c.balanceHistory, c.budgets, c.actualSalaries, c.actualSalariesByWp, c.specialCalendarIds,
       c.specialCalendarSigs, c.paymentNotes, c.amazonCardOverrides, c.convertedPaymentKeys, c.convertedSourceIds,

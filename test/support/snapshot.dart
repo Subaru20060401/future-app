@@ -2,6 +2,7 @@
 //   回帰の記録（forecast_regression_test）と差分テスト（parity_test）で使う。
 //   ⚠️ 項目を変えると記録が変わる。変えたら記録し直し、理由をコミットに書く。
 import 'package:my_counter_app/domain/income/paydays.dart';
+import 'package:my_counter_app/domain/rules/date_keys.dart';
 import 'household_harness.dart';
 
 String d10(DateTime d) => d.toIso8601String().substring(0, 10);

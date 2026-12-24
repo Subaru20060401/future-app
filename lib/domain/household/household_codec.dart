@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import '../models/models.dart';
 import '../rules/card_type.dart';
+import 'debit_ledger.dart';
 import 'household_data.dart';
 import 'household_state.dart';
 import 'newer_fields.dart';
@@ -22,7 +23,7 @@ abstract interface class StoredValues {
 
 /// 読込で見つけたこと（読み終えてから保存するかを呼び出し側が決める）
 class HouseholdLoadReport {
-  const HouseholdLoadReport({required this.reassignedIds, required this.seededCards, this.restoredNewerFields = false});
+  const HouseholdLoadReport({required this.reassignedIds, required this.seededCards, this.restoredNewerFields = false, this.migratedLedger = false});
 
   /// 旧データの重複した明細の ID を振り直した（＝この端末での変更として保存する）
   final bool reassignedIds;
@@ -32,6 +33,9 @@ class HouseholdLoadReport {
 
   /// 以前の版のアプリが保存し直して消えていた項目を、控えから戻した（変更時刻を変えずに保存する）
   final bool restoredNewerFields;
+
+  /// 公開中の版（形式 3 まで）が書いたデビットの台帳を、いまの読み方に直した
+  final bool migratedLedger;
 }
 
 class HouseholdCodec {
@@ -64,7 +68,7 @@ class HouseholdCodec {
         'saved_bank_bill_months': jsonEncode(s.bankBillMonths),
         'saved_card_types': jsonEncode({for (final e in s.cardTypes.entries) e.key: e.value.name}),
         'saved_charge_links': jsonEncode(s.chargeLinks),
-        'saved_handled_debit_dues': jsonEncode(s.handledDebitDues),
+        'saved_settled_at': jsonEncode(s.settledAt),
         'saved_special_calendar_ids': jsonEncode(s.specialCalendarIds),
         'saved_special_calendar_sigs': jsonEncode(s.specialCalendarSigs),
         'saved_actual_salaries': jsonEncode(s.actualSalaries),
@@ -337,7 +341,7 @@ class HouseholdCodec {
     s.bankBillMonths.addAll(_storedMap<String>(pv, 'saved_bank_bill_months'));
     s.cardTypes.addAll(_storedMap<String>(pv, 'saved_card_types').map((k, v) => MapEntry(k, CardType.values.byName(v))));
     s.chargeLinks.addAll(_storedMap<String>(pv, 'saved_charge_links'));
-    s.handledDebitDues.addAll(_storedMap<String>(pv, 'saved_handled_debit_dues'));
+    s.settledAt.addAll(_storedMap<String>(pv, 'saved_settled_at'));
     s.cardAliases.addAll(_storedMap<String>(pv, 'saved_card_aliases'));
     s.specialCalendarIds.addAll(_storedMap<String>(pv, 'saved_special_calendar_ids'));
     s.specialCalendarSigs.addAll(_storedMap<String>(pv, 'saved_special_calendar_sigs'));
@@ -349,7 +353,13 @@ class HouseholdCodec {
     s.gmailFirstSyncDone = pv.getBool('saved_first_sync') ?? false;
     s.dataUpdatedAt = _storedDate(pv, updatedAtKey);
 
-    return HouseholdLoadReport(reassignedIds: reassignedIds, seededCards: seededCards, restoredNewerFields: pv.restored);
+    return HouseholdLoadReport(
+      reassignedIds: reassignedIds,
+      seededCards: seededCards,
+      restoredNewerFields: pv.restored,
+      migratedLedger: pv.getString('saved_settled_at') == null &&
+          markGoneInOldLedger(s.foldedDebitKeys, s.payments, cardOf: (c) => s.cardAliases[c] ?? c),
+    );
   }
 
   // 💡 アプリが書いた値だけが入っているはずなので、型の違う値・読めない日付は「壊れている」とみなして例外にする。
@@ -389,7 +399,7 @@ class HouseholdCodec {
         'bankBillMonths': s.bankBillMonths,
         'cardTypes': {for (final e in s.cardTypes.entries) e.key: e.value.name},
         'chargeLinks': s.chargeLinks,
-        'handledDebitDues': s.handledDebitDues,
+        'settledAt': s.settledAt,
         // 💡 カレンダーのイベントIDは同じGoogleアカウントで共通。別の端末で同じ給料日を
         //   二重に作らないよう、同期データにも入れる。
         'specialCalendarIds': s.specialCalendarIds,
@@ -479,9 +489,9 @@ class HouseholdCodec {
     s.chargeLinks
       ..clear()
       ..addAll({for (final e in (map['chargeLinks'] as Map? ?? const {}).entries) '${e.key}': e.value as String});
-    s.handledDebitDues
+    s.settledAt
       ..clear()
-      ..addAll({for (final e in (map['handledDebitDues'] as Map? ?? const {}).entries) '${e.key}': e.value as String});
+      ..addAll({for (final e in (map['settledAt'] as Map? ?? const {}).entries) '${e.key}': e.value as String});
     s.bankBillMonths.clear();
     (map['bankBillMonths'] as Map?)?.forEach((k, v) {
       if (v is String) s.bankBillMonths['$k'] = v;

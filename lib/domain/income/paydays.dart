@@ -60,10 +60,6 @@ List<Payday> paydaysBetween(Workplace w, DateTime from, DateTime to) {
 List<Payday> paydaysInCalendarMonth(Workplace w, DateTime month) =>
     paydaysBetween(w, DateTime(month.year, month.month), DateTime(month.year, month.month + 1, 0));
 
-/// 給料日どうし・入金した日とのずれの日数（銀行の都合で前後 [kPaydayTolerance] 日までは、同じ給料日とみなす）
-int daysApart(DateTime a, DateTime b) =>
-    DateTime.utc(a.year, a.month, a.day).difference(DateTime.utc(b.year, b.month, b.day)).inDays.abs();
-
 /// 受け取ったかを本人に確かめる給料は、入金日が何日前のものまでか（確認待ち・入金の候補・以前の記録の確認）
 const int kReceiptWindowDays = 62;
 

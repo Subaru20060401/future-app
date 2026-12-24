@@ -105,8 +105,8 @@ void main() {
 
     test('形式 2・3 は、そのあとに足した項目が無くても取り込める。その形式に必ずある項目が無ければ断る', () {
       for (final (version, later, must) in [
-        (2, ['reserveAmount', 'cardTypes', 'chargeLinks', 'handledDebitDues', 'balanceStartedAt'], 'salaryReceipts'),
-        (3, ['cardTypes', 'chargeLinks', 'handledDebitDues', 'balanceStartedAt'], 'reserveAmount'),
+        (2, ['reserveAmount', 'cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt'], 'salaryReceipts'),
+        (3, ['cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt'], 'reserveAmount'),
       ]) {
         final m = {..._export(), 'version': version}..removeWhere((k, _) => later.contains(k));
         final s = parseHouseholdBackup(jsonEncode(m)).toState(HouseholdState());

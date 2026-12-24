@@ -85,7 +85,7 @@ HouseholdState fullState() {
   s.cardAliases['ギンコウヒョウキ'] = 'テストカード';
   s.cardTypes['生活用'] = CardType.debit;
   s.chargeLinks['m:gmail#1'] = 'card:テストカード:2026-12#2';
-  s.handledDebitDues['sub:1:2026-12'] = '生活用|980|2026-12-15';
+  s.settledAt['sub:1:2026-12'] = '生活用|980|2026-12-15';
   s.bankBillMonths['bank|2026-11-27|5000'] = '2026-11';
   s.paymentNotes['gmail#1'] = 'メモ';
   s.amazonCardOverrides['amazon#1'] = 'テストカード';

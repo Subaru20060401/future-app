@@ -2,6 +2,7 @@
 //   2026-12-24、GPT 最終レビュー（F1〜F9）の修正のあとの独立レビューで見つかった 8 件と、同じ原因の類似の箇所。
 //   共通の原因: 「済んだ」を、済ませたときの記録ではなく、いまの設定から毎回推定し直していた。
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/domain/household/keys.dart';
 import 'package:my_counter_app/domain/rules/card_type.dart';
 
 import 'support/household_harness.dart';
@@ -104,7 +105,7 @@ void main() {
       debitMail(1080, DateTime(2026, 12, 15, 14));
       expect(view(), '98920 [98920, 97940, 96960] '); // 100,000 − 1,080
       a.undoBalanceEntry(a.balanceHistory.first.id);
-      expect(a.store.state.handledDebitDues, isEmpty);
+      expect(a.store.state.settledAt, isEmpty);
       // 1,080 の明細は、980 の定期とは別の利用: 残高から 1,080、確認待ちに 980
       expect(view(), '98920 [97940, 96960, 95980] 動画980@12/15');
     });
@@ -612,6 +613,201 @@ void main() {
     a.setCardPaymentDay('A', 25);
     mails([('A', 50000, DateTime(2026, 12, 25), PaymentSource.bank)]);
     expect(view(), '100000 [50000, 40000, 40000] A50000@12/25');
+  });
+
+  // A の 12/25 の 4,000 を引き、口座払いのローン 5,000（12/25）も引いてから、ローンを A 払いにする。4,000 を取り消したら、戻るのは 4,000 だけ
+  test('別に引いたローンを、もう引いた請求のカードに移しても、その請求と混ざらない', () {
+    a.setCardPaymentDay('A', 25);
+    a.addPayment(cardName: 'A', amount: 4000, date: DateTime(2026, 11, 20));
+    a.addLoan(name: '自転車', principal: 60000, totalCount: 12, startMonth: DateTime(2026, 11), monthlyOverride: 5000, payDay: 25);
+    draw('A');
+    draw('自転車');
+    expect(view(), '91000 [91000, 86000, 81000] ');
+    a.updateLoan(a.loans.single.id, (l) => l.copyWith(method: 'A'));
+    expect(view(), '91000 [91000, 86000, 81000] ');
+    a.undoBalanceEntry(a.balanceHistory.firstWhere((e) => e.amount.abs() == 4000).id);
+    expect(view(), '95000 [91000, 86000, 81000] A（予定）4000@12/25');
+  });
+
+  // 12/25 の A の請求を引いたあとで、まだのローン 5,000（12/25）を A 払いに直す。4,000 だけ引いたなら 5,000 はまだ、9,000 と直して
+  // 引いたなら、もう入っている
+  for (final (paid, expected) in [
+    (4000, '96000 [91000, 86000, 81000] A（予定）5000@12/25'),
+    (9000, '91000 [91000, 86000, 81000] '),
+    (null, '100000 [95000, 90000, 85000] A（予定）5000@12/25'),
+  ]) {
+    test('まだのローンを、もう処理した請求（${paid ?? '入っている'}）のカードに直す', () {
+      a.setCardPaymentDay('A', 25);
+      a.addPayment(cardName: 'A', amount: 4000, date: DateTime(2026, 11, 20));
+      a.addLoan(name: '自転車', principal: 60000, totalCount: 12, startMonth: DateTime(2026, 11), monthlyOverride: 5000, payDay: 25);
+      paid == null ? a.skipDraw(a.pendingDraws.singleWhere((d) => d.label.startsWith('A')).id) : draw('A', paid);
+      a.updateLoan(a.loans.single.id, (l) => l.copyWith(method: 'A'));
+      expect(view(), expected);
+    });
+  }
+
+  // Amazon の 3,000（11/20）を、12/25 の請求を処理したあとの A に付け替える。4,000 だけ引いたなら 3,000 はまだ、7,000 と直して引いたなら入っている
+  for (final (paid, expected) in [
+    (4000, '96000 [93000, 93000, 93000] A（予定）3000@12/25'),
+    (7000, '93000 [93000, 93000, 93000] '),
+  ]) {
+    test('Amazon の明細を、もう引いた請求（$paid）のカードに付け替える', () {
+      a.setCardPaymentDay('A', 25);
+      a.addPayment(cardName: 'A', amount: 4000, date: DateTime(2026, 11, 20));
+      draw('A', paid);
+      a.reconcilePayments([
+        (cardName: 'Amazonマスター', amount: 3000, date: DateTime(2026, 11, 20), source: PaymentSource.usage, sourceId: '${amazonSourcePrefix}1', note: ''),
+      ]);
+      expect(a.moveAmazonPaymentTo(a.payments.singleWhere((p) => p.amount == 3000).id, 'A'), isTrue);
+      expect(view(), expected);
+      a.reconcilePayments([
+        (cardName: 'Amazonマスター', amount: 3000, date: DateTime(2026, 11, 20), source: PaymentSource.usage, sourceId: '${amazonSourcePrefix}1', note: ''),
+      ]);
+      expect(view(), expected, reason: '次の取り込みのあと');
+    });
+  }
+
+  // 11/28 の頭金 3,000 は残高に入っている。12/25 の A の請求 4,000 を引き、同じ日の返済 5,000 はまだ。両方を A 払いに直す。
+  // どちらも A の 12 月の請求に入るが、頭金は済み・返済はまだ。そのあと、引いた動画 980（11 月分）も A に移す
+  test('済んだ頭金とまだの返済を、いっしょに引いた請求のカードに直す', () {
+    at(DateTime(2026, 11, 29, 9));
+    a.updateBalance(100000);
+    a.setCardPaymentDay('A', 25);
+    a.addPayment(cardName: 'A', amount: 4000, date: DateTime(2026, 11, 20));
+    a.addLoan(
+        name: '自転車', principal: 60000, totalCount: 12, startMonth: DateTime(2026, 11), monthlyOverride: 5000, payDay: 25,
+        downPayment: 3000, downPaymentDate: DateTime(2026, 11, 28));
+    a.addSubscription(title: '動画', amount: 980, payDay: 15, method: '', startMonth: DateTime(2026, 11), endMonth: DateTime(2026, 11));
+    for (final d in [...a.pendingDraws]) {
+      expect(a.skipDraw(d.id), isTrue);
+    }
+    at(DateTime(2026, 12, 29, 10));
+    draw('A');
+    const expected = '96000 [91000, 86000, 81000] A（予定）5000@12/25';
+    a.updateLoan(a.loans.single.id, (l) => l.copyWith(method: 'A', downPaymentMethod: 'A'));
+    expect(view(), expected);
+    a.setSubscriptionMethod(a.subscriptions.single.id, 'A');
+    expect(view(), expected);
+  });
+
+  // 引いた動画 980（11 月分）を、引いた A の請求に移してから、まだの返済 5,000 も A 払いに直す
+  test('済んだ定期を移したあとで、まだの返済も移す', () {
+    at(DateTime(2026, 11, 29, 9));
+    a.updateBalance(100000);
+    a.setCardPaymentDay('A', 25);
+    a.addPayment(cardName: 'A', amount: 4000, date: DateTime(2026, 11, 20));
+    a.addLoan(name: '自転車', principal: 60000, totalCount: 12, startMonth: DateTime(2026, 11), monthlyOverride: 5000, payDay: 25);
+    a.addSubscription(title: '動画', amount: 980, payDay: 15, method: '', startMonth: DateTime(2026, 11), endMonth: DateTime(2026, 11));
+    expect(a.skipDraw(a.pendingDraws.single.id), isTrue);
+    at(DateTime(2026, 12, 29, 10));
+    draw('A');
+    a.setSubscriptionMethod(a.subscriptions.single.id, 'A');
+    a.updateLoan(a.loans.single.id, (l) => l.copyWith(method: 'A'));
+    expect(view(), '96000 [91000, 86000, 81000] A（予定）5000@12/25');
+  });
+
+  // 口座振替で引いた 980 を B（確定が来ている 12 月の請求）に移し、さらに A に移す
+  test('確定が来ているカードを経由して移しても、引いた定期はもう一度出ない', () {
+    a.setCardPaymentDay('A', 25);
+    a.setCardPaymentDay('B', 25);
+    a.addSubscription(title: '動画', amount: 980, payDay: 15, method: '', startMonth: DateTime(2026, 11), endMonth: DateTime(2026, 11));
+    at(DateTime(2026, 11, 20, 9));
+    a.updateBalance(100000);
+    a.skipDraw(a.pendingDraws.single.id); // 11/15 の 980 は、残高に入っている
+    at(DateTime(2026, 12, 29, 10));
+    mails([('B', 3000, DateTime(2026, 12, 25), PaymentSource.bank)]);
+    const end = '100000 [97000, 97000, 97000] B3000@12/25';
+    expect(view(), end);
+    a.setSubscriptionMethod(a.subscriptions.single.id, 'B');
+    expect(view(), end);
+    a.setSubscriptionMethod(a.subscriptions.single.id, 'A');
+    expect(view(), end);
+  });
+
+  // A の 12/25 の請求（11 月分の動画 980）を引き、確定が来ている B に移し、さらに C に移す
+  test('カードの請求で引いた定期も、確定が来ているカードを経由してもう一度出ない', () {
+    for (final card in ['A', 'B', 'C']) {
+      a.setCardPaymentDay(card, 25);
+    }
+    a.addSubscription(title: '動画', amount: 980, payDay: 15, method: 'A', startMonth: DateTime(2026, 11), endMonth: DateTime(2026, 11));
+    draw('A');
+    mails([('B', 3000, DateTime(2026, 12, 25), PaymentSource.bank)]);
+    for (final card in ['B', 'C', 'A']) {
+      a.setSubscriptionMethod(a.subscriptions.single.id, card);
+      expect(view(), '99020 [96020, 96020, 96020] B3000@12/25', reason: card);
+    }
+  });
+
+  // 12/25 の A の請求 4,000 を引いたあとで、動画（A 払い）の開始月を 11 月に直す。11 月分は、引いた請求に入っていたとみなす（聞かない）
+  test('開始月を前に直しても、引いた請求の月の分は聞かない', () {
+    a.setCardPaymentDay('A', 25);
+    a.addPayment(cardName: 'A', amount: 4000, date: DateTime(2026, 11, 20));
+    video(method: 'A');
+    draw('A');
+    expect(view(), '96000 [96000, 95020, 94040] ');
+    a.setSubscriptionStartMonth(a.subscriptions.single.id, DateTime(2026, 11));
+    expect(view(), '96000 [96000, 95020, 94040] ');
+  });
+
+  group('クレジットの頃に処理した請求は、デビットにしている間に変えても崩れない', () {
+    // 口座振替で引いた 12 月分の動画 980 を A に移すと、1 月の請求の別の 1 件（処理済み）になる。12/20 の 3,000 は、まだの 1 件
+    setUp(() {
+      a.setCardPaymentDay('A', 10);
+      video(method: '');
+      draw('動画');
+      a.setSubscriptionMethod(a.subscriptions.single.id, 'A');
+      a.addPayment(cardName: 'A', amount: 3000, date: DateTime(2026, 12, 20));
+    });
+    const credit = '99020 [99020, 96020, 95040] ';
+
+    test('名前を変える', () {
+      expect(view(), credit);
+      expect(a.cardRepository.setCardType('A', CardType.debit), isTrue);
+      expect(view(), '96020 [96020, 95040, 94060] ');
+      expect(a.renameOrMergeCard('A', 'B'), isNull);
+      expect(view(), '96020 [96020, 95040, 94060] ');
+      expect(a.cardRepository.setCardType('B', CardType.credit), isTrue);
+      expect(view(), credit); // 3,000 は 1 月に引く
+    });
+
+    test('クレジットのまま名前を変えても、そのあとの利用は 1 月に引く', () {
+      a.removePayment(a.payments.single.id);
+      expect(a.renameOrMergeCard('A', 'B'), isNull);
+      expect(view(), '99020 [99020, 99020, 98040] ');
+      a.addPayment(cardName: 'B', amount: 3000, date: DateTime(2026, 12, 20));
+      expect(view(), credit);
+    });
+
+    test('使っていない名前にまとめる・戻す', () {
+      expect(a.cardRepository.setCardType('A', CardType.debit), isTrue);
+      expect(a.renameOrMergeCard('A', 'B'), isNull);
+      expect(a.renameOrMergeCard('B', 'C'), isNull);
+      expect(a.cardRepository.setCardType('C', CardType.credit), isTrue);
+      expect(view(), credit);
+    });
+
+    test('締め日を直して残した行き先は、デビットの間に名前を変えても残る', () {
+      a.addPayment(cardName: 'A', amount: 700, date: DateTime(2026, 11, 28));
+      draw('A'); // 12/10 の 700
+      a.setCardClosingDay('A', 25); // 11/28 は 1 月の請求の期間になるが、もう引いた
+      const paid = '98320 [98320, 95320, 94340] ';
+      expect(view(), paid);
+      expect(a.cardRepository.setCardType('A', CardType.debit), isTrue);
+      expect(a.renameOrMergeCard('A', 'B'), isNull);
+      expect(a.cardRepository.setCardType('B', CardType.credit), isTrue);
+      expect(view(), paid);
+    });
+
+    test('支払い方と締め日を、いっしょに直す', () {
+      a.addPayment(cardName: 'A', amount: 700, date: DateTime(2026, 11, 28));
+      draw('A'); // 12/10 の 700
+      const paid = '98320 [98320, 95320, 94340] ';
+      expect(view(), paid);
+      a.cardRepository.saveCard('A', closingDay: 31, paymentDay: 10, type: CardType.debit);
+      expect(view(), '95320 [95320, 94340, 93360] ');
+      a.cardRepository.saveCard('A', closingDay: 25, paymentDay: 10, type: CardType.credit);
+      expect(view(), paid); // 11/28 の 700 は、もう引いた
+    });
   });
 
   // 行き先を記録してある利用（12 月の請求に残した 11/20 の 30,000）を 3 回払いにする: 初回は 12 月の請求のまま、残りは 1・2 月

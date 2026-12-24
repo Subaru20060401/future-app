@@ -197,10 +197,20 @@ class BillingRules with HouseholdView {
   //   2 回数えないように、同じカード・同じ額で、支払日の前後にある明細を 1 件ずつ対応させる:
   //   ・明細が届いた支払いは、見込み・確認待ちに出さない（もう引かれている）
   //   ・確認待ちで処理した支払いの明細があとから届いたら、その明細は残高から引かない（もう引いた・入っている）。
-  //     処理した支払いは、処理したときの中身（handledDebitDues。引いた額・そのときのカードと支払日）で探し、無ければいまの設定で探す
+  //     処理した支払いは、処理したときの中身（settledAt。引いた額・そのときのカードと支払日）で探し、無ければいまの設定で探す
+  //   ・支払い方を変えた・消した支払いの明細は、どの明細だったかを記録してある（ほかの支払いのものとみなさない）
   //   ⚠️ 以前はデビットの定期も、翌月のカードの引き落としとして予想に入れたまま、確認待ちでは聞いていなかった（明細と二重に引き、
   //     消す方法も無かった。2026-12-24）
   static const _kDebitDayGap = 5; // 支払日と、実際に使われた日のずれ（休みなどで前後する）
+
+  /// デビットの利用か（使った日に口座から引かれる）。
+  /// ⚠️ 銀行の確定は利用ではない。クレジットの頃の請求なので、請求の方で数える（両方で数えて、2 回引いていた。2026-12-24）
+  bool isDebitUse(Payment p) => p.source != PaymentSource.bank && !p.infoOnly && isDebitCard(p.cardName);
+
+  /// 利用 [p] の入っている請求は、処理済みか
+  bool isInHandledBill(Payment p) =>
+      !excludedFromDraw(p.cardName) &&
+      handledDrawIds.contains(cardBillId(p.cardName, billMonthOfUsage(p), linkOf(paymentRef(p), p.cardName)?.part ?? 1));
 
   /// 確認待ちの ID [drawId] の支払いは、デビットの明細が届いて、もう口座から引かれているか
   bool isSpentByDebit(String drawId) => _debitRows.containsKey(drawId);
@@ -211,35 +221,56 @@ class BillingRules with HouseholdView {
   /// 明細が届いた支払いの、確認待ちの ID
   Iterable<String> get spentDrawIds => _debitRows.keys;
 
+  /// 支払い [drawId] の明細（デビットの利用）
+  Payment? debitRowOf(String drawId) => _debitRows[drawId];
+
   late final Set<String> _handledRows = {
     for (final e in _debitRows.entries)
-      if (handledDrawIds.contains(e.key)) e.value,
+      if (handledDrawIds.contains(e.key) && !_countedByRow.containsKey(e.key)) e.value.id,
   };
 
-  // 確認待ちの ID → 明細の ID
-  late final Map<String, String> _debitRows = () {
+  // その明細で数えた支払い（確認待ちの ID → 明細の見分け方）
+  late final Map<String, String> _countedByRow = {
+    for (final e in settledAt.entries)
+      if (handledDrawIds.contains(e.key) && isSettledByRow(e.value)) e.key: e.value,
+  };
+
+  // 確認待ちの ID → 明細
+  late final Map<String, Payment> _debitRows = () {
     final rows = [
       for (final p in payments)
-        if (p.source != PaymentSource.bank && !p.infoOnly && isDebitCard(p.cardName)) p,
+        if (isDebitUse(p)) p,
     ]..sort((a, b) => a.paymentDate.compareTo(b.paymentDate));
-    final out = <String, String>{};
+    final out = <String, Payment>{};
     if (rows.isEmpty) return out;
-    final used = <String>{};
+    if (_countedByRow.isNotEmpty) {
+      final byRef = {for (final p in rows) paymentRef(p): p};
+      for (final e in _countedByRow.entries) {
+        if (byRef[e.value] case final p?) out[e.key] = p;
+      }
+    }
+    final used = {for (final p in out.values) p.id};
     void match(String id, DebitDue due) {
-      int gap(Payment p) => DateTime.utc(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day)
-          .difference(DateTime.utc(due.date.year, due.date.month, due.date.day))
-          .inDays
-          .abs();
+      // 💡 デビットは休みの日でも使われる。支払日が休みで後ろにずれたときは、ずれる前の日からを支払日とみなす（年末年始は 6 日ずれる）
+      var from = due.date;
+      while (isBankHoliday(DateTime(from.year, from.month, from.day - 1))) {
+        from = DateTime(from.year, from.month, from.day - 1);
+      }
+      int gap(Payment p) {
+        final day = DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day);
+        return day.isBefore(from) ? daysApart(day, from) : (day.isAfter(due.date) ? daysApart(day, due.date) : 0);
+      }
+
       Payment? best;
       for (final p in rows) {
         if (p.cardName != due.card || p.amount != due.amount || used.contains(p.id) || gap(p) > _kDebitDayGap) continue;
         if (best == null || gap(p) < gap(best)) best = p;
       }
-      if (best != null && used.add(best.id)) out[id] = best.id;
+      if (best != null && used.add(best.id)) out[id] = best;
     }
 
     final handled = [
-      for (final e in handledDebitDues.entries)
+      for (final e in settledAt.entries)
         if (handledDrawIds.contains(e.key))
           if (parseDebitDue(e.value) case final due?) (id: e.key, due: due),
     ]..sort((a, b) => a.due.date != b.due.date ? a.due.date.compareTo(b.due.date) : a.id.compareTo(b.id));
@@ -250,8 +281,10 @@ class BillingRules with HouseholdView {
     final first = rows.first.paymentDate, last = rows.last.paymentDate, end = DateTime(last.year, last.month + 1);
     for (var m = DateTime(first.year, first.month - 1); !m.isAfter(end); m = DateTime(m.year, m.month + 1)) {
       for (final (:id, :due) in _debitDuesIn(m)) {
-        final settledElsewhere = handledDrawIds.contains(id) && handledDebitDues[id] == kDebitDueWithoutRow;
-        if (!out.containsKey(id) && !settledElsewhere) match(id, due);
+        // 記録があれば、上で対応させた（請求で数えたもの・明細がなくなったものは、どの明細とも対応させない）
+        final at = handledDrawIds.contains(id) ? settledAt[id] : null;
+        final elsewhere = at != null && (at.isEmpty || isSettledByRow(at) || parseCardBillId(at) != null);
+        if (!out.containsKey(id) && !elsewhere) match(id, due);
       }
     }
     return out;

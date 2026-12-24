@@ -10,9 +10,19 @@ void main() {
     expect(ledger, {'B|500|$at', 'B|500|$at#2', 'B|500|$at#3', 'B|700|$at~', 'C|500|$at'});
   });
 
-  test('台帳の額は、番号があっても読める。メールのなくなった行は数えない', () {
+  // 数えるのは 12/2 からの A の 500 と 700。ほかのカード・12/1 まで・メールのなくなった行は残す
+  test('デビットでなくなったカードの、数えている行だけを消して、額の合計を返す', () {
+    String row(String card, int amount, int day) => '$card|$amount|${DateTime(2026, 12, day).toIso8601String()}|0';
+    final keep = {row('B', 900, 10), row('A', 300, 1), '${row('A', 200, 10)}~'};
+    final ledger = {...keep, row('A', 500, 10), '${row('A', 500, 10)}#2', row('A', 700, 2)};
+    expect(clearCardInDebitLedger(ledger, 'A', (d) => d.isAfter(DateTime(2026, 12))), 1700);
+    expect(ledger, keep);
+  });
+
+  test('台帳の行のカード・日時・額は、番号があっても読める。メールのなくなった行は数えない', () {
     const at = '2026-12-10T12:00:00.000|usage';
-    expect(debitLedgerEntryOf('A|500|$at#2'), (date: DateTime(2026, 12, 10, 12), amount: 500));
+    expect(debitLedgerEntryOf('A|500|$at#2'), (card: 'A', date: DateTime(2026, 12, 10, 12), amount: 500));
+    expect(debitLedgerEntryOf('A|B|500|$at')?.card, 'A|B'); // 名前に | が入っていても
     expect(debitLedgerEntryOf('A|500|$at~'), isNull);
     expect(debitLedgerEntryOf('A|500'), isNull);
   });

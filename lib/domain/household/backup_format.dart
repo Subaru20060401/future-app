@@ -16,6 +16,7 @@ import '../income/salary_records.dart' show explainsLegacyKey;
 import '../models/models.dart';
 import '../rules/card_type.dart';
 import '../rules/date_keys.dart';
+import 'debit_ledger.dart';
 import 'household_codec.dart';
 import 'household_data.dart';
 import 'household_state.dart';
@@ -26,7 +27,7 @@ import 'newer_fields.dart';
 ///     勤務先の退職済みの日 workplaces[].retiredOn
 ///   3（2026-12-23）: 定期支払いの終了月 subscriptions[].endMonth・確保しておきたい金額 reserveAmount
 ///   4（2026-12-24）: カードの支払い方 cardTypes・請求の中身の行き先 chargeLinks・処理した、デビットで払う支払いの中身
-///     handledDebitDues・残高を最初に動かした時刻 balanceStartedAt
+///     settledAt・残高を最初に動かした時刻 balanceStartedAt
 ///     （docs/bill-and-debit-design.md）
 const int kBackupVersion = 4;
 
@@ -75,7 +76,7 @@ class HouseholdBackup {
       changed = true;
     }
     // カードの支払い方・請求の中身の行き先・処理したデビットの支払い（以前の版には、変える手段が無い）
-    for (final key in ['cardTypes', 'chargeLinks', 'handledDebitDues']) {
+    for (final key in ['cardTypes', 'chargeLinks', 'settledAt']) {
       if (map.containsKey(key) || (export[key] as Map).isEmpty) continue;
       map[key] = jsonDecode(jsonEncode(export[key]));
       changed = true;
@@ -113,6 +114,7 @@ class HouseholdBackup {
     } catch (_) {
       throw const BackupFormatException(BackupProblem.broken, 'バックアップの中身を読めません');
     }
+    if (version < 4) markGoneInOldLedger(next.foldedDebitKeys, next.payments, cardOf: (c) => next.cardAliases[c] ?? c);
     return next;
   }
 }
@@ -206,7 +208,7 @@ const List<List<String>> _laterKeys = [
   ['cardIcons'], // 2026-11-20
   ['salaryReceipts'], // 2026-12-23（形式 2 から必ずある）
   ['reserveAmount'], // 2026-12-23（形式 3 から必ずある）
-  ['cardTypes', 'chargeLinks', 'handledDebitDues', 'balanceStartedAt'], // 2026-12-24（形式 4 から必ずある）
+  ['cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt'], // 2026-12-24（形式 4 から必ずある）
 ];
 
 // 形式の番号 → その形式に必ずある、いちばん新しい項目（形式 1 は、途中で項目が増えたので中身から決める）
@@ -509,7 +511,7 @@ final Map<String, _Check> _schema = {
   'bankBillMonths': _mapOf(_month),
   'cardTypes': _mapOf(_nameOf(CardType.values)),
   'chargeLinks': _mapOf(_string), // 読めない行き先は、無いものとして扱う（card_bills.dart）
-  'handledDebitDues': _mapOf(_string), // 読めないものは、無いものとして扱う（billing_rules.dart）
+  'settledAt': _mapOf(_string), // 読めないものは、無いものとして扱う（billing_rules.dart）
   'specialCalendarIds': _mapOf(_string),
   'specialCalendarSigs': _mapOf(_string),
   'cardPaymentDays': _mapOf(_day),
