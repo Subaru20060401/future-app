@@ -271,7 +271,7 @@ void main() {
         ('gym', DateTime(2026, 12, 10), false),
         ('car', DateTime(2026, 12, 20), false),
       ]);
-      expect(s.today, today);
+      expect(s.today, DateTime(2026, 11, 25)); // 日付だけ（予定の行と同じ日かを日付だけで比べるため。時計は 2:45）
     });
 
     PlannedExpenseLine line(ProviderContainer c, String id) =>
