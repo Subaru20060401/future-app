@@ -14,11 +14,12 @@ import 'money_format.dart';
 // 💡 段取り（いつ・何を書くか、作った予定の ID の記録）は lib/app/calendar_export.dart の CalendarExport（Phase 5-4a）。
 //   ここは Google カレンダーへの書き方だけ
 class GoogleCalendarSync implements CalendarSyncHook {
-  GoogleCalendarSync(this.export);
+  /// [api] はテストで差し替える
+  GoogleCalendarSync(this.export, {GoogleCalendarApi? api}) : _api = api ?? GoogleCalendarApi();
   final CalendarExport export;
 
   // 💡 API の呼び出しは lib/data/services/google/calendar_api.dart（Phase 4-5）。カレンダーの ID は 1 つの書き出し先ごとに覚える
-  final GoogleCalendarApi _api = GoogleCalendarApi();
+  final GoogleCalendarApi _api;
   @override
   String? get lastError => _api.lastError;
 
@@ -57,8 +58,9 @@ class GoogleCalendarSync implements CalendarSyncHook {
     if (id != null && id != e.calendarEventId) {
       // 💡 取り込み中なら、終わるまで待ってから記録する
       await export.runWhenEditable(() {
-        // 取り込みで置き換わった予定（もうデータに無い）には記録しない（以前と同じく、作った予定は消さない）
-        export.recordEventCalendarId(e, id);
+        // ⚠️ 書き出している間に消された（追加してすぐ「元に戻す」）・直された・取り込みで置き換わったなら、作った予定を消す。
+        //   以前はシフトだけ消していて、Google カレンダーにどこからも消せない予定が残っていた（直したときは同じ予定が 2 つになる）
+        if (!export.recordEventCalendarId(e, id)) deleteEvent(id);
       });
     }
   }

@@ -1721,3 +1721,29 @@ Google の復帰が返ってこなければ 1 分であきらめる／Google の
 ### 9-2 長時間の起動
 Chromium の時計を 8 時間進めた（大量データ・Google 未連携）: メモリ 23.6 → 25.4MB、通信 0、端末への余分な書き込み 0、例外 0。
 
+
+### 9-3 総合テストの対応表
+| 項目 | 確かめ方 |
+|---|---|
+| 大量データ | 明細 2,000 件・シフト 400 件（9-1）、画面は `capture_test` の「大量」 |
+| 長時間の起動 | 9-2。日付をまたぐ動きは `forecast_month_turn_test`・`screen_clock_test` |
+| 複数タブ | `tabs_test`（乱数で 3 タブを混ぜる）＋実際の Chromium で 2 タブ（`docs/perf/browser_tabs.js.txt`） |
+| オフライン・通信失敗・返ってこない通信 | `sync_coordinator_test`・`timeout_client_test`・`gmail_sync_safety_test`・`drive_push_pull_test` |
+| 認証期限切れ・拒否 | `token_rejection_test`・`google_auth_recovery_test`・`silent_auth_test` |
+| 保存容量不足・保存途中の終了・再起動と復旧 | `storage_recovery_test`（書き込みの何件目で止まっても）・`import_atomic_test`・`save_retry_stamp_test`・`startup_phase_test` |
+| 読めないデータ | `startup_phase_test`＋実際の Chromium（読めない値を入れて起動 → 復旧の画面。家計のキーは変わらない） |
+| 以前の版からの移行 | `fixtures/backups/`（6 つの版の書き出し）・`salary_migration_test`＋下の版の入れ替え |
+| 二重操作・古い画面 | `double_receipt_test`・`stale_screen_test`・`edit_check_test`・`reviewer_concurrency_test` |
+
+**版の入れ替え**（`docs/perf/browser_upgrade.js.txt`、実際の Chromium、同じ端末の保存のまま）: 公開中の版（`58d564a`）→ 新しい版 →
+公開中の版 → 新しい版。それぞれで 1 回だけ「やること」を編集した。変わったキーは「やること」と変更時刻、新しい版が足した 4 つ
+（`reserve_amount`・`salary_receipts`・`store_revision`・`newer_fields`）だけ。公開中の版に戻しても、足したキーは消えず、例外も 0。
+
+確かめていないもの: 実機（iPhone・Android・Mac）、Chromium 以外のブラウザ、本物の Google との通信（Gmail・ドライブ・カレンダー）、
+本人の実際のデータ。Service Worker での配信の切り替えは、仕組みを変えていないので見ていない。
+
+### 9-4 見つけて直した不具合: Google カレンダーに、どこからも消せない予定が残る
+予定をカレンダーに書き出している間（通信中）に、その予定を消す・直す・取り込みで置き換えると、書き出しで作った予定の ID を
+どこにも記録できず、予定だけがカレンダーに残っていた（直したときは同じ予定が 2 つになる）。シフトは以前から消していたが、予定は残していた。
+Phase 7 の「元に戻す」で起きやすくなっていた。記録できなければ、作った予定を消す。
+テストは `google_calendar_sync_test`（通信を差し替え。直す前は 3 件とも落ちる）。

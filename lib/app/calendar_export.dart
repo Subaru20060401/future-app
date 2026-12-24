@@ -88,7 +88,7 @@ class CalendarExport implements CalendarLinkedActions {
   Future<T> runWhenEditable<T>(T Function() action) => _store.gate.runWhenEditable(action);
 
   // 💡 カレンダーへ書き出した予定の ID を記録する（lib/google_calendar_sync.dart から。取り込み中は runWhenEditable の中で呼ぶ）。
-  //   そのシフト・予定がもうデータに無ければ記録せず false（シフトなら呼び出し側が作った予定を消す）
+  //   そのシフト・予定がもうデータに無ければ記録せず false（呼び出し側が作った予定を消す）
   bool recordShiftCalendarId(ShiftData s, String calendarId) => _items.recordShiftCalendarId(s, calendarId);
   bool recordEventCalendarId(EventData e, String calendarId) => _items.recordEventCalendarId(e, calendarId);
 

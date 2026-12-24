@@ -1,51 +1,19 @@
-// 実ブラウザで主なタブを撮る（時計を 2026-11-20 10:00 JST に固定し、架空データを入れる）
-const { chromium } = require('playwright');
-const http = require('http'); const fs = require('fs'); const path = require('path');
-const ROOT = process.env.ROOT || '/home/user/future-app/build/web';
-const OUT = process.argv[2]; const PREFS = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
-const W = parseInt(process.argv[4] || '390'); const H = parseInt(process.argv[5] || '844');
-const types = {'.html':'text/html','.js':'application/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.ttf':'font/ttf','.otf':'font/otf'};
-const server = http.createServer((req, res) => {
-  let u = decodeURIComponent(req.url.split('?')[0]);
-  if (!u.startsWith('/future-app/')) { res.writeHead(404); return res.end(); }
-  let p = path.join(ROOT, u.slice('/future-app/'.length) || 'index.html');
-  if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
-  if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
-  res.writeHead(200, {'Content-Type': types[path.extname(p)] || 'application/octet-stream'});
-  fs.createReadStream(p).pipe(res);
-}).listen(0);
-(async () => {
-  const port = server.address().port;
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, timezoneId: 'Asia/Tokyo' });
-  await ctx.clock.install({ time: new Date('2026-11-20T10:00:00+09:00') });
-  await ctx.route(/gstatic\.com\/flutter-canvaskit\/[^/]+\/(.*)$/, async (route) => {
-    const m = route.request().url().match(/flutter-canvaskit\/[^/]+\/(.*)$/);
-    const f = path.join(ROOT, 'canvaskit', m[1]);
-    if (fs.existsSync(f)) return route.fulfill({ path: f, contentType: types[path.extname(f)] || 'application/octet-stream' });
-    return route.abort();
-  });
-  await ctx.route(/fonts\.(gstatic|googleapis)\.com/, r => r.abort());
-  await ctx.addInitScript((prefs) => {
-    if (localStorage.getItem('seeded')) return;
-    localStorage.setItem('seeded', '1');
-    for (const [k, v] of Object.entries(prefs)) localStorage.setItem('flutter.' + k, JSON.stringify(v));
-  }, PREFS);
-  const page = await ctx.newPage();
-  const errors = [];
-  page.on('pageerror', e => errors.push(String(e.stack || e).slice(0, 300)));
-  const t0 = Date.now();
-  await page.goto(`http://localhost:${port}/future-app/`, { waitUntil: 'load' });
-  await ctx.clock.runFor(8000);
-  await page.waitForTimeout(4000);
-  const shot = (n) => page.screenshot({ path: `${OUT}/${n}.png` });
-  await shot(`browser_home__w${W}`);
-  const tabs = ['home', 'calendar', 'todo', 'payment', 'settings'];
-  for (let i = 1; i < 5; i++) {
-    await page.mouse.click(W / 10 * (2 * i + 1), H - 28);
-    await ctx.clock.runFor(1500); await page.waitForTimeout(1200);
-    await shot(`browser_${tabs[i]}__w${W}`);
-  }
-  console.log('errors', JSON.stringify(errors));
-  await browser.close(); server.close();
-})().catch(async e => { console.error('FAIL', e.message); process.exit(1); });
+// 使い方: node tabs_e2e.js <buildDir> <out>。実際の Chromium で 2 つのタブを開き、片方だけが編集できることを確かめる
+const http=require('http'),fs=require('fs'),path=require('path'),{chromium}=require('playwright');
+const root=process.argv[2],out=process.argv[3];fs.mkdirSync(out,{recursive:true});
+const types={'.html':'text/html','.js':'text/javascript','.json':'application/json','.wasm':'application/wasm','.png':'image/png'};
+const srv=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split('?')[0]).replace(/^\/future-app\//,'/');if(p==='/')p='/index.html';
+ const f=path.join(root,p);if(!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);return r.end();}
+ r.writeHead(200,{'content-type':types[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(r);}).listen(0,async()=>{
+ const url=`http://localhost:${srv.address().port}/future-app/`;
+ const b=await chromium.launch();const c=await b.newContext({viewport:{width:390,height:844},locale:'ja-JP',timezoneId:'Asia/Tokyo'});
+ await c.route('https://www.gstatic.com/flutter-canvaskit/**',r=>{const f=path.join(root,'canvaskit',new URL(r.request().url()).pathname.split('/').slice(3).join('/'));return fs.existsSync(f)?r.fulfill({path:f,contentType:types[path.extname(f)],headers:{'access-control-allow-origin':'*'}}):r.abort();});
+ const errs=[];const open=async n=>{const p=await c.newPage();p.on('pageerror',e=>errs.push(n+' PAGE '+e.message));await p.goto(url);await p.waitForTimeout(6000);return p;};
+ const state=async(p,l)=>console.log(l,JSON.stringify(await p.evaluate(async()=>({mark:JSON.parse(localStorage['flutter.saved_store_revision']??'null'),wal:localStorage['flutter.saved_pending_write']??null,rp:localStorage['flutter.saved_restore_point']??null,at:localStorage['flutter.saved_data_updated_at']??null,balance:localStorage['flutter.saved_balance']??null,locks:(await navigator.locks.query()).held.length}))));
+ const a=await open('A');await state(a,'A opened');
+ const d=await open('B');await state(d,'B opened');
+ await a.bringToFront();await a.waitForTimeout(800);await a.screenshot({path:`${out}/a_stopped.png`});await d.screenshot({path:`${out}/b_active.png`});
+ const [x,y]=(process.argv[4]||'195,480').split(',').map(Number);
+ await a.mouse.click(x,y);await a.waitForTimeout(1500);await state(a,'A continued');
+ await a.screenshot({path:`${out}/a_continued.png`});await d.screenshot({path:`${out}/b_stopped.png`});
+ console.log('ERRORS',errs.length);errs.slice(0,8).forEach(e=>console.log(e.slice(0,200)));await b.close();srv.close();});
