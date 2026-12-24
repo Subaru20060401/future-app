@@ -164,7 +164,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - 確認待ちをどこまでさかのぼるかも、予想と同じ起点（`balanceWrittenAt`）から数える。残高を動かす操作は `_balanceMoved` を通す
   （書いた時刻の記録が無い以前のデータでは、動かす前に起点を残す）
 - カード名を変える・まとめるときは、処理済みの印（`handledDrawIds` の `card:名前:月`）と履歴の行も張り替える（抜けると二重に引く）。
-  印は「カード × 請求の月」に 1 つなので、同じ月の請求が片方だけ処理済みの 2 枚はまとめず、先に処理してもらう（`UnsettledBill`）
+  まとめる前と後で、見込みで引くか・確認待ちに出るかが 1 件でも変わるなら、何も変えずに先に処理してもらう（`UnsettledBill`）
 - 日付の行に時刻を付けない（`PlannedExpense`・`PlannedIncome` の `dateIn` が落とす）。同じ日かの判定・ゲートは日付だけで比べる
 - **確認待ちは二重に引かない**: `applyDraw`・`skipDraw` は処理済みなら何もしない（判定は `BalanceRepository` の取引の中。画面ではしない）。
   「入力した残高に含まれているか」は `drawReflectionOf` の推定で、断定しない（同じ日は判断できない）。
@@ -172,6 +172,27 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - **請求の月と実際の引落日は別**: 銀行確定・請求予定が何月の請求かは `billMonthOf` 1 か所で決める（金額では決めない）。
   設定の引落日から一意に決まらなければ「判定できない」として確認待ちで選んでもらい、それまで予想に「要確認」を付ける。
   `PaymentSource.bank` を月で絞るときは、日付の月ではなく必ずこれを使う
+- **カードの請求を組み立てるのは `lib/domain/expense/card_bills.dart`（`CardBills`）だけ**。予想の行・確認待ち・カレンダー・内訳・試算は、
+  全部この一覧から出す（別々に集めると、額・日・出る／出ないが食い違う。2026-12-24）。銀行の確定は 1 通ごとに、その日付で出す
+- **カードの設定・名前を変えても、処理した請求の中身・月・処理の状態は変えない**。締め日・引落日・支払い方・一覧から外す・改名・まとめる操作は、必ず
+  `lib/domain/household/bill_links.dart` の `changeCardSettings`・`changeCardType`・`mergeCardBills` を通す（前と後の請求を比べて、動かしては
+  いけないものだけ `chargeLinks`＝中身→請求の行き先に書く）。まだの請求は新しい設定で計算し直す。同じ月に処理の状態の違う請求が
+  2 つあれば、2 件目の ID に `#2` を付ける。乱数の `card_settings_invariant_test` が落ちたら、二重か数え忘れ
+- **定期・ローン・分割の支払い方・日付・カードを変える、消す操作は、必ず `changeCommitments`（`commitment_changes.dart`）を通す**
+  （済んだ回を、変えたあとの場所でも済みにする。口座振替で引いた回がカードの請求にもう一度入る）。`commitment_change_invariant_test`
+- 「済んだか」を額から推定するときは、差が半分より小さくならなければ「まだ」に残す（黙って済みにすると気付けない）。
+  確定が来ただけの請求の中身を固定するのは、額がぴったり合うとき（`CardBills.isExplained`）だけ
+- **カードの支払い方（クレジット・デビット・プリペイド・三井住友・Amazon）は `BillingRules.typeOf` で読む**。名前の文字
+  （「デビット」など）で判定しない（名前は自由に変えられる。`CardType.ofName` は設定が無いときの既定だけ。`architecture_test`）
+- **デビット**: `foldedDebitKeys` は「残高から引いた額の台帳」（`debit_ledger.dart`）。「この明細は引いたか」の印として読まない。
+  いまの残高 ＝ `currentBalance` ＋ 台帳の額 − デビットの利用（どちらも残高を入力したあとのもの。時刻があれば時刻で比べる）。
+  「記録のみ」の行は引かない。同じ内容の 2 件目からは `#2`。`debit_ledger_invariant_test`
+  引いたあとでメールの方がなくなった利用は、行に `~` を付けて残す（使ったお金を残高に戻さない・また出てきても引かない）
+- **デビットで払う定期・ローン・頭金は、利用の行（同じカード・同じ額・5 日以内）と 1 対 1 で対応させる**（`_debitDuesIn`。両方を数えない）。
+  処理したときは何を処理したかを `handledDebitDues` に残す（いまの設定から推定し直すと、消した・変えたあとで届いた明細をもう一度引く）。
+  メールと手入力の置き換えも 1 通につき 1 件（`reconcile.dart`）
+- 残高を一度も入力していない人は、残高を動かし始めた月から数える（`balanceStartedAt`・`HouseholdData.countedFrom`）。
+  「入力した時刻の記録が無い以前のデータ」と混ぜない
 - カレンダーの引き落としも予想と同じ額・日付（`cardPaymentSummaryOnDay`）。ただし予想のゲートは使わない。
   押したときの明細は `cardBillDetailOnDay`（同じ請求から作り、合計は額と一致する。乱数のデータで確かめている）
 - **財布の現金は口座の予想に入れない**（`forecastStart` は口座の残高だけ）。財布は記録・表示だけ。
@@ -298,7 +319,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 
 `docs/handoff.md` にまとめてある。作業を始める前に読むこと。
 **2026-12 からの全面刷新（MVVM・自動同期・新機能）が進行中。作業を始める前に `docs/migration-progress.md` を読むこと。**
-調査 `docs/architecture-survey.md`・設計 `docs/architecture-plan.md`・デザイン `docs/design-system.md`・
+調査 `docs/architecture-survey.md`・設計 `docs/architecture-plan.md`・請求とデビット `docs/bill-and-debit-design.md`・デザイン `docs/design-system.md`・
 テスト方針 `docs/testing-strategy.md`・レビュー案内 `docs/review-handoff.md`。
 2026-11 の再構築の文書は `docs/archive/2026-11-refactor/` に移した（履歴として残す）。
 
@@ -317,6 +338,9 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - **public リポジトリ。** 秘密情報・個人情報（メールアドレスなど）をコミットしない
 - コメントは日本語。意図は 💡、罠は ⚠️ で書く
 - お金の計算を変えたら必ずテストを足す
+- テストは Windows でも全部流れる（CI の `windows`）。パスは `uri.pathSegments`・`Directory.systemTemp` を使い、`/` や `/tmp` を決め打ちしない。
+  `testWidgets` の中で作った `ProviderContainer` は、終わりに自分で dispose する（`addTearDown` だと Flutter の版によって落ちる）。
+  乱数の家計をたくさん計算するファイルには `@Timeout` を付ける
 - 金額の計算を変えたら、手計算のテスト（期待値をコメントの計算から書く）を足す。
   `test/regression/` の記録は「その時点の出力」で正しさの根拠ではない。意図して変えたときだけ
   `--dart-define=UPDATE_SNAPSHOT=true`（乱数の家計の `parity_test` は `UPDATE_PARITY=true`）で記録し直し、変わった項目と理由をコミットに書く
