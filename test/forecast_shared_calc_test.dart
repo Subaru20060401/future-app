@@ -3,6 +3,7 @@
 //   ⚠️ 期待値は毎回作り直した計算（覚えた値を使わない）で、式の正しさは手計算のテストで確かめる
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/domain/household/household_calc.dart';
+import 'package:my_counter_app/app/providers.dart';
 import 'package:my_counter_app/domain/forecast/forecast.dart';
 
 import 'support/household_harness.dart';
@@ -69,5 +70,23 @@ void main() {
     await settle();
     expect(app.session.calc.forecast.thisMonthBalance, was - 12345);
     expect(old.forecast.thisMonthBalance, was);
+  });
+
+  test('画面が受け取る計算（householdCalcProvider）は、取引・取り込みのたびに作り直される', () async {
+    final now = DateTime(2026, 11, 20, 10);
+    final app = await richApp(now);
+    await app.saveData();
+    final c = containerFor(app);
+    addTearDown(c.dispose);
+    final sub = c.listen(householdCalcProvider, (_, _) {});
+    addTearDown(sub.close);
+    int end() => c.read(householdCalcProvider).forecast.thisMonthBalance;
+    final was = end(), backup = app.exportJson();
+    app.addPlannedExpense(title: '家電', amount: 12345, date: DateTime(2026, 11, 25));
+    expect(end(), was - 12345); // 保存の完了を待たず、すぐ新しい値
+    app.updateBalance(app.currentBalance + 1000);
+    expect(end(), app.session.calc.forecast.thisMonthBalance);
+    await app.importJson(backup);
+    expect(end(), was);
   });
 }

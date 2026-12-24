@@ -2,6 +2,7 @@
 //   今日は 2026-11-10（火）。口座 100,000円（11/5 に入力）、予定支出「旅行」30,000円・12/5。データは架空
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/app/providers.dart';
 import 'package:my_counter_app/ui/features/home/view_models/forecast_change_view_model.dart';
 import 'package:my_counter_app/ui/features/home/widgets/home_sections.dart';
 
@@ -64,7 +65,7 @@ void main() {
     final c = containerFor(a);
     addTearDown(c.dispose);
     List<(String, String, int)> rows(int month) {
-      c.invalidate(forecastChangeProvider);
+      c.invalidate(householdCalcProvider); // ⚠️ 下で取引を通さずに書き換えているので、取引のあとと同じように計算を作り直す
       final s = c.read(forecastChangeProvider)!;
       return [for (final r in s.months[month].rows) (r.title, r.detail, r.amount)];
     }
