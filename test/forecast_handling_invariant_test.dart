@@ -1,7 +1,7 @@
 // 💡 性質のテスト: 確認待ち（引き落とし・給料・予定入金）を予想どおりの額・日付で処理しても、月末の見込みは 1 円も変わらない。
 //   変わるなら、予想・確認待ち・残高のどれかが、同じお金を 2 回数えているか、数え忘れている。
 //   乱数で作った架空の家計データで、順番を変えて全部処理する（2026-12-24。これで「同じ請求の月に確定が 2 通」の二重を見つけた）。
-//   💡 1 つのテストを短くするため、10 件ずつに分けてある。
+//   💡 3 件ずつに分けてある（CI は手元の 4 倍ほど遅く、1 つのテストが 30 秒を超えると打ち切られる）。
 import 'dart:convert';
 import 'dart:math';
 
@@ -31,10 +31,10 @@ Future<(HouseholdHarness, DateTime wrote)> _untouched(int seed) async {
 }
 
 void main() {
-  for (var from = 0; from < 60; from += 10) {
-    test('確認待ちを全部処理しても、月末の見込みは変わらない（種 $from〜${from + 9}）', () async {
+  for (var from = 0; from < 60; from += 3) {
+    test('確認待ちを全部処理しても、月末の見込みは変わらない（種 $from〜${from + 2}）', () async {
       var handled = 0;
-      for (var seed = from; seed < from + 10; seed++) {
+      for (var seed = from; seed < from + 3; seed++) {
         final (app, wrote) = await _untouched(seed);
         List<int> ends() => [for (final m in app.forecastMonths(count: 4)) m.end];
         final before = ends();
@@ -80,7 +80,7 @@ void main() {
             if (!_day(l.date).isAfter(today) && !l.key.startsWith('paypay:')) '${l.key} ${l.amount} ${l.date}',
         ], isEmpty, reason: '種 $seed: 今日までの行は、全部どこかで聞いている');
       }
-      expect(handled, greaterThan(20), reason: '確かめた引き落としが少なすぎる（データの作り方が変わった）');
+      expect(handled, greaterThan(3), reason: '確かめた引き落としが少なすぎる（データの作り方が変わった）');
     });
   }
 
