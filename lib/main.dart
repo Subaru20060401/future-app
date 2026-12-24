@@ -60,10 +60,10 @@ void main() async {
   await LockService.instance.load();
 
   // 💡 家計の部品（Store・Repository など）はここで 1 つだけ作り、根の ProviderScope で渡す。
-  //   ⚠️ 読込は待たない（読み終えるまでホームは待つ。起動時の同期も ready を待つ）
+  //   ⚠️ 読み終えるのを待ちきらない（読み終えるまでホームは待つ。起動時の同期も ready を待つ）
   final session = HouseholdSession();
   //   ⚠️ 読めなかったら、理由はセッションが持ち、読込の失敗の画面が出る（lib/widgets/app_gate.dart）。ここでは握りつぶすだけ
-  unawaited(session.load().catchError((Object _) {}));
+  final loading = session.load().catchError((Object _) {});
   // 💡 カレンダー連携はGoogleカレンダー経由にする。
   //   iPhone/Macの純正カレンダーには、端末側でGoogleアカウントを追加すれば届く。
   //   端末アプリ専用だった device_calendar と違い、Web版でも動く。
@@ -78,6 +78,10 @@ void main() async {
       NotificationService.instance.rescheduleAll(session.store.state);
     });
   }
+
+  // 💡 読込はふつうすぐ終わるので、少しだけ待ってから最初の描画をする（空の画面 → ホームの 2 回描くと、開くのが 0.1〜0.2 秒遅くなる）。
+  //   ⚠️ 上限をつける（別のタブの保存を待つなどで長引いても、読み込み中の画面は必ず出す）
+  await Future.any<void>([loading, Future<void>.delayed(const Duration(milliseconds: 400))]);
 
   runApp(
     // 💡 Riverpod（Phase 5）の根。⚠️ 自動の再試行はしない（noAutomaticRetry。設計 §15 A6）

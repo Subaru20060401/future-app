@@ -480,8 +480,17 @@ class ForecastEngine with HouseholdView {
     return Certainty.scheduled; // 口座払いのローンなど、自分で登録したもの
   }
 
+  // 💡 1 つの計算（同じデータ・同じ「今」）の中では、同じ月の行を 1 回だけ作る。
+  //   月末・最低残高・足りない日・自由に使える金額・確認待ちが、同じ月の行を何度も作り直していた（Phase 9 の計測）。
+  // ⚠️ このクラスを作ったあとでデータを変えて、同じものに聞き直さない（前の行が返る）。
+  //   画面は householdCalcProvider がデータの変更のたびに作り直し、取引の中では必要なときに作る（持ち続けない）
+  final Map<String, List<ForecastLine>> _linesMemo = {};
+
+  List<ForecastLine> _forecastLinesOf(DateTime m) =>
+      _linesMemo[monthKey(m)] ??= List.unmodifiable(_buildLinesOf(m));
+
   // 予想の行（その月ぶん）。並び順: 入金 → 予定入金 → PayPay → 引き落とし（金額の大きい順）→ 一度きり
-  List<ForecastLine> _forecastLinesOf(DateTime m) {
+  List<ForecastLine> _buildLinesOf(DateTime m) {
     final out = <ForecastLine>[];
     final isThisMonth = () {
       final n = now;
