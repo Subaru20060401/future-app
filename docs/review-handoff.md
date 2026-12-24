@@ -245,7 +245,40 @@
 
 ---
 
-## 中間レビュー（予定）
-各回で作業を止め、コミット SHA・PR・変更内容・テスト結果・既知の問題・未検証の項目をここに書く。
-- Phase 6 完了後（自動更新・同期）: 未作成
-- Phase 10 完了後（全実装・検証）: 未作成
+## 最終レビュー: 全工程の完了後（2026-12-24〜）— **作成中（Phase 10 の独立レビューと修正が終わったら確定する）**
+
+2026-12-23 に本人が方針を変え、Phase 6 以降の中間レビューは行わず、最後に 1 回まとめて見てもらうことになった。
+
+### 1. 対象
+- 下書き PR: https://github.com/Subaru20060401/future-app/pull/4 。比べる元は公開中の版 `58d564a`（前回見てもらったのは R4 の実装まで）
+- 読む順: `AGENTS.md` → `CLAUDE.md` → `docs/migration-progress.md`（Phase 6 の記録から後ろ）→ 下の表のコード
+- main へのマージ・本番公開はしていない
+
+### 2. とくに見てほしい所（間違うとデータか金額が静かに壊れる順）
+| 何 | コード | テスト |
+|---|---|---|
+| 複数タブ: 古い内容で上書きしないか・止まったタブから戻れるか | `lib/data/stores/tab_coordinator.dart`・`household_store.dart` | `tabs_test` |
+| ドライブ: 時計のずれ・別の端末・途中の失敗で、黙って上書きしないか | `lib/domain/sync/drive_lineage.dart`・`lib/app/sync/drive_sync.dart` | `drive_lineage_test`・`drive_push_pull_test` |
+| 自動の同期: 二重に走る・止まらない・編集中に入れ替わる・勝手にページを移動する | `lib/app/sync/sync_coordinator.dart` | `app/sync_coordinator_test` |
+| 元に戻す: 別の変更を巻き込まないか・残高と履歴がずれないか | `lib/app/undo.dart`・`lib/domain/household/household_change.dart` | `undo_operations_test`・`domain/household_change_test` |
+| 自由に使える金額・最低残高（同じ日は出金が先） | `lib/domain/forecast/forecast_engine.dart`・`forecast.dart` | `free_to_spend_test` |
+| 見込みが変わった理由（合計が月末の差と一致するか） | `lib/domain/forecast/forecast_change.dart` | `forecast_change_test` |
+| 月またぎ: 日付が進むだけで見込みが変わらないか | `ForecastEngine.forecastMonths` | `forecast_month_turn_test`・`forecast_pending_gaps_test` |
+| 分割・頭金を締め日で請求の月に入れる（以前より 1 か月後になる場合がある） | `BillingRules.payMonthOf` | `installment_closing_test` |
+| 予想の行を 1 つの計算の中で覚える（古い値が残らないか） | `ForecastEngine._linesMemo`・`householdCalcProvider` | `forecast_shared_calc_test` |
+| 退職済みの勤務先・公開中の版との行き来 | `lib/domain/household/newer_fields.dart` ほか | `workplace_archive_test`・`domain/newer_fields_test` |
+
+### 3. 公開中の版から、同じデータでも表示の金額が変わりうる所（意図した変更）
+どれも `docs/migration-progress.md` に理由と手計算がある。レビューでは、直し方が正しいかを見てほしい。
+- 締め日を過ぎてから使った分割の初回・カード払いの頭金（1 か月早く数えていた）
+- 月末の休みで翌月にずれた引き落とし・残高を書いた後でまだ処理していない先月までの行（見込みから消えていた）
+- 給料日が隣の月にずれるときの、給料の月と受け取り済みの扱い（R4）
+- 最低残高・足りない日（同じ日は出金を先に数える）
+- 残高を書いた日と時刻つきの予定の比べ方（日付だけで比べる）
+
+### 4. 確かめていないこと
+実機（iPhone・Android・Mac）、Chromium 以外のブラウザ、本物の Google との通信、実際の銀行メールの書式、本人の実際のデータ
+（個人のデータなので開いていない。R4 の「どの給料か分からない記録」が何件出るかも分からない）。
+
+### 5. 指摘の扱い
+これまでどおり、コードとテストで確かめてから採否を決め、理由を `docs/migration-progress.md` に書く。
