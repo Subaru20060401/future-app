@@ -52,9 +52,6 @@ class ForecastChangeState {
   /// 月末の見込みが変わった月
   List<MonthChangeState> get changed => [for (final m in months) if (m.amount != 0) m];
 
-  /// 月末は同じでも、打ち消し合う変更があったか
-  bool get hasReasons => months.any((m) => m.rows.isNotEmpty);
-
   @override
   bool operator ==(Object other) =>
       other is ForecastChangeState && other.since == since && listEquals(other.months, months);

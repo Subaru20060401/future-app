@@ -36,6 +36,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   根の `ProviderScope` で `householdSessionProvider` に渡す（2 つ作ると保存の列と鍵が分かれる）。
   以前の全部入りの `AppState` と provider パッケージは 2026-12 に外した（戻さない。`architecture_test`）
   計算は `householdCalcProvider`（リビジョンか今（分）が変わったときだけ作り直して共有。取引の外で持ち続けない）。
+  ⚠️ 1 つの計算の中では月ごとの予想の行を覚えている（`ForecastEngine._linesMemo`）。データを変えたあと、前に作った計算に聞き直さない
   ⚠️ Riverpod の自動の再試行は使わない（`noAutomaticRetry`）。`lib/domain`・`lib/data` は Riverpod を import しない。
   テストの入口は `HouseholdHarness`（`test/support/household_harness.dart`。本番の部品への転送だけ。計算・判定を書かない）。
   画面のテストは `hostApp(app, 画面)`（`test/support/test_app.dart`）で包む。
@@ -64,7 +65,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   - 家計データを変える窓口は Repository（抽象＝`lib/domain/repositories`、実装＝`lib/data/repositories`。Phase 4-6 で移した）。
     Repository は Store の `transact` だけで変える（`commit`・`saveData` を直接呼ばない。`architecture_test` で検査）。
     `saveData` を直接呼ぶのは `HouseholdSession` の読込・取り込み・保存のやり直しだけ（これも `architecture_test` で検査）。
-    カレンダーへの書き出しなど外部への副作用は Repository でしない（戻り値を見て `CalendarExport` が行う）
+    カレンダーへの書き出しなど外部への副作用は Repository でしない（戻り値を見て `CalendarExport` が行う）。
+    ⚠️ 書き出しの通信を待っている間に中身が変わったら、作った予定を消す（残すと、どこからも消せない。`google_calendar_sync_test`）
   - Gmail の作り直しの照合は `lib/domain/gmail/reconcile.dart`、シフトの CSV は `lib/domain/shifts/shift_csv.dart`（反映はそれぞれの Repository）
   - モデル（`Payment` など）は **不変**（`final` と `copyWith`。2026-12-23 に 4-7 の判断を変えた。setter を足すと `architecture_test` が落ちる）。
     変えるときは `updateLoan(id, (l) => l.copyWith(...))` のように Repository に渡し、取引の中で行を差し替える。
@@ -89,7 +91,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - カードのアイコンは `lib/ui/card_icon.dart` の `CardIcon` 1 つ（自分の画像 `cardIcons`＝`saved_card_icons`、無ければ既定のマーク）。
   画像は端末で 96×96 の PNG に縮小して保存（`card_icon_image.dart`）。⚠️ 公式ロゴは同梱しない（配布できる条件の素材が無い）
 - 見た目の決まりと共通部品は `lib/ui/`（`tokens.dart`・`theme.dart`・`components.dart`・`form_parts.dart`・`chart_parts.dart`。一覧は
-  `docs/design-system.md`）。画面に色・文字の大きさを直接書かない。コントラスト 4.5 以上（`test/ui/theme_test.dart`）。
+  `docs/design-system.md`）。画面に色・文字の大きさを直接書かない。コントラスト 4.5 以上（`test/ui/theme_test.dart`・全画面は `contrast_test.dart`）。
   背景に直接置く文字は `BackdropColors.of(context)`（背景がナイトのとき明るくなる）。短い知らせは `showNotice`（`SnackBar` を直接使わない）、
   戻せない操作の確認は `confirmAction`。色だけで区別しない
   （金額は +/− と言葉、状態は「確定」「見込み」「要確認」の文字、カレンダーの印は形も変える）。
