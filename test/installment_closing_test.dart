@@ -82,7 +82,7 @@ void main() {
     expect(calc.forecast.cardBillDetailOf('B', jan), isEmpty);
     final d = calc.forecast.cardBillDetailOf('B', feb).single;
     expect((d.title, d.subtitle, d.amount), ('分割: カメラ', '分割 1/3回目', 10000));
-    expect((calc.forecast.installmentPartOfDraw(jan), calc.forecast.installmentPartOfDraw(feb)), (0, 10000));
+    expect((calc.expense.installmentPartOfDraw(jan), calc.expense.installmentPartOfDraw(feb)), (0, 10000));
     // 2/11 になったら確認待ちに出る（1/13 には出ない）
     List<(DateTime, int)> pending(DateTime now) =>
         [for (final p in HouseholdCalc(s.view(), now).pending.pendingDraws) (p.date, p.amount)];

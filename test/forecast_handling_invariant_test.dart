@@ -17,13 +17,14 @@ DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
 Future<(HouseholdHarness, DateTime wrote)> _untouched(int seed) async {
   final src = await randomHousehold(seed);
   final now = src.clockNow();
-  final wrote = now.subtract(Duration(days: 20 + seed % 40));
+  final wrote = now.subtract(Duration(days: 20 + seed * 37 % 180)); // 3 分の 2 は、確認待ちの 62 日より前
   final m = jsonDecode(src.exportJson()) as Map<String, dynamic>;
   m['balanceUpdatedAt'] = m['balanceEnteredAt'] = wrote.toIso8601String();
   for (final k in ['handledDrawIds', 'paidPlannedExpenseKeys', 'paidSalaryKeys', 'salaryReceipts']) {
     expect(m[k], isA<List<dynamic>>(), reason: '$k の形が変わった');
     m[k] = <dynamic>[];
   }
+  m['salaryPaidThroughMonth'] = '2025-12-01T00:00:00.000'; // 記録を付け始める前（この月まで受け取り済みとみなす）は、対象にしない
   final app = await fixedApp(now);
   await app.importJson(jsonEncode(m));
   return (app, _day(wrote));

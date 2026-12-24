@@ -330,6 +330,47 @@ void main() {
       expect((a.currentBalance, _end(a), _pending(a)), (96000, 96000, ''));
     });
 
+    // ⚠️ 以前は、起点が「残高の基準日」だった。基準日は 1 件引くたびに今日へ進むので、残りが聞かれずに消えた
+    //   （1 件目を引いたあと、確認待ちは 11/10 と 12/10 だけ。9/10・10/13 の 2,000 と祝い金 5,000 が消える）
+    test('1 件ずつ処理しても、残りは最後まで聞く', () async {
+      final a = await stale();
+      for (var i = 0; i < 4; i++) {
+        final d = a.pendingDraws.first; // 古い順
+        expect(a.applyDraw(d.id, d.amount), isTrue);
+      }
+      final i = a.duePlannedIncomes.single;
+      a.receivePlannedIncome(i.income.id, 5000, i.date);
+      expect((a.currentBalance, _end(a), _pending(a)), (101000, 101000, ''));
+    });
+
+    test('ほかの入金を反映しても、残りは消えない', () async {
+      final a = await stale();
+      a.addDeposit(3000);
+      expect(a.pendingDraws, hasLength(4));
+      expect([for (final e in a.duePlannedIncomes) e.income.title], ['祝い金']);
+    });
+
+    test('給料: 1 件受け取っても、残りの給料は消えない', () async {
+      // 8/10・9/10 に 10 時間ずつ（時給 1,000）→ 2 つの勤務先から 9/25・10/23（25 日は日曜）に 10,000 ずつ
+      //   （＋ 残高 100,000 ＝ 120,000）
+      now = DateTime(2026, 9, 1, 9);
+      final a = await clockApp(() => now);
+      for (final (id, month) in [('カフェ', 8), ('書店', 9)]) {
+        final w = Workplace(id: id, name: id, closingDay: 31, paydayMonthOffset: 1, paydayDay: 25, wagePeriods: [WagePeriod(hourlyWage: 1000)]);
+        a.session.shiftRepository.addWorkplace(w);
+        addShift(a, shiftAt(w, DateTime(2026, month, 10, 9), DateTime(2026, month, 10, 19)));
+      }
+      a.balanceRepository.updateBalance(100000);
+      now = DateTime(2027, 1, 5, 9);
+      a.store.debugBumpRevision();
+      for (final due in ['カフェ 9/25、書店 10/23', '書店 10/23']) {
+        expect(a.dueSalaries.map((s) => '${s.payday.workplace.name} ${s.payday.date.month}/${s.payday.date.day}').join('、'), due);
+        final s = a.dueSalaries.first;
+        expect(a.receiveSalary(s.payday.workplace.id, s.payday.date, s.amount), isTrue);
+      }
+      expect((a.currentBalance, _end(a)), (120000, 120000));
+    });
+
     test('残高を書き直したら、いままでどおり 62 日前まで', () async {
       final a = await stale();
       a.balanceRepository.updateBalance(90000);

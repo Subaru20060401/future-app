@@ -221,6 +221,10 @@ mixin HouseholdView {
   int get currentBalance => data.currentBalance;
   DateTime? get balanceUpdatedAt => data.balanceUpdatedAt;
   DateTime? get balanceEnteredAt => data.balanceEnteredAt;
+
+  /// 残高を本人が入力した時刻。基準日（[balanceUpdatedAt]）は入金・引き落としの反映でも進むので、
+  /// 「何日書き直していないか」「いつより後の支払いを聞くか」はこちらで数える（以前のデータには無いので基準日）
+  DateTime? get balanceWrittenAt => data.balanceEnteredAt ?? data.balanceUpdatedAt;
   Set<String> get handledDrawIds => data.handledDrawIds;
   List<BalanceEntry> get balanceHistory => data.balanceHistory;
   Map<String, int> get budgets => data.budgets;

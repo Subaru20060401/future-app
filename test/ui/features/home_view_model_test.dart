@@ -86,6 +86,15 @@ void main() {
       expect(watch(c14, balanceCardProvider).stale, isTrue);
     });
 
+    // 引き落としの反映で基準日は進むが、残高を書き直したわけではない
+    test('引き落としを反映しても、書き直していない日数は続く', () async {
+      final (a, c) = await setup(now: DateTime(2026, 12, 1, 9));
+      a.applyDraw(a.pendingDraws.first.id, a.pendingDraws.first.amount);
+      expect(a.balanceUpdatedAt, DateTime(2026, 12, 1, 9));
+      final s = watch(c, balanceCardProvider);
+      expect((s.updatedAt, s.daysSinceUpdate, s.stale), (DateTime(2026, 11, 5, 9), 26, true)); // 11/5 → 12/1
+    });
+
     test('まだ残高を入力していなければ日付も日数も無い（知らせではなく、入力の案内）', () async {
       final (_, c) = await setup(with_: (_) {});
       final s = watch(c, balanceCardProvider);
@@ -144,6 +153,17 @@ void main() {
       // 198,500 + 5,000 − 30,000 = 173,500
       expect(d.end, 173500);
       expect(d.start + [...d.incomes, ...d.outgoes].fold<int>(0, (s, l) => s + l.amount), d.end);
+    });
+
+    test('根拠の「うち分割払い」は、予想に出ている引き落としの分だけ（処理した請求の分は出さない）', () async {
+      final (a, c) = await setup(now: DateTime(2026, 11, 27, 12));
+      a.addInstallment(cardName: 'テストカード', totalAmount: 30000, count: 3, startDate: DateTime(2026, 10, 1), name: 'カメラ');
+      final part = watch(c, forecastDetailProvider(0)).installmentPart;
+      expect(part, 10000);
+      a.applyDraw(a.pendingDraws.single.id, a.pendingDraws.single.amount);
+      expect(c.read(forecastDetailProvider(0)).outgoes, isEmpty);
+      expect(c.read(forecastDetailProvider(0)).installmentPart, 0);
+      expect(watch(c, forecastDetailProvider(1)).installmentPart, 10000); // 来月の分はそのまま
     });
 
     test('根拠（来月）: 起点は前の月末の見込み。出金は日付順', () async {

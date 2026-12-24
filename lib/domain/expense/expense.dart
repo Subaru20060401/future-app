@@ -198,13 +198,13 @@ class ExpenseCalc with HouseholdView {
     return DateTime(payMonth.year, payMonth.month - lag);
   }
 
-  /// [payMonth] の引き落としのうち、分割払いの分（銀行で確定したカードは、確定額に含まれるので数えない）
-  int installmentPartOfDraw(DateTime payMonth) {
+  /// [payMonth] の引き落としのうち、分割払いの分（銀行で確定したカードは、確定額に含まれるので数えない）。[card] で 1 枚に絞る
+  int installmentPartOfDraw(DateTime payMonth, {String? card}) {
     final bank = bankConfirmedTotalsOf(DateTime(payMonth.year, payMonth.month - 1));
     var total = 0;
     for (final i in installments) {
-      final card = i.cardName.trim();
-      if (card.isEmpty || isConfirmedIn(card, bank)) continue;
+      final of = i.cardName.trim();
+      if (of.isEmpty || (card != null && of != card) || isConfirmedIn(of, bank)) continue;
       total += i.amountIn(_monthInBill(i, payMonth), now: now);
     }
     return total;
@@ -496,29 +496,39 @@ class ExpenseCalc with HouseholdView {
         }
       }
     } else {
-      // カード：paymentTotalsByCardOf と同じ抽出ロジックで、そのカードの明細を返す。
-      final nextMonth = DateTime(month.year, month.month + 1);
-      // 💡 集計 paymentTotalsByCardOf と同じルール（合計と明細を一致させる）:
-      //   ・このカードに銀行確定がある → 確定明細だけ（手動/利用通知は確定額に含まれる）
-      //   ・まだ確定していない       → その月の非bank明細（利用通知/請求予定/手動）
-      //   ・Amazon で三井(OLIVE)の確定がある → OLIVE の確定額に含まれる（合計も 0）ので並べない
-      //     ⚠️ 以前はこの判定が無く、合計 0 のカードに明細が並んだ（カレンダーの引き落としの詳細で見えた）
-      final cardHasBank = payments.any((p) =>
-          p.cardName == label &&
-          p.source == PaymentSource.bank &&
-          billing.isBillOf(p, nextMonth));
-      final coveredByOlive = !cardHasBank && _coveredByOliveBank(label, bankConfirmedTotalsOf(month));
-      for (final p in payments) {
-        if (p.cardName != label || coveredByOlive) continue;
-        final belongs = cardHasBank
-            ? (p.source == PaymentSource.bank && billing.isBillOf(p, nextMonth))
-            : (p.source != PaymentSource.bank && sameYm(p.paymentDate, month));
-        if (!belongs) continue;
-        if (p.infoOnly) continue; // 記録のみ（他カードで計上済み）は合計に入っていない
-        out.add(paymentDetailOf(p));
-      }
-      out.addAll(cardFoldedExtrasDetailOf(label, month));
+      return cardDetailOf(month, label);
     }
+    out.sort((a, b) => b.amount.compareTo(a.amount));
+    return out;
+  }
+
+  /// カード [label] の [month] の利用の明細（金額の大きい順）。
+  /// ⚠️ 請求の中身を出すときは expenseDetailOf ではなくこちら（同じ名前の口座払いのローンがあると、ローンの方が返る）
+  List<({String title, String subtitle, int amount})> cardDetailOf(DateTime month, String label) {
+    final out = <({String title, String subtitle, int amount})>[];
+    bool sameYm(DateTime d, DateTime m) => d.year == m.year && d.month == m.month;
+    // カード：paymentTotalsByCardOf と同じ抽出ロジックで、そのカードの明細を返す。
+    final nextMonth = DateTime(month.year, month.month + 1);
+    // 💡 集計 paymentTotalsByCardOf と同じルール（合計と明細を一致させる）:
+    //   ・このカードに銀行確定がある → 確定明細だけ（手動/利用通知は確定額に含まれる）
+    //   ・まだ確定していない       → その月の非bank明細（利用通知/請求予定/手動）
+    //   ・Amazon で三井(OLIVE)の確定がある → OLIVE の確定額に含まれる（合計も 0）ので並べない
+    //     ⚠️ 以前はこの判定が無く、合計 0 のカードに明細が並んだ（カレンダーの引き落としの詳細で見えた）
+    final cardHasBank = payments.any((p) =>
+        p.cardName == label &&
+        p.source == PaymentSource.bank &&
+        billing.isBillOf(p, nextMonth));
+    final coveredByOlive = !cardHasBank && _coveredByOliveBank(label, bankConfirmedTotalsOf(month));
+    for (final p in payments) {
+      if (p.cardName != label || coveredByOlive) continue;
+      final belongs = cardHasBank
+          ? (p.source == PaymentSource.bank && billing.isBillOf(p, nextMonth))
+          : (p.source != PaymentSource.bank && sameYm(p.paymentDate, month));
+      if (!belongs) continue;
+      if (p.infoOnly) continue; // 記録のみ（他カードで計上済み）は合計に入っていない
+      out.add(paymentDetailOf(p));
+    }
+    out.addAll(cardFoldedExtrasDetailOf(label, month));
     out.sort((a, b) => b.amount.compareTo(a.amount));
     return out;
   }

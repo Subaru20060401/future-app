@@ -17,6 +17,10 @@ String monthDay(DateTime d) => '${d.month}/${d.day}';
 //   （開始月・これから足す終了月・請求の月・受け取り済みの月など）。
 //   ⚠️ DateTime.parse は「2026-13-45」や「2026-02-30」も繰り上げて読む。正しい日付かの確認には使えない
 
+/// [since] の月まで、今月から何か月さかのぼるか（長くても 1 年。null は 0）
+int monthsBackTo(DateTime? since, DateTime now) =>
+    since == null ? 0 : ((now.year - since.year) * 12 + now.month - since.month).clamp(0, 12);
+
 /// 「2026-03」を 3/1 に。この形の正しい年月でなければ null
 /// ⚠️ null を「無い」として扱わない（保存の値を読むときは [readMonthKey]）
 DateTime? parseMonthKey(String s) {

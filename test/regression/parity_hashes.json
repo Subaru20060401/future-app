@@ -1,6 +1,6 @@
 {
  "_note": "test/regression/parity_test.dart の記録。正しさの根拠ではない（記録した時点の出力）",
- "_recordedAt": "b029577 の次（Phase 10）: 同じ請求の月に銀行の確定が 2 通以上あるとき、1 通ごとに残高を書いた日と比べ、落ちる日ごとの行にした（変わるのは確定が 2 通ある 5 件だけ。月末が変わるのは種 117 の 1 件で、残高を書く前に落ちた 12,910 円を引かなくなった）。1d59412 の次のコミット。確認待ちと予想の食い違い 6 件を直した（修正前に作った同じ家計データ 120 件で比べて、変わる理由がすべて次のどれか: カード未設定の分割払いが確認待ちに出る／OLIVE の確定がある月の Amazon を締め日によらず足さない／同じ日の出金が先／残高を書いた日の予定は残高に入っている／予定の日付から時刻を落とす。docs/migration-progress.md の「7 の独立レビュー」。データを作る手順が確認待ちを処理するので、記録はデータごと変わる種がある）。70b3798 の次（7e）: 締め日が月末以外のカードの分割の初回・頭金を、締め日で決まる請求の月に入れた（同じ家計データ 120 件で比べると、変わるのは該当するカードがある 10 件だけ。docs/migration-progress.md の 7e）。8959d50 の次（7b-2 の 3）・8959d50（7b-2 の 1・2）・64d83d4（7b）・4f3cd84 の次（R4）でも記録し直した",
+ "_recordedAt": "（記録したコミットを --dart-define=PARITY_COMMIT=... で渡す）",
  "0": {
   "balances": "3ecdcbe210af5b21",
   "breakdowns": "3a931b6c541fb856",
@@ -71,7 +71,7 @@
   "state": "7927e0e07806bdcc",
   "xExpense": "0b935b9b918568ee",
   "xIncome": "9e4a680ea68d040f",
-  "xForecast": "efa1bdfa0aa5e622",
+  "xForecast": "24eb367bb2e81309",
   "xCards": "a17a14cf3d76ae34",
   "xPending": "7090db45eb85addd",
   "incomeWall": "32bb7325acee27db"
@@ -96,7 +96,7 @@
   "state": "4200c12314771100",
   "xExpense": "11fec112cc01dd55",
   "xIncome": "4133527096660db6",
-  "xForecast": "fd3e7534226233d8",
+  "xForecast": "535f95bd33b7ab16",
   "xCards": "5166882909262e2e",
   "xPending": "461f7b12b6d35f52",
   "incomeWall": "5cc1d51d5261dac5"
@@ -121,7 +121,7 @@
   "state": "bfe973cb90d90ba4",
   "xExpense": "6624791ad3828d93",
   "xIncome": "7cb1de36bb58d634",
-  "xForecast": "1f1dc60a2b128e97",
+  "xForecast": "b21f2ec00fcfb610",
   "xCards": "740d14fed18f3604",
   "xPending": "ada2064b3aa8ebe3",
   "incomeWall": "ff660aedc81a08ec"
@@ -146,7 +146,7 @@
   "state": "56d41066efd90d38",
   "xExpense": "f0db3012b5e18d40",
   "xIncome": "d156f05ccb6abb09",
-  "xForecast": "76d298950147f569",
+  "xForecast": "63e91add016b6e62",
   "xCards": "394d8cb84dcf7ad4",
   "xPending": "ff73b1f246dbae54",
   "incomeWall": "7fae7c01ce3a166d"
@@ -171,7 +171,7 @@
   "state": "7bbcd620568e4cab",
   "xExpense": "08505875e51fd053",
   "xIncome": "3b00b97ca1a37a25",
-  "xForecast": "f3e52ff7d63ca160",
+  "xForecast": "339cc3811aeabfb5",
   "xCards": "a37390dcbd180771",
   "xPending": "312295957f0a7e19",
   "incomeWall": "1aac7f5da4735780"
@@ -196,7 +196,7 @@
   "state": "8be9d954dafbd4bb",
   "xExpense": "e5e0fdd7799f39a6",
   "xIncome": "abf124864712c433",
-  "xForecast": "f3a27bec3415e36f",
+  "xForecast": "90a3e55c86281970",
   "xCards": "5c92579a30ee8a5f",
   "xPending": "0fe5f159f0d8d616",
   "incomeWall": "e44b115e7ecc93d6"
@@ -221,7 +221,7 @@
   "state": "0862483d54b72d78",
   "xExpense": "b84169bca3f7bdb5",
   "xIncome": "840f65fe71614705",
-  "xForecast": "e1c348b165a2b6df",
+  "xForecast": "0f227af607835388",
   "xCards": "d2d5d4ee2586c392",
   "xPending": "2ac7412be8cb5b8b",
   "incomeWall": "fb42b1fdc27aea1f"
@@ -246,7 +246,7 @@
   "state": "89f1914c3961a3f5",
   "xExpense": "7837f366bac2b738",
   "xIncome": "65c2f3dafa1a47f0",
-  "xForecast": "519d72ad22a01a0c",
+  "xForecast": "20c6549605fc57c4",
   "xCards": "53c6d3e1c7c0be7f",
   "xPending": "0981aa72fe4a2338",
   "incomeWall": "5917b11d08574d8b"
@@ -296,7 +296,7 @@
   "state": "58309371cb60e5e2",
   "xExpense": "e53df7f92a702440",
   "xIncome": "4c66c6dca6052863",
-  "xForecast": "f44aa81a34ed3418",
+  "xForecast": "4d21725949e197f5",
   "xCards": "45896e26e3c6c300",
   "xPending": "ca3d4a8510769a46",
   "incomeWall": "160c9f7d138a908a"
@@ -321,7 +321,7 @@
   "state": "647201dc71c71124",
   "xExpense": "35570d25226b5942",
   "xIncome": "68db237535d2cb3a",
-  "xForecast": "4ba8d1552dbd5346",
+  "xForecast": "d24ff0acc74db385",
   "xCards": "6cb9f5c360b70325",
   "xPending": "453853b893d36b3d",
   "incomeWall": "1207c6deb99cb064"
@@ -346,7 +346,7 @@
   "state": "ae733ef672dbfa57",
   "xExpense": "7c239776059f0f3b",
   "xIncome": "88cdc0b6ed1addc8",
-  "xForecast": "812319c9afc24574",
+  "xForecast": "41b5d87437657a34",
   "xCards": "91ab4b83a359e11a",
   "xPending": "c2290c0e2092af16",
   "incomeWall": "ca8fd70c8192c8e9"
@@ -396,7 +396,7 @@
   "state": "703b5f0166e93e49",
   "xExpense": "f0d32324df7b8bf9",
   "xIncome": "ba1349bc29673878",
-  "xForecast": "fb889c2ace434dec",
+  "xForecast": "236f4b9286fa204f",
   "xCards": "ba10d36b0db0ceb3",
   "xPending": "a577b61fdfdc6913",
   "incomeWall": "3e847e798840336f"
@@ -446,7 +446,7 @@
   "state": "b8627db75efbafef",
   "xExpense": "1fc044f9af13d926",
   "xIncome": "395f2d8b6d8c4991",
-  "xForecast": "d02f8a5f434fecb0",
+  "xForecast": "dbf05eae3b47b9df",
   "xCards": "c8758fbdb5e023ca",
   "xPending": "ac20530499d59d9c",
   "incomeWall": "fb42b1fdc27aea1f"
@@ -471,7 +471,7 @@
   "state": "8ca774a306f526a7",
   "xExpense": "ecb0c71de0babaf1",
   "xIncome": "fb6ab66f6536c313",
-  "xForecast": "e055658901c95d07",
+  "xForecast": "ad3105499e52da9e",
   "xCards": "e54b239526a0462a",
   "xPending": "7a0724991c022c83",
   "incomeWall": "d51d05441ff5b363"
@@ -496,7 +496,7 @@
   "state": "8d0c3ef2e0f9be26",
   "xExpense": "928418c03da065f9",
   "xIncome": "3c8c5d3ef93f89ac",
-  "xForecast": "ca16b604f05102f7",
+  "xForecast": "d8febb71996a22c2",
   "xCards": "ef3f93c6981641ab",
   "xPending": "5877149f7a36f152",
   "incomeWall": "7fedc4be90f389b1"
@@ -521,7 +521,7 @@
   "state": "8a0cdf1a28c574d4",
   "xExpense": "54232f073b58712f",
   "xIncome": "402d50aefd3e91fe",
-  "xForecast": "29d52a9dd4c97e08",
+  "xForecast": "a2b945bbae1fd715",
   "xCards": "8feb1084045f3027",
   "xPending": "a4409da79ffd9bf1",
   "incomeWall": "59338a5c4c821566"
@@ -596,7 +596,7 @@
   "state": "00bb5e92b8bd2b93",
   "xExpense": "c918e9361c391dcd",
   "xIncome": "f423356952a1cc99",
-  "xForecast": "6c648c53aba038ff",
+  "xForecast": "9a2a785e9961f7a1",
   "xCards": "82ba87976a593556",
   "xPending": "bdc66c1313a54bc8",
   "incomeWall": "ff660aedc81a08ec"
@@ -646,7 +646,7 @@
   "state": "4f7e25f431f74873",
   "xExpense": "f2d88b7200855e22",
   "xIncome": "4774bf561a185cc5",
-  "xForecast": "1797bd9208275dfe",
+  "xForecast": "cd71e5b150d5eb00",
   "xCards": "49ca7ea9b4c3273f",
   "xPending": "81c4918cf8659c43",
   "incomeWall": "ff660aedc81a08ec"
@@ -746,7 +746,7 @@
   "state": "446fd07a0b009c30",
   "xExpense": "4138ae956ae537eb",
   "xIncome": "4832a3fd6272aa4f",
-  "xForecast": "8bb8a3279a61c3c9",
+  "xForecast": "f104ebab2adef0ef",
   "xCards": "c6eabeac54166b3d",
   "xPending": "730e630f15b951fe",
   "incomeWall": "32bb7325acee27db"
@@ -771,7 +771,7 @@
   "state": "428e70b11ba287bd",
   "xExpense": "f0d00dbfb50f37e9",
   "xIncome": "f39f38db874b881b",
-  "xForecast": "0ed93322ea7f42c4",
+  "xForecast": "6e4d6c5843f0a036",
   "xCards": "90c3cec2ebc15c55",
   "xPending": "37c153aaf4cef8fc",
   "incomeWall": "32bb7325acee27db"
@@ -796,7 +796,7 @@
   "state": "9dc8a128ad7c90c5",
   "xExpense": "bb49b100f3612079",
   "xIncome": "abce3548b299599c",
-  "xForecast": "c0212edb453a346f",
+  "xForecast": "42c5381dce42f5d6",
   "xCards": "4eb64c59789f8a14",
   "xPending": "ef3b36c6ac45bd3f",
   "incomeWall": "1a8b6b91d3c2087e"
@@ -821,7 +821,7 @@
   "state": "942c4dc5f8043cd7",
   "xExpense": "1b9d2645bf9439b1",
   "xIncome": "c224f1e559bdaf30",
-  "xForecast": "f84f5128b8c6a389",
+  "xForecast": "ed8f83c59827f2d9",
   "xCards": "d6ff83fa2395d195",
   "xPending": "57591401534dc728",
   "incomeWall": "985302ae1d48babf"
@@ -846,7 +846,7 @@
   "state": "df33902020890996",
   "xExpense": "eba2125fa3b0420c",
   "xIncome": "bfe56989484eea88",
-  "xForecast": "fb889fa4bf970d49",
+  "xForecast": "178e6fdabef2bcf3",
   "xCards": "41fbdeb6262c01b0",
   "xPending": "ef69f2de82a8b06f",
   "incomeWall": "97c634bc50aa64a6"
@@ -871,7 +871,7 @@
   "state": "4c3214467c98c299",
   "xExpense": "11ef49f70a19bb7e",
   "xIncome": "6165bb12a4ada88c",
-  "xForecast": "b517068440a1bbb7",
+  "xForecast": "c637484a65b7990b",
   "xCards": "bfed1d0f71afb941",
   "xPending": "e80d655bd4bfea09",
   "incomeWall": "72632dd6c7c0cd47"
@@ -921,7 +921,7 @@
   "state": "d6905000ca9d5033",
   "xExpense": "4d150cca2cac2523",
   "xIncome": "d6f27f7482f75ba3",
-  "xForecast": "ea8dec0ca109580a",
+  "xForecast": "68a01b1fe501d7c0",
   "xCards": "7341385683f4c476",
   "xPending": "ab42cb8ca6f798e8",
   "incomeWall": "32bb7325acee27db"
@@ -971,7 +971,7 @@
   "state": "c95157e727877c1b",
   "xExpense": "aadaa1231d4e8b93",
   "xIncome": "4ad18c800c581547",
-  "xForecast": "b9c2b6f98aef02b3",
+  "xForecast": "f9a87ac2c1608e27",
   "xCards": "daca7823cca88128",
   "xPending": "68d7b3054b7c9516",
   "incomeWall": "097c693bd97af927"
@@ -996,7 +996,7 @@
   "state": "b347d4b4c72a3d4d",
   "xExpense": "ce422ae15b8ff8c6",
   "xIncome": "5ae2c40767c687ed",
-  "xForecast": "e167fe69b464d182",
+  "xForecast": "3cc14457e6002d06",
   "xCards": "c29cae7a1635e89e",
   "xPending": "33de49555fa1bd22",
   "incomeWall": "32bb7325acee27db"
@@ -1046,7 +1046,7 @@
   "state": "a140ffd83aae6f99",
   "xExpense": "cef66125e9d7421d",
   "xIncome": "3ad66b489fb23312",
-  "xForecast": "5b60a5e4152e8285",
+  "xForecast": "f44c075a26531768",
   "xCards": "27fbee0007e43622",
   "xPending": "2555c351868a4334",
   "incomeWall": "d434a8d177c4c6d3"
@@ -1071,7 +1071,7 @@
   "state": "c6f7d86ddfbd1564",
   "xExpense": "3e3bd851c44b2022",
   "xIncome": "e28f1d27d63405b7",
-  "xForecast": "1f84da63ce03b5e4",
+  "xForecast": "b7efcc4686e4e419",
   "xCards": "085cd481219519da",
   "xPending": "72cdaa8e4f9fd622",
   "incomeWall": "ff660aedc81a08ec"
@@ -1096,7 +1096,7 @@
   "state": "df2d3e2940616ad9",
   "xExpense": "fe24108d82dd4fa8",
   "xIncome": "a739f17de04066f6",
-  "xForecast": "68df78a7e2bd82c6",
+  "xForecast": "f14fb5fd374b4b69",
   "xCards": "f6b38e42509f90c4",
   "xPending": "ec18eeed5a5d6079",
   "incomeWall": "ff660aedc81a08ec"
@@ -1146,7 +1146,7 @@
   "state": "b15a57e6085b1ec6",
   "xExpense": "ab31ec1c5172702d",
   "xIncome": "a11f95923c165376",
-  "xForecast": "353652346c47da48",
+  "xForecast": "69d2d1e54cf6d8f8",
   "xCards": "a5b788ae44ae2f07",
   "xPending": "d807ebc96718b493",
   "incomeWall": "0499729c1a5ef5ad"
@@ -1171,7 +1171,7 @@
   "state": "c8ce8f23a455fe52",
   "xExpense": "a8111536803d8c3a",
   "xIncome": "9e6b05236a5dddc4",
-  "xForecast": "9024de719d0492dd",
+  "xForecast": "40fadc6625b0571b",
   "xCards": "8292bd4f6574ef88",
   "xPending": "119ab31e7248b90b",
   "incomeWall": "d2cebda1b9cda74d"
@@ -1196,7 +1196,7 @@
   "state": "5982fd1994da537d",
   "xExpense": "62078bf4dc5ecc82",
   "xIncome": "0595ae18c9f5520f",
-  "xForecast": "9a606a76027f2e88",
+  "xForecast": "5e3846240eaa118c",
   "xCards": "3d0b9349ea2d8524",
   "xPending": "b77b6f2f09edd0ae",
   "incomeWall": "2efc7415293848d2"
@@ -1221,7 +1221,7 @@
   "state": "490a92b945065829",
   "xExpense": "d9d9684f5bfbeb4c",
   "xIncome": "429c8e441c51fb18",
-  "xForecast": "e8de1896c72b7613",
+  "xForecast": "8a4ffa68c52138b2",
   "xCards": "c53699585e869bde",
   "xPending": "f842cb5511f74387",
   "incomeWall": "35b9c352862e5c47"
@@ -1246,7 +1246,7 @@
   "state": "1a45c3507dd44c42",
   "xExpense": "ad510d3ce864563d",
   "xIncome": "0558a907f5dd260e",
-  "xForecast": "f1b07cca4516ae50",
+  "xForecast": "fc83faf9829a7323",
   "xCards": "227a959d47089377",
   "xPending": "c70670a92233f97c",
   "incomeWall": "ff660aedc81a08ec"
@@ -1271,7 +1271,7 @@
   "state": "87c5cfd6656ef74e",
   "xExpense": "3975dbbead5a948d",
   "xIncome": "bb5f75f8b800fb6b",
-  "xForecast": "7ac422b5e56a5b2b",
+  "xForecast": "33ff4390781cf7a2",
   "xCards": "3118b905dc781ac7",
   "xPending": "470c97fe4719d757",
   "incomeWall": "7ee39ecb71738434"
@@ -1321,7 +1321,7 @@
   "state": "491204ef4825afd3",
   "xExpense": "cf6c9251c6e5598f",
   "xIncome": "2ceea7eaae3d9513",
-  "xForecast": "df3a33edde70035c",
+  "xForecast": "b3d8d365a7fcb50a",
   "xCards": "a377a3b8fe027f83",
   "xPending": "14af1cf52e36c385",
   "incomeWall": "ff660aedc81a08ec"
@@ -1371,7 +1371,7 @@
   "state": "dac68ea47e9f83a8",
   "xExpense": "136b7decef65b569",
   "xIncome": "b8480415e7aa5257",
-  "xForecast": "3815611da47f10b8",
+  "xForecast": "8fb1f29941c292d5",
   "xCards": "082cb9c0e9d7e89c",
   "xPending": "c0428d8b7100090e",
   "incomeWall": "db221f0fb5059d2d"
@@ -1446,7 +1446,7 @@
   "state": "3d65a506c54a92af",
   "xExpense": "d69cc5625f89c5ce",
   "xIncome": "b81e1dbabe2f9240",
-  "xForecast": "43f4d098f9ea434d",
+  "xForecast": "fda06a6452231583",
   "xCards": "af3ed8f01cf1fb1d",
   "xPending": "833bdcb43e567173",
   "incomeWall": "00d92b37df07ed4b"
@@ -1521,7 +1521,7 @@
   "state": "0a276cabb8a62c0f",
   "xExpense": "60fdafb9115d7eab",
   "xIncome": "42a05d3239b03283",
-  "xForecast": "14bd5049ba3b811e",
+  "xForecast": "97778e389fc423f3",
   "xCards": "62d33596a523fb84",
   "xPending": "ffc5e68873156e55",
   "incomeWall": "13d6e891b1292889"
@@ -1546,7 +1546,7 @@
   "state": "aeed5aace36bf4a2",
   "xExpense": "928f00199b82ebaa",
   "xIncome": "55c9bcb41977a7ae",
-  "xForecast": "2b001358f1e29e7a",
+  "xForecast": "544aa76cb310e431",
   "xCards": "5a03e74b4573cbe1",
   "xPending": "0750cf97053bc5a9",
   "incomeWall": "582b9207fca0fac6"
@@ -1571,7 +1571,7 @@
   "state": "1b1f528ea299992b",
   "xExpense": "cc167e232365a5e5",
   "xIncome": "b584ca904e977074",
-  "xForecast": "cf6c036460d0a5e6",
+  "xForecast": "862d878fe38717da",
   "xCards": "2ea721c4ce2dbdc5",
   "xPending": "fbbad3b0595705f4",
   "incomeWall": "e6d587239102861f"
@@ -1621,7 +1621,7 @@
   "state": "ca3610385b73fc4a",
   "xExpense": "25080a242f4cd754",
   "xIncome": "75b061d554bdfe12",
-  "xForecast": "af2ba142ff91240f",
+  "xForecast": "9c4681442151339a",
   "xCards": "7fca013f08fe2fc3",
   "xPending": "299bfa67a0eafa5a",
   "incomeWall": "32bb7325acee27db"
@@ -1671,7 +1671,7 @@
   "state": "83896d49e2e615b7",
   "xExpense": "6443e3aab0676edc",
   "xIncome": "882d0d0abbc7ffc2",
-  "xForecast": "c2d76305c4b2a09e",
+  "xForecast": "00d3a16a8ce35a6f",
   "xCards": "da3150bf95be3dc5",
   "xPending": "b8a9ec26dafaffaa",
   "incomeWall": "9bb35d90f48dfa6e"
@@ -1696,7 +1696,7 @@
   "state": "e4e61a2786949f4f",
   "xExpense": "e4ec5c46cb1de7ea",
   "xIncome": "a1a2d23765c20227",
-  "xForecast": "5a8b8342dee5e3e3",
+  "xForecast": "3649252b536bc21a",
   "xCards": "bd1ae148d29dbbff",
   "xPending": "c6abfeac2c0f6ae0",
   "incomeWall": "ff660aedc81a08ec"
@@ -1721,7 +1721,7 @@
   "state": "9d4dcc385600e03e",
   "xExpense": "a0276ca0b1d022e4",
   "xIncome": "4483542b0bcbb8e0",
-  "xForecast": "60ddbd0ab892b742",
+  "xForecast": "e94b4a97cfdcbf45",
   "xCards": "98bcc813bed231f0",
   "xPending": "1b757bed567ca7cf",
   "incomeWall": "8f6e5360a092906f"
@@ -1746,7 +1746,7 @@
   "state": "f4a01a356997b178",
   "xExpense": "08583537a6f110d3",
   "xIncome": "94b944fcb5bf2f3e",
-  "xForecast": "4583effcb07e116e",
+  "xForecast": "396a63ba02c81af5",
   "xCards": "39370ef44e5e5423",
   "xPending": "312746efb1e3e799",
   "incomeWall": "9379a2e4129e7e2e"
@@ -1796,7 +1796,7 @@
   "state": "99597830898b7293",
   "xExpense": "b4931cff0de9c33f",
   "xIncome": "9d85512c066327cf",
-  "xForecast": "11fd97da6722ee7c",
+  "xForecast": "0d81f4b988234984",
   "xCards": "0b8ad53ebd0bb822",
   "xPending": "87ecab0fe28f341b",
   "incomeWall": "66ca0d87a65e36d3"
@@ -1821,7 +1821,7 @@
   "state": "ac613b61bbe494ad",
   "xExpense": "c4f031d60cd8d9aa",
   "xIncome": "e5f2a4cca7287b4f",
-  "xForecast": "b642e663dff887d8",
+  "xForecast": "981ed615fe915308",
   "xCards": "f0f2f291382d0bdb",
   "xPending": "f9cd57bf24db57e8",
   "incomeWall": "700e03f25e63c56e"
@@ -1871,7 +1871,7 @@
   "state": "41aaf8e9e029305d",
   "xExpense": "f25e36f9c3db95ca",
   "xIncome": "bcfa3198f74f4908",
-  "xForecast": "bac454654bf12b6d",
+  "xForecast": "9e679407543293b0",
   "xCards": "68ee09c92b270051",
   "xPending": "6dbd36b8cc993283",
   "incomeWall": "2bb300de27126dfb"
@@ -1896,7 +1896,7 @@
   "state": "3c0323fdf4cec1bf",
   "xExpense": "b3cffaed9adbb5f6",
   "xIncome": "1fe847d0e0b9c819",
-  "xForecast": "5cbfcd8f76775dc6",
+  "xForecast": "fd54a549ea55f145",
   "xCards": "1729ea7a46702f28",
   "xPending": "ad774f27caad7479",
   "incomeWall": "b04415c48a49ab4a"
@@ -1921,7 +1921,7 @@
   "state": "351e9a7d8419dc02",
   "xExpense": "b96042399275698c",
   "xIncome": "4960d506b4575065",
-  "xForecast": "0b27ec38ee305208",
+  "xForecast": "b52617da6c36cb78",
   "xCards": "209bd65008375de8",
   "xPending": "6cfebbe69f3a2fc5",
   "incomeWall": "9e0ec770e2c115d9"
@@ -2021,7 +2021,7 @@
   "state": "fdfdd91ce36a3935",
   "xExpense": "fe6bab2bcfae223e",
   "xIncome": "db43cf8dad8176c8",
-  "xForecast": "89b03551e0c06e17",
+  "xForecast": "0886252e247f2995",
   "xCards": "4a20594e42c51bf9",
   "xPending": "8255ccd5bac039af",
   "incomeWall": "edfc49fa073aa31c"
@@ -2046,7 +2046,7 @@
   "state": "f24828255698ab96",
   "xExpense": "1cce72923987443c",
   "xIncome": "badb58e89cb59182",
-  "xForecast": "acde73992d6cf4e5",
+  "xForecast": "c9183423defc6edf",
   "xCards": "16a87b8831364eb4",
   "xPending": "e536af5f81f43603",
   "incomeWall": "8628355742186334"
@@ -2071,7 +2071,7 @@
   "state": "39d3446b07b8d302",
   "xExpense": "dc645e607114ebe5",
   "xIncome": "2a5ef58d4bf41a79",
-  "xForecast": "14f47ef1d5f15cca",
+  "xForecast": "f1f1a1151e2f3226",
   "xCards": "b0de4fb28b9a55c6",
   "xPending": "f7d55dedd07be34b",
   "incomeWall": "64be7bbc57a23dd3"
@@ -2096,7 +2096,7 @@
   "state": "1f89b1f2ab08232e",
   "xExpense": "bbc0372592827352",
   "xIncome": "9098a2fa367e6c8d",
-  "xForecast": "492fdaf0d8615701",
+  "xForecast": "d562d70f8fd0b734",
   "xCards": "91d00526ce361448",
   "xPending": "8684772cea1b7446",
   "incomeWall": "0cd32817bf34f2ea"
@@ -2121,7 +2121,7 @@
   "state": "bdf821f1db8a9c8a",
   "xExpense": "2a276da50aab36b1",
   "xIncome": "3ca5ad84b4438aeb",
-  "xForecast": "65dcd713f6706d70",
+  "xForecast": "636181351110a642",
   "xCards": "a9dbac23fcdd62a4",
   "xPending": "48ed087c3ac3d552",
   "incomeWall": "93873e16ce2d2797"
@@ -2146,7 +2146,7 @@
   "state": "926a7ba214c27b31",
   "xExpense": "27503318e7dd9927",
   "xIncome": "ac372feb4e7951f3",
-  "xForecast": "2251a780b9129403",
+  "xForecast": "615616510578f6f9",
   "xCards": "81a44227edb08cbe",
   "xPending": "cc1c616dd91b7f4d",
   "incomeWall": "b45727b9b22b2c54"
@@ -2196,7 +2196,7 @@
   "state": "41ab792f222f7ae5",
   "xExpense": "cb1889809fcabf18",
   "xIncome": "5e9a4a1d7435b47c",
-  "xForecast": "85a821271b6d47e3",
+  "xForecast": "8b2eb1cb0ce4a539",
   "xCards": "4b2cf421dfe8f283",
   "xPending": "1ba86416954747b0",
   "incomeWall": "986f99bed7437545"
@@ -2221,7 +2221,7 @@
   "state": "81303af279f08ce7",
   "xExpense": "5605301c346be665",
   "xIncome": "1f7ee7f2e56cf953",
-  "xForecast": "c4c0fc511e23abb6",
+  "xForecast": "da384c1edff431dd",
   "xCards": "fe8cc7464694038d",
   "xPending": "e4e1e02a2b0258f6",
   "incomeWall": "2edddc23bc0edc35"
@@ -2246,7 +2246,7 @@
   "state": "2c764e3c6e4276b5",
   "xExpense": "c1a60a2234af6243",
   "xIncome": "e5182981f60a78c3",
-  "xForecast": "0cda1208c73e7636",
+  "xForecast": "56449768e4842a72",
   "xCards": "d93b31e7ef526611",
   "xPending": "c32a8523b2a858f0",
   "incomeWall": "fb42b1fdc27aea1f"
@@ -2271,7 +2271,7 @@
   "state": "5f70ab7619dda249",
   "xExpense": "eddee410beb6478e",
   "xIncome": "4b4cdc82693f2ff1",
-  "xForecast": "351c431aa4f46d1f",
+  "xForecast": "6e9ab05c4644a75f",
   "xCards": "70de5f26580a55b4",
   "xPending": "18ff68dbb7f4b590",
   "incomeWall": "32bb7325acee27db"
@@ -2321,7 +2321,7 @@
   "state": "73324607e37d08f8",
   "xExpense": "72b712b3c844563e",
   "xIncome": "0dc24bdd9c9d6537",
-  "xForecast": "3bf60ff0b49ab5df",
+  "xForecast": "b35628429a756312",
   "xCards": "15fdc6a02c0b45fc",
   "xPending": "a9e3537e2ca2557a",
   "incomeWall": "fdaa7f53b7ab23e7"
@@ -2346,7 +2346,7 @@
   "state": "d082b54cb6c372a6",
   "xExpense": "d720f1e7bc951537",
   "xIncome": "a59dc53f1f8df8ed",
-  "xForecast": "549ed51b72879979",
+  "xForecast": "67c9c415da4273c4",
   "xCards": "024d7946a84e5ef1",
   "xPending": "4ecb9ef11d7b3336",
   "incomeWall": "1fb0e86421e80797"
@@ -2421,7 +2421,7 @@
   "state": "9c1164b0de129b87",
   "xExpense": "5b40533befee7d93",
   "xIncome": "15f977f143d01858",
-  "xForecast": "311ef05045fda078",
+  "xForecast": "3a5dee5a34ff728e",
   "xCards": "4cb83fd40f49c873",
   "xPending": "b7203642072890a2",
   "incomeWall": "09b7b14c612a6eab"
@@ -2446,7 +2446,7 @@
   "state": "b50cbfcf1564396e",
   "xExpense": "b753c7ddfff9b86c",
   "xIncome": "8b0ba97792bf0d4c",
-  "xForecast": "5a60f06038d68db1",
+  "xForecast": "ec2551f98d7b9969",
   "xCards": "9cdf06e23e557548",
   "xPending": "57577e923e2601cd",
   "incomeWall": "41382c73d715d507"
@@ -2471,7 +2471,7 @@
   "state": "5b6d1c080cb0c0b0",
   "xExpense": "e0e64cf4e4c4e53c",
   "xIncome": "451cd74fb027891b",
-  "xForecast": "c7f239b3735d8698",
+  "xForecast": "272d0f9c2f6a34a1",
   "xCards": "b3591b21b6e38adf",
   "xPending": "c79f38a74f806474",
   "incomeWall": "7097230a56efa2dd"
@@ -2496,7 +2496,7 @@
   "state": "6f7620612202f011",
   "xExpense": "e7a0830d95ba2cc1",
   "xIncome": "c02121367fa0292d",
-  "xForecast": "0166648a5aebd626",
+  "xForecast": "b0842a34b9c3aa45",
   "xCards": "92a2fdf985327925",
   "xPending": "52106d7e18b70210",
   "incomeWall": "40a57b62a3829b94"
@@ -2521,7 +2521,7 @@
   "state": "9f0ec8ba1d7b7051",
   "xExpense": "d4d75e668075a8a7",
   "xIncome": "810f69392e6f984d",
-  "xForecast": "a8edeef33d7c155b",
+  "xForecast": "cc466874724ef1fc",
   "xCards": "ad4d5d416abc3c25",
   "xPending": "da55afa7a9b93ed9",
   "incomeWall": "c55ef7ed5c573b50"
@@ -2546,7 +2546,7 @@
   "state": "a633727d5656d8e7",
   "xExpense": "42c53bf48eb7cdcd",
   "xIncome": "54e7bac15809d672",
-  "xForecast": "5bb3b9c2e1b1051c",
+  "xForecast": "f1c84cd6acfe95a8",
   "xCards": "f684afa3d9b90726",
   "xPending": "0238cf42a6137322",
   "incomeWall": "32bb7325acee27db"
@@ -2571,7 +2571,7 @@
   "state": "b34ac784e672ed32",
   "xExpense": "6f895253435b7daf",
   "xIncome": "61085deebf573199",
-  "xForecast": "86f2c181480786c4",
+  "xForecast": "74ee47c6f3673e19",
   "xCards": "d006cea9359c6610",
   "xPending": "bcda779390b4660c",
   "incomeWall": "32bb7325acee27db"
@@ -2596,7 +2596,7 @@
   "state": "de522a338604bcda",
   "xExpense": "b3375eddc19830c1",
   "xIncome": "5373117ee4a3fbbf",
-  "xForecast": "31aa6806b0fef93e",
+  "xForecast": "8b7d8d06b51ef3e0",
   "xCards": "d87b4fef30cca975",
   "xPending": "dbb4eb4020abfee8",
   "incomeWall": "ff660aedc81a08ec"
@@ -2621,7 +2621,7 @@
   "state": "4202d4a067615bd7",
   "xExpense": "af6f2e70acc5fef4",
   "xIncome": "292629e4ea264b9a",
-  "xForecast": "511ec37b5cbf4f51",
+  "xForecast": "f9cf9ee4a81bab95",
   "xCards": "a1424789b1558580",
   "xPending": "0ce548b2e93eae47",
   "incomeWall": "f5b892ac8c0f7012"
@@ -2646,7 +2646,7 @@
   "state": "b64bf6e5fa9bf49b",
   "xExpense": "217220a88cbf1807",
   "xIncome": "31c44b3626805570",
-  "xForecast": "fb2346515b7e2332",
+  "xForecast": "e1c99e82a53087f2",
   "xCards": "2e0558d78f4ff18e",
   "xPending": "26ce9334b77b3eac",
   "incomeWall": "5a0c76f8c9e414c8"
@@ -2696,7 +2696,7 @@
   "state": "8ad5b70500320afc",
   "xExpense": "57284a426ff95c8d",
   "xIncome": "a1b838ffda21df23",
-  "xForecast": "94dc993002a41cd6",
+  "xForecast": "d1639960608db327",
   "xCards": "d9a75d6cc8da6833",
   "xPending": "fb10ae09243ee73b",
   "incomeWall": "fb42b1fdc27aea1f"
@@ -2721,7 +2721,7 @@
   "state": "26debcdc529a4a94",
   "xExpense": "d721dda3e4f8ed9a",
   "xIncome": "372f058cf37f6cbe",
-  "xForecast": "253076640dcffd26",
+  "xForecast": "6061a9e88e1e851f",
   "xCards": "3b53d1321cb3abd0",
   "xPending": "d0fca97d37be15fd",
   "incomeWall": "32bb7325acee27db"
@@ -2746,7 +2746,7 @@
   "state": "f4cd4ea6a1dc433d",
   "xExpense": "91dd59aa2d355c69",
   "xIncome": "b5f7e7c2d0559462",
-  "xForecast": "4884ac38c6056f8e",
+  "xForecast": "12db01ad03bae185",
   "xCards": "4e879e27ad92b0cd",
   "xPending": "da187af933e4cdf0",
   "incomeWall": "32bb7325acee27db"
@@ -2771,7 +2771,7 @@
   "state": "60a75ed78eea5714",
   "xExpense": "63446eb7f7ccace9",
   "xIncome": "42434d4334b1fce1",
-  "xForecast": "cefd3bc1fa8a20ce",
+  "xForecast": "8ec7e3cb3d67d064",
   "xCards": "cf87ebf5ebe37f26",
   "xPending": "77b2b5d57d417b05",
   "incomeWall": "32bb7325acee27db"
@@ -2796,7 +2796,7 @@
   "state": "4f4b01a0e253cb82",
   "xExpense": "38d66f06edf7091f",
   "xIncome": "7f5fb7c858817d0a",
-  "xForecast": "196bdb9cbc21b856",
+  "xForecast": "455e16d7755b2102",
   "xCards": "f9920fafe3f49d86",
   "xPending": "620d7c65546e6579",
   "incomeWall": "b90f8a8ce309a34a"
@@ -2821,7 +2821,7 @@
   "state": "a325ca94ae0ded43",
   "xExpense": "3868b16b0a17e930",
   "xIncome": "8e178fb625a19cf4",
-  "xForecast": "60b9f3be59cfb202",
+  "xForecast": "15cb834c083333d8",
   "xCards": "2f83bb21f5e02f88",
   "xPending": "f7657e4772c99477",
   "incomeWall": "ff660aedc81a08ec"
@@ -2846,7 +2846,7 @@
   "state": "e81fe43350a0d392",
   "xExpense": "ffd4c2a7fc9b2bcd",
   "xIncome": "2e87e654bcea1f59",
-  "xForecast": "44257d106a0c5a53",
+  "xForecast": "d307a406776cb6fd",
   "xCards": "ebe3b166091911c8",
   "xPending": "f9130e7da5235763",
   "incomeWall": "ff660aedc81a08ec"
@@ -2896,7 +2896,7 @@
   "state": "fdaaf72c9aedfa44",
   "xExpense": "a9ff9f57490bb477",
   "xIncome": "ce18436930bf58ed",
-  "xForecast": "255180ca0404950a",
+  "xForecast": "d4fbe23ace5e8fdf",
   "xCards": "41fd298f9406d84b",
   "xPending": "70d108ef2650718e",
   "incomeWall": "457544789e8b810f"
@@ -2971,7 +2971,7 @@
   "state": "a67955ec4571e342",
   "xExpense": "cc274937c423507c",
   "xIncome": "17a6725e10a5f671",
-  "xForecast": "98b44f15a10f72fe",
+  "xForecast": "e4416f4b504b0063",
   "xCards": "1e0e2e7d5d132f46",
   "xPending": "8d5d8e0996d58f52",
   "incomeWall": "6892f240986cf7ee"
@@ -2996,7 +2996,7 @@
   "state": "cb2473afb2bda03b",
   "xExpense": "c0753999458e2930",
   "xIncome": "7733ccdac9447fe9",
-  "xForecast": "646e977520daa42e",
+  "xForecast": "08a992e64e9e3e48",
   "xCards": "d5f5c9a6e3442003",
   "xPending": "151eb7ac2ac4574d",
   "incomeWall": "32bb7325acee27db"

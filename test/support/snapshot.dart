@@ -45,7 +45,11 @@ Map<String, Object?> snapshotOf(HouseholdHarness app) {
           },
           'draw': {for (final e in app.drawBreakdownOf(m)) e.label: e.amount},
           'drawDates': {
-            for (final e in app.drawBreakdownOf(m)) e.label: d10(app.drawDateOf(e.label, m)),
+            // 💡 口座払いのローンの日付は、名前ではなくローンごとに決まる
+            for (final e in app.session.calc.forecast.drawBreakdownOf(m))
+              e.label: d10(e.kind == ExpenseKind.accountLoan
+                  ? app.session.calc.forecast.accountLoanDrawsIn(m).firstWhere((d) => d.loan.name == e.label).date
+                  : app.drawDateOf(e.label, m)),
           },
           'income': {for (final e in app.incomeBreakdownOf(m)) e.label: e.amount},
           'incomeForecast': app.incomeForecastIn(m),

@@ -177,10 +177,6 @@ class BillingRules with HouseholdView {
   int drawDayOf(String label) {
     final card = cardPaymentDays[label];
     if (card != null) return card;
-    // ローンは名前がそのままラベルになる。自分の返済日で落ちる。
-    for (final l in loans) {
-      if (l.isFromAccount && l.name == label) return l.payDay;
-    }
     if (label == '定期支払い' && subscriptions.isNotEmpty) {
       return subscriptions.map((s) => s.payDay).reduce((a, b) => a < b ? a : b);
     }

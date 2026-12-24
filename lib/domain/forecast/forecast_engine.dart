@@ -88,7 +88,8 @@ class ForecastEngine with HouseholdView {
       if (billing.hasLoanBankBill(l, payMonth)) continue;
       final amount = l.amountIn(useMonth);
       if (amount <= 0) continue;
-      out.add((loan: l, amount: amount, date: billing.drawDateOf(l.name, payMonth)));
+      // ⚠️ 返済日はそのローンのもの。名前で引くと、同じ名前のローンが 2 本あるとき 2 本とも 1 本目の日になる（2026-12-24）
+      out.add((loan: l, amount: amount, date: drawDateInMonth(l.payDay, payMonth)));
     }
     return out;
   }
@@ -159,20 +160,21 @@ class ForecastEngine with HouseholdView {
   }
 
   /// 残高を書いた月まで、何か月さかのぼるか（まだ反映していない古い行を拾うため。長くても 1 年）
-  int get monthsBackToSnapshot {
-    final since = balanceUpdatedAt;
-    return since == null ? 0 : ((now.year - since.year) * 12 + now.month - since.month).clamp(0, 12);
-  }
+  int get monthsBackToSnapshot => monthsBackTo(balanceUpdatedAt, now);
 
   // n月に口座から引き落とされる支出の内訳。＝ n-1月の「月ごとの支出詳細」から
   //   デビット/Vポイント/ATMを除き、編集日より後の引き落としだけを残す。
-  List<({String label, int amount, ExpenseKind kind})> drawBreakdownOf(DateTime payMonth) {
+  List<({String label, int amount, ExpenseKind kind})> drawBreakdownOf(DateTime payMonth) =>
+      [for (final e in _drawsOf(payMonth)) (label: e.label, amount: e.amount, kind: e.kind)];
+
+  // [loan]: 口座払いのローンなら、そのローンと返済日（名前では見分けない）
+  List<({String label, int amount, ExpenseKind kind, ({Loan loan, DateTime date})? loan})> _drawsOf(DateTime payMonth) {
     final useMonth = DateTime(payMonth.year, payMonth.month - 1);
 
     // 二重計上ゲート（引き落とし日が残高の編集日より後か）
     bool afterEdit(String label) => forecastInclude(billing.drawDateOf(label, payMonth));
 
-    final out = <({String label, int amount, ExpenseKind kind})>[];
+    final out = <({String label, int amount, ExpenseKind kind, ({Loan loan, DateTime date})? loan})>[];
 
     // 💡 締め日を月末以外にしたカードは、暦月ではなく締め期間で集計する。
     //   （月末締めのカードと定期/分割は従来どおり「前月の支出詳細」を使う）
@@ -186,26 +188,23 @@ class ForecastEngine with HouseholdView {
       //   （注記には「うち分割払い」と出るのに合計に入っていない状態になる）。
       final amount = _unhandledPart(card, payMonth, cardBillAmountOf(card, payMonth));
       if (amount <= 0) continue;
-      out.add((label: card, amount: amount, kind: ExpenseKind.card));
+      out.add((label: card, amount: amount, kind: ExpenseKind.card, loan: null));
     }
 
-    // 💡 確認待ちで処理した口座払いのローン（残高に反映した／入っていると確かめた）は、この月の予想から外す
-    final handledLoans = {
-      for (final l in loans)
-        if (l.isFromAccount && handledDrawIds.contains(loanDrawId(l.id, payMonth))) l.name,
-    };
     for (final e in expense.expenseBreakdownOf(useMonth)) {
       if (byPeriod.contains(e.label)) continue; // 締め期間で集計済み
       if (billing.excludedFromDraw(e.label)) continue;
       if (e.label == '定期支払い') continue; // 下で 1 件ずつ足す
-      if (handledLoans.contains(e.label)) continue;
+      if (e.kind == ExpenseKind.accountLoan) continue; // 下で 1 本ずつ足す
       if (!afterEdit(e.label)) continue;
       final amount = _unhandledPart(e.label, payMonth, e.amount);
-      if (amount == e.amount) {
-        out.add(e);
-      } else if (amount > 0) {
-        out.add((label: e.label, amount: amount, kind: e.kind));
-      }
+      if (amount > 0) out.add((label: e.label, amount: amount, kind: e.kind, loan: null));
+    }
+    // 💡 口座払いのローンは 1 本ずつ、確認待ちと同じもの（accountLoanDrawsIn）。確認待ちで処理した返済は外す。
+    //   ⚠️ 以前は名前で引き当てていた。同じ名前のローンが 2 本あると、片方を処理しただけでもう片方も予想から消えた（2026-12-24）
+    for (final d in accountLoanDrawsIn(payMonth)) {
+      if (handledDrawIds.contains(loanDrawId(d.loan.id, payMonth)) || !forecastInclude(d.date)) continue;
+      out.add((label: d.loan.name, amount: d.amount, kind: ExpenseKind.accountLoan, loan: (loan: d.loan, date: d.date)));
     }
     // ⚠️ 定期はまとめて1行だが、支払日は1件ずつ違う。まとめた行の日付（いちばん早い支払日）で
     //   判断すると、早い定期が過ぎただけで、まだ落ちていない月末の定期まで消えていた。
@@ -215,7 +214,7 @@ class ForecastEngine with HouseholdView {
     if (!billing.excludedFromDraw('定期支払い')) {
       final subAmount = subscriptionDrawsIn(payMonth).fold(0, (s, d) => s + d.amount);
       if (subAmount > 0) {
-        out.add((label: '定期支払い', amount: subAmount, kind: ExpenseKind.subscription));
+        out.add((label: '定期支払い', amount: subAmount, kind: ExpenseKind.subscription, loan: null));
       }
     }
 
@@ -266,7 +265,7 @@ class ForecastEngine with HouseholdView {
       return cardUsageInClosingPeriod(card, payMonth) + expense.cardBillExtrasOf(card, payMonth);
     }
     return expense.expenseBreakdownOf(useMonth)
-        .where((e) => e.label == card)
+        .where((e) => e.label == card && e.kind != ExpenseKind.accountLoan) // 同じ名前の口座払いのローンは別のもの
         .fold(0, (s, e) => s + e.amount);
   }
 
@@ -307,9 +306,11 @@ class ForecastEngine with HouseholdView {
   int drawnInMonth(DateTime payMonth) =>
       drawBreakdownOf(payMonth).fold(0, (s, e) => s + e.amount);
 
-  // 💡 n月の引き落としのうち、分割払いぶんはいくらか（参考表示用）。
+  // 💡 [month] の予想に出ているカードの引き落としのうち、分割払いの分（参考表示用）。
   //   各カードの金額に既に含まれているので、合計には足さないこと。
-  int installmentPartOfDraw(DateTime payMonth) => expense.installmentPartOfDraw(payMonth);
+  //   ⚠️ 処理した請求の行は予想から消えるので、月で数えると、無い行の分割まで「うち分割」に出る。行から数える
+  int installmentPartIn(MonthForecast month) => {for (final l in month.lines) ?l.bill}
+      .fold(0, (sum, b) => sum + expense.installmentPartOfDraw(b.month, card: b.card));
 
   // 予想用：n月に入金される給料のうち、給料日が編集日より後の勤務先分のみ。
   //   （既に受け取って残高に反映済みの給料を二重に足さない）
@@ -445,10 +446,6 @@ class ForecastEngine with HouseholdView {
       for (final p in payments)
         if (p.source == PaymentSource.bank && handledDrawIds.contains(bankDrawId(p)))
           cardDrawId(p.cardName, billing.billMonthOf(p).month),
-      // 口座払いのローンは、予想では名前ごとの請求として並ぶ
-      for (final l in loans)
-        for (final id in handledDrawIds)
-          if (id.startsWith('loan:${l.id}:')) 'card:${l.name}:${id.substring(id.length - 7)}',
       for (final r in salaryReceipts)
         if (r is SettledReceipt) _salaryKey(r.workplaceId, r.payMonth),
       for (final (id, month) in receivedPlannedKeys.where((k) => k.contains('|')).map(split)) ...['income:$id', 'income:$id:$month'],
@@ -479,7 +476,7 @@ class ForecastEngine with HouseholdView {
       return expense.isCardConfirmedByBank(label, useMonth) ? Certainty.confirmed : Certainty.estimated;
     }
     if (label == '分割払い（カード未設定）') return Certainty.estimated;
-    return Certainty.scheduled; // 口座払いのローンなど、自分で登録したもの
+    return Certainty.scheduled;
   }
 
   // 💡 1 つの計算（同じデータ・同じ「今」）の中では、同じ月の行を 1 回だけ作る。
@@ -566,7 +563,7 @@ class ForecastEngine with HouseholdView {
 
     // ── 引き落とし（drawBreakdownOf がゲート済み。日付と確からしさを付ける） ──
     final review = billing.billsNeedingReview;
-    for (final e in drawBreakdownOf(m)) {
+    for (final e in _drawsOf(m)) {
       final group = billing.drawLabelOf(e.label, m);
       if (e.label == '定期支払い') {
         // 定期は1件ずつの引き落とし日に置く（まとめた日付にすると谷の日がずれる）
@@ -583,6 +580,20 @@ class ForecastEngine with HouseholdView {
             certainty: Certainty.scheduled,
           ));
         }
+        continue;
+      }
+      if (e.loan case (:final loan, :final date)) {
+        out.add(ForecastLine(
+          key: loanDrawId(loan.id, m),
+          kind: ForecastKind.draw,
+          label: e.label,
+          group: e.label,
+          amount: -e.amount,
+          date: date,
+          certainty: Certainty.scheduled, // 自分で登録したもの（銀行の確定が来た月は、確定の方が並ぶ）
+          // 💡 何月の請求か分からない確定があれば、この返済の分かもしれない
+          needsReview: {loan.name, ...loan.bankBillingNames}.any((n) => review.contains('$n|${ymNoPad(m)}')),
+        ));
         continue;
       }
       final date = billing.drawDateOf(e.label, m); // 判定と同じ日付に置く
@@ -662,7 +673,7 @@ class ForecastEngine with HouseholdView {
 
   // 💡 残高を書いてから何日たったか（未入力なら null）。古い残高は予想もずれるので画面で知らせる。
   int? get daysSinceBalanceUpdate {
-    final at = balanceUpdatedAt;
+    final at = balanceWrittenAt;
     if (at == null) return null;
     final n = now;
     return DateTime(n.year, n.month, n.day)
@@ -772,7 +783,7 @@ class ForecastEngine with HouseholdView {
   //     合算する分割・ローン・頭金（cardBillExtrasOf と同じ）
   List<({String title, String subtitle, int amount})> cardBillDetailOf(String card, DateTime payMonth) {
     final useMonth = DateTime(payMonth.year, payMonth.month - 1);
-    if (billing.isMonthEndClosing(card)) return expense.expenseDetailOf(useMonth, card);
+    if (billing.isMonthEndClosing(card)) return expense.cardDetailOf(useMonth, card);
     final bank = [
       for (final p in payments)
         if (p.source == PaymentSource.bank && p.cardName == card && billing.isBillOf(p, payMonth)) p,

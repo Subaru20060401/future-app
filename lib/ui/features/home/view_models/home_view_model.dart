@@ -93,7 +93,7 @@ class BalanceCardState {
   /// 財布の現金を出すか（端末ごとの設定）
   final bool showWallet;
 
-  /// 残高を書いた日時（無ければまだ入力していない）
+  /// 残高を入力した日時（無ければまだ入力していない）
   final DateTime? updatedAt;
   final int? daysSinceUpdate;
 
@@ -128,7 +128,7 @@ final balanceCardProvider = Provider.autoDispose<BalanceCardState>((ref) {
     //   リビジョンが変わると householdCalcProvider が作り直されるので、ここも描き直される
     walletCash: ref.watch(householdStoreProvider).state.walletCash,
     showWallet: showWallet,
-    updatedAt: calc.balanceUpdatedAt,
+    updatedAt: calc.balanceWrittenAt,
     daysSinceUpdate: calc.forecast.daysSinceBalanceUpdate,
   );
 });
@@ -250,7 +250,7 @@ final forecastDetailProvider = Provider.autoDispose.family<ForecastDetailState, 
     previousMonth: offset == 0 ? null : months[offset - 1].month,
     incomes: [for (final l in lines) if (l.amount > 0) _rowOf(l)],
     outgoes: [for (final l in lines) if (l.amount < 0) _rowOf(l)],
-    installmentPart: calc.forecast.installmentPartOfDraw(f.month),
+    installmentPart: calc.forecast.installmentPartIn(f),
     end: f.end,
   );
 });

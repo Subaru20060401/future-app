@@ -91,19 +91,21 @@ class PendingQueue with HouseholdView {
   final ExpenseCalc expense;
   final ForecastEngine forecast;
 
-  /// 確認待ちに出すいちばん古い日。直近 62 日（kReceiptWindowDays）と、残高を書いた日の次の日の、早い方。
+  /// 確認待ちに出すいちばん古い日。直近 62 日（kReceiptWindowDays）と、残高を入力した日の次の日の、早い方。
   /// ⚠️ 残高を書いた日より後のものは、まだ残高に入っていないので予想に入っている。62 日で切ると、残高を長く書き直して
   ///   いないとき、聞かれないまま予想に残り、次に残高が動いた瞬間に予想から黙って消える（2026-12-24）
+  /// ⚠️ 基準日（balanceUpdatedAt）ではなく、入力した日から数える。基準日は「引く」・入金のたびに今日へ進むので、
+  ///   古いものが 2 件あると、1 件を処理しただけで残りが聞かれずに消えていた（2026-12-24）
   DateTime get _oldest {
     final window = DateTime(now.year, now.month, now.day - kReceiptWindowDays);
-    final since = balanceUpdatedAt;
+    final since = balanceWrittenAt;
     if (since == null) return window;
     final afterSnapshot = DateTime(since.year, since.month, since.day + 1);
     return afterSnapshot.isBefore(window) ? afterSnapshot : window;
   }
 
-  /// さかのぼる月の数（[recent] か月か、残高を書いた月の前の月まで）
-  int _monthsBack(int recent) => max(recent, forecast.monthsBackToSnapshot + 2);
+  /// さかのぼる月の数（[recent] か月か、残高を入力した月の前の月まで。予想と同じく、長くても 1 年）
+  int _monthsBack(int recent) => max(recent, monthsBackTo(balanceWrittenAt, now) + 2);
 
   // 予定日が過ぎて、まだ受け取っていない入金
   List<({PlannedIncome income, DateTime date})> get duePlannedIncomes {
