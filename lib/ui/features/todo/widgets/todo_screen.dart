@@ -1,5 +1,6 @@
 // 💡 やること（View）。ViewModel: todo_view_model.dart（絞り込みのラベルは画面だけの状態）
 //   済んでいないものを上に、済んだものは下にまとめる。締め切りを過ぎたもの・優先度が高いものは札の文字で示す。
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -64,7 +65,8 @@ class _TodoScreenState extends ConsumerState<TodoScreen> {
           ? EmptyState(
               icon: Icons.checklist,
               message: 'やることはありません',
-              detail: '締め切りを付けておくと、前日と当日にお知らせします',
+              // ⚠️ ブラウザ版は通知を出せない（出ると書かない）
+              detail: kIsWeb ? '締め切りと優先度を付けて並べられます' : '締め切りを付けておくと、前日と当日にお知らせします',
               actionLabel: 'やることを追加',
               onAction: _open,
             )
@@ -126,7 +128,7 @@ class _TodoScreenState extends ConsumerState<TodoScreen> {
           [
             '${DateFormat(t.hasTime ? 'M/d HH:mm' : 'M/d').format(t.deadline)} まで',
             if (t.repeatType != RepeatType.none) _repeatLabel(t.repeatType),
-            if (t.reminderDaysBefore.isNotEmpty) 'お知らせあり',
+            if (t.reminderDaysBefore.isNotEmpty && !kIsWeb) 'お知らせあり',
           ].join(' ・ '),
           if (t.description.isNotEmpty) t.description,
         ].join('\n'),
@@ -243,7 +245,7 @@ class _TodoDialogState extends ConsumerState<_TodoDialog> {
                   }
                 },
               ),
-              const FieldLabel('お知らせ'),
+              const FieldLabel('お知らせ', caption: kIsWeb ? 'アプリ版だけで届きます（ブラウザ版では通知を出せません）' : null),
               Wrap(
                 spacing: AppSpace.s,
                 children: [
@@ -263,7 +265,7 @@ class _TodoDialogState extends ConsumerState<_TodoDialog> {
               ),
               DropdownButtonFormField<RepeatType>(
                 initialValue: _repeat,
-                decoration: const InputDecoration(labelText: 'くり返し'),
+                decoration: const InputDecoration(labelText: 'くり返し', helperText: '済みにすると、次の回が入ります'),
                 items: [for (final r in RepeatType.values) DropdownMenuItem(value: r, child: Text(_repeatLabel(r)))],
                 onChanged: (v) => setState(() => _repeat = v!),
               ),

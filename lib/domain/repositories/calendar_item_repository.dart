@@ -23,6 +23,7 @@ abstract interface class CalendarItemRepository {
   String newTodoId();
 
   /// [id] のやることの済み・未済みを切り替える（ID で探す。もう無ければ何もしない＝保存しない）。
+  /// くり返しのやることを済みにしたら、次の回を 1 つ足す。取り消したら、手を付けていない次の回を外す（rules/todo_repeat.dart）。
   /// ⚠️ 以前は渡されたやること自体を書き換えていた（画面がモデルを持っている前提。ViewModel はモデルを持たない）
   void toggleTodo(String id);
 

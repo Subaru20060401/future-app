@@ -4,6 +4,7 @@ import '../../domain/ids.dart';
 import '../../domain/models/models.dart';
 import '../../domain/repositories/calendar_item_repository.dart';
 import '../../domain/rules/date_keys.dart';
+import '../../domain/rules/todo_repeat.dart';
 import '../stores/household_store.dart';
 
 class CalendarItemRepositoryLocal implements CalendarItemRepository {
@@ -57,12 +58,20 @@ class CalendarItemRepositoryLocal implements CalendarItemRepository {
 
   @override
   void toggleTodo(String id) => _store.transact('やることの済みを切り替え', (tx) {
-        for (final list in tx.data.todos.values) {
+        final todos = tx.data.todos;
+        for (final list in todos.values) {
           final i = list.indexWhere((t) => t.id == id);
-          if (i >= 0) {
-            list[i] = list[i].copyWith(completed: !list[i].completed);
-            return;
+          if (i < 0) continue;
+          final t = list[i];
+          list[i] = t.copyWith(completed: !t.completed);
+          final all = [for (final l in todos.values) ...l];
+          if (t.completed) {
+            // 済みを取り消した: 足した次の回を、手を付けていなければ外す
+            if (untouchedNextOf(t, all) case final next?) _remove(tx.data, dayKey(next.deadline), next.id);
+          } else if (nextOccurrenceOf(t, _store.clock()) case final next? when !all.any((x) => x.id == next.id)) {
+            _add(tx.data, next);
           }
+          return;
         }
         tx.unchanged();
       });
@@ -80,11 +89,12 @@ class CalendarItemRepositoryLocal implements CalendarItemRepository {
       });
 
   @override
-  void removeTodo(String dateKey, String id) => _store.transact('やることを削除', (tx) {
-        final todos = tx.data.todos;
-        todos[dateKey]?.removeWhere((t) => t.id == id);
-        if (todos[dateKey]?.isEmpty ?? true) todos.remove(dateKey);
-      });
+  void removeTodo(String dateKey, String id) => _store.transact('やることを削除', (tx) => _remove(tx.data, dateKey, id));
+
+  static void _remove(HouseholdState s, String dateKey, String id) {
+    s.todos[dateKey]?.removeWhere((t) => t.id == id);
+    if (s.todos[dateKey]?.isEmpty ?? true) s.todos.remove(dateKey);
+  }
 
   static void _add(HouseholdState s, TodoData todo) =>
       s.todos.putIfAbsent(dayKey(todo.deadline), () => []).add(todo);
