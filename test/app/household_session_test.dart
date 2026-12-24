@@ -85,7 +85,7 @@ void main() {
   }
 
   List<String> names() => backups.existsSync()
-      ? (backups.listSync().whereType<File>().map((f) => f.path.split('/').last).toList()..sort())
+      ? (backups.listSync().whereType<File>().map((f) => f.uri.pathSegments.last).toList()..sort())
       : [];
 
   // 💡 ファイルを書き終える（JSON として読める）まで待つ。回数で待つと、混んでいるときに書き終わる前に確かめて落ちた。最長 5 秒
@@ -202,7 +202,7 @@ void main() {
       s.store.debugMutableState.currentBalance = 2000;
       await s.autoBackup.run();
       final files = await s.autoBackup.list();
-      expect([for (final f in files) f.path.split('/').last],
+      expect([for (final f in files) f.uri.pathSegments.last],
           ['pocket_maid_20261219_080000.json', 'pocket_maid_20261218_103000.json']);
       await s.restoreFromBackup(files.last);
       expect(s.store.state.currentBalance, 1000);
@@ -353,7 +353,9 @@ void main() {
 
       await s.autoBackup.run();
       final list = await t.listBackups();
-      expect(list, [BackupFile(path: '${backups.path}/pocket_maid_20261218_103000.json', name: 'pocket_maid_20261218_103000.json')]);
+      // パスの区切りは OS で違うので、名前と、そのファイルが開けることを見る
+      expect(list.single.name, 'pocket_maid_20261218_103000.json');
+      expect(File(list.single.path).existsSync(), isTrue);
       s.store.debugMutableState.currentBalance = 7;
       await t.restoreBackup(list.single);
       expect(s.store.state.currentBalance, 30000);

@@ -70,7 +70,8 @@ class SessionDataTransfer implements DataTransfer {
 
   @override
   Future<List<BackupFile>> listBackups() async => [
-        for (final f in await _session.autoBackup.list()) BackupFile(path: f.path, name: f.path.split('/').last),
+        // 💡 名前は uri から取る（Windows のパスの区切りは「/」ではない）
+        for (final f in await _session.autoBackup.list()) BackupFile(path: f.path, name: f.uri.pathSegments.last),
       ];
 
   @override

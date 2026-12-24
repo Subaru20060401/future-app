@@ -1,5 +1,8 @@
 // 💡 カレンダーの引き落とし（公開前の確認 4）: 請求額と実際の引落日は予想と同じ。
 //   ただし予想の除外（残高を書いた日より前）はカレンダーには使わない。
+@Timeout(Duration(minutes: 5)) // 乱数の家計をたくさん計算する。遅い端末（Windows で並列など）では既定の 30 秒に収まらない
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/providers.dart';
 import 'support/household_harness.dart';

@@ -1,5 +1,8 @@
 // 💡 月末の見込みが変わった理由（lib/domain/forecast/forecast_change.dart）。
 //   いちばん大事なのは「理由の合計＝月末の差」。説明できない差を黙って捨てると、本人が原因を探せない。
+@Timeout(Duration(minutes: 5)) // 乱数の家計をたくさん計算する。遅い端末（Windows で並列など）では既定の 30 秒に収まらない
+library;
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';

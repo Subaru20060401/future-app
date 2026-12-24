@@ -101,7 +101,6 @@ void main() {
       var now = DateTime(2026, 12, 18, 23, 58, 30);
       final app = await tester.runAsync(() => clockApp(() => now));
       final c = containerFor(app!);
-      addTearDown(c.dispose);
       final todays = <DateTime>[];
       c.listen(todayProvider, (_, next) => todays.add(next), fireImmediately: true);
       expect(c.read(nowProvider), DateTime(2026, 12, 18, 23, 58, 30));
@@ -120,18 +119,19 @@ void main() {
       final calc = c.read(householdCalcProvider);
       await tester.pump(const Duration(minutes: 1));
       expect(identical(c.read(householdCalcProvider), calc), isTrue);
+      c.dispose(); // ⚠️ addTearDown だと、残りのタイマーの検査より後になる版の Flutter（3.47）で落ちる
     });
 
     testWidgets('画面に戻ったときの読み直し（refresh）で、待たずに今の時刻になる', (tester) async {
       var now = DateTime(2026, 12, 18, 10);
       final app = await tester.runAsync(() => clockApp(() => now));
       final c = containerFor(app!);
-      addTearDown(c.dispose);
       c.read(nowProvider);
       now = DateTime(2026, 12, 20, 8, 15, 20); // 眠っていた
       c.read(nowProvider.notifier).refresh();
       expect(c.read(nowProvider), DateTime(2026, 12, 20, 8, 15, 20));
       expect(c.read(todayProvider), DateTime(2026, 12, 20));
+      c.dispose();
     });
   });
 

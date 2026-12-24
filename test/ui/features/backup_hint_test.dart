@@ -1,5 +1,7 @@
 // バックアップの案内（Phase 7h）: ドライブと同期していない・入力が貯まっている人にだけ出す。閉じる・書き出すと 30 日出さない。
 // データは架空（rich_fixture）
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,8 +117,10 @@ void main() {
       return const SizedBox();
     })))));
     final messenger = t.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'),
-        (_) async => (await SharedPreferences.getInstance()).getString('no') ?? '/tmp');
+    // ⚠️ '/tmp' と決め打ちにしない（Windows には無いので書き出しが失敗し、確かめたいことの前で終わる）
+    final dir = Directory.systemTemp.createTempSync('pocket_maid_export');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    messenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (_) async => dir.path);
     var answer = 'dev.fluttercommunity.plus/share/dismissed';
     messenger.setMockMethodCallHandler(const MethodChannel('dev.fluttercommunity.plus/share'),
         (_) async => answer == 'done' ? 'com.example.save' : '');

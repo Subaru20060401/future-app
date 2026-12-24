@@ -1,6 +1,9 @@
 // 💡 給料日の 3 つの日付（勤務月・支払月・入金日。lib/domain/income/paydays.dart。GPT 再々レビュー R4）。
 //   ・月をまたがない設定では、以前の計算と結果が同じ（以前の計算をこのファイルに写して、乱数の設定・シフトで比べる）
 //   ・月をまたぐ設定の期待値は、暦から手で数えたもの（コメントのとおり）
+@Timeout(Duration(minutes: 5)) // 乱数の家計をたくさん計算する。遅い端末（Windows で並列など）では既定の 30 秒に収まらない
+library;
+
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -226,7 +229,7 @@ class _Before {
   }
 
   int salaryForecastIn(DateTime payMonth) {
-    if (s.balanceUpdatedAt == null) return income.incomeArrivingIn(payMonth);
+    // 💡 以前は、残高を一度も動かしていなければ全勤務先をまとめて足していた（受け取り済みにした給料が残る）。2026-12-24 に、いつも勤務先ごとにした
     var total = 0;
     for (final w in s.workplaces) {
       final wm = DateTime(payMonth.year, payMonth.month - w.paydayMonthOffset);

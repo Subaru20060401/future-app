@@ -1,6 +1,9 @@
 // 💡 日付が進むだけでは、月末の見込みは変わらない（変わるのは、データか、残高を書いた日が変わったとき）。
 //   ⚠️ 以前は、日付が過ぎてもまだ反映していない引き落とし（確認待ち）が、月をまたいだ瞬間に予想から消えていた。
 //     残高からも引かれていないので、その分だけ見込みが多く出る（2026-12-23、自由に使える金額を作っていて見つけた）
+@Timeout(Duration(minutes: 5)) // 乱数の家計をたくさん計算する。遅い端末（Windows で並列など）では既定の 30 秒に収まらない
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/household_harness.dart';

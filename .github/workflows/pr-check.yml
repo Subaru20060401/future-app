@@ -54,11 +54,16 @@ jobs:
           path: build/reports/
           retention-days: 7
 
-  # 💡 依存の向きの検査（architecture_test）と、ソースを読んで確かめるテストは、パスの区切り・改行の違いで
-  #   Windows だけ落ちる・何も見ずに成功することがある。開発は Windows でもするので、そこだけ Windows でも流す
-  windows-architecture:
+  # 💡 開発は Windows でもするので、同じテストを Windows でも全部流す。パスの区切り・改行・一時フォルダの違いで、Windows だけ
+  #   落ちる・何も見ずに成功することがある（2026-12-24 までは 3 つのファイルだけで、バックアップの名前の違いなどを見逃していた）。
+  #   Windows は遅いので 3 つに分ける。解析とビルドは Linux だけで足りる
+  windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     steps:
       - uses: actions/checkout@v4
 
@@ -69,5 +74,5 @@ jobs:
 
       - run: flutter pub get
 
-      - name: flutter test（ソースを読むテスト）
-        run: flutter test test/architecture_test.dart test/domain/household_codec_test.dart test/domain/household_view_test.dart
+      - name: flutter test（3 つに分けた ${{ matrix.shard }} 番目）
+        run: flutter test --total-shards 3 --shard-index ${{ matrix.shard }}

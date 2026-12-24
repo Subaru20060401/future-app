@@ -473,15 +473,16 @@ void main() {
       late HouseholdHarness app;
       await tester.runAsync(() async => app = await fixedApp(now ?? today));
       (with_ ?? seed)(app);
-      final c = containerFor(app);
-      addTearDown(c.dispose);
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: c,
-        child: MaterialApp(
+      // 💡 入れ物は画面の木と一緒に片づける。⚠️ addTearDown で片づけると、残りのタイマーの検査より後になる版の Flutter（3.47）で落ちる
+      late ProviderContainer c;
+      await tester.pumpWidget(hostApp(
+        app,
+        MaterialApp(
           home: Scaffold(
-            body: Builder(
-              builder: (context) => FilledButton(onPressed: () => onTap(context, c), child: const Text('開く')),
-            ),
+            body: Builder(builder: (context) {
+              c = ProviderScope.containerOf(context);
+              return FilledButton(onPressed: () => onTap(context, c), child: const Text('開く'));
+            }),
           ),
         ),
       ));

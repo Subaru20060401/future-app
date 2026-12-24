@@ -1,6 +1,9 @@
 // 💡 1 つの計算を画面全体で共有する（同じ月の予想の行は 1 回だけ作る）ので、
 //   「共有した計算に、どの順で何度聞いても、毎回作り直した計算と同じ答えになる」ことを確かめる。
 //   ⚠️ 期待値は毎回作り直した計算（覚えた値を使わない）で、式の正しさは手計算のテストで確かめる
+@Timeout(Duration(minutes: 5)) // 乱数の家計をたくさん計算する。遅い端末（Windows で並列など）では既定の 30 秒に収まらない
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/domain/household/household_calc.dart';
 import 'package:my_counter_app/app/providers.dart';
