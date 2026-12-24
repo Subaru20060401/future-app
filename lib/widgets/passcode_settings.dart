@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../lock_service.dart';
+import '../ui/notice.dart';
+import '../ui/tokens.dart';
 
 class PasscodeSettings extends StatefulWidget {
   const PasscodeSettings({super.key});
@@ -25,6 +27,16 @@ class _PasscodeSettingsState extends State<PasscodeSettings> {
     _lock.canUseBiometrics().then((v) {
       if (mounted) setState(() => _canBio = v);
     });
+  }
+
+  /// 設定を変える操作を行い、端末に保存できなければ [failed] を知らせる（前の設定のまま。スイッチも元の位置に戻る）
+  Future<void> _apply(Future<void> Function() change, String failed) async {
+    try {
+      await change();
+    } catch (_) {
+      if (mounted) showNotice(context, failed);
+    }
+    if (mounted) setState(() {});
   }
 
   // 💡 新規パスワードと確認を「1つのフォーム」にまとめる。
@@ -100,7 +112,7 @@ class _PasscodeSettingsState extends State<PasscodeSettings> {
                   const Text(
                     'ブラウザのパスワード管理（Chromeの自動生成など）から'
                     '入力・保存できます。',
-                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                    style: AppText.caption,
                   ),
                 ],
               ),
@@ -109,7 +121,7 @@ class _PasscodeSettingsState extends State<PasscodeSettings> {
               TextButton(
                   onPressed: () => Navigator.pop(context),
                   child: const Text('キャンセル')),
-              ElevatedButton(onPressed: submit, child: const Text('保存')),
+              FilledButton(onPressed: submit, child: const Text('保存')),
             ],
           );
         },
@@ -117,20 +129,22 @@ class _PasscodeSettingsState extends State<PasscodeSettings> {
     );
 
     if (ok != true || !mounted) return;
-    await _lock.setPasscode(ctrl.text);
-    if (mounted) setState(() {});
+    final change = _lock.isEnabled;
+    await _apply(
+        () => _lock.setPasscode(ctrl.text),
+        change
+            ? 'パスワードをこの端末に保存できませんでした。前のパスワードのままです。空き容量を確認してください'
+            : 'パスワードをこの端末に保存できませんでした。ロックは掛かっていません。空き容量を確認してください');
   }
 
   Future<void> _turnOff() async {
     final code = await _askCode('パスワードを解除', '今のパスワードを入力してください');
     if (code == null || !mounted) return;
     if (!_lock.verify(code)) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('パスワードが違います')));
+      showNotice(context, 'パスワードが違います');
       return;
     }
-    await _lock.clearPasscode();
-    if (mounted) setState(() {});
+    await _apply(_lock.clearPasscode, 'ロックの解除をこの端末に保存できませんでした。ロックは掛かったままです');
   }
 
   // 解除するときの確認入力（既存パスワードなので autocomplete=password）
@@ -167,7 +181,7 @@ class _PasscodeSettingsState extends State<PasscodeSettings> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-            ElevatedButton(
+            FilledButton(
               onPressed: () =>
                   Navigator.pop(context, ok(ctrl.text) ? ctrl.text : null),
               child: const Text('OK'),
@@ -183,42 +197,37 @@ class _PasscodeSettingsState extends State<PasscodeSettings> {
     return Column(
       children: [
         SwitchListTile(
-          secondary: const Icon(Icons.lock_outline, color: Colors.blueGrey),
+          secondary: const Icon(Icons.lock_outline),
           title: const Text('パスワードロック'),
           subtitle: Text(
             _lock.isEnabled
                 ? '起動時と、しばらく離れて戻ったときに入力を求めます'
                 : '他の人が端末を触ったときの目隠しになります',
-            style: const TextStyle(fontSize: 12),
+            
           ),
           value: _lock.isEnabled,
           onChanged: (v) => v ? _setPasscode() : _turnOff(),
         ),
         if (_lock.isEnabled) ...[
           ListTile(
-            dense: true,
-            leading: const Icon(Icons.password, color: Colors.blueGrey),
+            leading: const Icon(Icons.password),
             title: const Text('パスワードを変更'),
             onTap: _setPasscode,
           ),
           if (_canBio)
             SwitchListTile(
-              secondary: const Icon(Icons.face, color: Colors.blueGrey),
+              secondary: const Icon(Icons.face),
               title: const Text('Face ID / Touch ID で開く'),
-              subtitle: const Text('端末アプリのみ。失敗したらパスワードで開けます',
-                  style: TextStyle(fontSize: 12)),
+              subtitle: const Text('端末アプリのみ。失敗したらパスワードで開けます'),
               value: _lock.biometricEnabled,
-              onChanged: (v) async {
-                await _lock.setBiometricEnabled(v);
-                if (mounted) setState(() {});
-              },
+              onChanged: (v) => _apply(() => _lock.setBiometricEnabled(v), '設定をこの端末に保存できませんでした。前の設定のままです'),
             ),
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Text(
-              '※ データはこの端末の中にあります。ブラウザの開発者ツールを使える人には'
+              'データはこの端末の中にあります。ブラウザの開発者ツールを使える人には'
               '中身を読まれるため、暗号化ではなく「目隠し」と考えてください。',
-              style: TextStyle(fontSize: 12, color: Colors.black45),
+              style: AppText.caption,
             ),
           ),
         ],

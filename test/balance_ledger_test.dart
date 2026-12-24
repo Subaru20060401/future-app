@@ -4,7 +4,8 @@
 // ⚠️ 保存はしない（Gmailの作り直しで明細が変わると履歴だけ残ってズレるため）。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -23,7 +24,7 @@ void main() {
 
   group('デビットを履歴に出す', () {
     test('デビットの利用が引き落としとして並ぶ', () {
-      final app = AppState()
+      final app = HouseholdHarness(clock: testClock)
         ..payments.add(usage('三井OLIVE（デビット）', 1200, DateTime(2026, 9, 20)));
       final rows = app.balanceLedger();
       expect(rows, hasLength(1));
@@ -35,25 +36,25 @@ void main() {
     });
 
     test('利用先のメモがあれば名前に添える', () {
-      final app = AppState()
+      final app = HouseholdHarness(clock: testClock)
         ..payments.add(usage('三井OLIVE（デビット）', 800, DateTime(2026, 9, 20), note: 'ローソン'));
       expect(app.balanceLedger().single.label, '三井OLIVE（デビット）（ローソン）');
     });
 
     test('デビット以外のカード利用は出ない（引き落としは月まとめで出るため）', () {
-      final app = AppState()
+      final app = HouseholdHarness(clock: testClock)
         ..payments.add(usage('三井OLIVE', 5000, DateTime(2026, 9, 20)));
       expect(app.balanceLedger(), isEmpty);
     });
 
     test('記録だけの明細（infoOnly）は出ない（二重に見えてしまうため）', () {
-      final app = AppState()
+      final app = HouseholdHarness(clock: testClock)
         ..payments.add(usage('三井OLIVE（デビット）', 900, DateTime(2026, 9, 20), infoOnly: true));
       expect(app.balanceLedger(), isEmpty);
     });
 
     test('保存した履歴と混ざって新しい順に並ぶ', () {
-      final app = AppState();
+      final app = HouseholdHarness(clock: testClock);
       app.currentBalance = 50000;
       app.payments.add(usage('三井OLIVE（デビット）', 1000, DateTime(2026, 9, 15)));
       app.addPastBalanceEntry(
@@ -73,7 +74,7 @@ void main() {
     });
 
     test('デビットの行は取り消せない（明細が正本）', () {
-      final app = AppState()
+      final app = HouseholdHarness(clock: testClock)
         ..payments.add(usage('三井OLIVE（デビット）', 1000, DateTime(2026, 9, 15)));
       expect(app.balanceLedger().single.entry, isNull);
     });

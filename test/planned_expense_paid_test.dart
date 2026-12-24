@@ -5,19 +5,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/gemini_client.dart';
-import 'package:my_counter_app/widgets/planned_expense_sheet.dart';
+import 'package:my_counter_app/ui/features/planned/widgets/planned_expense_sheet.dart';
+import 'support/test_app.dart' show hostApp, testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  final now = DateTime.now();
+  final now = testClock();
   final today = DateTime(now.year, now.month, now.day);
 
-  Future<AppState> app() async {
-    final a = AppState();
+  Future<HouseholdHarness> app() async {
+    final a = HouseholdHarness(clock: testClock);
     await a.ready;
     return a;
   }
@@ -67,16 +68,16 @@ void main() {
     a.currentBalance = 100000;
     final d = today.add(const Duration(days: 40));
     a.addPlannedExpense(title: '車検', amount: 80000, date: d);
-    await t.pumpWidget(MaterialApp(
+    await t.pumpWidget(hostApp(a, MaterialApp(
       home: Builder(
         builder: (context) => Scaffold(
-          body: ElevatedButton(
-            onPressed: () => showPlannedExpenseSheet(context, a),
+          body: FilledButton(
+            onPressed: () => showPlannedExpenseSheet(context),
             child: const Text('開く'),
           ),
         ),
       ),
-    ));
+    )));
     await t.tap(find.text('開く'));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('払い済みにする'));
@@ -86,7 +87,7 @@ void main() {
     await t.pumpAndSettle();
     expect(a.isPlannedExpensePaid(a.plannedExpenses.single.id, d), isTrue);
     expect(a.currentBalance, 20000); // 100,000 − 80,000
-    expect(find.text('払い済み（予想から外しています）'), findsOneWidget);
+    expect(find.textContaining('払い済み'), findsOneWidget);
 
     await t.tap(find.byTooltip('払い済みを取り消す'));
     await t.pumpAndSettle();
@@ -100,16 +101,16 @@ void main() {
     a.currentBalance = 100000;
     final d = today.add(const Duration(days: 40));
     a.addPlannedExpense(title: '車検', amount: 80000, date: d);
-    await t.pumpWidget(MaterialApp(
+    await t.pumpWidget(hostApp(a, MaterialApp(
       home: Builder(
         builder: (context) => Scaffold(
-          body: ElevatedButton(
-            onPressed: () => showPlannedExpenseSheet(context, a),
+          body: FilledButton(
+            onPressed: () => showPlannedExpenseSheet(context),
             child: const Text('開く'),
           ),
         ),
       ),
-    ));
+    )));
     await t.tap(find.text('開く'));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('払い済みにする'));

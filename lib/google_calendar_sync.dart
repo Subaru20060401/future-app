@@ -5,181 +5,40 @@
 //   Googleカレンダーに入れておけば、iPhoneやMacの純正カレンダーには
 //   端末側でGoogleアカウントを追加するだけで自動的に届く。
 //   （device_calendar と違い、Web版でも動くのが利点）
-import 'package:googleapis/calendar/v3.dart' as gcal;
-import 'package:shared_preferences/shared_preferences.dart';
-
-import 'app_state.dart';
-import 'gmail_service.dart';
+import 'app/calendar_export.dart';
+import 'data/services/google/calendar_api.dart';
+import 'domain/models/calendar_items.dart';
+import 'domain/models/shift.dart';
 import 'money_format.dart';
 
+// 💡 段取り（いつ・何を書くか、作った予定の ID の記録）は lib/app/calendar_export.dart の CalendarExport（Phase 5-4a）。
+//   ここは Google カレンダーへの書き方だけ
 class GoogleCalendarSync implements CalendarSyncHook {
-  GoogleCalendarSync(this.appState);
-  final AppState appState;
+  /// [api] はテストで差し替える
+  GoogleCalendarSync(this.export, {GoogleCalendarApi? api}) : _api = api ?? GoogleCalendarApi();
+  final CalendarExport export;
 
-  static const String _calendarName = 'ポケットメイド';
-  static const String _kCalendarId = 'saved_gcal_id';
-
-  String? _calendarId;
-  String? lastError;
-
-  // 専用カレンダーを用意する（無ければ作る）。使えるようになったら true。
-  Future<bool> _ensure() async {
-    if (_calendarId != null) return true;
-    final api = await GmailService.instance.calendarApi();
-    if (api == null) {
-      lastError = 'Googleに連携されていません';
-      return false;
-    }
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString(_kCalendarId);
-      if (saved != null && saved.isNotEmpty) {
-        // 消されていないか確認する（消えていたら作り直す）
-        try {
-          await api.calendars.get(saved);
-          _calendarId = saved;
-          return true;
-        } catch (_) {
-          await prefs.remove(_kCalendarId);
-        }
-      }
-
-      // 同じ名前のカレンダーが既にあれば使い回す
-      final list = await api.calendarList.list();
-      for (final c in list.items ?? const <gcal.CalendarListEntry>[]) {
-        if (c.summary == _calendarName && c.id != null) {
-          _calendarId = c.id;
-          await prefs.setString(_kCalendarId, c.id!);
-          return true;
-        }
-      }
-
-      final created = await api.calendars.insert(
-        gcal.Calendar()
-          ..summary = _calendarName
-          ..description = 'ポケットメイドのシフト・予定・お金の予定'
-          ..timeZone = 'Asia/Tokyo',
-      );
-      if (created.id == null) {
-        lastError = 'カレンダーを作れませんでした';
-        return false;
-      }
-      _calendarId = created.id;
-      await prefs.setString(_kCalendarId, created.id!);
-      return true;
-    } catch (e) {
-      lastError = _describe(e);
-      return false;
-    }
-  }
-
-  String _describe(Object e) {
-    final s = e.toString();
-    // 💡 トークン拒否（401）。捨てておき、次の書き出しで取り直させる。
-    //   ⚠️ ここでは取り直さない（ページ移動が起きうるため、同期の流れに任せる）。
-    if (isRejectedTokenError(e)) {
-      GmailService.instance.invalidateRejectedToken();
-      return 'Googleとの連携を更新してください（設定→Google連携で「連携し直す」）';
-    }
-    if (s.contains('has not been used') || s.contains('is disabled')) {
-      return 'カレンダーの利用が有効になっていません。'
-          'Google CloudでGoogle Calendar APIを有効にしてください。';
-    }
-    if (s.contains('insufficient') || s.contains('403')) {
-      return 'カレンダーへのアクセスが許可されていません。'
-          '設定→Google連携で「連携し直す」を押してください。';
-    }
-    return s;
-  }
-
-  gcal.EventDateTime _at(DateTime d, {required bool allDay}) {
-    if (allDay) {
-      return gcal.EventDateTime()..date = DateTime(d.year, d.month, d.day);
-    }
-    return gcal.EventDateTime()
-      ..dateTime = d
-      ..timeZone = 'Asia/Tokyo';
-  }
-
-  // 作成または更新。成功したらイベントIDを返す。
-  Future<String?> _createOrUpdate({
-    String? existingId,
-    required String title,
-    required DateTime start,
-    required DateTime end,
-    bool allDay = false,
-    String location = '',
-    String description = '',
-    List<int>? reminderMinutes, // null＝カレンダーの既定どおり
-  }) async {
-    if (!await _ensure()) return existingId;
-    final api = await GmailService.instance.calendarApi();
-    if (api == null) return existingId;
-
-    final safeEnd = end.isAfter(start) ? end : start.add(const Duration(hours: 1));
-    final body = gcal.Event()
-      ..summary = title
-      ..location = location.isEmpty ? null : location
-      ..description = description.isEmpty ? null : description
-      ..start = _at(start, allDay: allDay)
-      // 終日予定の終了日は「翌日」を指す決まりになっている
-      ..end = _at(allDay ? safeEnd.add(const Duration(days: 1)) : safeEnd,
-          allDay: allDay);
-    if (reminderMinutes != null) {
-      body.reminders = gcal.EventReminders()
-        ..useDefault = false
-        ..overrides = [
-          for (final m in reminderMinutes)
-            gcal.EventReminder()
-              ..method = 'popup'
-              ..minutes = m,
-        ];
-    }
-
-    try {
-      if (existingId != null && existingId.isNotEmpty) {
-        final updated = await api.events.update(body, _calendarId!, existingId);
-        return updated.id ?? existingId;
-      }
-      final created = await api.events.insert(body, _calendarId!);
-      return created.id ?? existingId;
-    } catch (e) {
-      // 向こうで消されていたら、作り直す
-      if (existingId != null && existingId.isNotEmpty) {
-        try {
-          final created = await api.events.insert(body, _calendarId!);
-          return created.id ?? existingId;
-        } catch (e2) {
-          lastError = _describe(e2);
-          return null;
-        }
-      }
-      lastError = _describe(e);
-      return existingId;
-    }
-  }
+  // 💡 API の呼び出しは lib/data/services/google/calendar_api.dart（Phase 4-5）。カレンダーの ID は 1 つの書き出し先ごとに覚える
+  final GoogleCalendarApi _api;
+  @override
+  String? get lastError => _api.lastError;
 
   Future<void> _syncShift(DateTime date, ShiftData s) async {
-    final id = await _createOrUpdate(
+    final id = await _api.createOrUpdate(
       existingId: s.calendarEventId,
       title: '${s.workplace}（バイト）',
       start: s.start,
       end: s.end,
       description: '時給¥${yenNum(s.hourlyWage)} / 休憩${s.breakMinutes}分 / 給与¥${yenNum(s.earnings)}',
       // 💡 設定の「シフトの通知」（前日の夜・1時間前など）
-      reminderMinutes: appState.shiftReminderFor(s),
+      reminderMinutes: export.reminderFor(s),
     );
     if (id != null && id != s.calendarEventId) {
       // 💡 取り込み中なら、終わるまで待ってから記録する（取り込みの保存に混ぜない）
-      await appState.runWhenEditable(() {
+      await export.runWhenEditable(() {
         // ⚠️ 書き出している間に取り消された（まとめて登録→すぐ「元に戻す」）・取り込みで置き換わったなら、
         //   作った予定を消す。IDが付く前に消されると予定だけが残ってしまうため。
-        if (!appState.hasShift(s)) {
-          deleteEvent(id);
-          return;
-        }
-        s.calendarEventId = id;
-        appState.saveData();
+        if (!export.recordShiftCalendarId(s, id)) deleteEvent(id);
       });
     }
   }
@@ -187,7 +46,7 @@ class GoogleCalendarSync implements CalendarSyncHook {
   Future<void> _syncEvent(EventData e) async {
     final start = e.start;
     if (start == null) return;
-    final id = await _createOrUpdate(
+    final id = await _api.createOrUpdate(
       existingId: e.calendarEventId,
       title: e.title,
       start: start,
@@ -198,11 +57,10 @@ class GoogleCalendarSync implements CalendarSyncHook {
     );
     if (id != null && id != e.calendarEventId) {
       // 💡 取り込み中なら、終わるまで待ってから記録する
-      await appState.runWhenEditable(() {
-        // 取り込みで置き換わった予定（もうデータに無い）には記録しない
-        if (!appState.events.values.any((l) => l.any((x) => identical(x, e)))) return;
-        e.calendarEventId = id;
-        appState.saveData();
+      await export.runWhenEditable(() {
+        // ⚠️ 書き出している間に消された（追加してすぐ「元に戻す」）・直された・取り込みで置き換わったなら、作った予定を消す。
+        //   以前はシフトだけ消していて、Google カレンダーにどこからも消せない予定が残っていた（直したときは同じ予定が 2 つになる）
+        if (!export.recordEventCalendarId(e, id)) deleteEvent(id);
       });
     }
   }
@@ -221,16 +79,7 @@ class GoogleCalendarSync implements CalendarSyncHook {
   }
 
   @override
-  void deleteEvent(String calendarEventId) async {
-    if (!await _ensure()) return;
-    final api = await GmailService.instance.calendarApi();
-    if (api == null) return;
-    try {
-      await api.events.delete(_calendarId!, calendarEventId);
-    } catch (_) {
-      // 既に消えている場合は何もしない
-    }
-  }
+  Future<bool> deleteEvent(String calendarEventId) => _api.deleteEvent(calendarEventId);
 
   @override
   Future<String?> upsertSpecialEvent({
@@ -241,7 +90,7 @@ class GoogleCalendarSync implements CalendarSyncHook {
     bool remind = false,
     List<int>? reminderMinutes,
   }) async {
-    return _createOrUpdate(
+    return _api.createOrUpdate(
       existingId: existingCalId.isNotEmpty ? existingCalId : null,
       title: title,
       start: date,
@@ -256,14 +105,14 @@ class GoogleCalendarSync implements CalendarSyncHook {
 
   @override
   Future<bool> enableAndSyncAll() async {
-    if (!await _ensure()) return false;
-    for (final entry in appState.shifts.entries) {
+    if (!await _api.ensureCalendar()) return false;
+    for (final entry in export.shifts.entries) {
       final d = DateTime.tryParse(entry.key) ?? DateTime.now();
       for (final s in entry.value) {
         await _syncShift(d, s);
       }
     }
-    for (final list in appState.events.values) {
+    for (final list in export.events.values) {
       for (final e in list) {
         await _syncEvent(e);
       }

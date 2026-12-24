@@ -1,0 +1,49 @@
+// 使い方: node browser_perf.js <build/web> <端末の保存の JSON> [回数]
+// 実際の Chromium で、起動（ホームの文字が出るまで）・メモリ・1 回の編集（やることの印）の保存を測る。
+// 端末の保存の JSON は perf_probe_test.dart の --dart-define=PERF_PREFS=<フォルダ> で作る（架空データ）
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
+const [ROOT, PREFS, N] = [process.argv[2], JSON.parse(fs.readFileSync(process.argv[3], 'utf8')), +(process.argv[4] || 3)];
+const types = {'.html':'text/html','.js':'text/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png'};
+const server = http.createServer((q, r) => {
+  let f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/^\/future-app\//, '') || 'index.html');
+  if (f.endsWith('/')) f += 'index.html';
+  if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end(); }
+  r.writeHead(200, {'Content-Type': types[path.extname(f)] || 'application/octet-stream'}); fs.createReadStream(f).pipe(r);
+}).listen(0);
+const mid = (xs) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+(async () => {
+  const runs = [];
+  for (let i = 0; i < N; i++) {
+    const b = await chromium.launch(), c = await b.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', serviceWorkers: 'block' });
+    await c.route(/gstatic\.com\/flutter-canvaskit\/[^/]+\/(.*)$/, (r) => {
+      const f = path.join(ROOT, 'canvaskit', r.request().url().match(/flutter-canvaskit\/[^/]+\/(.*)$/)[1]);
+      return fs.existsSync(f) ? r.fulfill({ path: f, contentType: types[path.extname(f)] }) : r.abort();
+    });
+    await c.route(/fonts\.(gstatic|googleapis)\.com|google\.com|googleapis/, (r) => r.abort());
+    await c.addInitScript((prefs) => {
+      if (!localStorage.getItem('seeded')) { localStorage.setItem('seeded', '1'); for (const [k, v] of Object.entries(prefs)) localStorage.setItem('flutter.' + k, JSON.stringify(v)); }
+      window.w = { ms: 0, n: 0, chars: 0, last: 0 }; window.long = [];
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) { const t = performance.now(); set.call(this, k, v); const e = performance.now(); w.ms += e - t; w.n++; w.chars += k.length + v.length; w.last = e; };
+      new PerformanceObserver((l) => l.getEntries().forEach((e) => long.push([e.startTime, e.duration]))).observe({ entryTypes: ['longtask'] });
+    }, PREFS);
+    const p = await c.newPage(), t0 = Date.now();
+    await p.goto(`http://localhost:${server.address().port}/future-app/`, { waitUntil: 'load' });
+    await p.waitForSelector('flt-semantics-placeholder', { state: 'attached', timeout: 60000 });
+    const view = Date.now() - t0;
+    await p.evaluate(() => document.querySelector('flt-semantics-placeholder').click());
+    await p.getByText('月末の見込み').first().waitFor({ timeout: 60000 });
+    const home = Date.now() - t0;
+    await p.waitForTimeout(4000);
+    const heap = await p.evaluate(() => performance.memory.usedJSHeapSize / 1048576);
+    await p.mouse.click(195, 815); // やることのタブ
+    await p.waitForTimeout(1500);
+    await p.evaluate(() => { w.ms = w.n = w.chars = 0; long.length = 0; window.t = performance.now(); });
+    await p.getByRole('checkbox').first().click();
+    await p.waitForTimeout(2500);
+    const e = await p.evaluate(() => ({ ms: w.ms, n: w.n, chars: w.chars, done: w.last - t, long: long.reduce((a, x) => a + x[1], 0), used: Object.entries(localStorage).reduce((a, [k, v]) => a + k.length + v.length, 0) }));
+    runs.push({ view, home, heap, ...e }); await b.close();
+  }
+  const out = {}; for (const k of Object.keys(runs[0])) out[k] = +mid(runs.map((r) => r[k])).toFixed(1);
+  console.log(JSON.stringify(out)); server.close();
+})().catch((e) => { console.error('FAIL', e.message.slice(0, 600)); process.exit(1); });

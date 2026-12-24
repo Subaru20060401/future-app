@@ -4,7 +4,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 
 import 'support/test_app.dart';
 
@@ -12,7 +12,7 @@ void main() {
   final today = DateTime(2026, 11, 19, 10);
 
   // 口座 50,000円・財布 5,000円・ほかに入出金なし
-  Future<AppState> simple() async {
+  Future<HouseholdHarness> simple() async {
     final app = await fixedApp(today);
     app.currentBalance = 50000;
     app.balanceUpdatedAt = DateTime(2026, 11, 19, 9);

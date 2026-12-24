@@ -1,9 +1,9 @@
 // 💡 銀行の休業日（年末年始を含む）と、給料日・引落日の調整。暦は手で確かめた:
 //   2026-12-30 水 / 12-31 木 / 2027-01-01 金・元日 / 01-02 土 / 01-03 日 / 01-04 月
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/finance/billing_dates.dart';
-import 'package:my_counter_app/japanese_holidays.dart';
+import 'support/household_harness.dart';
+import 'package:my_counter_app/domain/rules/billing_dates.dart';
+import 'package:my_counter_app/domain/rules/japanese_holidays.dart';
 
 void main() {
   test('12/31 と 1/2・1/3 は銀行の休業日。ただし国民の祝日ではない', () {

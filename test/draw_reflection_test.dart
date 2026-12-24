@@ -7,14 +7,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/widgets/deposit_dialog.dart';
+import 'support/household_harness.dart';
+import 'package:my_counter_app/ui/features/balance/widgets/balance_dialogs.dart';
 
 import 'support/test_app.dart';
 
 void main() {
   late DateTime now;
-  Future<AppState> app() async {
+  Future<HouseholdHarness> app() async {
     now = DateTime(2026, 11, 27, 10);
     final a = await clockApp(() => now);
     a.currentBalance = 100000;
@@ -61,13 +61,13 @@ void main() {
       a.cardPaymentDays['C'] = 27;
       a.payments.add(usage('C', 3000, DateTime(2026, 10, 7, 12))); // 11/27 に落ちる
       now = DateTime(2026, 11, 28, 10);
-      expect(a.applyDraw(id, 10000, label: 'A（予定）'), isTrue);
+      expect(a.applyDraw(id, 10000), isTrue);
       expect(a.balanceEnteredAt, DateTime(2026, 11, 25, 20));
       expect(a.drawReflectionOf(DateTime(2026, 11, 27)), DrawReflection.likelyNotIncluded);
     });
   });
 
-  group('一度だけ反映する（AppState 側の判定）', () {
+  group('一度だけ反映する（HouseholdHarness 側の判定）', () {
     test('引落後に残高を入力 → 基本の「残高はそのまま確認」なら残高は変わらない', () async {
       final a = await app();
       a.updateBalance(90000);
@@ -146,12 +146,12 @@ void main() {
   });
 
   group('画面: 引き落としの確認', () {
-    Future<void> open(WidgetTester tester, AppState a, ({String id, String label, int amount, DateTime date}) d) async {
+    Future<void> open(WidgetTester tester, HouseholdHarness a, ({String id, String label, int amount, DateTime date}) d) async {
       await initializeDateFormatting('ja_JP');
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(hostApp(a, MaterialApp(
         locale: const Locale('ja'),
         supportedLocales: const [Locale('ja')],
         localizationsDelegates: const [
@@ -162,18 +162,18 @@ void main() {
         home: Scaffold(
           body: Builder(
             builder: (c) => TextButton(
-              onPressed: () => showDrawDialog(c, a, d),
+              onPressed: () => showDrawDialog(c, d),
               child: const Text('開く'),
             ),
           ),
         ),
-      ));
+      )));
       await tester.tap(find.text('開く'));
       await tester.pumpAndSettle();
     }
 
     testWidgets('含まれている可能性があるとき: 基本は「残高はそのまま」、引く前に対象・金額・変更後の残高', (tester) async {
-      late AppState a;
+      late HouseholdHarness a;
       await tester.runAsync(() async {
         a = await app();
         a.updateBalance(90000);
@@ -181,7 +181,7 @@ void main() {
       final d = a.pendingDraws.single;
       await open(tester, a, d);
       expect(find.textContaining('含まれている可能性があります'), findsOneWidget);
-      expect(find.widgetWithText(ElevatedButton, '残高はそのまま（確認した）'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '残高はそのまま（確認した）'), findsOneWidget);
       await tester.tap(find.text('残高から引く…'));
       await tester.pumpAndSettle();
       expect(find.text('残高から引きますか？'), findsOneWidget);

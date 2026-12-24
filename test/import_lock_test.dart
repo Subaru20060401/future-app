@@ -13,21 +13,20 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/drive_sync.dart';
-import 'package:my_counter_app/gmail_sync.dart';
+import 'support/household_harness.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
+import 'package:my_counter_app/app/sync/gmail_sync.dart';
 import 'package:my_counter_app/widgets/data_lock_overlay.dart';
 
 import 'calendar_alerts_test.dart' show FakeCalendar;
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 import 'gmail_sync_safety_test.dart' show FakeGmail, mail;
 import 'save_paths_test.dart' show ProbeStore, install, restart, f, day;
 import 'support/test_app.dart';
 
 /// 残高 1000 円で保存した端末と、残高 9000 円の取り込み用データ
-Future<(AppState, String)> balanceApp() async {
+Future<(HouseholdHarness, String)> balanceApp() async {
   final a = await fixedApp(day);
   a.currentBalance = 1000;
   await a.saveData();
@@ -50,7 +49,7 @@ void main() {
     test('取り込み中の編集ははっきり断られ、失敗のあとは取り込む前の内容で、そのまま編集できる', () async {
       final (a, json) = await balanceApp();
       final s = await install();
-      blockNext(s, f(AppState.kPendingWriteKey));
+      blockNext(s, f(HouseholdHarness.kPendingWriteKey));
       s.falseOnSet = {f('saved_payments')}; // 取り込んだ状態の保存の途中で失敗させる
       final importing = a.importJson(json);
       await s.entered.future;
@@ -81,9 +80,9 @@ void main() {
       final remote = DriveSnapshot(updatedAt: day, device: 'test', json: json);
       final syncedBefore = a.driveSyncedAt;
       final s = await install();
-      blockNext(s, f(AppState.kPendingWriteKey));
+      blockNext(s, f(HouseholdHarness.kPendingWriteKey));
       s.falseOnSet = {f('saved_payments')};
-      final pulling = DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a, snapshot: remote);
+      final pulling = DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session);
       await s.entered.future;
       expect(a.dataLockLabel, 'ドライブから取り込んでいます');
       expect(() => a.setCardPaymentDay('A', 26), throwsA(isA<DataLockedException>()));
@@ -101,7 +100,7 @@ void main() {
       final store = FakeDriveStore()
         ..remote = DriveSnapshot(updatedAt: day, device: 'test', json: json)
         ..authGate = Completer<void>();
-      final pulling = DriveSync.withStore(store).pullNow(a);
+      final pulling = DriveSync.withStore(store).pullNow(a.session);
       await Future<void>.delayed(Duration.zero);
       expect(a.dataLocked, isTrue);
       expect(() => a.updateBalance(3000), throwsA(isA<DataLockedException>()));
@@ -117,12 +116,12 @@ void main() {
       final (a, json) = await balanceApp();
       final other = (jsonDecode(json) as Map<String, dynamic>)..['currentBalance'] = 5;
       final s = await install();
-      blockNext(s, f(AppState.kPendingWriteKey));
+      blockNext(s, f(HouseholdHarness.kPendingWriteKey));
       final first = a.importJson(json);
       await s.entered.future;
       await expectLater(a.importJson(jsonEncode(other)), throwsA(isA<DataLockedException>()));
       final remote = DriveSnapshot(updatedAt: day, device: 'test', json: jsonEncode(other));
-      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a, snapshot: remote);
+      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(a.session);
       expect(r.state, DriveSyncState.error);
       expect(r.error, contains('取り込んでいます'));
       expect(a.dataLocked, isTrue); // 断った側は、先の取り込みの鍵を外さない
@@ -136,16 +135,16 @@ void main() {
     test('取り込み中はドライブへ保存しない（終わったら保存できる）', () async {
       final (a, json) = await balanceApp();
       final s = await install();
-      blockNext(s, f(AppState.kPendingWriteKey));
+      blockNext(s, f(HouseholdHarness.kPendingWriteKey));
       final store = FakeDriveStore();
       final importing = a.importJson(json);
       await s.entered.future;
-      final r = await DriveSync.withStore(store).pushNow(a);
+      final r = await DriveSync.withStore(store).pushNow(a.session);
       expect(r.state, DriveSyncState.error);
       expect(store.writes, 0);
       s.release.complete();
       await importing;
-      expect((await DriveSync.withStore(store).pushNow(a)).state, DriveSyncState.upToDate);
+      expect((await DriveSync.withStore(store).pushNow(a.session)).state, DriveSyncState.upToDate);
       expect(store.writes, 1);
     });
   });
@@ -160,11 +159,11 @@ void main() {
       final importing = a.importJson(json); // その間に取り込みを始める
       await Future<void>.delayed(Duration.zero);
       final firstRelease = s.release;
-      blockNext(s, f(AppState.kPendingWriteKey)); // 次に止めるのは取り込みの保存（一時保存）
+      blockNext(s, f(HouseholdHarness.kPendingWriteKey)); // 次に止めるのは取り込みの保存（一時保存）
       firstRelease.complete();
       await s.entered.future;
       // ⚠️ 先の保存は成功すると復旧点を消す。先に書いていたら、ここで復旧点が無くなっていた
-      final rp = (await s.getAll())[f(AppState.kRestorePointKey)] as String?;
+      final rp = (await s.getAll())[f(HouseholdHarness.kRestorePointKey)] as String?;
       expect(rp, isNotNull);
       final before = (jsonDecode(rp!) as Map)['before'] as Map;
       expect(before['saved_balance'], 1200);
@@ -181,12 +180,11 @@ void main() {
     test('Gmail の反映は、取り込みが終わってから取り込んだ中身に行う', () async {
       final (a, json) = await balanceApp();
       final s = await install();
-      blockNext(s, f(AppState.kPendingWriteKey));
+      blockNext(s, f(HouseholdHarness.kPendingWriteKey));
       final importing = a.importJson(json);
       await s.entered.future;
-      final now = DateTime.now();
-      final g = FakeGmail()..cards = [mail('楽天カード', 3000, DateTime(now.year, now.month, 1), 'm1')];
-      final syncing = syncGmail(a, source: g);
+      final g = FakeGmail()..cards = [mail('楽天カード', 3000, DateTime(day.year, day.month, 1), 'm1')];
+      final syncing = GmailSync(a.session, g).run();
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(a.payments, isEmpty); // 取り込み中は反映しない
       s.release.complete();
@@ -275,7 +273,7 @@ void main() {
           start: DateTime(2026, 10, 5, 9),
           end: DateTime(2026, 10, 5, 17));
 
-      Future<(AppState, _GatedCalendar, Future<void>)> startSync() async {
+      Future<(HouseholdHarness, _GatedCalendar, Future<void>)> startSync() async {
         final a = await fixedApp(now);
         final cal = _GatedCalendar();
         a.calendarSync = cal;
@@ -288,7 +286,7 @@ void main() {
         return (a, cal, syncing);
       }
 
-      Future<void> importAndResume(AppState a, _GatedCalendar cal, Future<void> syncing,
+      Future<void> importAndResume(HouseholdHarness a, _GatedCalendar cal, Future<void> syncing,
           void Function(Map<String, dynamic>) edit) async {
         final data = jsonDecode(a.exportJson()) as Map<String, dynamic>;
         edit(data);
@@ -379,20 +377,18 @@ void main() {
   });
 
   group('画面: 取り込み中の表示', () {
-    Widget host(AppState app, VoidCallback onTap) => ChangeNotifierProvider.value(
-          value: app,
-          child: MaterialApp(
+    Widget host(HouseholdHarness app, VoidCallback onTap) => hostApp(app, MaterialApp(
             builder: (context, child) => DataLockOverlay(child: child!),
-            home: Scaffold(body: Center(child: ElevatedButton(onPressed: onTap, child: const Text('押す')))),
+            home: Scaffold(body: Center(child: FilledButton(onPressed: onTap, child: const Text('押す')))),
           ),
         );
 
     // ⚠️ GPT 再レビュー（6880887）: 覆いはタップだけを止め、キーボードのフォーカスは背後に残っていた
     testWidgets('取り込み中は、背後のボタンにフォーカスがあっても Enter・Space で押せない', (tester) async {
       SharedPreferences.setMockInitialValues({});
-      late AppState app;
+      late HouseholdHarness app;
       await tester.runAsync(() async {
-        app = AppState(clock: () => day);
+        app = HouseholdHarness(clock: () => day);
         await app.ready;
       });
       var taps = 0;
@@ -400,14 +396,12 @@ void main() {
       addTearDown(focus.dispose);
       final input = TextEditingController(text: '入力中');
       addTearDown(input.dispose);
-      await tester.pumpWidget(ChangeNotifierProvider.value(
-        value: app,
-        child: MaterialApp(
+      await tester.pumpWidget(hostApp(app, MaterialApp(
           builder: (context, child) => DataLockOverlay(child: child!),
           home: Scaffold(
             body: Column(children: [
               TextField(controller: input),
-              ElevatedButton(focusNode: focus, onPressed: () => taps++, child: const Text('押す')),
+              FilledButton(focusNode: focus, onPressed: () => taps++, child: const Text('押す')),
             ]),
           ),
         ),
@@ -445,9 +439,9 @@ void main() {
 
     testWidgets('取り込み中は覆って操作できず、成功・失敗のどちらでも元に戻る', (tester) async {
       SharedPreferences.setMockInitialValues({});
-      late AppState app;
+      late HouseholdHarness app;
       await tester.runAsync(() async {
-        app = AppState(clock: () => day);
+        app = HouseholdHarness(clock: () => day);
         await app.ready;
       });
       var taps = 0;
@@ -479,6 +473,8 @@ void main() {
 
 /// 予定を作る途中で止められるカレンダー（作った予定の ID は new-ev）
 class _GatedCalendar implements CalendarSyncHook {
+  @override
+  String? get lastError => null;
   final entered = Completer<void>();
   final release = Completer<void>();
   final upserts = <String>[];
@@ -501,7 +497,10 @@ class _GatedCalendar implements CalendarSyncHook {
   }
 
   @override
-  void deleteEvent(String calendarEventId) => deleted.add(calendarEventId);
+  Future<bool> deleteEvent(String calendarEventId) async {
+    deleted.add(calendarEventId);
+    return true;
+  }
   @override
   Future<bool> enableAndSyncAll() async => true;
   @override

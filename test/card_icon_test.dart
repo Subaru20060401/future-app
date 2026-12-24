@@ -8,13 +8,13 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
-import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/drive_sync.dart';
+import 'support/old_app.dart';
+import 'support/household_harness.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:my_counter_app/ui/card_icon.dart';
 import 'package:my_counter_app/ui/card_icon_image.dart';
 
-import 'drive_push_pull_test.dart' show FakeDriveStore;
+import 'support/fake_drive.dart';
 import 'save_paths_test.dart' show install, restart, f, day;
 import 'support/test_app.dart';
 
@@ -76,7 +76,7 @@ void main() {
 
       final c = await fixedApp(day);
       final remote = DriveSnapshot(updatedAt: day, device: 'test', json: json);
-      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(c, snapshot: remote);
+      final r = await DriveSync.withStore(FakeDriveStore()..remote = remote).pullNow(c.session);
       expect(r.state, DriveSyncState.upToDate);
       expect(c.cardIcons, {'カードA': iconA, 'カードB': iconB});
       final d = await reloadApp(day);
@@ -85,7 +85,8 @@ void main() {
 
     test('アイコンの無い以前のバックアップも読める（すべて既定のマーク）', () async {
       final a = await fixedApp(day);
-      final data = jsonDecode(a.exportJson()) as Map<String, dynamic>..remove('cardIcons');
+      // アイコンの無いファイルは形式 1 だけ（形式 2 からは全項目が必ずある）
+      final data = toVersion1(jsonDecode(a.exportJson()) as Map<String, dynamic>)..remove('cardIcons');
       a.cardIcons['カードA'] = iconA;
       await a.importJson(jsonEncode(data));
       expect(a.cardIcons, isEmpty);
@@ -114,7 +115,7 @@ void main() {
   });
 
   group('保存に失敗したとき（容量不足など）', () {
-    Future<AppState> withIconA() async {
+    Future<HouseholdHarness> withIconA() async {
       final a = await fixedApp(day);
       a.currentBalance = 12345;
       await a.setCardIcon('カードA', iconA);
@@ -124,7 +125,7 @@ void main() {
     test('一時保存が書けない → false。元のアイコンのまま、家計データも変わらない', () async {
       final a = await withIconA();
       final s = await install();
-      s.falseOnSet = {f(AppState.kPendingWriteKey)};
+      s.falseOnSet = {f(HouseholdHarness.kPendingWriteKey)};
       expect(await a.setCardIcon('カードA', iconB), isFalse);
       expect(a.cardIconOf('カードA'), iconA, reason: 'メモリも元のアイコンに戻る');
       s.heal();
@@ -170,14 +171,12 @@ void main() {
 
   group('表示', () {
     testWidgets('自分の画像があれば画像、無ければ既定のマーク（設定と支払い管理で同じ部品）', (tester) async {
-      late AppState app;
+      late HouseholdHarness app;
       await tester.runAsync(() async {
         app = await fixedApp(day);
         app.cardIcons['カードA'] = iconA;
       });
-      await tester.pumpWidget(ChangeNotifierProvider.value(
-        value: app,
-        child: const MaterialApp(
+      await tester.pumpWidget(hostApp(app, const MaterialApp(
           home: Scaffold(
             body: Column(children: [
               CardIcon('カードA', key: Key('a')),

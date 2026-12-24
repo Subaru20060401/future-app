@@ -3,12 +3,12 @@
 //   ③ 残高の予想 … 残高を書いた日より後のものだけ
 //   暦: 2026-12-26 土 → 12-28 月 / 2027-01-26 火
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 
 import 'support/test_app.dart';
 
 void main() {
-  Future<AppState> build() async {
+  Future<HouseholdHarness> build() async {
     final app = await fixedApp(DateTime(2027, 1, 20, 10));
     app.currentBalance = 100000;
     app.cardPaymentDays['A'] = 26;

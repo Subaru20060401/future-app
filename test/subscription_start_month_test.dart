@@ -8,7 +8,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/widgets/month_picker_field.dart';
 
 import 'support/test_app.dart';
@@ -17,7 +17,7 @@ void main() {
   final today = DateTime(2026, 11, 19, 10);
 
   // 口座 100,000円、残高を書いたのは 11/19 9:00。カードA は 26日払い・月末締め。ほかの動きは無い
-  Future<AppState> base() async {
+  Future<HouseholdHarness> base() async {
     final app = await fixedApp(today);
     app.currentBalance = 100000;
     app.balanceUpdatedAt = DateTime(2026, 11, 19, 9);
@@ -71,8 +71,8 @@ void main() {
       expect(app.monthAfterNextBalance, 99000);
       final jan = app.forecastMonths(count: 3)[2].lines.single;
       expect(jan.date, DateTime(2027, 1, 26));
-      expect(app.subscriptionFirstDrawMonth('カードA', DateTime(2026, 12)), DateTime(2027, 1));
-      expect(app.subscriptionFirstDrawMonth('', DateTime(2026, 12)), DateTime(2026, 12));
+      expect(app.subscriptionDrawMonthOf('カードA', DateTime(2026, 12)), DateTime(2027, 1));
+      expect(app.subscriptionDrawMonthOf('', DateTime(2026, 12)), DateTime(2026, 12));
     });
 
     test('すでに届いている銀行の確定明細は残る（その月の請求は確定額を使い、定期を足さない）', () async {

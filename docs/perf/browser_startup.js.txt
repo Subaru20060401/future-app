@@ -1,0 +1,45 @@
+const { chromium } = require('playwright');
+const http = require('http'); const fs = require('fs'); const path = require('path');
+const ROOT = '/home/user/future-app/build/web';
+const PREFS = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const types = {'.html':'text/html','.js':'application/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.ttf':'font/ttf','.otf':'font/otf'};
+const server = http.createServer((req, res) => {
+  let u = decodeURIComponent(req.url.split('?')[0]);
+  if (!u.startsWith('/future-app/')) { res.writeHead(404); return res.end(); }
+  let p = path.join(ROOT, u.slice('/future-app/'.length) || 'index.html');
+  if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
+  if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, {'Content-Type': types[path.extname(p)] || 'application/octet-stream'});
+  fs.createReadStream(p).pipe(res);
+}).listen(0);
+(async () => {
+  const port = server.address().port; const res = [];
+  for (let run = 0; run < 3; run++) {
+    const browser = await chromium.launch();
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await ctx.route(/gstatic\.com\/flutter-canvaskit\/[^/]+\/(.*)$/, async (route) => {
+      const m = route.request().url().match(/flutter-canvaskit\/[^/]+\/(.*)$/);
+      const f = path.join(ROOT, 'canvaskit', m[1]);
+      if (fs.existsSync(f)) return route.fulfill({ path: f, contentType: types[path.extname(f)] || 'application/octet-stream' });
+      return route.abort();
+    });
+    await ctx.route(/fonts\.(gstatic|googleapis)\.com|google\.com|googleapis/, r => r.abort());
+    await ctx.addInitScript((prefs) => {
+      if (localStorage.getItem('seeded')) return; localStorage.setItem('seeded', '1');
+      for (const [k, v] of Object.entries(prefs)) localStorage.setItem('flutter.' + k, JSON.stringify(v));
+    }, PREFS);
+    const page = await ctx.newPage();
+    const t0 = Date.now();
+    await page.goto(`http://localhost:${port}/future-app/`, { waitUntil: 'load' });
+    const tLoad = Date.now() - t0;
+    await page.waitForSelector('flt-semantics-placeholder, flutter-view', { state: 'attached', timeout: 60000 });
+    const tView = Date.now() - t0;
+    await page.evaluate(() => { const p = document.querySelector('flt-semantics-placeholder'); if (p) p.click(); });
+    await page.getByText('月末の見込み').first().waitFor({ timeout: 60000 });
+    const tHome = Date.now() - t0;
+    const heap = await page.evaluate(() => performance.memory ? performance.memory.usedJSHeapSize : null);
+    res.push({ load_ms: tLoad, flutter_view_ms: tView, home_text_ms: tHome, js_heap_mb: heap ? +(heap / 1048576).toFixed(1) : null });
+    await browser.close();
+  }
+  console.log(JSON.stringify(res)); server.close();
+})().catch(e => { console.error('FAIL', e.message); process.exit(1); });

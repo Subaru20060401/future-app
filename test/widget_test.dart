@@ -1,8 +1,10 @@
 // アプリのピュアなロジックの基本テスト。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
+import 'package:my_counter_app/domain/rules/card_type.dart';
 import 'package:my_counter_app/card_styles.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -10,7 +12,7 @@ void main() {
   group('Amazon発送は全件表示（重複除外しない）', () {
     test('他カードのAmazon購入と同月同額でもAmazon発送は残す', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = HouseholdHarness(clock: testClock);
       await Future<void>.delayed(Duration.zero); // loadData() を先に流す
 
       app.reconcilePayments([
@@ -30,7 +32,7 @@ void main() {
 
     test('分割へ移動したAmazon購入と同月同額でもAmazon発送は残す', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = HouseholdHarness(clock: testClock);
       await Future<void>.delayed(Duration.zero);
 
       // 楽天¥37172のAmazon購入を分割払いに移動済みの状態を作る
@@ -55,7 +57,7 @@ void main() {
   group('分割へ移動した明細は再取得で復活しない（二重計上防止）', () {
     test('Amazon発送の受信日時がズレても sourceId で復活を防ぐ', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = HouseholdHarness(clock: testClock);
       await Future<void>.delayed(Duration.zero);
 
       // ① Amazon発送メールから ¥3000 を取り込む（日付＝発送メールの受信日時）
@@ -79,7 +81,7 @@ void main() {
 
     test('同カード・同額・同じ利用日の分割払いがあれば取り込まない（自己修復）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = HouseholdHarness(clock: testClock);
       await Future<void>.delayed(Duration.zero);
 
       // 既に分割払いへ登録済み（旧バージョンで変換したためsourceIdの記録が無い状態）
@@ -101,7 +103,7 @@ void main() {
 
     test('既にカード側に残っている重複は起動時の掃除で消える（自己修復）', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = HouseholdHarness(clock: testClock);
       await Future<void>.delayed(Duration.zero);
 
       // 旧バージョンの取りこぼし状態を再現: 分割払いと同じ決済がカード側にも残っている
@@ -126,7 +128,7 @@ void main() {
 
     test('手動追加はユーザーの意思なので掃除しない', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = HouseholdHarness(clock: testClock);
       await Future<void>.delayed(Duration.zero);
 
       app.addInstallment(
@@ -145,7 +147,7 @@ void main() {
 
     test('日付が違う同額の決済は別取引として残る', () async {
       SharedPreferences.setMockInitialValues({});
-      final app = AppState();
+      final app = HouseholdHarness(clock: testClock);
       await Future<void>.delayed(Duration.zero);
 
       app.addInstallment(
@@ -178,14 +180,14 @@ void main() {
 
   group('分割の制約', () {
     test('最低分割金額', () {
-      expect(canInstallment('楽天カード', 2000), isFalse); // 楽天は3000以上
-      expect(canInstallment('三井OLIVE', 1000), isTrue); // OLIVEは1000以上
+      expect(canInstallment(CardType.ofName('楽天カード'), 2000), isFalse); // 楽天は3000以上
+      expect(canInstallment(CardType.ofName('三井OLIVE'), 1000), isTrue); // OLIVEは1000以上
     });
 
     test('Amazonの2・3回は手数料無料', () {
-      expect(isInstallmentInterestFree('Amazonマスター', 3), isTrue);
-      expect(isInstallmentInterestFree('Amazonマスター', 4), isFalse);
-      expect(isInstallmentInterestFree('楽天カード', 3), isFalse);
+      expect(isInstallmentInterestFree(CardType.ofName('Amazonマスター'), 3), isTrue);
+      expect(isInstallmentInterestFree(CardType.ofName('Amazonマスター'), 4), isFalse);
+      expect(isInstallmentInterestFree(CardType.ofName('楽天カード'), 3), isFalse);
     });
   });
 

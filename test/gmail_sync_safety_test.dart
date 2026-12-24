@@ -9,9 +9,10 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/gmail_service.dart';
-import 'package:my_counter_app/gmail_sync.dart';
+import 'package:my_counter_app/app/sync/gmail_sync.dart';
+import 'support/test_app.dart' show testClock;
 
 class FakeGmail implements GmailSyncSource {
   List<ParsedPayment> cards = [];
@@ -20,6 +21,8 @@ class FakeGmail implements GmailSyncSource {
   int _miss = 0;
   bool depositThrows = false;
   int depositMiss = 0;
+  List<({String sourceId, DateTime date})> deposits = const [];
+  List<PayPayTransferMail> transfers = const [];
   final cardCalls = <DateTime?>[];
   Completer<void>? gate;
 
@@ -49,11 +52,11 @@ class FakeGmail implements GmailSyncSource {
   Future<List<({String sourceId, DateTime date})>> fetchDepositNotices({DateTime? since}) async {
     if (depositThrows) throw Exception('network');
     _miss += depositMiss;
-    return const [];
+    return deposits;
   }
 
   @override
-  Future<List<PayPayTransferMail>> fetchPayPayTransfers({DateTime? since}) async => const [];
+  Future<List<PayPayTransferMail>> fetchPayPayTransfers({DateTime? since}) async => transfers;
 }
 
 ParsedPayment mail(String card, int amount, DateTime d, String id) => ParsedPayment(
@@ -79,11 +82,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  final now = DateTime.now();
+  final now = testClock();
   final thisMonth = DateTime(now.year, now.month, 1);
 
-  Future<AppState> appWith(List<Payment> ps) async {
-    final app = AppState();
+  Future<HouseholdHarness> appWith(List<Payment> ps) async {
+    final app = HouseholdHarness(clock: testClock);
     await app.ready;
     app.payments.addAll(ps);
     return app;
@@ -93,7 +96,7 @@ void main() {
     test('本文の取得に失敗したメールがあれば反映しない（既存の明細は消えない）', () async {
       final app = await appWith([auto('楽天カード', 5000, thisMonth, 'm1')]);
       final g = FakeGmail()..failures = 1; // m1 の本文が取れなかった
-      final r = await syncGmail(app, source: g);
+      final r = await GmailSync(app.session, g).run();
       expect(r.skipped, isTrue);
       expect(r.ok, isFalse);
       expect(app.payments.map((p) => p.sourceId), ['m1']);
@@ -102,7 +105,7 @@ void main() {
     test('件数の上限で検索を打ち切ったときも反映しない', () async {
       final app = await appWith([auto('楽天カード', 5000, thisMonth, 'm1')]);
       final g = FakeGmail()..truncated = 1;
-      final r = await syncGmail(app, source: g, full: true);
+      final r = await GmailSync(app.session, g).run(full: true);
       expect(r.truncated, isTrue);
       expect(r.skipped, isTrue);
       expect(r.message, contains('多すぎて'));
@@ -112,10 +115,37 @@ void main() {
     test('取り切れたときだけ作り直す（取れなかった明細は消える＝だから上の2つが要る）', () async {
       final app = await appWith([auto('楽天カード', 5000, thisMonth, 'm1')]);
       final g = FakeGmail()..cards = [mail('楽天カード', 3000, thisMonth, 'm2')];
-      final r = await syncGmail(app, source: g);
+      final r = await GmailSync(app.session, g).run();
       expect(r.ok, isTrue);
       expect(app.payments.map((p) => p.sourceId), ['m2']);
       expect(r.items.map((p) => p.sourceId), ['m2']);
+    });
+  });
+
+  // 💡 取り切れたときは、カードの明細のほかに入金のお知らせ・PayPay からの出金も足し、取得済みの印を付ける
+  //   （5-7c で家計の部品をまとめる側を通すようにしたとき、反映の結線を確かめるために足した）
+  group('取り切れたときに足すもの', () {
+    test('入金のお知らせ（金額の入力待ち）・PayPay からの出金を足し、初回の取得済みにする', () async {
+      final app = await appWith([]);
+      expect(app.gmailFirstSyncDone, isFalse);
+      final g = FakeGmail()
+        ..deposits = [(sourceId: 'd1', date: DateTime(now.year, now.month, 5, 9))]
+        ..transfers = [
+          (
+            id: 'pp1',
+            amount: 12000,
+            fee: 0,
+            acceptedAt: DateTime(now.year, now.month, 6, 10),
+            scheduledDate: DateTime(now.year, now.month, 8),
+            bank: '三井住友銀行', // 💡 見ている口座の銀行だけ足す（BalanceRepository）
+          )
+        ];
+      final r = await GmailSync(app.session, g).run();
+      expect(r.ok, isTrue);
+      expect(app.pendingDeposits.map((d) => (d.sourceId, d.date)), [('d1', DateTime(now.year, now.month, 5, 9))]);
+      expect(app.paypayTransfers.map((t) => (t.id, t.amount, t.scheduledDate)),
+          [('pp1', 12000, DateTime(now.year, now.month, 8))]);
+      expect(app.gmailFirstSyncDone, isTrue);
     });
   });
 
@@ -124,7 +154,7 @@ void main() {
       final old = DateTime(now.year, now.month - 3, 10);
       final app = await appWith([auto('楽天カード', 5000, old, 'old')]);
       final g = FakeGmail();
-      await syncGmail(app, source: g);
+      await GmailSync(app.session, g).run();
       expect(g.cardCalls.single, DateTime(now.year, now.month - 1, 1));
       expect(app.payments.map((p) => p.sourceId), ['old']);
     });
@@ -139,7 +169,7 @@ void main() {
         auto('楽天カード', 3000, inside, 'inside'),
       ]);
       final g = FakeGmail(); // どれも見つからなかった
-      final r = await syncGmail(app, source: g, full: true);
+      final r = await GmailSync(app.session, g).run(full: true);
       expect(r.ok, isTrue);
       expect(g.cardCalls.single, DateTime(now.year - 2, now.month, now.day),
           reason: '検索と削除で同じ境界を使う');
@@ -152,72 +182,66 @@ void main() {
       final d = DateTime(now.year - 2, now.month + 1, 1);
       final g = FakeGmail()..cards = [mail('楽天カード', 5000, d, 'edge')];
       g.lastMailReceivedAt['edge'] = d;
-      await syncGmail(app, source: g, full: true);
-      await syncGmail(app, source: g, full: true);
+      await GmailSync(app.session, g).run(full: true);
+      await GmailSync(app.session, g).run(full: true);
       expect(app.payments.single.sourceId, 'edge');
       expect(app.payments.single.mailReceivedAt, d);
     });
 
     test('受信日が検索範囲外なら、将来の引落日でも消さない', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'older-mail')
-        ..mailReceivedAt = DateTime(now.year, now.month - 3, 1);
+      final p = auto('楽天カード', 5000, thisMonth, 'older-mail').copyWith(mailReceivedAt: DateTime(now.year, now.month - 3, 1));
       final app = await appWith([p]);
-      await syncGmail(app, source: FakeGmail());
+      await GmailSync(app.session, FakeGmail()).run();
       expect(app.payments.single.sourceId, 'older-mail');
     });
 
     test('旧データは保護し、元メールを再取得したら受信日時を補完する', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'legacy')..mailReceivedAt = null;
+      final p = auto('楽天カード', 5000, thisMonth, 'legacy').copyWith(mailReceivedAt: null);
       final app = await appWith([p]);
-      await syncGmail(app, source: FakeGmail());
+      await GmailSync(app.session, FakeGmail()).run();
       expect(app.payments.single.sourceId, 'legacy');
       final g = FakeGmail()..cards = [mail('楽天カード', 5000, thisMonth, 'legacy')];
       g.lastMailReceivedAt['legacy'] = thisMonth;
-      await syncGmail(app, source: g);
+      await GmailSync(app.session, g).run();
       expect(app.payments.single.mailReceivedAt, thisMonth);
       final restored = Payment.fromJson(app.payments.single.toJson());
       expect(restored.mailReceivedAt, thisMonth);
     });
 
     test('元メールを解析し直して0件になった場合は、旧データも削除する', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'old#0')..mailReceivedAt = null;
+      final p = auto('楽天カード', 5000, thisMonth, 'old#0').copyWith(mailReceivedAt: null);
       final app = await appWith([p]);
       final g = FakeGmail();
       g.lastMailReceivedAt['old'] = thisMonth;
-      await syncGmail(app, source: g);
+      await GmailSync(app.session, g).run();
       expect(app.payments, isEmpty);
     });
 
     test('受信日が範囲内なら、明細の日付が古くても再解析結果で置き換える', () async {
-      final p = auto('楽天カード', 5000, DateTime(now.year - 3), 'old-date')
-        ..mailReceivedAt = thisMonth;
+      final p = auto('楽天カード', 5000, DateTime(now.year - 3), 'old-date').copyWith(mailReceivedAt: thisMonth);
       final app = await appWith([p]);
-      await syncGmail(app, source: FakeGmail());
+      await GmailSync(app.session, FakeGmail()).run();
       expect(app.payments, isEmpty);
     });
 
     test('範囲外の銀行確定は保持し、今回届いた請求予定より優先する', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'bank#0')
-        ..source = PaymentSource.bank
-        ..mailReceivedAt = DateTime(now.year, now.month - 3);
+      final p = auto('楽天カード', 5000, thisMonth, 'bank#0').copyWith(source: PaymentSource.bank, mailReceivedAt: DateTime(now.year, now.month - 3));
       final app = await appWith([p]);
       final g = FakeGmail()..cards = [ParsedPayment(
         cardName: '楽天カード', amount: 6000, date: thisMonth,
         snippet: '', kind: MailKind.billing, sourceId: 'bill')];
-      await syncGmail(app, source: g);
+      await GmailSync(app.session, g).run();
       expect(app.payments.single.source, PaymentSource.bank);
       expect(app.payments.single.amount, 5000);
     });
 
     test('範囲外の請求予定も、新しく銀行確定が来れば除く', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'bill')
-        ..source = PaymentSource.billing
-        ..mailReceivedAt = DateTime(now.year, now.month - 3);
+      final p = auto('楽天カード', 5000, thisMonth, 'bill').copyWith(source: PaymentSource.billing, mailReceivedAt: DateTime(now.year, now.month - 3));
       final app = await appWith([p]);
       final g = FakeGmail()..cards = [ParsedPayment(
         cardName: '楽天カード', amount: 6000, date: thisMonth,
         snippet: '', kind: MailKind.bank, sourceId: 'bank#0')];
-      await syncGmail(app, source: g);
+      await GmailSync(app.session, g).run();
       expect(app.payments.single.source, PaymentSource.bank);
       expect(app.payments.single.amount, 6000);
     });
@@ -229,7 +253,7 @@ void main() {
       final g = FakeGmail()
         ..cards = [mail('楽天カード', 3000, thisMonth, 'm2')]
         ..depositThrows = true;
-      final r = await syncGmail(app, source: g);
+      final r = await GmailSync(app.session, g).run();
       expect(r.ok, isTrue);
       expect(r.partial, isTrue);
       expect(r.shortMessage, contains('一部のメールは未確認'));
@@ -240,13 +264,13 @@ void main() {
     test('一部のメールだけ取れなかったときも知らせる', () async {
       final app = await appWith([]);
       final g = FakeGmail()..depositMiss = 2;
-      final r = await syncGmail(app, source: g);
+      final r = await GmailSync(app.session, g).run();
       expect(r.partialWarnings, ['振込入金のお知らせを一部確認できませんでした']);
     });
 
     test('全部取れたら、ふつうの「確認しました」', () async {
       final app = await appWith([]);
-      final r = await syncGmail(app, source: FakeGmail());
+      final r = await GmailSync(app.session, FakeGmail()).run();
       expect(r.partial, isFalse);
       expect(r.shortMessage, 'メールを確認しました');
     });
@@ -254,12 +278,11 @@ void main() {
 
   group('保持した明細との照合', () {
     test('検索期間外のAmazonにも新しく届いたカード通知を照合する', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'amazon#old')
-        ..mailReceivedAt = DateTime(now.year, now.month - 3);
+      final p = auto('楽天カード', 5000, thisMonth, 'amazon#old').copyWith(mailReceivedAt: DateTime(now.year, now.month - 3));
       final app = await appWith([p]);
       app.amazonCardOverrides[p.sourceId] = '楽天カード';
       final g = FakeGmail()..cards = [mail('楽天カード', 5000, thisMonth, 'real')];
-      await syncGmail(app, source: g);
+      await GmailSync(app.session, g).run();
       expect(app.payments.firstWhere(app.isAmazonPayment).infoOnly, isTrue);
       expect(app.paymentTotalsByCardOf(thisMonth)['楽天カード'], 5000);
       expect(app.paymentTotalsByCardOf(thisMonth)['Amazonマスター'], isNull);
@@ -267,12 +290,12 @@ void main() {
 
     test('古いAmazonのキャンセル通知を確認したら該当注文だけ除く', () async {
       final app = await appWith([
-        auto('Amazonマスター', 5000, thisMonth, 'amazon#cancel')..mailReceivedAt = null,
-        auto('Amazonマスター', 3000, thisMonth, 'amazon#keep')..mailReceivedAt = null,
+        auto('Amazonマスター', 5000, thisMonth, 'amazon#cancel').copyWith(mailReceivedAt: null),
+        auto('Amazonマスター', 3000, thisMonth, 'amazon#keep').copyWith(mailReceivedAt: null),
       ]);
       final g = FakeGmail();
       g.lastMailReceivedAt['amazon#cancel'] = thisMonth;
-      await syncGmail(app, source: g);
+      await GmailSync(app.session, g).run();
       expect(app.payments.single.sourceId, 'amazon#keep');
     });
 
@@ -281,19 +304,17 @@ void main() {
       final app = await appWith([auto('楽天カード', 5000, d, 'deleted')]);
       app.removePayment(app.payments.single.id);
       final g = FakeGmail()..cards = [mail('楽天カード', 5000, d, 'deleted')];
-      await syncGmail(app, source: g, full: true);
+      await GmailSync(app.session, g).run(full: true);
       expect(app.payments, isEmpty);
     });
 
     test('旧データを補完しても支払済みと手書きメモを引き継ぐ', () async {
-      final p = auto('楽天カード', 5000, thisMonth, 'old#0')
-        ..mailReceivedAt = null
-        ..paid = true;
+      final p = auto('楽天カード', 5000, thisMonth, 'old#0').copyWith(mailReceivedAt: null, paid: true);
       final app = await appWith([p]);
       app.paymentNotes[p.sourceId] = '手書きのメモ';
       final g = FakeGmail()..cards = [mail('楽天カード', 5000, thisMonth, 'old#0')];
       g.lastMailReceivedAt['old'] = thisMonth;
-      await syncGmail(app, source: g);
+      await GmailSync(app.session, g).run();
       expect(app.payments.single.mailReceivedAt, thisMonth);
       expect(app.payments.single.paid, isTrue);
       expect(app.payments.single.note, '手書きのメモ');
@@ -303,9 +324,10 @@ void main() {
   test('通常の更新中に2年分を頼んだら、通常の結果ではなく2年分を走らせる', () async {
     final app = await appWith([]);
     final g = FakeGmail()..gate = Completer<void>();
-    final normal = syncGmail(app, source: g);
-    final normal2 = syncGmail(app, source: g); // 同じ種類は相乗り
-    final full = syncGmail(app, source: g, full: true);
+    final sync = GmailSync(app.session, g);
+    final normal = sync.run();
+    final normal2 = sync.run(); // 同じ種類は相乗り
+    final full = sync.run(full: true);
     await Future<void>.delayed(Duration.zero);
     g.gate!.complete();
     await Future.wait([normal, normal2, full]);

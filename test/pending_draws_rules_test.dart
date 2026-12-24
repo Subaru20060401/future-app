@@ -3,7 +3,7 @@
 //   消えるのは「引いた」「スキップした」と処理したときだけ。
 //   暦: 2026-11-10 火 / 11-30 月 / 10-31 土 → 11-02 月 / 12-27 日 → 12-28 月
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 
 import 'support/test_app.dart';
 
@@ -27,6 +27,34 @@ void main() {
     final d = app.pendingDraws.singleWhere((e) => e.id == 'card:三菱:2026-11');
     expect(d.date, DateTime(2026, 11, 10));
     expect(d.amount, 7000); // 以前は暦月（10月）の合計 12,000 を出していた
+  });
+
+  // ⚠️ 以前は、予想では引いている定期の分が確認待ちの額に無く、「引く」と残高からも予想からも消えていた（見込みが多く出る。2026-12-23）
+  test('カード払いの定期も、その請求に合わせて見込む（引いても月末の見込みは変わらない）', () async {
+    // 口座 50,000円。カードA は 26 日払い。10 月の利用 4,000円 ＋ 10 月から使っている定期 980円 → 11/26 に 4,980円
+    Future<HouseholdHarness> at(int day) async {
+      final app = await fixedApp(DateTime(2026, 11, day, 9));
+      app.currentBalance = 50000;
+      app.balanceUpdatedAt = DateTime(2026, 11, 20);
+      app.cardPaymentDays['A'] = 26;
+      app.subscriptions.add(Subscription(id: 'm', title: '音楽', amount: 980, payDay: 5, method: 'A', startMonth: DateTime(2026, 10)));
+      return app;
+    }
+
+    final app = await at(27);
+    app.payments.add(usage('A', 4000, DateTime(2026, 10, 5, 12)));
+    expect(app.pendingDraws.map((d) => (d.id, d.amount)), [('card:A:2026-11', 4980)]);
+    expect(app.thisMonthBalance, 45020);
+    app.applyDraw('card:A:2026-11', 4980);
+    expect((app.currentBalance, app.thisMonthBalance), (45020, 45020));
+
+    // 明細が無く、定期だけのカードも出す（出さないと、残高の基準日が進むだけで消える）
+    final only = await at(27);
+    expect(only.pendingDraws.map((d) => (d.id, d.amount)), [('card:A:2026-11', 980)]);
+    // 銀行の確定が来ていれば、確定額に含まれている（足さない）
+    only.payments.add(Payment(
+        id: 'b', sourceId: 'b', cardName: 'A', amount: 5100, paymentDate: DateTime(2026, 11, 26), source: PaymentSource.bank));
+    expect(only.pendingDraws.map((d) => (d.id, d.amount)), [('bank:b', 5100)]);
   });
 
   test('カードの分割払いも請求に合算して見込む', () async {
@@ -65,7 +93,7 @@ void main() {
   });
 
   group('休みで翌月にずれた引落（31日払い: 10/31土 → 11/2月）', () {
-    Future<AppState> app() async {
+    Future<HouseholdHarness> app() async {
       final a = await fixedApp(DateTime(2026, 12, 1, 9));
       a.cardPaymentDays['B'] = 31;
       a.payments.addAll([

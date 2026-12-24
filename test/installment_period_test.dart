@@ -4,7 +4,8 @@
 // ⚠️ 合計と内訳が同じ判定を使うこと（以前は開始日の無い旧データを合計にだけ入れていた）。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
+import 'support/test_app.dart' show testClock;
 
 Installment inst({DateTime? start, int count = 3, int remaining = 3, String card = '三井OLIVE'}) =>
     Installment(
@@ -53,10 +54,10 @@ void main() {
   });
 
   group('合計と内訳が一致する', () {
-    final now = DateTime.now();
+    final now = testClock();
     final thisMonth = DateTime(now.year, now.month);
 
-    AppState app() => AppState()..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
+    HouseholdHarness app() => HouseholdHarness(clock: testClock)..cardPaymentDays.addAll(HouseholdHarness.kSeedCardPaymentDays);
 
     test('開始日の無い旧データも、カードの内訳に出る（合計と同じ）', () {
       final a = app()..installments.add(inst(start: null, remaining: 2));

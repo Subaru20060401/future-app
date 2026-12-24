@@ -1,37 +1,22 @@
 // 💡 GmailもDriveも同じGoogleアカウントを使うので、連携はここ1か所にまとめる。
 //   （設定のあちこちにログイン導線があると、どれを押せばいいのか分からなくなる）
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app_state.dart';
+import '../app/drive_link.dart';
 import '../gmail_service.dart';
 import 'drive_sync_dialog.dart';
+import '../ui/notice.dart';
+import '../ui/tokens.dart';
 
-// 連携済みなら true。未連携ならその場で連携を求める（ボタン操作から呼ぶこと）。
-Future<bool> ensureGoogleConnected(BuildContext context) async {
-  // 「連携したことがある」ではなく「いま叩けるか」で判定する
-  if (await GmailService.instance.isUsable) return true;
-  final ok = await GmailService.instance.requestGmailAccess();
-  if (!ok && !GmailService.instance.isRedirecting && context.mounted) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('Googleとの連携が必要です。ポップアップがブロックされていないか確認してください。'),
-        ),
-      );
-  }
-  return ok;
-}
-
-class GoogleAccountTile extends StatefulWidget {
+class GoogleAccountTile extends ConsumerStatefulWidget {
   const GoogleAccountTile({super.key});
 
   @override
-  State<GoogleAccountTile> createState() => _GoogleAccountTileState();
+  ConsumerState<GoogleAccountTile> createState() => _GoogleAccountTileState();
 }
 
-class _GoogleAccountTileState extends State<GoogleAccountTile> {
+class _GoogleAccountTileState extends ConsumerState<GoogleAccountTile> {
   final _gmail = GmailService.instance;
   bool _busy = false;
   bool _connected = false; // いま本当にAPIを叩けるか
@@ -67,16 +52,14 @@ class _GoogleAccountTileState extends State<GoogleAccountTile> {
     if (!ok || !mounted) return;
     // 💡 連携できたら、ドライブに自分のデータが置いてないか見に行く。
     //   （同期OFFのままだと勝手には上げない＝降ろす方向だけ聞く）
-    final appState = context.read<AppState>();
-    await runDriveSync(
+    await runDriveSyncFrom(
       context,
-      appState,
       silent: true,
-      pullOnly: !appState.driveSyncEnabled,
+      pullOnly: !ref.read(driveSyncSettingsProvider).enabled,
     );
   }
 
-  Future<void> _disconnect(AppState appState) async {
+  Future<void> _disconnect() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -90,33 +73,42 @@ class _GoogleAccountTileState extends State<GoogleAccountTile> {
             onPressed: () => Navigator.pop(context, false),
             child: const Text('キャンセル'),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('解除する'),
           ),
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
+    final sync = ref.read(driveSyncRecordProvider); // 待っている間に画面が閉じても止められるように、先に取る
     setState(() => _busy = true);
     await _gmail.signOut();
     // 連携が無いと同期できないので、あわせてOFFにする
-    if (appState.driveSyncEnabled) await appState.setDriveSyncEnabled(false);
+    // ⚠️ 端末に保存できないと例外になる。解除そのものは済んでいるので、ぐるぐるのまま止めず知らせる
+    var saved = true;
+    try {
+      if (sync.enabled) await sync.setEnabled(false);
+    } catch (_) {
+      saved = false;
+    }
     await _refresh();
+    if (!saved && mounted) {
+      showNotice(context, 'ドライブ同期をオフにした設定を保存できませんでした。空き容量を確認してください');
+    }
     if (mounted) setState(() => _busy = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.read<AppState>();
     return ListTile(
       leading: Icon(
         _connected
             ? Icons.account_circle
             : (_known ? Icons.error_outline : Icons.account_circle_outlined),
         color: _connected
-            ? Colors.green
-            : (_known ? Colors.orange : Colors.grey),
+            ? AppColors.income
+            : (_known ? AppColors.caution : AppColors.subtle),
       ),
       title: const Text('Googleアカウント'),
       subtitle: Text(
@@ -125,7 +117,6 @@ class _GoogleAccountTileState extends State<GoogleAccountTile> {
             : (_known
                   ? '${_email ?? ''}\n有効期限が切れています。「連携し直す」を押してください'
                   : '未連携。メール取り込みとドライブ同期に必要です'),
-        style: const TextStyle(fontSize: 12),
       ),
       isThreeLine: _connected || _known,
       trailing: _busy
@@ -143,10 +134,10 @@ class _GoogleAccountTileState extends State<GoogleAccountTile> {
                 ),
                 if (_connected || _known)
                   TextButton(
-                    onPressed: () => _disconnect(appState),
+                    onPressed: _disconnect,
                     child: const Text(
                       '解除',
-                      style: TextStyle(color: Colors.grey),
+                      style: TextStyle(color: AppColors.subtle),
                     ),
                   ),
               ],

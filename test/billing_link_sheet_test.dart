@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/widgets/billing_link_sheet.dart';
+import 'support/household_harness.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/billing_link_sheet.dart';
+import 'support/test_app.dart' show hostApp, testClock;
 
 void main() {
   testWidgets('狭い画面で表記の違う銀行請求を選び、ローンへの対応を記憶できる', (t) async {
@@ -12,7 +12,7 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState();
+    final app = HouseholdHarness(clock: testClock);
     await app.loadData();
     app.loans.add(
       Loan(
@@ -34,9 +34,7 @@ void main() {
       ),
     );
     await t.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: app,
-        child: MaterialApp(
+      hostApp(app, MaterialApp(
           home: Scaffold(
             body: Builder(
               builder: (context) => TextButton(

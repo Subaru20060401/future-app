@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "exportedAt": "2026-12-23T14:45:12.905142",
+  "shifts": {
+    "2026-11-03": [
+      {
+        "id": "sh1",
+        "workplace": "カフェ",
+        "hourlyWage": 1200,
+        "start": "2026-11-03T09:30:00.000",
+        "end": "2026-11-03T14:30:00.000",
+        "breakMinutes": 0,
+        "workplaceId": "wp-1",
+        "transportPerDay": 0,
+        "transportMonthlyCap": 0,
+        "nightMultiplier": 1.0,
+        "overtimeMultiplier": 1.0,
+        "holidayMultiplier": 1.0,
+        "calendarEventId": null
+      }
+    ]
+  },
+  "workplaces": [
+    {
+      "id": "wp-1",
+      "name": "カフェ",
+      "colorValue": 4282557941,
+      "genre": "",
+      "location": "",
+      "closingDay": 31,
+      "paydayMonthOffset": 1,
+      "paydayDay": 25,
+      "paydayAdjust": 0,
+      "wagePeriods": []
+    }
+  ],
+  "actualSalaries": {
+    "2026-10": 50000
+  },
+  "actualSalariesByWp": {
+    "2026-10|wp-1": 50000
+  },
+  "balanceUpdatedAt": "2026-11-30T21:00:00.000",
+  "balanceEnteredAt": "2026-11-30T20:00:00.000",
+  "paymentNotes": {
+    "gmail#1": "メモ"
+  },
+  "amazonCardOverrides": {
+    "amazon#1": "テストカード"
+  },
+  "cardAliases": {
+    "ギンコウヒョウキ": "テストカード"
+  },
+  "bankBillMonths": {
+    "bank|2026-11-27|5000": "2026-11"
+  },
+  "specialCalendarIds": {
+    "payday_wp-1_202611": "cal1"
+  },
+  "specialCalendarSigs": {
+    "payday_wp-1_202611": "2026-11-25|sig"
+  },
+  "cardPaymentDays": {
+    "テストカード": 27
+  },
+  "cardClosingDays": {
+    "テストカード": 15
+  },
+  "cardIcons": {
+    "テストカード": "iVBORw0KGgo="
+  },
+  "events": {
+    "2026-11-04": [
+      {
+        "id": "ev1",
+        "title": "歯医者",
+        "location": "",
+        "url": "",
+        "memo": "",
+        "colorValue": 4294944550,
+        "allDay": false,
+        "start": "2026-11-04T10:00:00.000",
+        "end": null,
+        "notifyMinutesBefore": null,
+        "calendarEventId": null
+      }
+    ]
+  },
+  "todos": {
+    "2026-11-05": [
+      {
+        "id": "td1",
+        "title": "振込",
+        "description": "",
+        "deadline": "2026-11-05T00:00:00.000",
+        "completed": false,
+        "priority": 1,
+        "repeatType": 0,
+        "label": "",
+        "reminderDaysBefore": [
+          1,
+          0
+        ],
+        "hasTime": false
+      }
+    ]
+  },
+  "payments": [
+    {
+      "id": "p1",
+      "cardName": "テストカード",
+      "amount": 1200,
+      "paymentDate": "2026-11-03T09:30:00.000",
+      "paid": false,
+      "source": 0,
+      "sourceId": "gmail#1",
+      "note": "メモ",
+      "infoOnly": false
+    }
+  ],
+  "installments": [
+    {
+      "id": "i1",
+      "name": "家電",
+      "cardName": "テストカード",
+      "totalAmount": 60000,
+      "installmentCount": 6,
+      "remainingMonths": 5,
+      "monthlyAmount": 10000,
+      "interestRate": 0.0,
+      "startDate": "2026-11-03T09:30:00.000"
+    }
+  ],
+  "subscriptions": [
+    {
+      "id": "sb1",
+      "title": "動画",
+      "amount": 990,
+      "payDay": 10,
+      "method": "テストカード"
+    }
+  ],
+  "loans": [
+    {
+      "id": "l1",
+      "name": "奨学金",
+      "principal": 120000,
+      "interestRate": 0.0,
+      "totalCount": 12,
+      "startMonth": "2026-04-01T00:00:00.000",
+      "payDay": 27,
+      "method": "",
+      "monthlyOverride": 0,
+      "firstPaymentAmount": 0,
+      "downPayment": 0,
+      "downPaymentDate": null,
+      "downPaymentMethod": "",
+      "bankBillingNames": [],
+      "autoLinkBankBills": true
+    }
+  ],
+  "plannedExpenses": [
+    {
+      "id": "pe1",
+      "title": "旅行",
+      "amount": 30000,
+      "date": "2027-01-05T00:00:00.000",
+      "monthly": false
+    }
+  ],
+  "paidPlannedExpenseKeys": [
+    "pe1|2027-01"
+  ],
+  "scheduleSuggestions": [],
+  "mailEntityLinks": [],
+  "withdrawals": [
+    {
+      "id": "w1",
+      "date": "2026-11-03T09:30:00.000",
+      "amount": 10000,
+      "memo": "ATM",
+      "movedToWallet": true
+    }
+  ],
+  "currentBalance": 123456,
+  "walletCash": 7000,
+  "pendingDeposits": [
+    {
+      "sourceId": "dep1",
+      "date": "2026-11-03T09:30:00.000"
+    }
+  ],
+  "paypayTransfers": [
+    {
+      "id": "pp1",
+      "amount": 3000,
+      "acceptedAt": "2026-11-03T09:30:00.000",
+      "scheduledDate": "2026-11-06T00:00:00.000",
+      "bank": "三井住友銀行"
+    }
+  ],
+  "receivedTransfers": {
+    "pp1": "dep-pp1"
+  },
+  "handledDepositIds": [
+    "dep0"
+  ],
+  "handledDrawIds": [
+    "card|テストカード|2026-11"
+  ],
+  "balanceHistory": [
+    {
+      "id": "b1",
+      "kind": 0,
+      "label": "給料",
+      "amount": 80000,
+      "at": "2026-11-03T09:30:00.000",
+      "balanceAfter": 123456,
+      "workplaceId": null,
+      "sourceKey": null
+    }
+  ],
+  "paidSalaryKeys": [
+    "wp-1|2026-10"
+  ],
+  "plannedIncomes": [
+    {
+      "id": "pi1",
+      "title": "返金",
+      "amount": 5000,
+      "date": "2026-12-20T00:00:00.000",
+      "monthly": false
+    }
+  ],
+  "receivedPlannedKeys": [
+    "pi1|2026-12"
+  ],
+  "salaryPaidThroughMonth": "2026-08-01T00:00:00.000",
+  "cardInterestRates": {
+    "テストカード": 12.5
+  },
+  "convertedPaymentKeys": [
+    "テストカード|60000|2026-10-01|card"
+  ],
+  "foldedDebitKeys": [
+    "テストカード|500|2026-11-01|debit"
+  ],
+  "convertedSourceIds": [
+    "gmail#2"
+  ],
+  "trashedPayments": [
+    {
+      "id": "p9",
+      "cardName": "テストカード",
+      "amount": 300,
+      "paymentDate": "2026-11-03T09:30:00.000",
+      "paid": false,
+      "source": 0,
+      "sourceId": "",
+      "note": "",
+      "infoOnly": false
+    }
+  ],
+  "deletedSourceIds": [
+    "gmail#3"
+  ],
+  "deletedDupKeys": [
+    "テストカード|100|2026-10-02|card"
+  ],
+  "gmailFirstSyncDone": true,
+  "goalAmount": 500000,
+  "goalDate": "2027-03-01T00:00:00.000",
+  "budgets": {
+    "食費": 30000
+  }
+}

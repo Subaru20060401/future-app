@@ -3,10 +3,12 @@
 //   給料日を変えたら、まだ来ていない給料日は新しい日へ移し、もう来た給料日は動かさない。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 
 // カレンダーに何を書いたかを記録するだけの偽物
 class FakeCalendar implements CalendarSyncHook {
+  @override
+  String? get lastError => null;
   final upserts = <({String existingCalId, String title, DateTime date, bool remind})>[];
   final deleted = <String>[];
   int _n = 0;
@@ -26,7 +28,10 @@ class FakeCalendar implements CalendarSyncHook {
   }
 
   @override
-  void deleteEvent(String calendarEventId) => deleted.add(calendarEventId);
+  Future<bool> deleteEvent(String calendarEventId) async {
+    deleted.add(calendarEventId);
+    return true;
+  }
   @override
   Future<bool> enableAndSyncAll() async => true;
   @override
@@ -43,7 +48,7 @@ void main() {
 
   // 「今」は 2026/10/15。10月に働いたぶんが翌月25日（11/25・水）に入る勤務先
   final now = DateTime(2026, 10, 15, 12);
-  late AppState app;
+  late HouseholdHarness app;
   late FakeCalendar cal;
 
   Workplace cafe({int day = 25}) => Workplace(
@@ -56,7 +61,7 @@ void main() {
 
   setUp(() async {
     // 💡 時計を固定する（実際の日付が 11/25 を過ぎると「過去の給料日」扱いになりテストが落ちていた）
-    app = AppState(clock: () => now);
+    app = HouseholdHarness(clock: () => now);
     // ⚠️ 読み込み（loadData）が終わる前に足すと、途中で保存データに上書きされる
     await app.ready;
     cal = FakeCalendar();
@@ -104,7 +109,7 @@ void main() {
     await app.syncPaydaysToCalendar(now: now);
     final firstId = app.specialCalendarIds.values.single;
 
-    app.workplaces[0].paydayDay = 20;
+    app.workplaces[0] = app.workplaces[0].copyWith(paydayDay: 20);
     await app.syncPaydaysToCalendar(now: now);
     final moved = paydaysOf(cal).last;
     expect(moved.existingCalId, firstId, reason: '新しく作らず、同じイベントを動かす');
@@ -115,7 +120,7 @@ void main() {
     app.calendarAutoSync = true;
     await app.syncPaydaysToCalendar(now: now);
     // 給料日（11/25）を過ぎた 11/30 に、給料日を28日へ変えた
-    app.workplaces[0].paydayDay = 28;
+    app.workplaces[0] = app.workplaces[0].copyWith(paydayDay: 28);
     cal.upserts.clear();
     await app.syncPaydaysToCalendar(now: DateTime(2026, 11, 30));
     expect(cal.upserts.where((u) => u.existingCalId == app.specialCalendarIds.values.first),
@@ -135,7 +140,7 @@ void main() {
   test('作ったイベントの記録は保存・同期で保たれる（開き直しても重複しない）', () async {
     app.calendarAutoSync = true;
     await app.syncPaydaysToCalendar(now: now);
-    final restored = AppState()..importJson(app.exportJson());
+    final restored = HouseholdHarness(clock: () => now)..importJson(app.exportJson());
     expect(restored.specialCalendarIds, app.specialCalendarIds);
     expect(restored.specialCalendarSigs, app.specialCalendarSigs);
   });
@@ -144,7 +149,10 @@ void main() {
     app.calendarAutoSync = true;
     await app.syncPaydaysToCalendar(now: now);
     final id = app.specialCalendarIds.values.single;
-    app.removeWorkplace('w1');
+    expect(app.removeWorkplace('w1'), isFalse); // シフトがある間は消せない（予定も残る）
+    expect(cal.deleted, isEmpty);
+    app.store.debugMutableState.shifts.clear();
+    expect(app.removeWorkplace('w1'), isTrue);
     expect(cal.deleted, [id]);
     expect(app.specialCalendarIds, isEmpty);
   });

@@ -5,11 +5,12 @@
 //   ・金額が同じなら何もしない。続けて変わったら、差額はまとめて出す
 //   ・OSの「視差効果を減らす」等が有効なら動かさず、すぐ最終値にする
 // ⚠️ 表示だけのもの。警告やお金の計算には、ここの途中の値を一切使わないこと
-//   （判定は常に AppState の最終値で行う）。
+//   （判定は常に計算の最終値で行う）。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../money_format.dart';
+import '../ui/tokens.dart';
 
 class AnimatedAmount extends StatefulWidget {
   const AnimatedAmount({
@@ -103,7 +104,7 @@ class _AnimatedAmountState extends State<AnimatedAmount>
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: delta > 0 ? Colors.green[700] : Colors.red[700],
+                color: delta > 0 ? AppColors.income : AppColors.warning,
               ),
             ),
         ],
