@@ -414,6 +414,7 @@ class HouseholdStore {
     if (storageIssue == StorageIssue.unrecoverable) return;
     try {
       await _engine.restoreValues(before, added: after.keys.where((k) => !before.containsKey(k)));
+      _engine.hasUnwritten = false; // [before] はいまの中身の全項目。端末に入った
       storageIssue = null;
     } on TabTakenOverException {
       // 端末の保存は、引き受けたタブが復旧点から整える（StartupRecovery）。このタブは触らない

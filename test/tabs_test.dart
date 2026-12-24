@@ -15,8 +15,9 @@ import 'package:my_counter_app/app/sync/drive_sync.dart';
 import 'package:my_counter_app/widgets/data_lock_overlay.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'support/fake_drive.dart';
 import 'support/fake_browser.dart';
+import 'support/fake_calendar.dart';
+import 'support/fake_drive.dart';
 import 'support/test_app.dart';
 
 void main() {
@@ -138,6 +139,47 @@ void main() {
     s.balanceRepository.updateBalance(5); // 次の保存は全項目なので、失敗した分も入る
     await s.store.drain();
     expect((s.store.hasUnsaved, balanceIn(b)), (false, 5));
+  });
+
+  for (final key in ['saved_pending_write', 'saved_restore_point']) {
+    test('取り込みを保存できずに元の中身へ戻した後は、「保存できていない変更」は無い（$key）', () async {
+      final b = FakeBrowser();
+      final s = await b.open(testClock);
+      s.balanceRepository.updateBalance(1);
+      await s.store.drain();
+      final json = s.exportJson();
+      s.balanceRepository.updateBalance(2);
+      await s.store.drain();
+      b.storage.failing.add(key);
+      await expectLater(s.importJson(json), throwsA(anything));
+      expect((s.store.state.currentBalance, balanceIn(b), s.store.hasUnsaved), (2, 2, false));
+    });
+  }
+
+  test('止まったタブは、残高不足・給料日の予定をカレンダーに置かない（引き受けたタブと 2 つにならない）', () async {
+    final b = FakeBrowser();
+    final s = await b.open(testClock);
+    final calendar = s.calendarExport.hook = FakeCalendar();
+    s.calendarItemRepository.setCalendarAutoSync(true);
+    s.balanceRepository.updateBalance(100000);
+    Future<List<String>> sync() async {
+      calendar.calls.clear();
+      await s.calendarExport.syncPaydays();
+      await s.calendarExport.syncShortfalls();
+      return [for (final c in calendar.calls) if (c.startsWith('予定')) c];
+    }
+
+    s.commitmentRepository.addPlannedExpense(title: '家賃', amount: 150000, date: DateTime(2026, 12, 28));
+    await s.store.drain();
+    final other = await b.open(testClock); // 別のタブが引き受ける
+    await pumpEventQueue();
+    expect(s.stoppedForOtherTab, true);
+    expect(await sync(), isEmpty);
+    await other.store.drain();
+
+    await s.continueInThisTab(); // 引き受け直したら、置く
+    expect(await sync(), [contains('足りない')]);
+    await s.store.drain();
   });
 
   group('途中で重なるとき', () {

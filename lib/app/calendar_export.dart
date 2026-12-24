@@ -79,7 +79,8 @@ class CalendarExport implements CalendarLinkedActions {
   // 💡 いまの中身から「要る予定・要らない予定」を決める自動の書き出し（給料日・残高不足・通知の時刻）をしてよいか。
   //   ⚠️ 端末の保存が混ざっているかもしれない間（uploadsBlocked）は、正しい予定を動かす・消すおそれがあるのでしない。
   //     直れば次の起動・次の変更でそろう。1 件ずつの操作（シフトの追加・削除など）はその場で書き出す
-  bool get _canSyncAll => autoSync && !_store.uploadsBlocked;
+  //   ⚠️ 別のタブが引き受けた後もしない（こちらの中身は古い。作った予定の ID も記録できず、同じ予定が 2 つになる）
+  bool get _canSyncAll => autoSync && !_store.uploadsBlocked && !_store.tabs.lost;
 
   Map<String, List<ShiftData>> get shifts => _s.shifts;
   Map<String, List<EventData>> get events => _s.events;
