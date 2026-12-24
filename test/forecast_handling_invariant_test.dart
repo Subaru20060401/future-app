@@ -72,6 +72,13 @@ void main() {
           same('予定入金 ${i.date}');
         }
         expect(app.pendingDraws, isEmpty, reason: '種 $seed: 処理し終えた');
+        // ⚠️ 聞いたものを全部処理したのに、今日までの日付の行が見込みに残っていたら、その行はどこでも聞いていない（残高を動かしても
+        //   ずっと残り、入金・引き落としを手で足すと二重になる）。聞く画面が無い PayPay の出金だけは別の決まり（下のテスト）
+        final today = _day(app.clockNow());
+        expect([
+          for (final l in app.forecastMonths().first.lines)
+            if (!_day(l.date).isAfter(today) && !l.key.startsWith('paypay:')) '${l.key} ${l.amount} ${l.date}',
+        ], isEmpty, reason: '種 $seed: 今日までの行は、全部どこかで聞いている');
       }
       expect(handled, greaterThan(20), reason: '確かめた引き落としが少なすぎる（データの作り方が変わった）');
     });
@@ -133,6 +140,30 @@ void main() {
       final change = a.changeSince(before, DateTime(2026, 12))!;
       expect(change.amount, -7001);
       expect([for (final r in change.reasons) (r.kind.name, r.amount)], [('balance', -7001)]);
+    });
+
+    // 💡 勤務先を 1 つも登録していないと、給料を受け取ったかを聞く画面が出ない（勤務先ごとに聞くので）。PayPay と同じく、
+    //   給料日を過ぎて残高が動いたら外す。残すと、入金を手で足したあとも、同じ給料をもう一度足して見せる
+    test('勤務先を登録していないときの給料は、給料日を過ぎて残高が動いたら見込みから外す', () async {
+      var t = DateTime(2026, 12, 1, 9);
+      final a = await clockApp(() => t);
+      a.updateBalance(100000);
+      // 11/10 に 8 時間 × 1,000 円 = 8,000 円。12/25 に入る
+      a.shifts['2026-11-10'] = [
+        ShiftData(workplace: 'バイト', hourlyWage: 1000, start: DateTime(2026, 11, 10, 9), end: DateTime(2026, 11, 10, 17)),
+      ];
+      expect(a.workplaces, isEmpty);
+      expect(a.thisMonthBalance, 108000);
+      t = DateTime(2026, 12, 26, 9);
+      expect(a.thisMonthBalance, 108000); // まだ入金を足していない
+      final before = a.forecastRecord();
+      a.addDeposit(8000);
+      expect((a.currentBalance, a.thisMonthBalance), (108000, 108000));
+      expect(a.changeSince(before, DateTime(2026, 12))?.amount ?? 0, 0);
+      a.subtractFromBalance(1000);
+      expect(a.thisMonthBalance, 107000);
+      final change = a.changeSince(before, DateTime(2026, 12))!;
+      expect([for (final r in change.reasons) (r.kind.name, r.amount)], [('balance', -1000)]);
     });
 
     test('予定日を過ぎた予定支出を、残高を動かしたあとに消したら、理由は「なくなった」', () async {

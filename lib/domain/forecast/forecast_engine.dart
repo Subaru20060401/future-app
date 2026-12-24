@@ -46,13 +46,15 @@ class ForecastEngine with HouseholdView {
       .where((t) =>
           t.scheduledDate.year == month.year &&
           t.scheduledDate.month == month.month &&
-          _transferIncluded(t))
+          _unaskedInclude(t.scheduledDate))
       .toList();
 
-  // ⚠️ PayPay の出金だけは、残高が最後に動いた日（balanceUpdatedAt）より後のものだけ。
-  //   着いたかを聞く画面が無い（銀行の入金のお知らせで受け取る）ので、予定日を過ぎて残高が動いたら、もう入っているとみなして外す。
-  //   残すと、お知らせの来ない銀行では、残高を書き直すまで見込みが多いままになる
-  bool _transferIncluded(PayPayTransfer t) => _isAfterDay(t.scheduledDate, balanceUpdatedAt);
+  // ⚠️ 着いたかを聞く画面が無い入金だけは、残高が最後に動いた日（balanceUpdatedAt）より後のものだけ。
+  //   ・PayPay の出金（銀行の入金のお知らせで受け取る）
+  //   ・勤務先を 1 つも登録していないときの給料（確認待ちは勤務先ごとに聞く）
+  //   予定日を過ぎて残高が動いたら、もう入っているとみなして外す。残すと、入金を手で足したあとも同じ額をもう一度足し、残高を書き直すまで
+  //   見込みが多いままになる
+  bool _unaskedInclude(DateTime d) => _isAfterDay(d, balanceUpdatedAt);
 
   int transferForecastIn(DateTime month) =>
       transfersForecastIn(month).fold(0, (s, t) => s + t.amount);
@@ -325,8 +327,8 @@ class ForecastEngine with HouseholdView {
   //   （既に受け取って残高に反映済みの給料を二重に足さない）
   int incomeForecastIn(DateTime payMonth) {
     if (balanceUpdatedAt == null || workplaces.isEmpty) {
-      // 勤務先ごとに分けられない（予定入金は足す）。ゲートは予想の行と同じ
-      final arriving = forecastInclude(_undividedPaydayIn(payMonth)) ? income.incomeArrivingIn(payMonth) : 0;
+      // 勤務先ごとに分けられない（予定入金は足す）。起点は予想の行と同じ
+      final arriving = _unaskedInclude(_undividedPaydayIn(payMonth)) ? income.incomeArrivingIn(payMonth) : 0;
       return arriving + plannedIncomeForecastIn(payMonth);
     }
     int total = 0;
@@ -461,7 +463,10 @@ class ForecastEngine with HouseholdView {
       for (final (id, month) in paidPlannedExpenseKeys.where((k) => k.contains('|')).map(split)) ...['plan:$id', 'plan:$id:$month'],
       for (final id in receivedTransfers.keys) 'paypay:$id',
       for (final t in income.pendingTransfers)
-        if (!_transferIncluded(t)) 'paypay:${t.id}', // もう入っているとみなして外した
+        if (!_unaskedInclude(t.scheduledDate)) 'paypay:${t.id}', // もう入っているとみなして外した（給料の一括の行も同じ）
+      if (workplaces.isEmpty)
+        for (var i = 0; i <= monthsBackToSnapshot + 1; i++)
+          if (DateTime(now.year, now.month - i) case final m when !_unaskedInclude(_undividedPaydayIn(m))) 'salary:*:${monthKey(m)}',
     };
   }
 
@@ -514,9 +519,9 @@ class ForecastEngine with HouseholdView {
       //   （勤務先があればいちばん早い給料日、無ければ既定の25日）。
       final amount = income.incomeArrivingIn(m);
       final date = _undividedPaydayIn(m);
-      // ⚠️ 残高を書いた日より後の給料日だけ足す。以前はこの経路だけゲートが無く、勤務先を登録せずにシフトを入れていると、
-      //   給料が入った後に残高を書き直しても、その給料をもう一度足していた
-      if (amount != 0 && forecastInclude(date)) {
+      // ⚠️ 残高が動いた日より後の給料日だけ足す（_unaskedInclude）。以前はこの経路だけゲートが無く、勤務先を登録せずにシフトを
+      //   入れていると、給料が入った後に残高を書き直しても、その給料をもう一度足していた
+      if (amount != 0 && _unaskedInclude(date)) {
         final wm = DateTime(m.year, m.month - income.paydayOffsetMonths);
         out.add(ForecastLine(
           key: 'salary:*:${monthKey(m)}',
