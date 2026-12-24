@@ -211,7 +211,7 @@ class LoansViewModel extends Notifier<LoansState> {
       lines: [for (final l in calc.loans) _lineOf(l, now)],
       cards: [
         for (final c in calc.billing.cardChoices)
-          if (c != BillingRules.kOtherCard) c,
+          if (c != BillingRules.kOtherCard && calc.billing.typeOf(c).hasBill) c, // デビット・プリペイドでは、返済が予想に入らない
       ],
       thisMonth: thisMonth,
       today: now,

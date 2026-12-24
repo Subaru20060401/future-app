@@ -48,11 +48,13 @@ class BalanceCard extends ConsumerWidget {
             editLabel: '口座の残高を書き直す',
             onEdit: onEditBalance,
           ),
-          if (s.debitsAfter > 0)
+          if (s.debitsAfter != 0)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpace.s),
               child: Text(
-                '入力した ${yen(s.enteredBalance)} から、その後のデビット ${yen(-s.debitsAfter)} を引いています',
+                s.debitsAfter > 0
+                    ? '入力した ${yen(s.enteredBalance)} から、その後のデビット ${yen(-s.debitsAfter)} を引いています'
+                    : '残高から引いたあとで消えた・減ったデビット ${yen(-s.debitsAfter)} を戻しています',
                 style: AppText.caption,
               ),
             ),
@@ -271,7 +273,7 @@ class _ForecastDetail extends ConsumerWidget {
       children: [
         if (f.previousMonth == null) ...[
           AmountRow(label: '口座の残高', amount: f.enteredBalance),
-          if (f.debitsAfter > 0) AmountRow(label: 'その後のデビット', amount: -f.debitsAfter, signed: true),
+          if (f.debitsAfter != 0) AmountRow(label: 'その後のデビット', amount: -f.debitsAfter, signed: true),
         ] else
           AmountRow(label: '${f.previousMonth!.month}月末の見込み', amount: f.start),
         const Divider(height: AppSpace.xl),

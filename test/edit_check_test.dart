@@ -337,7 +337,7 @@ void main() {
       if (find.byTooltip('操作').evaluate().isNotEmpty) {
         // カードの一覧からは、メニューを通って開く
         await tap(t, find.descendant(of: find.widgetWithText(ListTile, 'A'), matching: find.byTooltip('操作')));
-        await tap(t, find.text('締め日・引落日・アイコンを変更'));
+        await tap(t, find.text('支払い方・締め日・引落日・アイコンを変更'));
       }
       expect(find.widgetWithText(TextField, c.field), findsOneWidget);
       app.store.transact('別のタブ', c.other);

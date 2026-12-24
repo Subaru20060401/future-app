@@ -1,12 +1,12 @@
 // 💡 確認待ち（日付が過ぎた支払い・入金）。処理したかどうか（handledDrawIds など）で消える。予想のゲートでは消さない。
 import 'dart:math';
 
+import '../expense/card_bills.dart';
 import '../expense/expense.dart';
 import '../forecast/forecast_engine.dart';
 import '../household/household_data.dart';
 import '../income/income.dart';
 import '../models/models.dart';
-import '../rules/billing_dates.dart';
 import '../rules/billing_rules.dart';
 import '../rules/date_keys.dart';
 import 'draw_ids.dart';
@@ -81,7 +81,7 @@ typedef StraySalary = ({SettledReceipt receipt, Workplace workplace, bool canMov
 
 class PendingQueue with HouseholdView {
   PendingQueue(this.data, this.now,
-      {required this.billing, required this.income, required this.expense, required this.forecast});
+      {required this.billing, required this.income, required this.expense, required this.bills, required this.forecast});
 
   @override
   final HouseholdData data;
@@ -89,6 +89,7 @@ class PendingQueue with HouseholdView {
   final BillingRules billing;
   final IncomeCalc income;
   final ExpenseCalc expense;
+  final CardBills bills;
   final ForecastEngine forecast;
 
   /// 確認待ちに出すいちばん古い日。直近 62 日（kReceiptWindowDays）と、残高を入力した日の次の日の、早い方。
@@ -96,14 +97,12 @@ class PendingQueue with HouseholdView {
   ///   62 日で切ると、残高を長く書き直していないとき、聞かれないまま予想に残る（2026-12-24）
   DateTime get _oldest {
     final window = DateTime(now.year, now.month, now.day - kReceiptWindowDays);
-    final since = balanceWrittenAt;
-    if (since == null) return window;
-    final afterSnapshot = DateTime(since.year, since.month, since.day + 1);
-    return afterSnapshot.isBefore(window) ? afterSnapshot : window;
+    final from = countedFrom;
+    return from != null && from.isBefore(window) ? from : window;
   }
 
   /// さかのぼる月の数（[recent] か月か、残高を入力した月の前の月まで。予想と同じく、長くても 1 年）
-  int _monthsBack(int recent) => max(recent, monthsBackTo(balanceWrittenAt, now) + 2);
+  int _monthsBack(int recent) => max(recent, monthsBackTo(balanceWrittenAt ?? balanceStartedAt, now) + 2);
 
   // 予定日が過ぎて、まだ受け取っていない入金
   List<({PlannedIncome income, DateTime date})> get duePlannedIncomes {
@@ -188,63 +187,39 @@ class PendingQueue with HouseholdView {
     final oldest = _oldest;
     bool inWindow(DateTime d) => !d.isAfter(today) && !d.isBefore(oldest);
 
-    // ① 銀行確定の引き落とし（カードごと・金額はメールに載っている）
-    final bankDone = <String>{}; // 「カード|yyyy-MM」= 事前お知らせが来ている
+    // ① 銀行確定の引き落とし（1 通ごと・金額はメールに載っている）
     for (final p in payments) {
-      if (p.source != PaymentSource.bank) continue;
-      // 💡 請求の月で記録する（休みで翌月にずれた引落の確定が、翌月の別の請求を隠さないように）
-      bankDone.add('${p.cardName}|${monthKey(billing.billMonthOf(p).month)}');
-      if (!inWindow(p.paymentDate)) continue;
+      if (p.source != PaymentSource.bank || p.infoOnly || !inWindow(p.paymentDate)) continue;
       final rest = forecast.unhandledBankAmountOf(p); // 見込みの方で処理していれば、もう出さない（予想と同じ判定）
       if (rest <= 0) continue;
       out.add((id: bankDrawId(p), label: p.cardName, amount: rest, date: p.paymentDate));
     }
 
-    // ①' 事前お知らせメールが来ていないカードは、設定した引き落とし日で知らせる。
-    //   金額は前月の利用合計から見込みで出す（ダイアログで直せる）。
-    // 💡 日付・金額は予想と同じ規則（cardDrawDateOf・cardBillAmountOf）。締め日が月末以外のカードは
-    //   締め期間で集計し、分割払い・カード払いのローン・頭金も合算する（以前は暦月の利用合計だけ）。
-    //   ⚠️ 予想のゲート（残高を書いた日）はここでは使わない。確認待ちは「処理したか」で消える。
+    // ①' 確定が来ていないカードの請求は、設定した引き落とし日で知らせる（金額は見込み。ダイアログで直せる）。
+    // 💡 請求は予想と同じもの（card_bills.dart）。金額はカード払いの定期も足す（予想では別の行で引いている。足さないと、
+    //   処理したときに定期の分が残高からも予想からも消える）。予想のゲート（残高を書いた日）はここでは使わない。
     //   引き落とし日を設定していないカード（「その他」など）・カードを決めていない分割払いも、予想は 27 日に引いているので出す。
-    //   ⚠️ 以前は設定したカードだけで、聞かれないまま予想に残っていた（2026-12-24）
+    //   ⚠️ 以前は設定したカードと利用のあるカードだけで、定期だけのカードを設定から外すと、聞かれないまま予想に残っていた（2026-12-24。F8）
     for (var back = 0; back < _monthsBack(4); back++) {
-      final m = DateTime(now.year, now.month - back); // 請求の月
-      final cards = {
-        ...cardPaymentDays.keys,
-        for (final e in expense.expenseBreakdownOf(DateTime(m.year, m.month - 1)))
-          if (e.kind == ExpenseKind.card || e.kind == ExpenseKind.unassignedInstallment) e.label,
-      };
-      for (final card in cards) {
-        if (billing.excludedFromDraw(card)) continue; // デビットなどは口座の引き落としではない
-        final date = billing.cardDrawDateOf(card, m); // 土日祝・年末年始は翌営業日
-        if (!inWindow(date)) continue;
-        final ym = monthKey(m); // 請求の月
-        if (bankDone.contains('$card|$ym')) continue; // 事前お知らせ優先
-        // ⚠️ カード払いの定期も足す（予想では別の行で引いている。足さないと、処理したときに定期の分が残高からも予想からも消える）
-        final amount = forecast.cardBillAmountOf(card, m) + forecast.cardSubscriptionTotalOf(card, m);
-        if (amount <= 0) continue;
+      for (final b in bills.of(DateTime(now.year, now.month - back))) {
+        if (b.isConfirmed || b.total <= 0 || !inWindow(b.date)) continue;
         // ⚠️ ID は「請求の月」。休みで翌月にずれた引落（10/31→11/2 など）も、翌月分と別の ID になる。
         //   ずれていない引落は以前と同じ ID（引落日の月＝請求の月）なので、処理済みの記録はそのまま効く。
         //   ⚠️ 以前の版で「ずれた引落」を処理した記録（引落日の月の ID）は、翌月の別の請求と同じ文字列なので
         //     ここでは使わない（使うと翌月の正当な請求まで処理済みに見える）。そのため、ずれた引落が
         //     一度だけ再び出ることがあるが、「入力した残高に含まれている可能性」が表示され、
         //     基本の操作は「残高はそのまま確認」なので二重には引かれにくい。
-        final id = cardDrawId(card, m);
-        if (handledDrawIds.contains(id)) continue;
-        out.add((id: id, label: '$card（予定）', amount: amount, date: date));
+        if (bills.isHandled(b)) continue;
+        out.add((id: b.id, label: '${b.card}（予定）', amount: b.total, date: b.date));
       }
     }
 
-    // ② 口座振替＋手動払いの定期支払い（直近3か月ぶんを確認）。
+    // ② 口座振替＋手動払い＋デビットの定期支払い（直近3か月ぶんを確認。予想の subscriptionDrawsIn と同じもの）。
     //   カード払いはカード請求に含まれるので対象外（①' の額に足してある）。
     //   一度「引く」か「スキップ」した月は handledDrawIds に入り、二度と出ない。
-    for (final sub in subscriptions.where((e) => !e.isCardPayment)) {
-      for (var back = 0; back < _monthsBack(3); back++) {
-        final m = DateTime(now.year, now.month - back);
-        // 💡 開始月より前の月は払っていない（口座振替・手動払いは、利用した月に払う）
-        if (!sub.isUsedIn(m)) continue;
-        // 💡 予想（subscriptionDrawsIn）と同じく、休みなら翌営業日（以前はそのままの日付だった）
-        final date = drawDateInMonth(sub.payDay, m);
+    for (var back = 0; back < _monthsBack(3); back++) {
+      final m = DateTime(now.year, now.month - back);
+      for (final (subscription: sub, :date) in billing.subscriptionsFromAccountIn(m)) {
         if (!inWindow(date)) continue;
         final id = subDrawId(sub.id, m);
         if (handledDrawIds.contains(id)) continue;

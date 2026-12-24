@@ -80,6 +80,9 @@ final List<_Part> _parts = [
   _map((s) => s.cardInterestRates),
   _map((s) => s.cardAliases),
   _map((s) => s.bankBillMonths),
+  _map((s) => s.cardTypes),
+  _map((s) => s.chargeLinks),
+  _map((s) => s.handledDebitDues),
   _map((s) => s.paymentNotes),
   _map((s) => s.amazonCardOverrides),
   _rows((s) => s.payments, (p) => p.id, (p) => p.toJson()),
@@ -108,6 +111,7 @@ final List<_Part> _parts = [
   _value((s) => s.walletCash, (s, v) => s.walletCash = v),
   _value((s) => s.balanceUpdatedAt, (s, v) => s.balanceUpdatedAt = v),
   _value((s) => s.balanceEnteredAt, (s, v) => s.balanceEnteredAt = v),
+  _value((s) => s.balanceStartedAt, (s, v) => s.balanceStartedAt = v),
   _set((s) => s.handledDrawIds),
   _rows((s) => s.balanceHistory, (e) => e.id, (e) => e.toJson()),
   // ── 予算・目標 ──

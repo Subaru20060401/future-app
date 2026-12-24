@@ -1,9 +1,12 @@
 // 💡 決まった支払い（分割・定期・ローン・予定支出）の Repository（Phase 4-6d。AppState の同じ名前のメソッドの本文を移した）。
 //   家計データは Store の取引（transact）の中でだけ変える。保存するかどうかは以前と同じ（shift_repository_local.dart の冒頭）。
+import '../../domain/household/bill_links.dart';
+import '../../domain/household/commitment_changes.dart';
 import '../../domain/household/keys.dart';
 import '../../domain/household/repair.dart' as repair;
 import '../../domain/models/models.dart';
 import '../../domain/repositories/commitment_repository.dart';
+import '../../domain/rules/bill_link.dart';
 import '../../domain/rules/billing_rules.dart';
 import '../../domain/rules/date_keys.dart';
 import '../../domain/rules/installment_rules.dart';
@@ -59,18 +62,24 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
         final i = _indexOf(s.installments, (e) => e.id == id, '分割払い');
         final inst = s.installments[i];
         final card = cardName ?? inst.cardName;
-        final plan = installmentPlanOf(s.cardInterestRates, card, inst.totalAmount, count, interestFree: interestFree);
-        s.installments[i] = inst.copyWith(
-            cardName: card,
-            installmentCount: count,
-            remainingMonths: count,
-            interestRate: plan.rate,
-            monthlyAmount: plan.monthly);
+        final plan = installmentPlanOf(s.cardInterestRates, card, BillingRules(s.view()).typeOf(card), inst.totalAmount, count,
+            interestFree: interestFree);
+        changeCommitments(s, _store.clock(), {id}, () {
+          s.installments[i] = inst.copyWith(
+              cardName: card,
+              installmentCount: count,
+              remainingMonths: count,
+              interestRate: plan.rate,
+              monthlyAmount: plan.monthly);
+        });
       });
 
   @override
   void removeInstallment(String id) =>
-      _store.transact('分割払いを削除', (tx) => tx.data.installments.removeWhere((e) => e.id == id));
+      _store.transact('分割払いを削除', (tx) {
+        tx.data.installments.removeWhere((e) => e.id == id);
+        forgetInstallmentLinks(tx.data, id);
+      });
 
   // 💡 カード請求を分割払いへ変換（カードからは外す）。金利はそのカードの設定値。
   @override
@@ -79,8 +88,9 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
         final idx = s.payments.indexWhere((e) => e.id == paymentId);
         if (idx < 0) return tx.unchanged();
         final p = s.payments[idx];
-        if (!canConvertToInstallment(p)) return tx.unchanged(); // 最低金額未満・記録のみ・引落確定は不可
-        final rate = effectiveInstallmentRate(s.cardInterestRates, p.cardName, count);
+        final type = BillingRules(s.view()).typeOf(p.cardName);
+        if (!canConvertToInstallment(p, type)) return tx.unchanged(); // 最低金額未満・記録のみ・引落確定・デビットは不可
+        final rate = effectiveInstallmentRate(s.cardInterestRates, p.cardName, type, count);
         // 再取得で復活しないよう変換済みとして記録。
         //   dupKey は日時・金額が変わると外れるため、sourceId でも記録する。
         //   （例: Amazonは発送メールの受信日時が日付になるので、再同期で時刻がズレうる）
@@ -97,6 +107,7 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
           interestRate: rate,
           start: p.paymentDate,
         ).copyWith(sourceIds: [if (p.sourceId.isNotEmpty) p.sourceId]));
+        inheritLink(s, paymentRef(p), s.installments.last.id);
         s.payments.removeAt(idx);
       });
 
@@ -122,7 +133,8 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
         final subs = tx.data.subscriptions;
         final i = subs.indexWhere((e) => e.id == id);
         if (i < 0) return tx.unchanged();
-        subs[i] = subs[i].copyWith(method: method, startMonth: startMonth, endMonth: endMonth);
+        changeCommitments(tx.data, _store.clock(), {id},
+            () => subs[i] = subs[i].copyWith(method: method, startMonth: startMonth, endMonth: endMonth));
       });
 
   @override
@@ -130,12 +142,14 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
         final subs = tx.data.subscriptions;
         final i = subs.indexWhere((e) => e.id == id);
         if (i < 0) return tx.unchanged();
-        subs[i] = subs[i].copyWith(method: method);
+        changeCommitments(tx.data, _store.clock(), {id}, () => subs[i] = subs[i].copyWith(method: method));
       });
 
   @override
   void removeSubscription(String id) =>
-      _store.transact('定期支払いを削除', (tx) => tx.data.subscriptions.removeWhere((e) => e.id == id));
+      _store.transact('定期支払いを削除', (tx) {
+        changeCommitments(tx.data, _store.clock(), {id}, () => tx.data.subscriptions.removeWhere((e) => e.id == id));
+      });
 
   // ───── ローン ─────
 
@@ -178,8 +192,13 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
   void updateLoan(String id, Loan Function(Loan loan) edit) => _store.transact('ローンを変更', (tx) {
         final i = tx.data.loans.indexWhere((l) => l.id == id);
         if (i < 0) return tx.unchanged();
-        tx.data.loans[i] = edit(tx.data.loans[i]);
-        _repairLoanBillingLinks(tx.data);
+        final before = tx.data.loans[i], after = edit(before);
+        changeCommitments(tx.data, _store.clock(), {id}, () {
+          tx.data.loans[i] = after;
+          // 日付を直したら、請求の月も直したとおりに決める（カードの設定を変えたときに残した行き先は、前の日付のもの）
+          if (after.startMonth != before.startMonth || after.downPaymentDate != before.downPaymentDate) forgetLoanLinks(tx.data, id);
+          _repairLoanBillingLinks(tx.data);
+        });
       });
 
   // 💡 銀行確定の行とローンの紐づけを照合し直す（中身は lib/domain/household/repair.dart。起動時・取り込み時と同じ）
@@ -187,7 +206,10 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
       repair.repairLoanBillingLinks(s.payments, s.loans, billing: BillingRules(s.view()));
 
   @override
-  void removeLoan(String id) => _store.transact('ローンを削除', (tx) => tx.data.loans.removeWhere((l) => l.id == id));
+  void removeLoan(String id) => _store.transact('ローンを削除', (tx) {
+        changeCommitments(tx.data, _store.clock(), {id}, () => tx.data.loans.removeWhere((l) => l.id == id));
+        forgetLoanLinks(tx.data, id);
+      });
 
   @override
   void linkBankBillingToLoan(String name, String loanId) => _store.transact('請求元をローンに紐づけ', (tx) {

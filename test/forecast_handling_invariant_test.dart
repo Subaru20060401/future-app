@@ -2,6 +2,9 @@
 //   変わるなら、予想・確認待ち・残高のどれかが、同じお金を 2 回数えているか、数え忘れている。
 //   乱数で作った架空の家計データで、順番を変えて全部処理する（2026-12-24。これで「同じ請求の月に確定が 2 通」の二重を見つけた）。
 //   💡 3 件ずつに分けてある（CI は手元の 4 倍ほど遅く、1 つのテストが 30 秒を超えると打ち切られる）。
+@Timeout(Duration(minutes: 5)) // 乱数の家計をたくさん計算する。遅い端末（Windows で並列など）では既定の 30 秒に収まらない
+library;
+
 import 'dart:convert';
 import 'dart:math';
 
@@ -81,6 +84,39 @@ void main() {
         ], isEmpty, reason: '種 $seed: 今日までの行は、全部どこかで聞いている');
       }
       expect(handled, greaterThan(3), reason: '確かめた引き落としが少なすぎる（データの作り方が変わった）');
+    });
+  }
+
+  // ⚠️ 残高を一度も入力していないときも同じ。以前は、1 件引いただけで残りが見込みから全部消えた（2026-12-24。GPT 最終レビューの F4）
+  for (var from = 0; from < 40; from += 5) {
+    test('残高を一度も入力していなくても、確認待ちの処理と日付の進みでは、月末の見込みは変わらない（種 $from〜${from + 4}）', () async {
+      var handled = 0;
+      for (var seed = from; seed < from + 5; seed++) {
+        var (src, _) = await _untouched(seed);
+        var now = src.clockNow();
+        final m = jsonDecode(src.exportJson()) as Map<String, dynamic>;
+        m['balanceUpdatedAt'] = m['balanceEnteredAt'] = m['balanceStartedAt'] = null;
+        m['paypayTransfers'] = <dynamic>[]; // 聞く画面が無い入金は、別の決まり（下のテスト）
+        (m['installments'] as List).removeWhere((i) => (i as Map)['startDate'] == null); // 以前の分割は「今月だけ」に数える
+        final app = await clockApp(() => now);
+        await app.importJson(jsonEncode(m));
+        List<int> ends(int count) => [for (final m in app.forecastMonths(count: count)) m.end];
+        final before = ends(4), first = DateTime(now.year, now.month);
+
+        for (final (i, d) in ([...app.pendingDraws]..shuffle(Random(seed))).indexed) {
+          if (i.isOdd && handled > 0) continue; // 半分は処理しないまま残す
+          // 先月までのものは、どこから数えるかが無いので見込みに入っていない（引けば、その分だけ減る）
+          d.date.isBefore(first) ? app.skipDraw(d.id) : app.applyDraw(d.id, d.amount);
+          if (!d.date.isBefore(first)) handled++;
+          expect(ends(4), before, reason: '種 $seed: ${d.label} ${d.amount} のあと');
+        }
+        expect(app.session.calc.balanceWrittenAt, isNull);
+        if (app.store.state.balanceStartedAt == null) continue; // 残高をまだ動かしていない
+        now = DateTime(now.year, now.month + 1, 3, 9);
+        app.store.debugBumpRevision();
+        expect(ends(3), before.sublist(1), reason: '種 $seed: 月が変わったあと');
+      }
+      expect(handled, greaterThan(1), reason: '確かめた引き落としが少なすぎる（データの作り方が変わった）');
     });
   }
 

@@ -106,7 +106,7 @@ class InstallmentsViewModel extends Notifier<InstallmentsState> {
       ],
       cards: [
         for (final c in calc.billing.cardChoices)
-          if (c != BillingRules.kOtherCard) c,
+          if (c != BillingRules.kOtherCard && calc.billing.typeOf(c).hasBill) c, // デビット・プリペイドは分割できない
       ],
     );
   }
@@ -116,9 +116,11 @@ class InstallmentsViewModel extends Notifier<InstallmentsState> {
 
   /// そのカード・回数で分割したときの見込み（金利・手数料無料か・月額）。保存も同じ規則で計算する。
   /// [interestFree] は「手数料なし（金利 0%）」を選んだとき
-  InstallmentPlan planOf(String card, int principal, int count, {bool interestFree = false}) =>
-      installment_rules.installmentPlanOf(ref.read(householdCalcProvider).cardInterestRates, card, principal, count,
-          interestFree: interestFree);
+  InstallmentPlan planOf(String card, int principal, int count, {bool interestFree = false}) {
+    final calc = ref.read(householdCalcProvider);
+    return installment_rules.installmentPlanOf(calc.cardInterestRates, card, calc.billing.typeOf(card), principal, count,
+        interestFree: interestFree);
+  }
 
   /// 回数の入力に問題があれば理由（分割の規則）
   static String? countProblemOf(int count) => installment_rules.installmentCountProblem(count);

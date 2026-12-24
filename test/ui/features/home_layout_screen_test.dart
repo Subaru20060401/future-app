@@ -60,6 +60,36 @@ void main() {
       expect(find.text('年間サマリー'), findsNothing);
     });
 
+    // ⚠️ 以前は、入力欄にデビットを引く前の額が入っていて、そのまま保存を押すと引いたデビットが戻っていた（2026-12-24）
+    testWidgets('残高の書き直し: 欄には画面に出ている額が入り、そのまま保存しても残高は変わらない', (t) async {
+      late int shown;
+      final app = await pump(t, const HomeScreen(), prepare: (a) {
+        a.updateBalance(200000);
+        a.payments.add(usage('テストデビット', 1500, DateTime(2026, 11, 19, 10, 30)));
+        shown = a.effectiveBalance;
+      });
+      expect(shown, 198500);
+      expect(find.text('入力した ¥200,000 から、その後のデビット −¥1,500 を引いています'), findsOneWidget);
+      await t.tap(find.byTooltip('口座の残高を書き直す'));
+      await t.pump(const Duration(seconds: 1));
+      expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '198500');
+      await t.tap(find.text('保存'));
+      await t.pump(const Duration(seconds: 1));
+      expect(app.effectiveBalance, isNot(200000));
+      expect(app.currentBalance, 198500);
+    });
+
+    testWidgets('残高から引いたあとで消えたデビットは、戻していることを言う', (t) async {
+      await pump(t, const HomeScreen(), prepare: (a) {
+        a.updateBalance(200000);
+        a.addPayment(cardName: 'テストデビット', amount: 1500, date: DateTime(2026, 11, 20));
+        a.addWithdrawal(date: DateTime(2026, 11, 19), amount: 1000);
+        a.removePayment(a.payments.last.id);
+        expect((a.currentBalance, a.effectiveBalance), (197500, 199000));
+      });
+      expect(find.text('残高から引いたあとで消えた・減ったデビット ¥1,500 を戻しています'), findsOneWidget);
+    });
+
     testWidgets('選んだ並び・置き場所で出る。「開いておく」ならはじめから開く', (t) async {
       final layout = HomeLayout.initial
           .move(HomeSection.draws, HomePlace.shown, 0)

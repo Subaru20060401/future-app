@@ -6,6 +6,7 @@
 //   Gmail の作り直し（reconcilePayments）もここ。照合の本体は lib/domain/gmail/reconcile.dart（Phase 4-6f）。
 import '../gmail/reconcile.dart';
 import '../models/models.dart';
+import '../rules/card_type.dart';
 
 /// まだ処理していない請求（[card]）。同じ月の [handled] の請求は処理済み
 ///   [UnsettledBill.waiting]＝いま確認待ちに出ているか（false なら、引き落とし日を過ぎると出る）
@@ -47,7 +48,7 @@ abstract interface class CardRepository {
   void setBankBillMonth(Payment p, DateTime? billMonth);
 
   /// カード名を変える／2 枚を 1 枚にまとめる（[to] が未登録なら名前の変更で、引落日と締め日を引き継ぐ）。
-  /// 同じ名前・空の名前なら何もしない。
+  /// 同じ名前・空の名前なら何もしない。支払い方も引き継ぐ（引かれ方の違う 2 枚は、先に BillingRules.canMerge で断る）。
   /// 同じ月の請求が片方だけ処理済み（引いた・確認した）なら、まとめずに、先に処理してもらう方を返す
   UnsettledBill? renameOrMergeCard(String from, String to);
 
@@ -55,6 +56,12 @@ abstract interface class CardRepository {
 
   /// 締め日（1〜31 に収める。31＝月末）
   void setCardClosingDay(String cardName, int day);
+
+  /// 設定の画面の保存（締め日・引落日・支払い方を 1 回で）。支払い方を変えられなければ、何も変えずに false
+  bool saveCard(String cardName, {required int closingDay, required int paymentDay, required CardType type});
+
+  /// 支払い方（クレジット・デビットなど）。分割払い・ローンに使っているカードをデビット・プリペイドにはできない（false。何も変えない）
+  bool setCardType(String cardName, CardType type);
 
   /// カードを設定から外す（明細は消さない）
   void removeCard(String cardName);

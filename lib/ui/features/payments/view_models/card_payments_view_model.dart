@@ -13,6 +13,7 @@ import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/household/keys.dart' show isAmazonSourceId;
 import '../../../../domain/models/money.dart';
 import '../../../../domain/rules/billing_rules.dart';
+import '../../../../domain/rules/card_type.dart';
 import '../../../../domain/rules/installment_rules.dart' as installment_rules;
 
 /// 明細の並べ替え
@@ -34,7 +35,7 @@ class PaymentLine {
     required this.canInstallment,
   });
 
-  factory PaymentLine.of(Payment p) => PaymentLine(
+  factory PaymentLine.of(Payment p, CardType type) => PaymentLine(
         id: p.id,
         cardName: p.cardName,
         amount: p.amount,
@@ -44,7 +45,7 @@ class PaymentLine {
         paid: p.paid,
         infoOnly: p.infoOnly,
         canMoveCard: isAmazonSourceId(p.sourceId),
-        canInstallment: installment_rules.canConvertToInstallment(p),
+        canInstallment: installment_rules.canConvertToInstallment(p, type),
       );
 
   final String id;
@@ -228,19 +229,25 @@ class CardPaymentsViewModel extends Notifier<CardPaymentsState> {
   bool moveAmazon(String id, String card) => _undo.offerFor(
       (moved) => moved ? '$card の支出に計上しました' : null, () => ref.read(cardRepositoryProvider).moveAmazonPaymentTo(id, card));
 
-  /// その明細がどの引き落としに入るか（明細の詳細に出す）。銀行の確定・記録のみは null
+  /// その明細がどの引き落としに入るか（明細の詳細に出す）。銀行の確定・記録のみ・請求の無いカード（デビットなど）は null
+  /// 💡 予想・確認待ちと同じ請求から取る（締め日を変えても、処理済みの請求に入っていた明細はその請求のまま）
   ({DateTime? drawDate, String closingLabel})? drawOf(PaymentLine p) {
-    if (p.source == PaymentSource.bank || p.infoOnly) return null;
-    final billing = ref.read(householdCalcProvider).billing;
-    return (drawDate: billing.drawDateForUsage(p.cardName, p.paymentDate), closingLabel: billing.closingLabelOf(p.cardName));
+    final calc = ref.read(householdCalcProvider), billing = calc.billing;
+    if (p.source == PaymentSource.bank || p.infoOnly || billing.excludedFromDraw(p.cardName)) return null;
+    final payment = calc.payments.where((e) => e.id == p.id).firstOrNull;
+    final date = payment == null || !calc.cardPaymentDays.containsKey(p.cardName) ? null : calc.bills.billOf(payment)?.date;
+    return (drawDate: date, closingLabel: billing.closingLabelOf(p.cardName));
   }
 
   /// 分割の見込み（金利はカードの規則と設定から。保存の計算と同じ）
   InstallmentPlan installmentPlanOf(String card, int amount, int count) =>
-      installment_rules.installmentPlanOf(ref.read(householdCalcProvider).cardInterestRates, card, amount, count);
+      installment_rules.installmentPlanOf(ref.read(householdCalcProvider).cardInterestRates, card, typeOf(card), amount, count);
 
   /// 分割にできる最低の金額（カードの規則）
-  int minInstallmentAmountOf(String card) => installment_rules.minInstallmentAmount(card);
+  int minInstallmentAmountOf(String card) => installment_rules.minInstallmentAmount(typeOf(card));
+
+  /// カードの支払い方
+  CardType typeOf(String card) => ref.read(householdCalcProvider).billing.typeOf(card);
 
   /// 分割の回数の入力に問題があれば理由（分割の規則）
   static String? countProblemOf(int count) => installment_rules.installmentCountProblem(count);
@@ -288,7 +295,7 @@ class CardPaymentsViewModel extends Notifier<CardPaymentsState> {
       sort: _sort,
       showBank: _showBank,
       search: _search,
-      rows: [for (final p in list) PaymentLine.of(p)],
+      rows: [for (final p in list) PaymentLine.of(p, calc.billing.typeOf(p.cardName))],
       shownTotal: totals.shownTotal,
       installmentPart: totals.installmentPart,
     );

@@ -4,6 +4,7 @@
 //     （明細を分割に変えると、引き落としの月が 1 か月早まって見えた）
 //   期待値はカレンダーから手で書く。カード B: 15 日締め・翌月 10 日払い
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/domain/expense/card_bills.dart';
 import 'package:my_counter_app/domain/household/household_calc.dart';
 import 'package:my_counter_app/domain/household/household_state.dart';
 import 'package:my_counter_app/domain/models/models.dart';
@@ -78,11 +79,12 @@ void main() {
     final s = _state()..installments = [_split(DateTime(2026, 12, 18))];
     final calc = HouseholdCalc(s.view(), _now);
     final jan = DateTime(2027, 1), feb = DateTime(2027, 2);
-    expect((calc.forecast.cardBillAmountOf('B', jan), calc.forecast.cardBillAmountOf('B', feb)), (0, 10000));
-    expect(calc.forecast.cardBillDetailOf('B', jan), isEmpty);
-    final d = calc.forecast.cardBillDetailOf('B', feb).single;
+    expect(calc.bills.ofCard('B', jan), isEmpty);
+    final bill = calc.bills.ofCard('B', feb).single;
+    expect(bill.amount, 10000);
+    final d = calc.bills.detailOf(bill).single;
     expect((d.title, d.subtitle, d.amount), ('分割: カメラ', '分割 1/3回目', 10000));
-    expect((calc.expense.installmentPartOfDraw(jan), calc.expense.installmentPartOfDraw(feb)), (0, 10000));
+    expect((CardBills.installmentPartOf(calc.bills.of(jan)), CardBills.installmentPartOf(calc.bills.of(feb))), (0, 10000));
     // 2/11 になったら確認待ちに出る（1/13 には出ない）
     List<(DateTime, int)> pending(DateTime now) =>
         [for (final p in HouseholdCalc(s.view(), now).pending.pendingDraws) (p.date, p.amount)];

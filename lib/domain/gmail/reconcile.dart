@@ -8,10 +8,12 @@
 //   ⚠️ 1 件でも取得に失敗したら呼ばない（決めるのは呼び出し側の lib/app/sync/gmail_sync.dart）。ここは渡された結果を正本として作り直す。
 //   ⚠️ 渡された家計データをその場で作り直す（repair.dart と同じ。渡すのは取引の写しだけ）。
 //   時計を読まない（明細の ID は呼び出し側から受け取る）。
+import '../household/debit_ledger.dart';
 import '../household/household_state.dart';
 import '../household/keys.dart';
 import '../household/repair.dart' as repair;
 import '../models/models.dart';
+import '../rules/bill_link.dart';
 import '../rules/billing_rules.dart';
 import '../rules/date_keys.dart';
 
@@ -118,12 +120,31 @@ const String kAmazonDefaultCard = 'Amazonマスター';
 
   // 💡 手動追加と「同じカード・同じ年月日・同じ金額」の正式取り込み(メール確認)が来たら、
   //   重複しないよう手動の方を削除し、正式の明細に置き換える（メール受信が遅いカード対策）。
+  //   ⚠️ 消すのは、メールで分かった買い物が増えた件数だけ。以前は同じ内容の手動を全部、更新のたびに消していて、同じ日に同じ額の
+  //     買い物が 2 件あると 1 件消え、もう取り込んであるメールと同じ内容を手で足しても、次の更新で消えた（2026-12-24。F1）
   String dayAmountKey(String card, int amount, DateTime d) => '$card|${dayKey(d)}|$amount';
-  final officialDayKeys = <String>{
-    for (final it in desired) dayAmountKey(it.cardName, it.amount, it.date),
-  };
-  payments.removeWhere((p) =>
-      p.source == PaymentSource.manual && officialDayKeys.contains(dayAmountKey(p.cardName, p.amount, p.paymentDate)));
+  final known = _MailPurchases(), found = _MailPurchases();
+  for (final p in payments) {
+    if (p.source != PaymentSource.manual) {
+      known.add(dayAmountKey(billing.resolveCardName(p.cardName), p.amount, p.paymentDate), p.sourceId);
+    }
+  }
+  for (final p in retained) {
+    found.add(dayAmountKey(billing.resolveCardName(p.cardName), p.amount, p.paymentDate), p.sourceId);
+  }
+  for (final it in desired) {
+    found.add(dayAmountKey(s.amazonCardOverrides[it.sourceId] ?? it.cardName, it.amount, it.date), it.sourceId);
+  }
+  payments.removeWhere((p) {
+    if (p.source != PaymentSource.manual) return false;
+    final key = dayAmountKey(p.cardName, p.amount, p.paymentDate);
+    if (found.count(key) <= known.count(key)) return false;
+    final mail = known.addNext(key, found);
+    // 処理済みの請求に入っていた手動の行き先は、置き換わった明細が引き継ぐ（次の請求でもう一度引かない）
+    final link = s.chargeLinks.remove(paymentRef(p));
+    if (link != null && mail.isNotEmpty) s.chargeLinks.putIfAbsent(mailRef(mail), () => link);
+    return true;
+  });
 
   // 既存の自動データ: paid を引き継ぐ
   final paidByKey = <String, bool>{};
@@ -185,16 +206,20 @@ const String kAmazonDefaultCard = 'Amazonマスター';
   payments
     ..clear()
     ..addAll(next);
+  // もう残高から引いたデビットの利用は、メールがなくなっても戻さない（debit_ledger.dart）
+  markGoneInDebitLedger(s.foldedDebitKeys, replaced.where((p) => !rebuilt.containsKey(p)), payments);
 
   // 💡 期間外として保持したAmazon明細も、今回届いたカード通知と突き合わせる。
   //   付け替え時と同じ判定を使い、重複分は記録だけ残す。
   for (var i = 0; i < payments.length; i++) {
     final p = payments[i];
     if (!isAmazonPayment(p)) continue;
-    if (hasRealChargeLike(payments, p.cardName, p.paymentDate, p.amount, exceptId: p.id)) {
-      s.amazonCardOverrides.remove(p.sourceId);
-      payments[i] = p.copyWith(cardName: kAmazonDefaultCard, infoOnly: true);
-    }
+    final charge = realChargeLike(payments, p.cardName, p.paymentDate, p.amount, exceptId: p.id);
+    if (charge == null) continue;
+    s.amazonCardOverrides.remove(p.sourceId);
+    final link = p.infoOnly ? null : s.chargeLinks.remove(paymentRef(p));
+    if (link != null) s.chargeLinks.putIfAbsent(paymentRef(charge), () => link);
+    payments[i] = p.copyWith(cardName: billing.resolveCardName(kAmazonDefaultCard), infoOnly: true);
   }
   repair.cleanupInstallmentDuplicates(payments, s.installments); // 分割へ移した決済が残っていれば取り除く
   repair.repairLoanBillingLinks(payments, s.loans, billing: billing);
@@ -206,4 +231,38 @@ const String kAmazonDefaultCard = 'Amazonマスター';
     added: desiredKeys.difference(beforeKeys).length,
     removed: beforeKeys.difference(desiredKeys).length,
   );
+}
+
+/// メールで分かった買い物（同じカード・同じ日・同じ額ごと）。
+/// 💡 Amazon の注文メールとカード会社の通知は、同じ買い物に 1 通ずつ届くので、多い方の件数を買い物の件数とみなす
+class _MailPurchases {
+  final Map<String, (List<String> card, List<String> amazon)> _ids = {};
+
+  (List<String>, List<String>) _of(String key) => _ids[key] ??= ([], []);
+
+  void add(String key, String sourceId) {
+    final (card, amazon) = _of(key);
+    (isAmazonSourceId(sourceId) ? amazon : card).add(sourceId);
+  }
+
+  int count(String key) {
+    final (card, amazon) = _of(key);
+    return card.length > amazon.length ? card.length : amazon.length;
+  }
+
+  /// [found] にあって、まだここに無い買い物を 1 件足して、そのメールの ID を返す（カード会社の通知を先に）
+  String addNext(String key, _MailPurchases found) {
+    final (card, amazon) = _of(key);
+    final (foundCard, foundAmazon) = found._of(key);
+    final size = count(key) + 1;
+    String next(List<String> known, List<String> all) {
+      if (known.length >= size) return '';
+      final id = all.where((id) => !known.contains(id)).firstOrNull;
+      if (id != null) known.add(id);
+      return id ?? '';
+    }
+
+    final c = next(card, foundCard), a = next(amazon, foundAmazon);
+    return c.isNotEmpty ? c : a;
+  }
 }

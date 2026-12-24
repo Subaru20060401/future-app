@@ -11,6 +11,7 @@ import '../../../../widgets/edit_check.dart';
 import '../../../card_icon.dart';
 import '../../../card_icon_image.dart';
 import '../../payments/widgets/billing_link_sheet.dart';
+import '../../../../domain/rules/card_type.dart';
 import '../view_models/card_days_view_model.dart';
 import '../../../notice.dart';
 import '../../../tokens.dart';
@@ -53,7 +54,9 @@ class _CardDaysSheet extends ConsumerWidget {
               // 💡 名前を上、条件を下に。操作はメニューへ（UI改善計画 2026-10-14 の段階2）。
               //   以前は「変更・名前・×」が横に並び、名前と説明が押しつぶされていた。
               title: Text(c.name, style: AppText.bodyBold),
-              subtitle: Text('締め日 ${c.monthEnd ? '月末' : '${c.closingDay}日'} ・ 引き落とし日 ${c.paymentDay}日'),
+              subtitle: Text(c.type.hasBill
+                  ? '締め日 ${c.monthEnd ? '月末' : '${c.closingDay}日'} ・ 引き落とし日 ${c.paymentDay}日'
+                  : '${c.type.label}（${c.type.note}）'),
               trailing: PopupMenuButton<String>(
                 tooltip: '操作',
                 icon: const Icon(Icons.more_vert),
@@ -72,7 +75,7 @@ class _CardDaysSheet extends ConsumerWidget {
                   }
                 },
                 itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'days', child: Text('締め日・引落日・アイコンを変更')),
+                  PopupMenuItem(value: 'days', child: Text('支払い方・締め日・引落日・アイコンを変更')),
                   PopupMenuItem(value: 'rename', child: Text('名前を変える・まとめる')),
                   PopupMenuItem(value: 'remove', child: Text('一覧から外す')),
                 ],
@@ -124,6 +127,7 @@ class _AddCardDialogState extends ConsumerState<_AddCardDialog> {
   final _name = TextEditingController();
   final _closing = TextEditingController(text: '31');
   final _payment = TextEditingController(text: '27');
+  CardType? _type; // 選ぶまでは、名前から決まる既定
   String? _error;
 
   @override
@@ -135,7 +139,7 @@ class _AddCardDialogState extends ConsumerState<_AddCardDialog> {
   }
 
   void _add() {
-    final err = ref.read(cardDaysActionsProvider).addCard(_name.text, _closing.text, _payment.text);
+    final err = ref.read(cardDaysActionsProvider).addCard(_name.text, _closing.text, _payment.text, type: _type);
     if (err != null) {
       setState(() => _error = err);
       return;
@@ -145,20 +149,25 @@ class _AddCardDialogState extends ConsumerState<_AddCardDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final type = _type ?? ref.read(cardDaysActionsProvider).typeOf(_name.text);
     return AlertDialog(
       title: const Text('カードを追加'),
       content: SingleChildScrollView(
         child: FormColumn(
           children: [
-            TextField(controller: _name, decoration: const InputDecoration(labelText: 'カード名')),
             TextField(
-                controller: _closing,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '締め日（31＝月末締め）', suffixText: '日')),
-            TextField(
-                controller: _payment,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '引き落とし日', suffixText: '日')),
+                controller: _name, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'カード名')),
+            _CardTypeField(value: type, onChanged: (t) => setState(() => _type = t)),
+            if (type.hasBill) ...[
+              TextField(
+                  controller: _closing,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: '締め日（31＝月末締め）', suffixText: '日')),
+              TextField(
+                  controller: _payment,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: '引き落とし日', suffixText: '日')),
+            ],
             if (_error != null) FormErrorLine(_error!),
           ],
         ),
@@ -200,6 +209,7 @@ class _CardDaysDialogState extends ConsumerState<_CardDaysDialog> {
   // 💡 current＝いま保存されている画像（null＝既定のマーク）、pending＝この画面で選んだもの
   late final String? _current = widget.card.icon;
   late String? _pending = widget.card.icon;
+  late CardType _type = widget.card.type;
   String? _iconError;
   String? _error;
   var _busy = false;
@@ -209,7 +219,7 @@ class _CardDaysDialogState extends ConsumerState<_CardDaysDialog> {
   void initState() {
     super.initState();
     final name = widget.card.name;
-    _check = EditCheck.value(ref, (d) => [d.cardClosingDays[name], d.cardPaymentDays[name], d.cardIcons[name]]);
+    _check = EditCheck.value(ref, (d) => [d.cardTypes[name], d.cardClosingDays[name], d.cardPaymentDays[name], d.cardIcons[name]]);
   }
 
   @override
@@ -235,7 +245,7 @@ class _CardDaysDialogState extends ConsumerState<_CardDaysDialog> {
 
   Future<void> _save() async {
     if (!await _check.confirm(context) || !mounted) return;
-    final err = ref.read(cardDaysActionsProvider).saveDays(widget.card.name, _closing.text, _payment.text);
+    final err = ref.read(cardDaysActionsProvider).saveDays(widget.card.name, _closing.text, _payment.text, type: _type);
     if (err != null) {
       setState(() => _error = err);
       return;
@@ -266,25 +276,28 @@ class _CardDaysDialogState extends ConsumerState<_CardDaysDialog> {
                 _iconError = null;
               }),
             ),
-            TextField(
-              controller: _closing,
-              keyboardType: TextInputType.number,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '締め日（1〜31、31＝月末締め）',
-                suffixText: '日',
-                helperText: 'ここまでの利用が次の引き落としに入ります',
+            _CardTypeField(value: _type, onChanged: (t) => setState(() => _type = t)),
+            if (_type.hasBill) ...[
+              TextField(
+                controller: _closing,
+                keyboardType: TextInputType.number,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: '締め日（1〜31、31＝月末締め）',
+                  suffixText: '日',
+                  helperText: 'ここまでの利用が次の引き落としに入ります',
+                ),
               ),
-            ),
-            TextField(
-              controller: _payment,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: '引き落とし日（1〜31）',
-                suffixText: '日',
-                helperText: '土日祝なら翌営業日にずれます',
+              TextField(
+                controller: _payment,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: '引き落とし日（1〜31）',
+                  suffixText: '日',
+                  helperText: '土日祝なら翌営業日にずれます',
+                ),
               ),
-            ),
+            ],
             if (_error != null) FormErrorLine(_error!),
           ],
         ),
@@ -295,6 +308,24 @@ class _CardDaysDialogState extends ConsumerState<_CardDaysDialog> {
       ],
     );
   }
+}
+
+// 💡 支払い方（クレジット・デビットなど）。名前とは別に決める（名前を変えても引かれ方は変わらない）
+class _CardTypeField extends StatelessWidget {
+  const _CardTypeField({required this.value, required this.onChanged});
+
+  final CardType value;
+  final ValueChanged<CardType> onChanged;
+
+  @override
+  Widget build(BuildContext context) => DropdownButtonFormField<CardType>(
+        key: ValueKey(value),
+        initialValue: value,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: '支払い方', helperText: value.note, helperMaxLines: 2),
+        items: [for (final t in CardType.values) DropdownMenuItem(value: t, child: Text(t.label))],
+        onChanged: (t) => t == null ? null : onChanged(t),
+      );
 }
 
 // 画像を選んで、アイコン用に縮小する（端末の中だけで行う。元の画像は保存しない）

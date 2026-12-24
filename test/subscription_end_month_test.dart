@@ -120,7 +120,8 @@ void main() {
     });
 
     test('形式 2 のファイル（確保しておきたい金額が無い）は取り込める。形式 3 で無ければ「欠けている」', () {
-      final m = file(state(sub())..reserveAmount = 30000, version: 2)..remove('reserveAmount');
+      final m = file(state(sub())..reserveAmount = 30000, version: 2);
+      ['reserveAmount', 'cardTypes', 'chargeLinks', 'handledDebitDues', 'balanceStartedAt'].forEach(m.remove);
       expect(parseHouseholdBackup(jsonEncode(m)).toState(HouseholdState()..reserveAmount = 5).reserveAmount, 0);
       m.remove('salaryReceipts');
       expect(() => parseHouseholdBackup(jsonEncode(m)), throwsA(isA<BackupFormatException>()));

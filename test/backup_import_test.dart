@@ -3,6 +3,9 @@
 //   取り込みの 3 つの入口（貼り付け・ファイル／自動バックアップの復元／ドライブ）が、どれも
 //   「確かめてから、独立した入れ物に作って、差し替える」を通ることと、断ったときに
 //   メモリ・端末の保存・同期の記録がどれも変わらないことを確かめる。
+@Timeout(Duration(minutes: 5)) // 乱数の家計をたくさん計算する。遅い端末（Windows で並列など）では既定の 30 秒に収まらない
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -60,7 +63,7 @@ void main() {
       expect(_export().keys.toSet(), {'version', 'exportedAt', ...backupKeys});
       expect(_export()['version'], kBackupVersion);
       // ⚠️ 項目を足したら kBackupVersion も上げる（上げないと、前の版が知らない項目を黙って捨てて上書きする）。両方そろえてここを直す
-      expect((kBackupVersion, backupKeys.length), (3, 51 - 2)); // 家計の 51 項目のうち、変更時刻とカレンダーの自動書き出しは入れない
+      expect((kBackupVersion, backupKeys.length), (4, 55 - 2)); // 家計の 55 項目のうち、変更時刻とカレンダーの自動書き出しは入れない
     });
 
     test('断る: JSON でない・途中で切れた・表でない・別のアプリの JSON', () {
@@ -97,6 +100,18 @@ void main() {
         } else {
           expect(_problemOf(v1), BackupProblem.incomplete, reason: '形式 1 の $k');
         }
+      }
+    });
+
+    test('形式 2・3 は、そのあとに足した項目が無くても取り込める。その形式に必ずある項目が無ければ断る', () {
+      for (final (version, later, must) in [
+        (2, ['reserveAmount', 'cardTypes', 'chargeLinks', 'handledDebitDues', 'balanceStartedAt'], 'salaryReceipts'),
+        (3, ['cardTypes', 'chargeLinks', 'handledDebitDues', 'balanceStartedAt'], 'reserveAmount'),
+      ]) {
+        final m = {..._export(), 'version': version}..removeWhere((k, _) => later.contains(k));
+        final s = parseHouseholdBackup(jsonEncode(m)).toState(HouseholdState());
+        expect((s.cardTypes.length, s.chargeLinks.length, s.balanceStartedAt), (0, 0, null), reason: '形式 $version');
+        expect(_problemOf({...m}..remove(must)), BackupProblem.incomplete, reason: '形式 $version の $must');
       }
     });
 

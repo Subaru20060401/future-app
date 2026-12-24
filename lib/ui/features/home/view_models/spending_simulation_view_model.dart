@@ -7,6 +7,7 @@ import '../../../../app/device_settings.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/rules/billing_rules.dart';
+import '../../../../domain/rules/card_type.dart';
 import '../../../../domain/rules/installment_rules.dart';
 import '../../../../domain/rules/value_limits.dart';
 import '../../../../domain/simulation/spending_simulation.dart';
@@ -121,9 +122,9 @@ class SpendingSimulationViewModel extends Notifier<SpendingSimulationState> {
     final date = picked.isBefore(today) ? today : (picked.isAfter(lastDate) ? lastDate : picked);
     final way = i.way ?? (cards.isEmpty ? PayWay.account : PayWay.card);
     final card = cards.contains(i.card) ? i.card : cards.firstOrNull;
-    final cardIsFree = card != null && i.count > 1 && effectiveInstallmentRate(calc.cardInterestRates, card, i.count) == 0;
+    final cardIsFree = card != null && i.count > 1 && effectiveInstallmentRate(calc.cardInterestRates, card, calc.billing.typeOf(card), i.count) == 0;
 
-    final (amount, problem) = _read(i.amount, way: way, card: card, count: i.count);
+    final (amount, problem) = _read(i.amount, way: way, card: card, type: card == null ? null : calc.billing.typeOf(card), count: i.count);
     SpendingImpact? impact;
     if (amount != null) {
       impact = simulateSpending(
@@ -149,15 +150,15 @@ class SpendingSimulationViewModel extends Notifier<SpendingSimulationState> {
   }
 
   /// 試算に使う金額（使えなければ null と、その理由。まだ何も入れていなければ理由も null）
-  static (int?, String?) _read(String text, {required PayWay way, required String? card, required int count}) {
+  static (int?, String?) _read(String text, {required PayWay way, required String? card, required CardType? type, required int count}) {
     if (way == PayWay.card && card == null) return (null, '引き落としのカードがありません。設定の「カードの締め日・引き落とし日」で追加すると試せます');
     if (text.trim().isEmpty) return (null, null);
     final r = readYenInput(text, label: '金額');
     final amount = r.value;
     if (amount == null) return (null, r.problem);
     if (amount == 0) return (null, '1円以上の金額を入力してください');
-    if (way == PayWay.card && count > 1 && !canInstallment(card!, amount)) {
-      return (null, '$cardで分割できるのは ${yen(minInstallmentAmount(card))} からです');
+    if (way == PayWay.card && count > 1 && !canInstallment(type!, amount)) {
+      return (null, '$cardで分割できるのは ${yen(minInstallmentAmount(type))} からです');
     }
     return (amount, null);
   }

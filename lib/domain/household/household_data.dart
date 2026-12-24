@@ -7,6 +7,7 @@
 import 'dart:collection';
 
 import '../models/models.dart';
+import '../rules/card_type.dart';
 
 class HouseholdData {
   HouseholdData({
@@ -29,9 +30,13 @@ class HouseholdData {
     required this.currentBalance,
     required this.balanceUpdatedAt,
     required this.balanceEnteredAt,
+    required this.balanceStartedAt,
     required Set<String> foldedDebitKeys,
     required Map<String, String> cardAliases,
     required Map<String, String> bankBillMonths,
+    required Map<String, CardType> cardTypes,
+    required Map<String, String> chargeLinks,
+    required Map<String, String> handledDebitDues,
     required List<PlannedIncome> plannedIncomes,
     required Set<String> receivedPlannedKeys,
     required List<SalaryReceipt> salaryReceipts,
@@ -80,6 +85,9 @@ class HouseholdData {
         foldedDebitKeys = UnmodifiableSetView(foldedDebitKeys),
         cardAliases = UnmodifiableMapView(cardAliases),
         bankBillMonths = UnmodifiableMapView(bankBillMonths),
+        cardTypes = UnmodifiableMapView(cardTypes),
+        chargeLinks = UnmodifiableMapView(chargeLinks),
+        handledDebitDues = UnmodifiableMapView(handledDebitDues),
         plannedIncomes = UnmodifiableListView(plannedIncomes),
         receivedPlannedKeys = UnmodifiableSetView(receivedPlannedKeys),
         salaryReceipts = UnmodifiableListView(salaryReceipts),
@@ -120,12 +128,15 @@ class HouseholdData {
   final Map<String, String> cardIcons; // カード → 自分の画像（縮小した PNG の base64）
   final Map<String, String> cardAliases; // 銀行表記のカード名 → まとめ先
   final Map<String, String> bankBillMonths; // 銀行確定のキー → 利用者が選んだ請求の月 "yyyy-MM"
+  final Map<String, CardType> cardTypes; // カード → 支払い方（読むときは BillingRules.typeOf）
+  final Map<String, String> chargeLinks; // 請求の中身 → 入る請求の ID（card_bills.dart）
+  final Map<String, String> handledDebitDues; // 処理した、デビットで払う支払いの ID → どの利用か（BillingRules）
   final List<Payment> payments;
   final List<Payment> trashedPayments; // ゴミ箱（削除した明細。復元できる）
   final List<Installment> installments;
   final List<Subscription> subscriptions;
   final List<Loan> loans;
-  final Set<String> foldedDebitKeys; // 残高へ畳み込み済みのデビット
+  final Set<String> foldedDebitKeys; // 残高から引いたデビットの台帳（debit_ledger.dart）
 
   // ── 予定の入出金・PayPay・ATM ──
   final List<PlannedExpense> plannedExpenses;
@@ -141,6 +152,7 @@ class HouseholdData {
   final int currentBalance;
   final DateTime? balanceUpdatedAt; // 残高が最後に動いた時刻（入金・引落の反映でも進む）
   final DateTime? balanceEnteredAt; // 残高そのものを入力した時刻（以前のデータは null）
+  final DateTime? balanceStartedAt; // 一度も入力していない残高を、最初に動かした時刻（入力してあれば null）
   final Set<String> handledDrawIds; // 処理済みの確認待ちの ID
   final List<BalanceEntry> balanceHistory; // 入出金の履歴（入出金の一覧に使う）
 
@@ -204,6 +216,9 @@ mixin HouseholdView {
   Map<String, String> get cardIcons => data.cardIcons;
   Map<String, String> get cardAliases => data.cardAliases;
   Map<String, String> get bankBillMonths => data.bankBillMonths;
+  Map<String, CardType> get cardTypes => data.cardTypes;
+  Map<String, String> get chargeLinks => data.chargeLinks;
+  Map<String, String> get handledDebitDues => data.handledDebitDues;
   List<Payment> get payments => data.payments;
   List<Payment> get trashedPayments => data.trashedPayments;
   List<Installment> get installments => data.installments;
@@ -221,10 +236,21 @@ mixin HouseholdView {
   int get currentBalance => data.currentBalance;
   DateTime? get balanceUpdatedAt => data.balanceUpdatedAt;
   DateTime? get balanceEnteredAt => data.balanceEnteredAt;
+  DateTime? get balanceStartedAt => data.balanceStartedAt;
 
   /// 残高を本人が入力した時刻。予想のゲート・「いつより後の支払いを聞くか」・「何日書き直していないか」は、全部これで数える。
   /// ⚠️ [balanceUpdatedAt] は入金・引き落としの反映でも進むので使わない（以前のデータには入力した時刻が無いので、そのときだけ使う）
-  DateTime? get balanceWrittenAt => data.balanceEnteredAt ?? data.balanceUpdatedAt;
+  /// ⚠️ 一度も入力していなければ、動かしたあとでも null（起点が無い）。動かした日を起点にすると、1 件処理しただけで残りが予想から消える
+  ///   （2026-12-24。F4）
+  DateTime? get balanceWrittenAt => data.balanceEnteredAt ?? (data.balanceStartedAt == null ? data.balanceUpdatedAt : null);
+
+  /// 見込み・確認待ちに入れる、いちばん古い日。残高を書いた日の次の日か、一度も書いていなければ、残高を動かし始めた月の 1 日
+  /// （その月の分は、動かす前の見込みに入っていた）。どちらも無ければ null（今月の分だけ見込みに入れる）
+  DateTime? get countedFrom => switch ((balanceWrittenAt, data.balanceStartedAt)) {
+        (final d?, _) => DateTime(d.year, d.month, d.day + 1),
+        (_, final d?) => DateTime(d.year, d.month),
+        _ => null,
+      };
   Set<String> get handledDrawIds => data.handledDrawIds;
   List<BalanceEntry> get balanceHistory => data.balanceHistory;
   Map<String, int> get budgets => data.budgets;

@@ -101,6 +101,7 @@ class BillingLinkViewModel extends Notifier<BillingLinkState> {
       ref.read(commitmentRepositoryProvider).linkBankBillingToLoan(name, target.id);
       return null;
     }
+    if (cardMergeProblem(ref.read(householdCalcProvider).billing, name, target.id) case final reason?) return reason;
     final blocked = ref.read(cardRepositoryProvider).renameOrMergeCard(name, target.id);
     return blocked == null ? null : unsettledBillText(blocked);
   }

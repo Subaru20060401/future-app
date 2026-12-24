@@ -14,6 +14,7 @@ import 'dart:convert';
 
 import '../income/salary_records.dart' show explainsLegacyKey;
 import '../models/models.dart';
+import '../rules/card_type.dart';
 import '../rules/date_keys.dart';
 import 'household_codec.dart';
 import 'household_data.dart';
@@ -24,7 +25,10 @@ import 'newer_fields.dart';
 ///   2（2026-12-23）: 給料の受け取りの記録 salaryReceipts（paidSalaryKeys は、以前の版のための写しになった）・
 ///     勤務先の退職済みの日 workplaces[].retiredOn
 ///   3（2026-12-23）: 定期支払いの終了月 subscriptions[].endMonth・確保しておきたい金額 reserveAmount
-const int kBackupVersion = 3;
+///   4（2026-12-24）: カードの支払い方 cardTypes・請求の中身の行き先 chargeLinks・処理した、デビットで払う支払いの中身
+///     handledDebitDues・残高を最初に動かした時刻 balanceStartedAt
+///     （docs/bill-and-debit-design.md）
+const int kBackupVersion = 4;
 
 enum BackupProblem {
   notJson, // JSON として読めない（途中で切れた・別のファイル）
@@ -59,7 +63,8 @@ class HouseholdBackup {
     if (version >= kBackupVersion) return null;
     // 💡 行を書き換えるので、写しを作ってから戻す
     final map = jsonDecode(jsonEncode(_map)) as Map<String, dynamic>;
-    final kept = rowFieldsUnknownTo(version, HouseholdCodec.toExport(local));
+    final export = HouseholdCodec.toExport(local);
+    final kept = rowFieldsUnknownTo(version, export);
     var changed = false;
     for (final list in kept.keys) {
       if (restoreRowFields(list, map[list] as List? ?? const [], kept)) changed = true;
@@ -67,6 +72,17 @@ class HouseholdBackup {
     // 確保しておきたい金額（以前の版には、見る・変える画面が無い）
     if (!map.containsKey('reserveAmount') && local.reserveAmount != 0) {
       map['reserveAmount'] = local.reserveAmount;
+      changed = true;
+    }
+    // カードの支払い方・請求の中身の行き先・処理したデビットの支払い（以前の版には、変える手段が無い）
+    for (final key in ['cardTypes', 'chargeLinks', 'handledDebitDues']) {
+      if (map.containsKey(key) || (export[key] as Map).isEmpty) continue;
+      map[key] = jsonDecode(jsonEncode(export[key]));
+      changed = true;
+    }
+    // 一度も入力していない残高（以前の版で入力していれば、もう当てはまらない）
+    if (local.balanceStartedAt != null && !map.containsKey('balanceStartedAt') && !_isDate(map['balanceEnteredAt'])) {
+      map['balanceStartedAt'] = export['balanceStartedAt'];
       changed = true;
     }
     // 給料の受け取りの記録は、写し（paidSalaryKeys）が残っているものだけ戻す。
@@ -190,10 +206,11 @@ const List<List<String>> _laterKeys = [
   ['cardIcons'], // 2026-11-20
   ['salaryReceipts'], // 2026-12-23（形式 2 から必ずある）
   ['reserveAmount'], // 2026-12-23（形式 3 から必ずある）
+  ['cardTypes', 'chargeLinks', 'handledDebitDues', 'balanceStartedAt'], // 2026-12-24（形式 4 から必ずある）
 ];
 
 // 形式の番号 → その形式に必ずある、いちばん新しい項目（形式 1 は、途中で項目が増えたので中身から決める）
-const Map<int, String> _newestKeyIn = {2: 'salaryReceipts', 3: 'reserveAmount'};
+const Map<int, String> _newestKeyIn = {2: 'salaryReceipts', 3: 'reserveAmount', 4: 'cardTypes'};
 
 List<String> _missingKeys(Map<String, dynamic> raw) {
   final has = _newestKeyIn[raw['version']];
@@ -485,10 +502,14 @@ final Map<String, _Check> _schema = {
   'actualSalariesByWp': _mapOf(_int, key: _isMonthAndId),
   'balanceUpdatedAt': _dateOrNone,
   'balanceEnteredAt': _dateOrNone,
+  'balanceStartedAt': _dateOrNone,
   'paymentNotes': _mapOf(_string),
   'amazonCardOverrides': _mapOf(_string),
   'cardAliases': _mapOf(_string),
   'bankBillMonths': _mapOf(_month),
+  'cardTypes': _mapOf(_nameOf(CardType.values)),
+  'chargeLinks': _mapOf(_string), // 読めない行き先は、無いものとして扱う（card_bills.dart）
+  'handledDebitDues': _mapOf(_string), // 読めないものは、無いものとして扱う（billing_rules.dart）
   'specialCalendarIds': _mapOf(_string),
   'specialCalendarSigs': _mapOf(_string),
   'cardPaymentDays': _mapOf(_day),

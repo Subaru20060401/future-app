@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/domain/rules/card_type.dart';
 import 'package:my_counter_app/domain/household/household_codec.dart';
 import 'package:my_counter_app/domain/household/household_state.dart';
 import 'package:my_counter_app/domain/models/models.dart';
@@ -53,6 +54,7 @@ HouseholdState fullState() {
     ..walletCash = 7000
     ..balanceUpdatedAt = DateTime(2026, 11, 30, 21)
     ..balanceEnteredAt = DateTime(2026, 11, 30, 20)
+    ..balanceStartedAt = DateTime(2026, 11, 29, 9)
     ..balanceHistory = [
       BalanceEntry(id: 'b1', kind: BalanceEntryKind.deposit, label: '給料', amount: 80000, at: _d, balanceAfter: 123456,
           workplaceId: 'wp-1', salaryPayMonth: DateTime(2026, 10), salaryBefore: 50000)
@@ -81,6 +83,9 @@ HouseholdState fullState() {
   s.specialCalendarSigs['payday_wp-1_202611'] = '2026-11-25|sig';
   s.cardInterestRates['テストカード'] = 12.5;
   s.cardAliases['ギンコウヒョウキ'] = 'テストカード';
+  s.cardTypes['生活用'] = CardType.debit;
+  s.chargeLinks['m:gmail#1'] = 'card:テストカード:2026-12#2';
+  s.handledDebitDues['sub:1:2026-12'] = '生活用|980|2026-12-15';
   s.bankBillMonths['bank|2026-11-27|5000'] = '2026-11';
   s.paymentNotes['gmail#1'] = 'メモ';
   s.amazonCardOverrides['amazon#1'] = 'テストカード';
@@ -147,7 +152,7 @@ void main() {
         .allMatches(classBody)
         .map((m) => m.group(1)!)
         .toList();
-    expect(fields.length, 51);
+    expect(fields.length, 55);
     final codec = File('lib/domain/household/household_codec.dart').readAsStringSync();
     String part(String from, String to) => codec.substring(codec.indexOf(from), codec.indexOf(to, codec.indexOf(from)));
     final parts = {

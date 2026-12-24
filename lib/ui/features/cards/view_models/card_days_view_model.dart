@@ -6,15 +6,18 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../domain/rules/card_type.dart';
 import '../../../../domain/rules/value_limits.dart';
 import '../../../core/unsettled_bill_text.dart';
 
 /// 設定に登録したカード 1 枚
 @immutable
 class CardDaysRow {
-  const CardDaysRow({required this.name, required this.closingDay, required this.paymentDay, required this.icon});
+  const CardDaysRow(
+      {required this.name, required this.type, required this.closingDay, required this.paymentDay, required this.icon});
 
   final String name;
+  final CardType type;
 
   /// 締め日（31＝月末締め）
   final int closingDay;
@@ -29,12 +32,13 @@ class CardDaysRow {
   bool operator ==(Object other) =>
       other is CardDaysRow &&
       other.name == name &&
+      other.type == type &&
       other.closingDay == closingDay &&
       other.paymentDay == paymentDay &&
       other.icon == icon;
 
   @override
-  int get hashCode => Object.hash(name, closingDay, paymentDay, icon);
+  int get hashCode => Object.hash(name, type, closingDay, paymentDay, icon);
 }
 
 @immutable
@@ -61,6 +65,7 @@ final cardDaysProvider = Provider.autoDispose<CardDaysState>((ref) {
       for (final e in calc.cardPaymentDays.entries)
         CardDaysRow(
           name: e.key,
+          type: calc.billing.typeOf(e.key),
           closingDay: calc.billing.closingDayOf(e.key),
           paymentDay: e.value,
           icon: calc.cardIcons[e.key],
@@ -103,28 +108,34 @@ class CardDaysActions {
   /// カードを追加する。入力に問題があれば理由を返す（何も変えない）
   /// ⚠️ 以前は読めない日を黙って既定（締め日 31・引落日 27）にし、範囲外は 1〜31 に丸めていた。
   ///   既にあるカードの名前を入れると、そのカードの締め日・引落日を黙って上書きしていた
-  String? addCard(String nameText, String closingText, String paymentText) {
+  String? addCard(String nameText, String closingText, String paymentText, {CardType? type}) {
     final name = nameText.trim();
     if (name.isEmpty) return 'カード名を入力してください';
     if (_exists(name)) return 'このカードはもう登録されています（締め日・引落日はカードのメニューから変えられます）';
     final err = _checkDays(closingText, paymentText);
     if (err != null) return err;
-    final cards = _ref.read(cardRepositoryProvider);
-    cards.setCardPaymentDay(name, dayOf(paymentText)!);
-    cards.setCardClosingDay(name, dayOf(closingText)!);
-    return null;
+    return _save(name, closingText, paymentText, type);
   }
 
-  /// 締め日・引き落とし日を変える。入力に問題があれば理由を返す（何も変えない）
+  String? _save(String card, String closingText, String paymentText, CardType? type) {
+    final to = type ?? typeOf(card);
+    final saved = _ref.read(cardRepositoryProvider)
+        .saveCard(card, closingDay: dayOf(closingText)!, paymentDay: dayOf(paymentText)!, type: to);
+    return saved ? null : _typeProblem(to);
+  }
+
+  /// その名前のカードの支払い方（まだ選んでいないときの既定。名前から決まる）
+  CardType typeOf(String nameText) => _ref.read(householdCalcProvider).billing.typeOf(nameText.trim());
+
+  static String _typeProblem(CardType type) => '分割払い・ローンに使っているカードは、${type.label}にできません';
+
+  /// 支払い方・締め日・引き落とし日を変える。入力に問題があれば理由を返す（何も変えない）
   /// ⚠️ 開いている間に一覧から外されていたら、書くと外したカードが戻ってくるので書かない
-  String? saveDays(String card, String closingText, String paymentText) {
+  String? saveDays(String card, String closingText, String paymentText, {CardType? type}) {
     if (!_exists(card)) return 'このカードは一覧から外されています';
     final err = _checkDays(closingText, paymentText);
     if (err != null) return err;
-    final cards = _ref.read(cardRepositoryProvider);
-    cards.setCardClosingDay(card, dayOf(closingText)!);
-    cards.setCardPaymentDay(card, dayOf(paymentText)!);
-    return null;
+    return _save(card, closingText, paymentText, type);
   }
 
   /// アイコンを保存する（null＝既定のマークに戻す）。保存まで成功したら true（失敗したら元のアイコンのまま）
@@ -139,11 +150,12 @@ class CardDaysActions {
 
   /// 名前を変える・まとめる（明細・分割・定期・ローン・予算・重複防止の記録・アイコンも付け替わる）
   /// まとめられなければ理由を返す
-  String? rename(String card, String toText) =>
-      switch (_ref.read(cardRepositoryProvider).renameOrMergeCard(card, toText.trim())) {
-        final bill? => unsettledBillText(bill),
-        null => null,
-      };
+  String? rename(String card, String toText) {
+    final to = toText.trim();
+    if (cardMergeProblem(_ref.read(householdCalcProvider).billing, card, to) case final reason?) return reason;
+    final blocked = _ref.read(cardRepositoryProvider).renameOrMergeCard(card, to);
+    return blocked == null ? null : unsettledBillText(blocked);
+  }
 
   /// 一覧から外す（明細は消さない）
   void remove(String card) => _ref.read(cardRepositoryProvider).removeCard(card);

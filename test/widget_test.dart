@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'support/household_harness.dart';
+import 'package:my_counter_app/domain/rules/card_type.dart';
 import 'package:my_counter_app/card_styles.dart';
 import 'support/test_app.dart' show testClock;
 
@@ -179,14 +180,14 @@ void main() {
 
   group('分割の制約', () {
     test('最低分割金額', () {
-      expect(canInstallment('楽天カード', 2000), isFalse); // 楽天は3000以上
-      expect(canInstallment('三井OLIVE', 1000), isTrue); // OLIVEは1000以上
+      expect(canInstallment(CardType.ofName('楽天カード'), 2000), isFalse); // 楽天は3000以上
+      expect(canInstallment(CardType.ofName('三井OLIVE'), 1000), isTrue); // OLIVEは1000以上
     });
 
     test('Amazonの2・3回は手数料無料', () {
-      expect(isInstallmentInterestFree('Amazonマスター', 3), isTrue);
-      expect(isInstallmentInterestFree('Amazonマスター', 4), isFalse);
-      expect(isInstallmentInterestFree('楽天カード', 3), isFalse);
+      expect(isInstallmentInterestFree(CardType.ofName('Amazonマスター'), 3), isTrue);
+      expect(isInstallmentInterestFree(CardType.ofName('Amazonマスター'), 4), isFalse);
+      expect(isInstallmentInterestFree(CardType.ofName('楽天カード'), 3), isFalse);
     });
   });
 

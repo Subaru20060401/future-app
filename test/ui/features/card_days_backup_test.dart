@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/domain/rules/card_type.dart';
 import 'package:my_counter_app/app/data_transfer.dart';
 import 'package:my_counter_app/domain/household/backup_format.dart' show kBackupVersion;
 import '../../support/household_harness.dart';
@@ -71,8 +72,8 @@ void main() {
       c.listen(cardDaysProvider, (_, _) {});
       final s = c.read(cardDaysProvider);
       expect(s.cards, const [
-        CardDaysRow(name: 'Aカード', closingDay: 31, paymentDay: 27, icon: null),
-        CardDaysRow(name: 'Bカード', closingDay: 15, paymentDay: 10, icon: null),
+        CardDaysRow(name: 'Aカード', type: CardType.credit, closingDay: 31, paymentDay: 27, icon: null),
+        CardDaysRow(name: 'Bカード', type: CardType.credit, closingDay: 15, paymentDay: 10, icon: null),
       ]);
       expect(s.cards.map((r) => r.monthEnd), [true, false]);
       expect(s.unregistered, [(name: 'ギンコウヒョウキ', count: 2)]);
@@ -133,6 +134,47 @@ void main() {
       actions.rename('Aカード', ' Zカード ');
       expect(a.cardPaymentDays, {'Bカード': 10, 'Zカード': 27});
       expect(a.payments.where((p) => p.source == PaymentSource.usage).single.cardName, 'Zカード');
+    });
+  });
+
+  group('支払い方（ViewModel）', () {
+    test('追加・変更で選べる。選ばなければ名前から決まり、締め日・引落日と 1 回で保存する', () async {
+      final (a, c) = await setup();
+      final actions = c.read(cardDaysActionsProvider);
+      expect(actions.typeOf('ポケットデビット'), CardType.debit);
+      expect(actions.addCard('ポケットデビット', '31', '27'), isNull);
+      expect(a.cardRepository.setCardType('ポケットデビット', CardType.debit), isTrue, reason: 'もうデビット');
+      final rev = a.store.revision;
+      expect(actions.addCard('生活用', '31', '27', type: CardType.debit), isNull);
+      expect(a.store.revision, rev + 1);
+      expect(actions.saveDays('Aカード', '20', '5', type: CardType.smbc), isNull);
+      expect(a.store.revision, rev + 2);
+      expect(a.store.state.cardTypes, {'生活用': CardType.debit, 'Aカード': CardType.smbc}, reason: '名前から決まるものは書かない');
+      expect((a.cardClosingDays['Aカード'], a.cardPaymentDays['Aカード']), (20, 5));
+    });
+
+    test('分割払い・ローンに使っているカードは、デビットにできない理由を返す（日も変えない）。もうデビットなら、日は変えられる', () async {
+      final (a, c) = await setup();
+      final actions = c.read(cardDaysActionsProvider);
+      a.addInstallment(name: '椅子', totalAmount: 30000, count: 3, cardName: 'Aカード', startDate: DateTime(2026, 11, 2));
+      expect(actions.saveDays('Aカード', '20', '5', type: CardType.debit), '分割払い・ローンに使っているカードは、デビットにできません');
+      expect((a.cardClosingDays['Aカード'], a.cardPaymentDays['Aカード']), (null, 27));
+      expect(actions.addCard('ポケットデビット', '31', '27'), isNull);
+      a.addLoan(name: '車', principal: 60000, totalCount: 12, startMonth: DateTime(2026, 11), method: 'ポケットデビット');
+      expect(actions.saveDays('ポケットデビット', '31', '10', type: CardType.debit), isNull);
+    });
+
+    test('引かれ方の違うカードにはまとめない。理由を返し、何も変えない', () async {
+      final (a, c) = await setup();
+      final actions = c.read(cardDaysActionsProvider);
+      actions.addCard('生活用', '31', '27', type: CardType.debit);
+      final rev = a.store.revision;
+      expect(actions.rename('Aカード', '生活用'),
+          '「Aカード」はクレジット、「生活用」はデビットです。引かれ方が違うので、まとめていません');
+      expect(actions.rename('生活用', 'Aカード'), startsWith('「生活用」はデビット'));
+      expect(a.store.revision, rev);
+      expect(actions.rename('生活用', 'メイン'), isNull);
+      expect(a.store.state.cardTypes, {'メイン': CardType.debit});
     });
   });
 
@@ -242,7 +284,7 @@ void main() {
 
     testWidgets('締め日・引落日の変更: 読めない締め日は理由を出し、直すと保存して一覧も変わる', (tester) async {
       final app = await pumpButton(tester, showCardDaysSheet);
-      await openMenu(tester, 'Bカード', '締め日・引落日・アイコンを変更');
+      await openMenu(tester, 'Bカード', '支払い方・締め日・引落日・アイコンを変更');
       expect(find.byKey(const Key('card-icon-preview')), findsOneWidget);
       final closing = find.widgetWithText(TextField, '締め日（1〜31、31＝月末締め）');
       await tester.enterText(closing, '');
@@ -255,6 +297,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('締め日 20日 ・ 引き落とし日 10日'), findsOneWidget);
       expect(app.cardClosingDays['Bカード'], 20);
+    });
+
+    testWidgets('支払い方: 名前から決まる既定を見せ、変えられる。請求の無いカードは締め日・引落日を聞かない', (tester) async {
+      final app = await pumpButton(tester, showCardDaysSheet);
+      final paymentDay = find.widgetWithText(TextField, '引き落とし日（1〜31）');
+      await openMenu(tester, 'Aカード', '支払い方・締め日・引落日・アイコンを変更');
+      expect(find.text('クレジット'), findsOneWidget);
+      expect(find.text('あとで請求・引き落とし'), findsOneWidget);
+      expect(paymentDay, findsOneWidget);
+      await tester.tap(find.text('クレジット'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('デビット').last);
+      await tester.pumpAndSettle();
+      expect(find.text('使った時点で口座から引かれる'), findsOneWidget);
+      expect(paymentDay, findsNothing);
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(app.store.state.cardTypes, {'Aカード': CardType.debit});
+      expect(app.cardPaymentDays['Aカード'], 27);
+      expect(find.text('締め日 月末 ・ 引き落とし日 27日'), findsNothing);
     });
 
     testWidgets('名前を登録済みのカードにすると、確認してからまとめる（キャンセルなら何もしない）', (tester) async {

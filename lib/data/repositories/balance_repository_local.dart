@@ -2,6 +2,8 @@
 //   家計データは Store の取引（transact）の中でだけ変える。保存するかどうかは以前と同じ（shift_repository_local.dart の冒頭）。
 //   💡 以前は 1 つの操作の中で別の保存するメソッドを呼んでいた（入金 → 実給料の記録、入金通知 → 入金、予定支出の取り消し →
 //     履歴の取り消し など）。ここでは中身を private の手順にして、1 回の取引・1 回の保存にした。
+import '../../domain/forecast/forecast_engine.dart';
+import '../../domain/household/debit_ledger.dart';
 import '../../domain/household/household_calc.dart';
 import '../../domain/household/keys.dart';
 import '../../domain/income/paydays.dart';
@@ -9,6 +11,8 @@ import '../../domain/income/salary_records.dart';
 import '../../domain/models/models.dart';
 import '../../domain/pending/draw_ids.dart';
 import '../../domain/repositories/balance_repository.dart';
+import '../../domain/rules/bill_link.dart';
+import '../../domain/rules/billing_rules.dart';
 import '../../domain/rules/date_keys.dart';
 import '../stores/household_store.dart';
 
@@ -29,38 +33,31 @@ class BalanceRepositoryLocal implements BalanceRepository {
   // 💡 残高を増減で動かした（引いた・受け取った・取り消した）ときに、動いた時刻を進める。
   //   予想は「本人が残高を書いた日」から数えるので、ここで動かしても、まだ処理していないものは予想に残る。
   //   ⚠️ 残高を書いた時刻の無い以前のデータは、これまで数えていた日（balanceUpdatedAt）を起点として残す。残さないと、
-  //     1 件引いただけで起点が今日まで進み、残りが予想から黙って消える（2026-12-24）
+  //     1 件引いただけで起点が今日まで進み、残りが予想から黙って消える（2026-12-24）。残すのは日付だけ（時刻まで残すと、その日のうちの
+  //     デビットの数え方が、動かす前と変わる）
   void _balanceMoved(HouseholdState s) {
-    s.balanceEnteredAt ??= s.balanceUpdatedAt;
+    final was = s.balanceUpdatedAt;
+    if (was == null) {
+      // 💡 一度も入力していない。動かした日を「書いた日」にすると、残りの支払いが、もう入っていることになって見込みから消える（F4）
+      if (s.balanceEnteredAt == null) s.balanceStartedAt = _now();
+    } else if (s.balanceStartedAt == null) {
+      s.balanceEnteredAt ??= DateTime(was.year, was.month, was.day);
+    }
     s.balanceUpdatedAt = _now();
   }
 
-  // 💡 残高を「増減で」動かす前に、それまでのデビット利用を残高へ畳み込む（畳み込んだものは foldedDebitKeys に入り、二度と引かない）。
-  //   （手入力の updateBalance では呼ばないこと＝二重に引くため）
+  // 💡 残高を「増減で」動かす前に、それまでのデビット利用を残高から引いて、台帳に移す。いまの残高（effectiveBalance）は変わらない。
+  //   ⚠️ 手入力の updateBalance では呼ばないこと（通帳の値には、もう入っている）
   void _foldDebits(HouseholdState s) {
-    final calc = _calc(s); // ⚠️ 残高を動かす前の値で判定する（呼ぶ側は畳み込んでから動かす）
-    var spent = 0;
-    for (final p in s.payments) {
-      if (!calc.billing.isDebitCard(p.cardName) || !calc.forecast.afterSnapshot(p.paymentDate)) continue;
-      final k = calc.forecast.debitKey(p);
-      if (s.foldedDebitKeys.contains(k)) continue;
-      spent += p.amount;
-      s.foldedDebitKeys.add(k); // 二度と引かない
-    }
-    if (spent > 0) s.currentBalance -= spent;
+    final forecast = _calc(s).forecast; // ⚠️ 残高を動かす前の値で判定する（呼ぶ側は畳み込んでから動かす）
+    s.currentBalance = forecast.effectiveBalance;
+    _putDebitLedger(s, forecast, forecast.debitsSinceEntered);
   }
 
-  // 💡 いま時点までのデビットを「残高に入っている」ことにする（金額は動かさない）。
-  //   手で残高を書き直したときに使う。
-  void _markDebitsAccounted(HouseholdState s) {
-    final calc = _calc(s);
-    final now = _now();
-    for (final p in s.payments) {
-      if (!calc.billing.isDebitCard(p.cardName)) continue;
-      if (p.paymentDate.isAfter(now)) continue; // これから使うぶんは対象外
-      s.foldedDebitKeys.add(calc.forecast.debitKey(p));
-    }
-  }
+  // 台帳のうち、残高を入力したあとの分を [debits] にそろえる（消した・直した利用の行は、いまの残高に戻したので残さない）
+  static void _putDebitLedger(HouseholdState s, ForecastEngine forecast, Iterable<Payment> debits) => s.foldedDebitKeys
+    ..removeWhere((k) => switch (debitLedgerEntryOf(k)) { final e? => forecast.afterSnapshot(e.date), null => false })
+    ..addAll(debitLedgerKeysOf(debits));
 
   void _record(
     HouseholdState s, {
@@ -161,11 +158,16 @@ class BalanceRepositoryLocal implements BalanceRepository {
       _balanceMoved(s);
       _record(s, kind: BalanceEntryKind.draw, label: label, amount: amount, sourceKey: id);
     }
-    _markDrawHandled(s, id);
+    _markDrawHandled(s, id, amount: amount);
   }
 
   // 💡 予定支出は「払い済み」にもする（予定の一覧と予想から外れる。基準日が進まなくても二重に引かない）
-  static void _markDrawHandled(HouseholdState s, String id) {
+  //   デビットで払う支払いは、どの利用か（引いた額）も残す。届いた明細をもう一度引かない（BillingRules._debitRows）
+  static void _markDrawHandled(HouseholdState s, String id, {int amount = 0}) {
+    final due = BillingRules(s.view()).debitDueOf(id);
+    if (due != null) {
+      s.handledDebitDues[id] = debitDueText((card: due.card, amount: amount == 0 ? due.amount : amount, date: due.date));
+    }
     s.handledDrawIds.add(id);
     final planned = plannedKeyOfDrawId(id);
     if (planned != null) s.paidPlannedExpenseKeys.add(planned);
@@ -200,6 +202,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
       final planned = plannedKeyOfDrawId(key);
       if (planned != null) s.paidPlannedExpenseKeys.remove(planned); // 予定支出は未払いに戻る
       s.handledDrawIds.remove(key);
+      s.handledDebitDues.remove(key);
       s.handledDepositIds.remove(key);
       s.pendingDeposits.removeWhere((d) => d.sourceId == key);
       // PayPayの出金を受け取り済みにしていたら、未着に戻す（予想にまた入る）
@@ -257,12 +260,18 @@ class BalanceRepositoryLocal implements BalanceRepository {
   @override
   void updateBalance(int balance) => _store.transact('残高を入力', (tx) {
         final s = tx.data;
-        // 💡 手で書いた残高は通帳の値＝その時点までのデビットは既に引かれている。
-        //   金額は動かさず「済み」とだけ記録する（引くと二重になる）。
-        _markDebitsAccounted(s);
         s.currentBalance = balance;
         s.balanceUpdatedAt = _now(); // #6 編集日時を記録
         s.balanceEnteredAt = s.balanceUpdatedAt;
+        s.balanceStartedAt = null;
+        // 💡 手で書いた残高は通帳の値＝その時点までのデビットは既に引かれている（afterSnapshot が外す）。
+        //   台帳にも書いておくのは、公開中の版のため（日付の始まりから数えるので、書かないと、その日のうちの利用をもう一度引く）。
+        //   これから使う分は、前の残高から引いていても、いま入力した残高からはまだ引いていない（台帳から外す）
+        final calc = _calc(s);
+        _putDebitLedger(s, calc.forecast, [
+          for (final p in s.payments)
+            if (calc.billing.isDebitCard(p.cardName) && !p.infoOnly && !p.paymentDate.isAfter(_now())) p,
+        ]);
       });
 
   @override

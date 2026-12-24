@@ -1,6 +1,9 @@
 // 💡 「買ったらどうなるか」の試算（lib/domain/simulation/spending_simulation.dart。Phase 7e）。
 //   ・期待値はコメントの手計算から書く
 //   ・試算の結果が、本当に登録したときの予想と同じになる（乱数のデータ）。家計データは 1 つも変えない
+@Timeout(Duration(minutes: 5)) // 乱数の家計をたくさん計算する。遅い端末（Windows で並列など）では既定の 30 秒に収まらない
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/domain/forecast/forecast.dart';
 import 'package:my_counter_app/domain/household/household_calc.dart';
@@ -8,6 +11,7 @@ import 'package:my_counter_app/domain/household/household_codec.dart';
 import 'package:my_counter_app/domain/household/household_state.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:my_counter_app/domain/rules/installment_rules.dart';
+import 'package:my_counter_app/domain/rules/card_type.dart';
 import 'package:my_counter_app/domain/simulation/spending_simulation.dart';
 
 import '../support/random_household.dart';
@@ -182,7 +186,7 @@ void main() {
             } else {
               real.installments.add(newInstallment(
                   id: 'new', name: 'x', cardName: card, totalAmount: amount, count: count,
-                  interestRate: effectiveInstallmentRate(real.cardInterestRates, card, count), start: date));
+                  interestRate: effectiveInstallmentRate(real.cardInterestRates, card, CardType.ofName(card), count), start: date));
               splits++;
             }
             final registered = HouseholdCalc(real.view(), now);

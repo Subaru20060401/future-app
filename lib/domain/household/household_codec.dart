@@ -7,6 +7,7 @@
 import 'dart:convert';
 
 import '../models/models.dart';
+import '../rules/card_type.dart';
 import 'household_data.dart';
 import 'household_state.dart';
 import 'newer_fields.dart';
@@ -61,12 +62,16 @@ class HouseholdCodec {
         'saved_amazon_overrides': jsonEncode(s.amazonCardOverrides),
         'saved_card_aliases': jsonEncode(s.cardAliases),
         'saved_bank_bill_months': jsonEncode(s.bankBillMonths),
+        'saved_card_types': jsonEncode({for (final e in s.cardTypes.entries) e.key: e.value.name}),
+        'saved_charge_links': jsonEncode(s.chargeLinks),
+        'saved_handled_debit_dues': jsonEncode(s.handledDebitDues),
         'saved_special_calendar_ids': jsonEncode(s.specialCalendarIds),
         'saved_special_calendar_sigs': jsonEncode(s.specialCalendarSigs),
         'saved_actual_salaries': jsonEncode(s.actualSalaries),
         'saved_actual_salaries_by_wp': jsonEncode(s.actualSalariesByWp),
         'saved_balance_updated_at': s.balanceUpdatedAt?.toIso8601String() ?? '',
         'saved_balance_entered_at': s.balanceEnteredAt?.toIso8601String() ?? '',
+        'saved_balance_started_at': s.balanceStartedAt?.toIso8601String() ?? '',
         'saved_goal_amount': s.goalAmount,
         'saved_goal_date': s.goalDate?.toIso8601String() ?? '',
         'saved_budgets': jsonEncode(s.budgets),
@@ -120,11 +125,13 @@ class HouseholdCodec {
     'workplaces': (s) => [for (final w in s.workplaces) w.toJson()],
     'balanceHistory': (s) => [for (final e in s.balanceHistory) e.toJson()],
     'subscriptions': (s) => [for (final e in s.subscriptions) e.toJson()],
+    'installments': (s) => [for (final e in s.installments) e.toJson()],
   };
   static const Map<String, String> _rowKeys = {
     'saved_workplaces': 'workplaces',
     'saved_balance_history': 'balanceHistory',
     'saved_subscriptions': 'subscriptions',
+    'saved_installments': 'installments',
   };
 
   /// 家計データの保存キーの全部
@@ -179,6 +186,7 @@ class HouseholdCodec {
     s.actualSalariesByWp.addAll(_storedMap<int>(pv, 'saved_actual_salaries_by_wp'));
     s.balanceUpdatedAt = _storedDate(pv, 'saved_balance_updated_at');
     s.balanceEnteredAt = _storedDate(pv, 'saved_balance_entered_at');
+    s.balanceStartedAt = _storedDate(pv, 'saved_balance_started_at');
     s.goalAmount = pv.getInt('saved_goal_amount') ?? 0;
     s.goalDate = _storedDate(pv, 'saved_goal_date');
     s.budgets.addAll(_storedMap<int>(pv, 'saved_budgets'));
@@ -327,6 +335,9 @@ class HouseholdCodec {
         ..addAll(_storedMap<int>(pv, 'saved_card_payment_days'));
     }
     s.bankBillMonths.addAll(_storedMap<String>(pv, 'saved_bank_bill_months'));
+    s.cardTypes.addAll(_storedMap<String>(pv, 'saved_card_types').map((k, v) => MapEntry(k, CardType.values.byName(v))));
+    s.chargeLinks.addAll(_storedMap<String>(pv, 'saved_charge_links'));
+    s.handledDebitDues.addAll(_storedMap<String>(pv, 'saved_handled_debit_dues'));
     s.cardAliases.addAll(_storedMap<String>(pv, 'saved_card_aliases'));
     s.specialCalendarIds.addAll(_storedMap<String>(pv, 'saved_special_calendar_ids'));
     s.specialCalendarSigs.addAll(_storedMap<String>(pv, 'saved_special_calendar_sigs'));
@@ -371,10 +382,14 @@ class HouseholdCodec {
         'actualSalariesByWp': s.actualSalariesByWp,
         'balanceUpdatedAt': s.balanceUpdatedAt?.toIso8601String(),
         'balanceEnteredAt': s.balanceEnteredAt?.toIso8601String(),
+        'balanceStartedAt': s.balanceStartedAt?.toIso8601String(),
         'paymentNotes': s.paymentNotes,
         'amazonCardOverrides': s.amazonCardOverrides,
         'cardAliases': s.cardAliases,
         'bankBillMonths': s.bankBillMonths,
+        'cardTypes': {for (final e in s.cardTypes.entries) e.key: e.value.name},
+        'chargeLinks': s.chargeLinks,
+        'handledDebitDues': s.handledDebitDues,
         // 💡 カレンダーのイベントIDは同じGoogleアカウントで共通。別の端末で同じ給料日を
         //   二重に作らないよう、同期データにも入れる。
         'specialCalendarIds': s.specialCalendarIds,
@@ -454,6 +469,19 @@ class HouseholdCodec {
     (map['cardAliases'] as Map?)?.forEach((k, v) {
       if (v is String) s.cardAliases['$k'] = v;
     });
+    final bsaStr = map['balanceStartedAt'] as String?;
+    s.balanceStartedAt = (bsaStr != null && bsaStr.isNotEmpty) ? DateTime.tryParse(bsaStr) : null;
+    s.cardTypes
+      ..clear()
+      ..addAll({
+        for (final e in (map['cardTypes'] as Map? ?? const {}).entries) '${e.key}': CardType.values.byName(e.value as String),
+      });
+    s.chargeLinks
+      ..clear()
+      ..addAll({for (final e in (map['chargeLinks'] as Map? ?? const {}).entries) '${e.key}': e.value as String});
+    s.handledDebitDues
+      ..clear()
+      ..addAll({for (final e in (map['handledDebitDues'] as Map? ?? const {}).entries) '${e.key}': e.value as String});
     s.bankBillMonths.clear();
     (map['bankBillMonths'] as Map?)?.forEach((k, v) {
       if (v is String) s.bankBillMonths['$k'] = v;

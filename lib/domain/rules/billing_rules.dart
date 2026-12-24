@@ -3,7 +3,10 @@
 import '../household/household_data.dart';
 import '../household/keys.dart';
 import '../models/models.dart';
+import '../pending/draw_ids.dart';
+import 'bill_link.dart';
 import 'billing_dates.dart';
+import 'card_type.dart';
 import 'date_keys.dart';
 import 'japanese_holidays.dart';
 
@@ -152,21 +155,135 @@ class BillingRules with HouseholdView {
   }
 
   /// [usedMonth] に使ったぶんが、口座から落ちる月（画面の説明用。開始月なら最初、終了月なら最後に落ちる月）。
-  /// 口座振替・手動払いは使った月そのもの、カード払いは翌月（カードの請求として落ちる）。
+  /// 口座振替・手動払い・デビットは使った月そのもの、カード払いは翌月（カードの請求として落ちる）。
   DateTime? subscriptionDrawMonthOf(String method, DateTime? usedMonth) {
     if (usedMonth == null) return null;
-    final card = method.isNotEmpty && method != kManualPayMethod;
-    return DateTime(usedMonth.year, usedMonth.month + (card ? 1 : 0));
+    return DateTime(usedMonth.year, usedMonth.month + (isBilledTo(method) ? 1 : 0));
   }
 
   // ────── #5 #6 デビット即時引き落とし ──────
-  bool isDebitCard(String card) => card.contains('デビット');
+  /// カードの支払い方。⚠️ カードの名前の文字を見ない（必ずこれを使う。card_type.dart）
+  CardType typeOf(String card) => cardTypes[card] ?? CardType.ofName(card);
+
+  bool isDebitCard(String card) => typeOf(card) == CardType.debit;
+
+  /// 使っているカードか（設定にある・明細や支払いがある）。銀行の引落確定だけにある名前（請求元の表記）は、まだカードではない
+  bool isCardInUse(String name) =>
+      cardPaymentDays.containsKey(name) ||
+      payments.any((p) => p.cardName == name && p.source != PaymentSource.bank) ||
+      subscriptions.any((s) => s.method == name) ||
+      isUsedForCredit(name);
+
+  /// 分割払い・ローンに使っているか（デビット・プリペイドには変えられない）
+  bool isUsedForCredit(String name) =>
+      installments.any((i) => i.cardName.trim() == name) || loans.any((l) => l.method == name || l.downPaymentMethod == name);
+
+  /// 1 枚にまとめられるか。⚠️ デビットとクレジットのように引かれ方が違うカードをまとめると、引いた利用がもう一度引かれる（か、引かれない）
+  bool canMerge(String from, String to) => !isCardInUse(from) || !isCardInUse(to) || typeOf(from).settlesLike(typeOf(to));
+
+  /// 支払い方法 [method] が、カードの請求に入って落ちるものか（'' は口座から）
+  bool isBilledTo(String method) => method.isNotEmpty && method != kManualPayMethod && typeOf(method).hasBill;
+
+  // 💡 定期支払いのうち、支払日に口座から出るもの（口座振替・手動払い・デビット）。[month] に払う分で、まだ口座から引かれていないもの。
+  //   プリペイドで払うものは口座から出ない。カード払いは請求に入る（card_bills.dart）
+  List<({Subscription subscription, DateTime date})> subscriptionsFromAccountIn(DateTime month) => [
+        for (final s in subscriptions)
+          if (s.isUsedIn(month) && (!s.isCardPayment || isDebitCard(s.method)) && !isSpentByDebit(subDrawId(s.id, month)))
+            (subscription: s, date: drawDateInMonth(s.payDay, month)),
+      ];
+
+  // ── デビットで払う決まった支払い（定期・ローン・頭金）と、その利用の明細 ──
+  // 💡 デビットは、使うと明細（メール）が届いて残高から引かれる。決まった支払いの方でも見込み・確認待ちに出しているので、同じ支払いを
+  //   2 回数えないように、同じカード・同じ額で、支払日の前後にある明細を 1 件ずつ対応させる:
+  //   ・明細が届いた支払いは、見込み・確認待ちに出さない（もう引かれている）
+  //   ・確認待ちで処理した支払いの明細があとから届いたら、その明細は残高から引かない（もう引いた・入っている）。
+  //     処理した支払いは、処理したときの中身（handledDebitDues。引いた額・そのときのカードと支払日）で探し、無ければいまの設定で探す
+  //   ⚠️ 以前はデビットの定期も、翌月のカードの引き落としとして予想に入れたまま、確認待ちでは聞いていなかった（明細と二重に引き、
+  //     消す方法も無かった。2026-12-24）
+  static const _kDebitDayGap = 5; // 支払日と、実際に使われた日のずれ（休みなどで前後する）
+
+  /// 確認待ちの ID [drawId] の支払いは、デビットの明細が届いて、もう口座から引かれているか
+  bool isSpentByDebit(String drawId) => _debitRows.containsKey(drawId);
+
+  /// 明細 [p] は、確認待ちで処理した支払いのものか（もう残高に反映してある）
+  bool isHandledAsDue(Payment p) => _handledRows.contains(p.id);
+
+  /// 明細が届いた支払いの、確認待ちの ID
+  Iterable<String> get spentDrawIds => _debitRows.keys;
+
+  late final Set<String> _handledRows = {
+    for (final e in _debitRows.entries)
+      if (handledDrawIds.contains(e.key)) e.value,
+  };
+
+  // 確認待ちの ID → 明細の ID
+  late final Map<String, String> _debitRows = () {
+    final rows = [
+      for (final p in payments)
+        if (p.source != PaymentSource.bank && !p.infoOnly && isDebitCard(p.cardName)) p,
+    ]..sort((a, b) => a.paymentDate.compareTo(b.paymentDate));
+    final out = <String, String>{};
+    if (rows.isEmpty) return out;
+    final used = <String>{};
+    void match(String id, DebitDue due) {
+      int gap(Payment p) => DateTime.utc(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day)
+          .difference(DateTime.utc(due.date.year, due.date.month, due.date.day))
+          .inDays
+          .abs();
+      Payment? best;
+      for (final p in rows) {
+        if (p.cardName != due.card || p.amount != due.amount || used.contains(p.id) || gap(p) > _kDebitDayGap) continue;
+        if (best == null || gap(p) < gap(best)) best = p;
+      }
+      if (best != null && used.add(best.id)) out[id] = best.id;
+    }
+
+    final handled = [
+      for (final e in handledDebitDues.entries)
+        if (handledDrawIds.contains(e.key))
+          if (parseDebitDue(e.value) case final due?) (id: e.key, due: due),
+    ]..sort((a, b) => a.due.date != b.due.date ? a.due.date.compareTo(b.due.date) : a.id.compareTo(b.id));
+    for (final (:id, :due) in handled) {
+      match(id, due);
+    }
+    // ⚠️ 明細の日は、支払日と前後する。最後の明細の次の月まで見る（1 日が支払日の定期の明細は、前の月の末日に届くことがある）
+    final first = rows.first.paymentDate, last = rows.last.paymentDate, end = DateTime(last.year, last.month + 1);
+    for (var m = DateTime(first.year, first.month - 1); !m.isAfter(end); m = DateTime(m.year, m.month + 1)) {
+      for (final (:id, :due) in _debitDuesIn(m)) {
+        final settledElsewhere = handledDrawIds.contains(id) && handledDebitDues[id] == kDebitDueWithoutRow;
+        if (!out.containsKey(id) && !settledElsewhere) match(id, due);
+      }
+    }
+    return out;
+  }();
+
+  /// 確認待ちの ID [drawId] が、デビットで払う支払いなら、その中身（いまの設定から）
+  DebitDue? debitDueOf(String drawId) {
+    final down = loans.where((l) => downPaymentDrawId(l.id) == drawId).firstOrNull?.downPaymentDate;
+    final month = down ?? parseMonthKey(drawId.substring(drawId.lastIndexOf(':') + 1));
+    if (month == null) return null;
+    return _debitDuesIn(DateTime(month.year, month.month)).where((e) => e.id == drawId).firstOrNull?.due;
+  }
+
+  Iterable<({String id, DebitDue due})> _debitDuesIn(DateTime month) sync* {
+    for (final s in subscriptions) {
+      if (isDebitCard(s.method) && s.isUsedIn(month)) {
+        yield (id: subDrawId(s.id, month), due: (card: s.method, amount: s.amount, date: drawDateInMonth(s.payDay, month)));
+      }
+    }
+    for (final l in loans) {
+      final amount = l.amountIn(DateTime(month.year, month.month - 1)), down = l.downPaymentDate;
+      if (isDebitCard(l.method) && amount > 0) {
+        yield (id: loanDrawId(l.id, month), due: (card: l.method, amount: amount, date: drawDateInMonth(l.payDay, month)));
+      }
+      if (down != null && l.hasDownPayment && isDebitCard(l.downPaymentMethod) && down.year == month.year && down.month == month.month) {
+        yield (id: downPaymentDrawId(l.id), due: (card: l.downPaymentMethod, amount: l.downPayment, date: down));
+      }
+    }
+  }
 
   // 💡 予想残高の引き落としソース判定：口座から実際に引き落とされないものは除外。
-  bool excludedFromDraw(String label) =>
-      label.contains('デビット') ||
-      label.contains('ポイントペイ') ||
-      label == 'ATM';
+  bool excludedFromDraw(String label) => !typeOf(label).hasBill || label == 'ATM';
 
   // 引き落とし項目の「引き落とし日(日)」を推定（ゲート判定用）。
   // 💡 そのカードの、その月の実際の引き落とし日。
@@ -208,6 +325,27 @@ class BillingRules with HouseholdView {
   //     n日締め  … n日までの利用は翌月、n+1日以降は翌々月
   DateTime? drawDateForUsage(String cardName, DateTime usageDate) =>
       cardPaymentDays.containsKey(cardName) ? drawDateOf(cardName, payMonthOf(cardName, usageDate)) : null;
+
+  /// 請求の中身 [ref] の、記録してある行き先（bill_link.dart）。無ければ null（設定から決める）。
+  /// ⚠️ [card] が違う行き先は使わない（明細のカードを直したら、直したカードの請求に入る）
+  BillLink? linkOf(String ref, String card) {
+    final link = _links[ref];
+    return link == null || link.card != card ? null : link;
+  }
+
+  late final Map<String, BillLink> _links = {
+    for (final e in chargeLinks.entries)
+      if (parseBillLink(e.value) case final link?) e.key: link,
+  };
+
+  /// この明細が落ちる請求の月（カードの利用）
+  DateTime billMonthOfUsage(Payment p) => linkOf(paymentRef(p), p.cardName)?.month ?? payMonthOf(p.cardName, p.paymentDate);
+
+  /// 分割の初回が落ちる請求の月（開始日の無い以前のデータは null）
+  DateTime? firstBillMonthOf(Installment i) {
+    final card = i.cardName.trim(), start = i.startDate;
+    return start == null ? null : linkOf(installmentRef(i.id), card)?.month ?? payMonthOf(card, start);
+  }
 
   /// その日にカードで使ったものが（分割なら初回が）、何月の請求で落ちるか（その月の 1 日）。締め日で決まる
   DateTime payMonthOf(String cardName, DateTime usageDate) =>

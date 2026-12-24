@@ -6,6 +6,7 @@
 //     足し忘れると、次の変更で消える・保存しても次の起動で消える・別の端末へ届かない（test/domain/household_codec_test.dart が落ちる）。
 //   💡 端末ごとの設定（通知・表示・ドライブ同期の記録・自動バックアップ）は家計データではないので、ここに入れない。
 import '../models/models.dart';
+import '../rules/card_type.dart';
 import 'household_data.dart';
 
 class HouseholdState {
@@ -38,13 +39,16 @@ class HouseholdState {
   final Map<String, double> cardInterestRates = {}; // カード → 分割の年率（%）
   final Map<String, String> cardAliases = {}; // 銀行表記のカード名 → まとめ先
   final Map<String, String> bankBillMonths = {}; // 銀行確定のキー → 利用者が選んだ請求の月 "yyyy-MM"
+  final Map<String, CardType> cardTypes = {}; // カード → 支払い方（名前から決まるものと違うときだけ）
+  final Map<String, String> chargeLinks = {}; // 請求の中身（明細・分割の 1 回など）→ 入る請求の ID（設定から決まるものと違うときだけ）
+  final Map<String, String> handledDebitDues = {}; // 確認待ちで処理した、デビットで払う支払いの ID → どの利用か（bill_link.dart の DebitDue）
   final Map<String, String> paymentNotes = {}; // メール由来の明細の sourceId → 手書きの利用先メモ
   final Map<String, String> amazonCardOverrides = {}; // Amazon 明細の sourceId → 付け替え先のカード
   List<Payment> payments = [];
   List<Installment> installments = [];
   List<Subscription> subscriptions = [];
   List<Loan> loans = [];
-  final Set<String> foldedDebitKeys = {}; // 残高へ畳み込み済みのデビット（dupKey）
+  final Set<String> foldedDebitKeys = {}; // 残高から引いたデビットの台帳（debit_ledger.dart）
   // 分割へ移した明細（再取得でカードに戻さない）。dupKey とメール由来の sourceId の両方で照合する
   final Set<String> convertedPaymentKeys = {};
   final Set<String> convertedSourceIds = {};
@@ -70,6 +74,7 @@ class HouseholdState {
   int walletCash = 0; // 財布の現金（口座の予想には入れない）
   DateTime? balanceUpdatedAt; // 残高が最後に動いた時刻（入金・引落の反映でも進む）
   DateTime? balanceEnteredAt; // 残高そのものを入力した時刻（予想のゲート。旧データは null で、balanceUpdatedAt を使う）
+  DateTime? balanceStartedAt; // 一度も入力していない残高を、最初に動かした時刻（入力したら null）
   final Set<String> handledDrawIds = {}; // 処理済みの確認待ちの ID
   List<BalanceEntry> balanceHistory = [];
 
@@ -100,6 +105,9 @@ class HouseholdState {
     ..cardInterestRates.addAll(cardInterestRates)
     ..cardAliases.addAll(cardAliases)
     ..bankBillMonths.addAll(bankBillMonths)
+    ..cardTypes.addAll(cardTypes)
+    ..chargeLinks.addAll(chargeLinks)
+    ..handledDebitDues.addAll(handledDebitDues)
     ..paymentNotes.addAll(paymentNotes)
     ..amazonCardOverrides.addAll(amazonCardOverrides)
     ..payments = [...payments]
@@ -126,6 +134,7 @@ class HouseholdState {
     ..walletCash = walletCash
     ..balanceUpdatedAt = balanceUpdatedAt
     ..balanceEnteredAt = balanceEnteredAt
+    ..balanceStartedAt = balanceStartedAt
     ..handledDrawIds.addAll(handledDrawIds)
     ..balanceHistory = [...balanceHistory]
     ..budgets.addAll(budgets)
@@ -157,9 +166,13 @@ class HouseholdState {
         currentBalance: currentBalance,
         balanceUpdatedAt: balanceUpdatedAt,
         balanceEnteredAt: balanceEnteredAt,
+        balanceStartedAt: balanceStartedAt,
         foldedDebitKeys: foldedDebitKeys,
         cardAliases: cardAliases,
         bankBillMonths: bankBillMonths,
+        cardTypes: cardTypes,
+        chargeLinks: chargeLinks,
+        handledDebitDues: handledDebitDues,
         plannedIncomes: plannedIncomes,
         receivedPlannedKeys: receivedPlannedKeys,
         salaryReceipts: salaryReceipts,

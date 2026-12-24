@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../domain/models/money.dart' show PaymentSource;
+import '../../../../domain/rules/card_type.dart';
 import '../../../../domain/rules/value_limits.dart' show parseIntInput;
 import '../../../../money_format.dart';
 import '../../../../widgets/app_sheet.dart';
@@ -23,10 +24,9 @@ import '../../../components.dart';
 import '../../../form_parts.dart';
 
 /// 💡 支払いの種類。似た名前のカード（三井OLIVE と 三井OLIVE（デビット））を見分けるため
-String cardKindLabel(String card) {
-  if (card.contains('デビット')) return 'デビット（使った時点で口座から引かれる）';
-  if (card.contains('ポイントペイ')) return 'プリペイド（チャージ済みの残高から払う）';
-  return 'クレジット（あとで請求・引き落とし）';
+String cardKindLabel(CardType type) {
+  final kind = type.hasBill ? CardType.credit : type;
+  return '${kind.label}（${kind.note}）';
 }
 
 String paymentSortLabel(PaymentSort m) => switch (m) {
@@ -233,7 +233,7 @@ class _CardPaymentsTabState extends ConsumerState<CardPaymentsTab> with Automati
                     contentPadding: EdgeInsets.zero,
                     leading: CardIcon(c, size: 28),
                     title: Text(c), // 全名称（切らない）
-                    subtitle: Text(cardKindLabel(c)),
+                    subtitle: Text(cardKindLabel(_vm.typeOf(c))),
                     selected: s.filterCard == c,
                     trailing: s.filterCard == c ? const Icon(Icons.check) : null,
                     onTap: () => Navigator.pop(ctx, c),
@@ -281,6 +281,7 @@ class _CardPaymentsTabState extends ConsumerState<CardPaymentsTab> with Automati
                 DetailRow(p.source == PaymentSource.usage || p.source == PaymentSource.manual ? '利用日' : '支払日',
                     DateFormat('yyyy/M/d HH:mm').format(p.paymentDate)),
                 DetailRow('利用先', p.note.isEmpty ? '未入力' : p.note),
+                if (!_vm.typeOf(p.cardName).hasBill) DetailRow('支払い方', cardKindLabel(_vm.typeOf(p.cardName))),
                 // 💡 どの引き落としに数えているか（手入力の日付がずれていないか確かめられる）
                 if (draw != null)
                   DetailRow(
@@ -540,11 +541,13 @@ class _AddCardUsageDialogState extends ConsumerState<_AddCardUsageDialog> {
               },
             ),
             Text(
-              draw.drawDate == null
+              draw == null
+                  ? cardKindLabel(vm.typeOf(card))
+                  : draw.drawDate == null
                   ? 'このカードは締め日・引き落とし日が未登録です。設定の「カードの締め日・引き落とし日」で登録すると、正しい月の引き落としに入ります。'
                   : '→ ${draw.drawDate!.month}月${draw.drawDate!.day}日の引き落としに入ります'
                       '（${draw.closingLabel}）',
-              style: TextStyle(fontSize: 12, color: draw.drawDate == null ? AppColors.caution : AppColors.text),
+              style: TextStyle(fontSize: 12, color: draw != null && draw.drawDate == null ? AppColors.caution : AppColors.text),
             ),
           ],
         ),

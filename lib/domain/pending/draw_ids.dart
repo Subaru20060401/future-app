@@ -8,12 +8,25 @@ import '../rules/date_keys.dart';
 /// カードの請求（[billMonth]＝請求の月。休みで翌月にずれても変わらない）
 String cardDrawId(String card, DateTime billMonth) => 'card:$card:${monthKey(billMonth)}';
 
+/// 同じ月の [part] つ目の請求（2 枚を 1 枚にまとめたときなど、別々に落ちた・処理したもの。card_bills.dart）。1 つ目は [cardDrawId]
+String cardBillId(String card, DateTime billMonth, int part) => part == 1 ? cardDrawId(card, billMonth) : '${cardDrawId(card, billMonth)}#$part';
+
+/// カードの請求の ID を読む（カードの請求でなければ null）
+({String card, DateTime month, int part})? parseCardBillId(String id) {
+  if (!id.startsWith('card:')) return null;
+  final i = id.lastIndexOf(':'), hash = id.indexOf('#', i);
+  if (i < 'card:'.length) return null;
+  final month = parseMonthKey(id.substring(i + 1, hash < 0 ? null : hash));
+  final part = hash < 0 ? 1 : int.tryParse(id.substring(hash + 1));
+  if (month == null || part == null || part < 1) return null;
+  return (card: id.substring('card:'.length, i), month: month, part: part);
+}
+
 /// カードの名前を変えたときの、その請求の新しい ID（[card] の請求でなければそのまま）
 String renameCardInDrawId(String drawId, String card, String to) {
   if (drawId.startsWith('bank:$card|')) return 'bank:$to|${drawId.substring('bank:$card|'.length)}'; // メールの ID が無い確定
-  final prefix = 'card:$card:';
-  if (!drawId.startsWith(prefix) || parseMonthKey(drawId.substring(prefix.length)) == null) return drawId;
-  return 'card:$to:${drawId.substring(prefix.length)}';
+  final bill = parseCardBillId(drawId);
+  return bill == null || bill.card != card ? drawId : cardBillId(to, bill.month, bill.part);
 }
 
 /// 銀行の引落確定（メール 1 通ごと）

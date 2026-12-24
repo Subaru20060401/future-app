@@ -203,8 +203,8 @@ void main() {
       final (_, c) = await setup();
       c.listen(cardUsageFormViewModelProvider, (_, _) {});
       final form = c.read(cardUsageFormViewModelProvider.notifier);
-      expect(form.drawOf('楽天カード', DateTime(2026, 12, 3)).drawDate, DateTime(2027, 1, 29));
-      expect(form.drawOf('三菱UFJカード', DateTime(2026, 12, 3)).drawDate, isNull);
+      expect(form.drawOf('楽天カード', DateTime(2026, 12, 3))!.drawDate, DateTime(2027, 1, 29));
+      expect(form.drawOf('三菱UFJカード', DateTime(2026, 12, 3))!.drawDate, isNull);
     });
   });
 }

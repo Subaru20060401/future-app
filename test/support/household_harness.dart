@@ -16,6 +16,7 @@ import 'package:my_counter_app/domain/models/money.dart';
 import 'package:my_counter_app/domain/models/salary_receipt.dart';
 import 'package:my_counter_app/domain/models/shift.dart';
 import 'package:my_counter_app/domain/models/workplace.dart';
+import 'package:my_counter_app/domain/expense/card_bills.dart';
 import 'package:my_counter_app/domain/expense/expense.dart';
 import 'package:my_counter_app/domain/forecast/forecast_engine.dart';
 import 'package:my_counter_app/domain/gmail/reconcile.dart';
@@ -473,12 +474,12 @@ class HouseholdHarness extends ChangeNotifier {
 
   // カード規則を考慮した実効金利（Amazonの2・3回は無料）
   double effectiveRateFor(String cardName, int count) =>
-      installment.effectiveInstallmentRate(cardInterestRates, cardName, count);
+      installment.effectiveInstallmentRate(cardInterestRates, cardName, _calc.billing.typeOf(cardName), count);
 
   // 💡 そのカード・回数で分割したときの条件（金利・手数料無料か・月額）。画面の見込みと保存（Repository）が同じ規則を使う
   //   （lib/domain/rules/installment_rules.dart）
   ({double rate, bool free, int monthly}) installmentPlanOf(String cardName, int principal, int count) =>
-      installment.installmentPlanOf(cardInterestRates, cardName, principal, count);
+      installment.installmentPlanOf(cardInterestRates, cardName, _calc.billing.typeOf(cardName), principal, count);
 
   // 回数を編集して月額を再計算（金利はカード規則で自動判定）
   void editInstallment(String id, {required int count, String? cardName}) =>
@@ -759,7 +760,7 @@ class HouseholdHarness extends ChangeNotifier {
   int installmentTotalOf(DateTime month) => _calc.expense.installmentTotalOf(month);
   Map<String, int> installmentTotalByCardOf(DateTime month) => _calc.expense.installmentTotalByCardOf(month);
   int cardFoldedExtrasOf(String cardName, DateTime useMonth) =>
-      _calc.expense.cardBillExtrasOf(cardName, DateTime(useMonth.year, useMonth.month + 1));
+      _estimated(cardName, DateTime(useMonth.year, useMonth.month + 1), (c) => c.kind != ChargeKind.usage);
   ({int shownTotal, int installmentPart}) paymentListTotals({
     required DateTime month,
     required Iterable<Payment> shown,
@@ -800,10 +801,10 @@ class HouseholdHarness extends ChangeNotifier {
   MonthChange? changeSince(ForecastRecord before, DateTime month) => forecastChangeIn(month, before, _calc.forecast.record(),
       settled: _calc.forecast.settledKeys, cardName: _calc.billing.resolveCardName);
   int get effectiveBalance => _calc.forecast.effectiveBalance;
-  int cardBillAmountOf(String card, DateTime payMonth) => _calc.forecast.cardBillAmountOf(card, payMonth);
-  List<({String id, String? card, String title, int amount, DateTime date})> subscriptionDrawsIn(DateTime payMonth) => _calc.forecast.subscriptionDrawsIn(payMonth);
+  int cardBillAmountOf(String card, DateTime payMonth) => _calc.bills.ofCard(card, payMonth).fold(0, (s, b) => s + b.amount);
+  List<({String id, CardBill? bill, String title, int amount, DateTime date})> subscriptionDrawsIn(DateTime payMonth) => _calc.forecast.subscriptionDrawsIn(payMonth);
   int drawnInMonth(DateTime payMonth) => _calc.forecast.drawnInMonth(payMonth);
-  int installmentPartOfDraw(DateTime payMonth) => _calc.expense.installmentPartOfDraw(payMonth);
+  int installmentPartOfDraw(DateTime payMonth) => CardBills.installmentPartOf(_calc.bills.of(payMonth));
   int incomeForecastIn(DateTime payMonth) => _calc.forecast.incomeForecastIn(payMonth);
   int get forecastStart => _calc.forecast.forecastStart;
   List<MonthForecast> forecastMonths({int count = 3}) => _calc.forecast.forecastMonths(count: count);
@@ -819,7 +820,16 @@ class HouseholdHarness extends ChangeNotifier {
   List<({DateTime date, int balance, List<String> labels})> shortfallDaysAhead(
           {int monthsAhead = 2}) => _calc.forecast.shortfallDaysAhead(monthsAhead: monthsAhead);
   List<({String cardName, int amount, bool isConfirmed})> cardPaymentSummaryOnDay(DateTime date) => _calc.forecast.cardPaymentSummaryOnDay(date);
-  int cardUsageInClosingPeriod(String cardName, DateTime payMonth) => _calc.forecast.cardUsageInClosingPeriod(cardName, payMonth);
+  int cardUsageInClosingPeriod(String cardName, DateTime payMonth) =>
+      _calc.bills.ofCard(cardName, payMonth).where((b) => b.rows.isNotEmpty).fold(0, (s, b) => s + b.amount) +
+      _estimated(cardName, payMonth, (c) => c.kind == ChargeKind.usage);
+  // 確定の来ていない請求の、見込みの中身のうち [test] に合うもの
+  int _estimated(String card, DateTime payMonth, bool Function(BillCharge) test) => _calc.bills
+      .ofCard(card, payMonth)
+      .where((b) => !b.isConfirmed)
+      .expand((b) => b.charges)
+      .where(test)
+      .fold(0, (s, c) => s + c.amount);
   Map<String, int> get thisMonthBreakdown => _calc.forecast.thisMonthBreakdown;
   Map<String, int> get nextMonthBreakdown => _calc.forecast.nextMonthBreakdown;
   Map<String, int> get monthAfterNextBreakdown => _calc.forecast.monthAfterNextBreakdown;

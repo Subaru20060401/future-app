@@ -239,6 +239,39 @@ void main() {
       expect(users, {'lib/domain/income/paydays.dart'});
     });
 
+    // 💡 カードの名前は本人が自由に変えられる。名前の文字から引かれ方を決めると、改名しただけで、もう引いた利用をもう一度引く（F6）。
+    //   メールの文（mail_parser）と、色・マーク（card_styles・card_icon）は、お金の計算ではないので名前を見てよい
+    test('カードの支払い方を名前から決めるのは CardType.ofName だけ。呼ぶのは typeOf と、設定の書き込みだけ', () {
+      final byName = RegExp(r'''\.contains\(\s*r?['"](デビット|Amazon|アマゾン|三井|OLIVE|Olive|ポイントペイ|プリペイド)''');
+      expect({for (final f in dartFiles('lib')) if (byName.hasMatch(codeOf(f))) f.path}, {
+        'lib/domain/rules/card_type.dart',
+        'lib/domain/gmail/mail_parser.dart',
+        'lib/card_styles.dart',
+        'lib/ui/card_icon.dart',
+        'lib/data/repositories/balance_repository_local.dart', // カードではなく、PayPay の出金先の銀行の名前
+      });
+      expect({for (final f in dartFiles('lib')) if (codeOf(f).contains('CardType.ofName(')) f.path},
+          {'lib/domain/rules/billing_rules.dart', 'lib/domain/household/bill_links.dart'});
+    });
+
+    // 💡 見込み・確認待ち・カレンダーが請求を別々に集めると、片方にだけ出る・日付が違う、が起きる（F8・F9）
+    test('カードの請求を組み立てるのは card_bills.dart だけ。行き先・台帳を書くのは決まった場所だけ', () {
+      Set<String> using(Pattern p) => {for (final f in dartFiles('lib')) if (codeOf(f).contains(p)) f.path};
+      expect(using(RegExp(r'\bCardBills\(')), {'lib/domain/expense/card_bills.dart', 'lib/domain/household/household_calc.dart'});
+      final writesLinks = RegExp(r'chargeLinks(\s*\[[^\]]*\]\s*=[^=]|\s*\.\.|\.(addAll|remove|removeWhere|putIfAbsent|clear)\()');
+      expect(using(writesLinks), {
+        'lib/domain/household/bill_links.dart',
+        'lib/domain/household/commitment_changes.dart', // 定期・ローンの済んだ回を、新しい支払い方でも済みにする
+        'lib/domain/gmail/reconcile.dart', // 手入力がメールに置き換わるとき、行き先を引き継ぐ
+        for (final f in ['codec', 'state']) 'lib/domain/household/household_$f.dart',
+      });
+      final writesLedger = RegExp(r'foldedDebitKeys(\s*\[[^\]]*\]\s*=[^=]|\s*\.\.|\.(add|addAll|remove|removeWhere|clear)\()');
+      expect(using(writesLedger), {
+        'lib/data/repositories/balance_repository_local.dart',
+        for (final f in ['codec', 'state']) 'lib/domain/household/household_$f.dart',
+      });
+    });
+
     test('AppState・provider パッケージを本番のコードに戻さない', () {
       expect(File('lib/app_state.dart').existsSync(), isFalse);
       expectImports('lib', (to, _) => !to.startsWith('package:provider/'));

@@ -6,6 +6,7 @@ import '../forecast/forecast.dart';
 import '../household/household_calc.dart';
 import '../household/household_data.dart';
 import '../models/models.dart';
+import '../rules/billing_rules.dart';
 import '../rules/installment_rules.dart';
 
 /// 何で払うか
@@ -147,7 +148,7 @@ const _id = 'simulation';
         cardName: plan.card,
         totalAmount: plan.amount,
         count: plan.count,
-        interestRate: plan.interestFree ? 0 : effectiveInstallmentRate(data.cardInterestRates, plan.card, plan.count),
+        interestRate: plan.interestFree ? 0 : effectiveInstallmentRate(data.cardInterestRates, plan.card, BillingRules(data).typeOf(plan.card), plan.count),
         start: day,
       );
       return (_Supposed(data, installment: i), i.interestRate, i.monthlyAmount);

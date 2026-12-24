@@ -4,6 +4,7 @@ import '../household/household_data.dart';
 import '../household/keys.dart';
 import '../models/models.dart';
 import '../rules/billing_rules.dart';
+import '../rules/card_type.dart';
 import '../rules/date_keys.dart';
 
 /// 支出の内訳の 1 行の種類（画面の色はこれとラベルから決める。lib/domain は色を持たない）
@@ -14,6 +15,9 @@ enum ExpenseKind {
   subscription, // 定期支払い
   atm, // ATM の引き出し
 }
+
+/// カードを決めていない分割払いの行の名前（支出の内訳・請求）
+const String kUnassignedInstallmentLabel = '分割払い（カード未設定）';
 
 class ExpenseCalc with HouseholdView {
   ExpenseCalc(this.data, this.now, this.billing);
@@ -26,10 +30,9 @@ class ExpenseCalc with HouseholdView {
   // 💡 経過した引落回数から「残り回数」を動的に算出。
   //   利用日(startDate)から引落日ルールで各回の引落日を出し、今日までに過ぎた回数を引く。
   int remainingMonthsOf(Installment i) {
-    final start = i.startDate;
-    if (start == null) return i.remainingMonths; // 旧データは保存値を使用
+    final first = billing.firstBillMonthOf(i);
+    if (first == null) return i.remainingMonths; // 旧データは保存値を使用
     if (i.installmentCount <= 0) return 0;
-    final first = billing.payMonthOf(i.cardName.trim(), start);
     var paid = 0;
     for (var k = 0; k < i.installmentCount; k++) {
       // 各回の引落日（土日祝・年末年始の調整も各回ごと）。過ぎた回数を「支払済み」に。
@@ -98,11 +101,8 @@ class ExpenseCalc with HouseholdView {
   //   OLIVEの銀行確定があるときはAmazon分を別計上しない（二重計上防止）。
   //   デビット/Vポイントペイは即時・プリペイドなので対象外（別枠のまま残す）。
   bool _coveredByOliveBank(String cardName, Map<String, int> bank) {
-    if (!cardName.contains('Amazon')) return false;
-    return bank.keys.any((k) =>
-        !k.contains('デビット') &&
-        !k.contains('ポイントペイ') &&
-        (k.contains('OLIVE') || k.contains('三井')));
+    if (billing.typeOf(cardName) != CardType.amazon) return false;
+    return bank.keys.any((k) => billing.typeOf(k) == CardType.smbc);
   }
 
   Map<String, int> paymentTotalsByCardOf(DateTime month) {
@@ -169,45 +169,6 @@ class ExpenseCalc with HouseholdView {
       if (amount > 0) out[card] = (out[card] ?? 0) + amount;
     }
     return out;
-  }
-
-  // 💡 締め期間で集計するカード（締め日が月末以外）の [payMonth] の請求に合算されるぶん（分割払い・カード払いのローン・頭金）。
-  //   月末締めのカードは expenseBreakdownOf の中で足されている。
-  //   ⚠️ 分割の初回と頭金は、使った日が入る請求の月（締め日で決まる）に落ちる。以前はいつも利用の翌月に入れていて、
-  //     締め日を過ぎてから使った分割が 1 か月早く引かれていた（2026-12-23）。ローンは月で登録するので、今までどおり翌月。
-  int cardBillExtrasOf(String card, DateTime payMonth) =>
-      cardBillExtrasDetailOf(card, payMonth).fold(0, (s, e) => s + e.amount);
-
-  List<({String title, String subtitle, int amount})> cardBillExtrasDetailOf(String card, DateTime payMonth) {
-    final useMonth = DateTime(payMonth.year, payMonth.month - 1);
-    if (isCardConfirmedByBank(card, useMonth)) return []; // 確定額に含まれる
-    return _cardExtrasDetailOf(
-      card,
-      loanMonth: useMonth,
-      installmentMonth: (i) => _monthInBill(i, payMonth),
-      hasDownPayment: (date) => billing.payMonthOf(card, date) == DateTime(payMonth.year, payMonth.month),
-    );
-  }
-
-  /// [payMonth] の請求で落ちるのは、分割の「利用した月から数えて何か月目」の分か
-  DateTime _monthInBill(Installment i, DateTime payMonth) {
-    final start = i.startDate;
-    if (start == null) return DateTime(payMonth.year, payMonth.month - 1);
-    final first = billing.payMonthOf(i.cardName.trim(), start);
-    final lag = (first.year - start.year) * 12 + first.month - start.month; // 1 か 2
-    return DateTime(payMonth.year, payMonth.month - lag);
-  }
-
-  /// [payMonth] の引き落としのうち、分割払いの分（銀行で確定したカードは、確定額に含まれるので数えない）。[card] で 1 枚に絞る
-  int installmentPartOfDraw(DateTime payMonth, {String? card}) {
-    final bank = bankConfirmedTotalsOf(DateTime(payMonth.year, payMonth.month - 1));
-    var total = 0;
-    for (final i in installments) {
-      final of = i.cardName.trim();
-      if (of.isEmpty || (card != null && of != card) || isConfirmedIn(of, bank)) continue;
-      total += i.amountIn(_monthInBill(i, payMonth), now: now);
-    }
-    return total;
   }
 
   // 💡 支払い画面の一覧の合計。表示中の明細（記録のみを除く）と、そのカードの請求に合算される分割払い。
@@ -305,7 +266,7 @@ class ExpenseCalc with HouseholdView {
       final unassigned = unassignedInstallmentTotalOf(month);
       if (unassigned > 0) {
         out.add((
-          label: '分割払い（カード未設定）',
+          label: kUnassignedInstallmentLabel,
           amount: unassigned,
           kind: ExpenseKind.unassignedInstallment,
           fromSettings: unassigned,
@@ -391,28 +352,13 @@ class ExpenseCalc with HouseholdView {
       );
 
   // 💡 このカードの請求に合算されるもの（分割払い・カード払いのローン・頭金）の、[month]（利用月）の明細。
-  //   利用月の支出（①）に足す分。請求（②）の方は cardBillExtrasDetailOf。銀行確定済みなら確定額に含まれるので出さない。
+  //   利用月の支出（①）に足す分。請求（②）の方は card_bills.dart。銀行確定済みなら確定額に含まれるので出さない。
   // ⚠️ 以前は分割払いだけを出していて、ローン・頭金は合計にだけ入っていた（内訳を足しても届かない＝B5）。
   List<({String title, String subtitle, int amount})> cardFoldedExtrasDetailOf(String label, DateTime month) {
     if (isConfirmedIn(label, bankConfirmedTotalsOf(month))) return [];
-    return _cardExtrasDetailOf(
-      label,
-      loanMonth: month,
-      installmentMonth: (_) => month,
-      hasDownPayment: (d) => d.year == month.year && d.month == month.month,
-    );
-  }
-
-  List<({String title, String subtitle, int amount})> _cardExtrasDetailOf(
-    String label, {
-    required DateTime loanMonth,
-    required DateTime Function(Installment i) installmentMonth,
-    required bool Function(DateTime date) hasDownPayment,
-  }) {
     final out = <({String title, String subtitle, int amount})>[];
     // ⚠️ 合計（installmentTotalByCardOf）と同じ判定で並べる（開始日の無い旧データも出す）
     for (final inst in installments.where((e) => e.cardName.trim() == label)) {
-      final month = installmentMonth(inst);
       final amount = inst.amountIn(month, now: now);
       if (amount > 0) {
         out.add((
@@ -423,11 +369,11 @@ class ExpenseCalc with HouseholdView {
       }
     }
     for (final l in loans) {
-      if (!l.isCardPayment || l.method != label || !l.isActiveIn(loanMonth)) continue;
+      if (!l.isCardPayment || l.method != label || !l.isActiveIn(month)) continue;
       out.add((
         title: 'ローン: ${l.name}',
-        subtitle: '${l.countIn(loanMonth)}/${l.totalCount}回目',
-        amount: l.amountIn(loanMonth),
+        subtitle: '${l.countIn(month)}/${l.totalCount}回目',
+        amount: l.amountIn(month),
       ));
     }
     for (final l in loans) {
@@ -435,7 +381,7 @@ class ExpenseCalc with HouseholdView {
       if (!l.hasDownPayment || l.isDownPaymentFromAccount || l.downPaymentMethod != label) {
         continue;
       }
-      if (!hasDownPayment(d!)) continue;
+      if (d!.year != month.year || d.month != month.month) continue;
       out.add((
         title: '頭金: ${l.name}',
         subtitle: '${d.month}/${d.day}',
@@ -455,7 +401,7 @@ class ExpenseCalc with HouseholdView {
       for (final s in subscriptionsUsedIn(month)) {
         out.add((title: s.title, subtitle: '毎月${s.payDay}日', amount: s.amount));
       }
-    } else if (label == '分割払い（カード未設定）') {
+    } else if (label == kUnassignedInstallmentLabel) {
       // 💡 合計（unassignedInstallmentTotalOf）と同じ判定で並べる
       for (final i in installments) {
         if (i.cardName.trim().isNotEmpty) continue;

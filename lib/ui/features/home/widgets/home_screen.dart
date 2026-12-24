@@ -48,7 +48,9 @@ class HomeScreen extends ConsumerWidget {
       );
     }
 
-    void editBalance() => showAmountEditDialog(context, '口座の残高', ref.read(balanceCardProvider).enteredBalance,
+    // 💡 欄には、画面に出ている残高（その後のデビットを引いたあと）を入れておく。⚠️ 以前は引く前の額で、そのまま保存を押すと
+    //   引いたデビットが戻っていた（保存した額は「いまの口座の額」として扱い、それまでのデビットは入っているとみなすため）
+    void editBalance() => showAmountEditDialog(context, '口座の残高', ref.read(balanceCardProvider).effectiveBalance,
         ref.read(homeActionsProvider).updateBalance,
         check: EditCheck.value(ref, (d) => d.currentBalance));
     void editWallet() => showAmountEditDialog(context, '財布の現金', ref.read(balanceCardProvider).walletCash,

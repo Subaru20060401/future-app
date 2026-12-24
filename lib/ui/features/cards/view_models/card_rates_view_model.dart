@@ -57,12 +57,12 @@ class CardRatesViewModel extends Notifier<CardRatesViewState> {
     final calc = ref.watch(householdCalcProvider);
     return CardRatesViewState([
       for (final c in calc.billing.cardChoices)
-        if (c != BillingRules.kOtherCard)
+        if (c != BillingRules.kOtherCard && calc.billing.typeOf(c).hasBill)
           CardRateRow(
             card: c,
             rate: cardInterestRateOf(calc.cardInterestRates, c),
-            minInstallment: minInstallmentAmount(c),
-            twoThreeFree: isInstallmentInterestFree(c, 2) && isInstallmentInterestFree(c, 3),
+            minInstallment: minInstallmentAmount(calc.billing.typeOf(c)),
+            twoThreeFree: [2, 3].every((n) => isInstallmentInterestFree(calc.billing.typeOf(c), n)),
           ),
     ]);
   }

@@ -12,6 +12,7 @@ import 'package:my_counter_app/domain/income/paydays.dart';
 import 'package:my_counter_app/domain/income/salary_records.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:my_counter_app/domain/models/salary_receipt.dart';
+import 'package:my_counter_app/domain/rules/card_type.dart';
 
 import '../support/old_app.dart';
 import '../support/fake_browser.dart';
@@ -214,6 +215,35 @@ void main() {
       expect(s.reserveAmount, 30000);
       final cleared = {...m, 'version': 3, 'reserveAmount': 0, 'salaryReceipts': const []};
       expect(from(cleared).withFieldsKeptFrom(local.view()), isNull);
+    });
+
+    // ⚠️ 戻さないと、名前を変えたデビットが次の同期でクレジットになって、もう引いた利用をもう一度引く（2026-12-24）
+    test('カードの支払い方・請求の中身の行き先（以前の版は知らない）を戻す。この版で消したものは、消えたまま', () {
+      final local = _state()
+        ..cardTypes.addAll({'生活用': CardType.debit})
+        ..chargeLinks.addAll({'p:1': 'card:A:2026-12'})
+        ..handledDebitDues.addAll({'sub:1:2026-12': '生活用|980|2026-12-15'});
+      final m = _asOldApp(HouseholdCodec.toExport(local.view()));
+      final s = from(m).withFieldsKeptFrom(local.view())!.toState(HouseholdState());
+      expect(s.cardTypes, {'生活用': CardType.debit});
+      expect(s.chargeLinks, {'p:1': 'card:A:2026-12'});
+      expect(s.handledDebitDues, {'sub:1:2026-12': '生活用|980|2026-12-15'});
+      final now = {...HouseholdCodec.toExport(_state().view()), 'version': kBackupVersion, 'exportedAt': m['exportedAt']};
+      expect(from(jsonDecode(jsonEncode(now)) as Map<String, dynamic>).withFieldsKeptFrom(local.view()), isNull);
+    });
+
+    test('「残高を一度も入力していない」は、以前の版で入力していなければ戻す', () {
+      final started = DateTime(2026, 12, 20, 9);
+      final local = _state()
+        ..balanceStartedAt = started
+        ..balanceUpdatedAt = started;
+      final m = _asOldApp(HouseholdCodec.toExport(local.view()));
+      final s = from(m).withFieldsKeptFrom(local.view())!.toState(HouseholdState());
+      expect((s.balanceStartedAt, s.view().balanceUpdatedAt), (started, started));
+
+      final entered = {...m, 'balanceEnteredAt': '2026-12-22T10:00:00.000', 'balanceUpdatedAt': '2026-12-22T10:00:00.000'};
+      final e = (from(entered).withFieldsKeptFrom(local.view()) ?? from(entered)).toState(HouseholdState());
+      expect((e.balanceStartedAt, e.balanceEnteredAt), (null, DateTime(2026, 12, 22, 10)));
     });
 
     test('給料の受け取りの記録は、以前の版でも受け取り済みのままのものだけ戻す（取り消したものは戻さない）', () {

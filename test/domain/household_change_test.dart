@@ -1,6 +1,9 @@
 // 💡 「元に戻す」の計算（lib/domain/household/household_change.dart。Phase 7d）。
 //   ・どの項目を変えても、戻すと元と同じになる（HouseholdState に項目を足して、戻し方を足し忘れると落ちる）
 //   ・そのあとの関係ない変更は残す。変えた所がそのあとで変わっていれば、何も戻さない
+@Timeout(Duration(minutes: 5)) // 乱数の家計をたくさん計算する。遅い端末（Windows で並列など）では既定の 30 秒に収まらない
+library;
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
