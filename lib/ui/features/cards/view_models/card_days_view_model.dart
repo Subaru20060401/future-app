@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../domain/rules/value_limits.dart';
+import '../../../core/unsettled_bill_text.dart';
 
 /// 設定に登録したカード 1 枚
 @immutable
@@ -137,7 +138,12 @@ class CardDaysActions {
   }
 
   /// 名前を変える・まとめる（明細・分割・定期・ローン・予算・重複防止の記録・アイコンも付け替わる）
-  void rename(String card, String toText) => _ref.read(cardRepositoryProvider).renameOrMergeCard(card, toText.trim());
+  /// まとめられなければ理由を返す
+  String? rename(String card, String toText) =>
+      switch (_ref.read(cardRepositoryProvider).renameOrMergeCard(card, toText.trim())) {
+        final bill? => unsettledBillText(bill),
+        null => null,
+      };
 
   /// 一覧から外す（明細は消さない）
   void remove(String card) => _ref.read(cardRepositoryProvider).removeCard(card);

@@ -8,6 +8,14 @@ import '../rules/date_keys.dart';
 /// カードの請求（[billMonth]＝請求の月。休みで翌月にずれても変わらない）
 String cardDrawId(String card, DateTime billMonth) => 'card:$card:${monthKey(billMonth)}';
 
+/// カードの名前を変えたときの、その請求の新しい ID（[card] の請求でなければそのまま）
+String renameCardInDrawId(String drawId, String card, String to) {
+  if (drawId.startsWith('bank:$card|')) return 'bank:$to|${drawId.substring('bank:$card|'.length)}'; // メールの ID が無い確定
+  final prefix = 'card:$card:';
+  if (!drawId.startsWith(prefix) || parseMonthKey(drawId.substring(prefix.length)) == null) return drawId;
+  return 'card:$to:${drawId.substring(prefix.length)}';
+}
+
 /// 銀行の引落確定（メール 1 通ごと）
 String bankDrawId(Payment p) =>
     'bank:${p.sourceId.isNotEmpty ? p.sourceId : paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source)}';

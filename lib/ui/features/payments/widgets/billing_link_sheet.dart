@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../widgets/app_sheet.dart';
 import '../view_models/billing_link_view_model.dart';
 import '../../../components.dart';
+import '../../../notice.dart';
 import '../../../tokens.dart';
 
 void showBillingLinkSheet(BuildContext context) => showAppSheet(context, (_) => const _BillingLinkSheet());
@@ -63,8 +64,9 @@ void _pickTarget(BuildContext context, BillingLinkViewModel vm, String name) {
               title: Text(t.label),
               subtitle: Text('${t.isLoan ? 'ローン' : 'カード'}${t.similar ? '・名前が似ています' : ''}'),
               onTap: () {
-                vm.link(name, t);
+                final reason = vm.link(name, t);
                 Navigator.pop(ctx);
+                if (reason != null) showNotice(context, reason);
               },
             ),
       ],

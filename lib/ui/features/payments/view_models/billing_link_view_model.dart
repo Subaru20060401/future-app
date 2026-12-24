@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/models/money.dart';
 import '../../../../domain/rules/billing_rules.dart';
+import '../../../core/unsettled_bill_text.dart';
 
 /// ローンに対応づけた請求名
 typedef LinkedBillingName = ({String loanId, String loanName, String name});
@@ -94,12 +95,14 @@ class BillingLinkViewModel extends Notifier<BillingLinkState> {
   }
 
   /// [name] を [target] に対応づける（ローン＝銀行確定をローンの引き落としとして扱う／カード＝カード名をまとめる）
-  void link(String name, BillingLinkTarget target) {
+  /// 対応づけられなければ理由を返す
+  String? link(String name, BillingLinkTarget target) {
     if (target.isLoan) {
       ref.read(commitmentRepositoryProvider).linkBankBillingToLoan(name, target.id);
-    } else {
-      ref.read(cardRepositoryProvider).renameOrMergeCard(name, target.id);
+      return null;
     }
+    final blocked = ref.read(cardRepositoryProvider).renameOrMergeCard(name, target.id);
+    return blocked == null ? null : unsettledBillText(blocked);
   }
 
   /// ローンへの対応を外す

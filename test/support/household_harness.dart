@@ -405,7 +405,7 @@ class HouseholdHarness extends ChangeNotifier {
   List<({String name, int count})> get unregisteredCardNames => _calc.unregisteredCardNames;
 
   // 💡 割れているカード名を1つにまとめる（銀行表記 → 自分が付けた名前）。
-  void mergeCardName(String from, String to) => renameOrMergeCard(from, to);
+  UnsettledBill? mergeCardName(String from, String to) => renameOrMergeCard(from, to);
 
   // 💡 カード名を変える／2枚を1枚にまとめる。
   //   to が未登録なら「名前の変更」（締め日と引き落とし日を引き継ぐ）、
@@ -414,7 +414,7 @@ class HouseholdHarness extends ChangeNotifier {
   //   「文字列として」散らばっている。1か所でも取りこぼすと、
   //   金額が予想から消えたり、削除した明細が次の取り込みで復活したりする。
   //   （test/card_alias_test.dart で全部の行き先を固定している）
-  void renameOrMergeCard(String from, String to) => _cardRepo.renameOrMergeCard(from, to);
+  UnsettledBill? renameOrMergeCard(String from, String to) => _cardRepo.renameOrMergeCard(from, to);
 
   bool isAmazonPayment(Payment p) => isAmazonSourceId(p.sourceId);
 
@@ -803,7 +803,7 @@ class HouseholdHarness extends ChangeNotifier {
   int cardBillAmountOf(String card, DateTime payMonth) => _calc.forecast.cardBillAmountOf(card, payMonth);
   List<({String id, String? card, String title, int amount, DateTime date})> subscriptionDrawsIn(DateTime payMonth) => _calc.forecast.subscriptionDrawsIn(payMonth);
   int drawnInMonth(DateTime payMonth) => _calc.forecast.drawnInMonth(payMonth);
-  int installmentPartOfDraw(DateTime payMonth) => _calc.forecast.installmentPartOfDraw(payMonth);
+  int installmentPartOfDraw(DateTime payMonth) => _calc.expense.installmentPartOfDraw(payMonth);
   int incomeForecastIn(DateTime payMonth) => _calc.forecast.incomeForecastIn(payMonth);
   int get forecastStart => _calc.forecast.forecastStart;
   List<MonthForecast> forecastMonths({int count = 3}) => _calc.forecast.forecastMonths(count: count);

@@ -1,8 +1,11 @@
 // 💡 カードと明細の Repository（Phase 4-6c。AppState の同じ名前のメソッドの本文を移した）。
 //   家計データは Store の取引（transact）の中でだけ変える。保存するかどうかは以前と同じ（shift_repository_local.dart の冒頭）。
 import '../../domain/gmail/reconcile.dart';
+import '../../domain/forecast/forecast.dart';
+import '../../domain/household/household_calc.dart';
 import '../../domain/household/keys.dart';
 import '../../domain/models/models.dart';
+import '../../domain/pending/draw_ids.dart';
 import '../../domain/repositories/card_repository.dart';
 import '../../domain/rules/billing_rules.dart';
 import '../../domain/rules/date_keys.dart';
@@ -123,11 +126,18 @@ class CardRepositoryLocal implements CardRepository {
   // ⚠️ カード名は明細・分割・定期・ローン・予算・重複防止キーに「文字列として」散らばっている。1か所でも取りこぼすと、
   //   金額が予想から消えたり、削除した明細が次の取り込みで復活したりする（test/card_alias_test.dart で全部の行き先を固定している）。
   @override
-  void renameOrMergeCard(String from, String to) {
+  UnsettledBill? renameOrMergeCard(String from, String to) {
     final target = to.trim();
-    _store.transact('カード名を変更', (tx) {
-      if (from == target || from.trim().isEmpty || target.isEmpty) return tx.unchanged();
+    return _store.transact('カード名を変更', (tx) {
+      if (from == target || from.trim().isEmpty || target.isEmpty) {
+        tx.unchanged();
+        return null;
+      }
       final s = tx.data;
+      if (_unsettledBeside(s, from, target) ?? _unsettledBeside(s, target, from) case final blocked?) {
+        tx.unchanged();
+        return blocked;
+      }
 
       // 未登録の名前へ＝名前の変更。引き落とし日と締め日を持って行く。
       if (!s.cardPaymentDays.containsKey(target) && s.cardPaymentDays.containsKey(from)) {
@@ -144,7 +154,10 @@ class CardRepositoryLocal implements CardRepository {
       }
 
       String renamed(String name) => name == from ? target : name;
-      s.payments = [for (final p in s.payments) p.cardName == from ? p.copyWith(cardName: target) : p];
+      List<Payment> moved(List<Payment> list) => [for (final p in list) p.cardName == from ? p.copyWith(cardName: target) : p];
+      s.payments = moved(s.payments);
+      // ⚠️ ゴミ箱の中も。張り替えないと、戻したときに削除の記録（カード名が入る）が外れず、次の取り込みでまた消える
+      s.trashedPayments = moved(s.trashedPayments);
       s.installments = [for (final i in s.installments) i.cardName == from ? i.copyWith(cardName: target) : i];
       s.subscriptions = [for (final sub in s.subscriptions) sub.method == from ? sub.copyWith(method: target) : sub];
       // ローンは「カード払い」のときだけカード名を持つ（'' は口座払い）
@@ -165,6 +178,24 @@ class CardRepositoryLocal implements CardRepository {
       //   削除した明細が復活し、分割へ移した明細がカードに戻る。
       _renameInDupKeys(s.deletedDupKeys, from, target);
       _renameInDupKeys(s.convertedPaymentKeys, from, target);
+      _renameInDupKeys(s.foldedDebitKeys, from, target);
+      for (final k in [for (final k in s.bankBillMonths.keys) if (k.startsWith('$from|')) k]) {
+        s.bankBillMonths['$target|${k.substring(from.length + 1)}'] = s.bankBillMonths.remove(k)!;
+      }
+      // 💡 処理済みの請求と、その取り消しに使う履歴の行。⚠️ 張り替えないと、引いた請求が新しい名前で
+      //   もう一度確認待ちに出る（押すと二重に引く。2026-12-24）
+      final handled = {for (final id in s.handledDrawIds) renameCardInDrawId(id, from, target)};
+      s.handledDrawIds
+        ..clear()
+        ..addAll(handled);
+      s.balanceHistory = [
+        for (final e in s.balanceHistory)
+          switch (e.sourceKey) {
+            final key? when renameCardInDrawId(key, from, target) != key =>
+              e.withSourceKey(renameCardInDrawId(key, from, target)),
+            _ => e,
+          },
+      ];
 
       // 自分の画像: まとめ先に画像が無ければ持って行く（まとめ先の画像があればそれを使う）
       final icon = s.cardIcons.remove(from);
@@ -173,7 +204,31 @@ class CardRepositoryLocal implements CardRepository {
       // 設定側にも残っていたら消す（まとめ先へ寄せる）
       s.cardPaymentDays.remove(from);
       s.cardClosingDays.remove(from);
+      return null;
     });
+  }
+
+  // 💡 [card] の見込みの請求のうち、まだ処理していないのに、同じ月の [other] の請求は処理済みのもの。
+  //   ⚠️ 処理済みの印は「カード × 請求の月」に 1 つなので、まとめると、処理していない方の分まで処理済みになって消えるか、
+  //     処理した方の分がもう一度出る。先にそろえてもらう。
+  //   銀行の確定が来ている請求は、確定の額が正本なので、まとめても食い違わない
+  UnsettledBill? _unsettledBeside(HouseholdState s, String card, String other) {
+    final calc = HouseholdCalc(s.view(), _store.clock());
+    bool besideHandled(String id) {
+      final renamed = renameCardInDrawId(id, card, other);
+      return renamed != id && s.handledDrawIds.contains(renamed);
+    }
+
+    for (final d in calc.pending.pendingDraws) {
+      if (besideHandled(d.id)) return (card: card, handled: other, date: d.date, amount: d.amount);
+    }
+    // まだ引き落とし日が来ていない分（確認待ちには出ていない）
+    for (final l in linesByDate(calc.forecast.forecastMonths())) {
+      if (l.certainty != Certainty.confirmed && besideHandled(l.key)) {
+        return (card: card, handled: other, date: l.date, amount: -l.amount);
+      }
+    }
+    return null;
   }
 
   static void _renameInDupKeys(Set<String> keys, String from, String to) {

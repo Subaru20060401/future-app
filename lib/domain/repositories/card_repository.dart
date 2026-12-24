@@ -7,6 +7,9 @@
 import '../gmail/reconcile.dart';
 import '../models/models.dart';
 
+/// まだ処理していない請求（[card]）。同じ月の [handled] の請求は処理済み
+typedef UnsettledBill = ({String card, String handled, DateTime date, int amount});
+
 abstract interface class CardRepository {
   /// 明細を足す（ID は新しく振る。メモは前後の空白を落とす）
   void addPayment({
@@ -43,8 +46,9 @@ abstract interface class CardRepository {
   void setBankBillMonth(Payment p, DateTime? billMonth);
 
   /// カード名を変える／2 枚を 1 枚にまとめる（[to] が未登録なら名前の変更で、引落日と締め日を引き継ぐ）。
-  /// 同じ名前・空の名前なら何もしない
-  void renameOrMergeCard(String from, String to);
+  /// 同じ名前・空の名前なら何もしない。
+  /// 同じ月の請求が片方だけ処理済み（引いた・確認した）なら、まとめずに、先に処理してもらう方を返す
+  UnsettledBill? renameOrMergeCard(String from, String to);
 
   void setCardPaymentDay(String cardName, int day);
 

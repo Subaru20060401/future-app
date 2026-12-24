@@ -341,7 +341,7 @@ Future<void> _renameCard(BuildContext context, String card) async {
           '$card の明細・分割払い・定期支払い・ローン・予算が $target に移り、$card は一覧から消えます。');
       if (merge != true || !context.mounted) return;
   }
-  actions.rename(card, to);
+  if (actions.rename(card, to) case final reason?) showNotice(context, reason);
 }
 
 // 取り返しがつかない操作の確認
