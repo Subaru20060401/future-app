@@ -62,35 +62,24 @@ String _unnumbered(String key) {
   return hash > k.lastIndexOf('|') ? k.substring(0, hash) : k;
 }
 
-/// メールがなくなった利用 [gone] の行に、印を付ける（[left]: いま残っている利用）
-void markGoneInDebitLedger(Set<String> ledger, Iterable<Payment> gone, Iterable<Payment> left) {
+/// メールの取り込みで明細が入れ替わったあとに呼ぶ。なくなった利用 [gone] の行に印を付け、また出てきたものの印を外す
+/// （[left]: いまある明細の全部）
+void settleGoneInDebitLedger(Set<String> ledger, {required Iterable<Payment> gone, required Iterable<Payment> left}) {
+  int rows(String key) => left.where((p) => debitKeyOf(p) == key).length;
   for (final key in {for (final p in gone) debitKeyOf(p)}) {
-    final rows = left.where((p) => debitKeyOf(p) == key).length;
-    for (var n = _countOf(ledger, key); n > rows; n--) {
+    for (var n = _countOf(ledger, key), keep = rows(key); n > keep; n--) {
       ledger.remove(_numbered(key, n));
       _addGone(ledger, key);
     }
   }
-}
-
-/// 台帳の額のうち、数えるもの（[counted]＝残高を入力したあとの日時か。[debits]＝そのあとの、いまある利用）
-int debitLedgerSum(Set<String> ledger, Iterable<Payment> debits, bool Function(DateTime date) counted) {
-  var sum = 0;
-  final gone = <String, int>{};
-  for (final key in ledger) {
-    if (key.endsWith(_kGone)) {
-      gone[_unnumbered(key)] = (gone[_unnumbered(key)] ?? 0) + 1;
-    } else if (debitLedgerEntryOf(key) case final e? when counted(e.date)) {
-      sum += e.amount;
+  for (final key in {for (final k in ledger) if (k.endsWith(_kGone)) _unnumbered(k)}) {
+    for (var n = rows(key) - _countOf(ledger, key); n > 0; n--) {
+      final mark = ledger.where((k) => k.endsWith(_kGone) && _unnumbered(k) == key).lastOrNull;
+      if (mark == null) break;
+      ledger.remove(mark);
+      _add(ledger, key);
     }
   }
-  // なくなった利用と同じものが、また出てきた（台帳の行より多くある）分
-  for (final MapEntry(:key, value: marks) in gone.entries) {
-    final rows = debits.where((p) => debitKeyOf(p) == key);
-    final back = rows.length - _countOf(ledger, key);
-    if (back > 0) sum += rows.first.amount * (back < marks ? back : marks);
-  }
-  return sum;
 }
 
 /// [paid]（もう残高から引いてある利用）を、台帳に載せる（同じ内容のものが [paid] の件数だけあるように）

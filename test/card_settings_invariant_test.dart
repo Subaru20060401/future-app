@@ -12,6 +12,8 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/domain/expense/card_bills.dart';
+import 'package:my_counter_app/domain/forecast/forecast_engine.dart';
+import 'package:my_counter_app/domain/rules/bill_link.dart';
 import 'package:my_counter_app/domain/rules/card_type.dart';
 
 import 'support/household_harness.dart';
@@ -61,6 +63,22 @@ Map<String, (_State, int)> _charges(HouseholdHarness a, {int months = 3}) {
         '確定 ${p.id}': (bills.settledPartOf(p) >= p.amount || a.handledDrawIds.contains('bank:${p.id}') ? _State.settled : _State.open, p.amount),
     },
   };
+}
+
+/// 見比べる中身（請求・残高・見込み・確認待ち）
+String _snapshot(HouseholdHarness a) => [
+      _charges(a), a.effectiveBalance,
+      for (final m in a.forecastMonths(count: 4)) m.end,
+      for (final d in a.pendingDraws) '${d.id} ${d.amount} ${d.date}',
+    ].join('\n');
+
+extension on ForecastEngine {
+  /// [card] をデビットにしたら残高から引くもの（まだの利用と、まだの確定）の合計
+  int openAsDebit(String card, Map<String, (_State, int)> charges, int Function(Payment p) settledPart) => payments
+      .where((p) => p.cardName == card && !p.infoOnly && afterSnapshot(p.paymentDate))
+      .where((p) => p.source != PaymentSource.bank || settledPart(p) == 0) // 見込みで一部を引いてある確定は、もう引いたとみなす
+      .where((p) => (charges[p.source == PaymentSource.bank ? '確定 ${p.id}' : paymentRef(p)]?.$1 ?? _State.open) == _State.open)
+      .fold(0, (s, p) => s + p.amount);
 }
 
 String _change(HouseholdHarness a, Random r) {
@@ -121,6 +139,21 @@ void main() {
           expect(bad, isEmpty, reason: reason);
         }
 
+        // デビットに直しても、済んだ分（処理した請求・確定に入っている利用）はもう一度引かない。間に残高を動かしても、戻せば元どおり
+        for (final card in [...a.cardPaymentDays.keys]) {
+          final type = a.session.calc.billing.typeOf(card), was = _snapshot(a), charges = _charges(a), balance = a.effectiveBalance;
+          final open = a.session.calc.forecast.openAsDebit(card, charges, a.session.calc.bills.settledPartOf);
+          if (!a.cardRepository.setCardType(card, CardType.debit)) continue;
+          final reason = '種 $seed: ${done.join(' → ')} → $card を debit';
+          expect(a.effectiveBalance, balance - open, reason: reason);
+          if (a.pendingTransfers.isEmpty) {
+            a.addDeposit(100);
+            a.undoBalanceEntry(a.balanceHistory.first.id);
+          }
+          expect(a.cardRepository.setCardType(card, type), isTrue);
+          expect(_snapshot(a), was, reason: '$reason → 戻す');
+        }
+
         // カレンダー・確認待ちは、請求 1 件ずつの額・日と同じ
         final reason = '種 $seed: ${done.join(' → ')}';
         final byId = {for (final b in _bills(a, 3)) b.id: b};
@@ -142,9 +175,9 @@ void main() {
 
         // 引いた請求を 1 件取り消すと、その 1 件だけ、同じ額で戻る。もう一度引けば元どおり
         for (final e in [...a.balanceHistory.where((e) => e.sourceKey?.startsWith('card:') ?? false)]) {
-          final before = a.currentBalance, was = {for (final d in a.pendingDraws) d.id};
+          final before = a.effectiveBalance, was = {for (final d in a.pendingDraws) d.id};
           a.undoBalanceEntry(e.id);
-          expect(a.currentBalance, before + e.amount, reason: '$reason: ${e.sourceKey} を取り消す');
+          expect(a.effectiveBalance, before + e.amount, reason: '$reason: ${e.sourceKey} を取り消す');
           expect(a.handledDrawIds, isNot(contains(e.sourceKey)));
           final back = a.pendingDraws.where((d) => !was.contains(d.id)).toList();
           final b = {for (final b in _bills(a, 3)) b.id: b}[e.sourceKey];

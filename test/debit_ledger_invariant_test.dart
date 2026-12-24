@@ -23,15 +23,24 @@ class _Run {
   int entry = 100000, moved = 0;
   final mails = <_Mail>[];
   final log = <String>[];
+  final gone = <_Mail>[]; // Gmail から捨てたメール
+  final reflected = <String>{}; // 残高を動かしたときに明細があったメール（もう残高から引いた）
+
+  bool _counted(DateTime d) {
+    final day = DateTime(d.year, d.month, d.day);
+    return d == day ? day.isAfter(DateTime(entered.year, entered.month, entered.day)) : !d.isBefore(entered);
+  }
 
   /// 答え（実装の台帳を見ずに、明細だけから数える）
   int get expected {
     var debits = 0;
     for (final p in a.payments) {
       if (!p.cardName.contains('デビット') || p.infoOnly) continue;
-      final d = p.paymentDate, day = DateTime(d.year, d.month, d.day);
-      final after = d == day ? day.isAfter(DateTime(entered.year, entered.month, entered.day)) : !d.isBefore(entered);
-      if (after) debits += p.amount;
+      if (_counted(p.paymentDate)) debits += p.amount;
+    }
+    // 残高から引いたあとで捨てたメールの利用は、引いたまま
+    for (final m in gone) {
+      if (reflected.contains(m.sourceId) && _counted(m.date)) debits += m.amount;
     }
     return entry + moved - debits;
   }
@@ -47,7 +56,15 @@ class _Run {
     final today = DateTime(now.year, now.month, now.day);
     final card = cards.isEmpty ? newName() : (cards.toList()..sort())[r.nextInt(cards.length)];
     final amount = [500, 500, 1000, 3000][r.nextInt(4)]; // 同じ額が重なるように
-    switch (r.nextInt(12)) {
+    // 残高を動かすと、いまある明細を引き直す（消した明細は、消したときに残高へ戻してある）
+    void reflect() {
+      final lost = {for (final m in gone) m.sourceId};
+      reflected
+        ..retainAll(lost)
+        ..addAll([for (final p in a.payments) p.sourceId]);
+    }
+
+    switch (r.nextInt(14)) {
       case 0 || 1:
         a.addPayment(cardName: card, amount: amount, date: today, source: PaymentSource.manual);
         log.add('手入力 $card $amount');
@@ -59,7 +76,7 @@ class _Run {
         mails.add((
           cardName: p?.cardName ?? card, amount: p?.amount ?? amount,
           date: DateTime(day.year, day.month, day.day, r.nextInt(24), r.nextInt(3)),
-          source: PaymentSource.usage, sourceId: 'mail-${mails.length}', note: '',
+          source: PaymentSource.usage, sourceId: 'mail-${mails.length + gone.length}', note: '',
         ));
         final manuals = manual.length;
         a.reconcilePayments(mails);
@@ -67,10 +84,12 @@ class _Run {
         expect(manuals - left, lessThanOrEqualTo(1), reason: '$this: 1 通で消える手入力は 1 件まで');
         log.add('メール ${mails.last.cardName} ${mails.last.amount}');
       case 4 || 5:
+        reflect();
         a.addWithdrawal(date: now, amount: 2000);
         moved -= 2000;
         log.add('ATM');
       case 6:
+        reflect();
         a.addDeposit(1500);
         moved += 1500;
         log.add('入金');
@@ -91,6 +110,7 @@ class _Run {
       case 10:
         final e = a.balanceHistory.firstOrNull;
         if (e == null) return;
+        reflect();
         a.undoBalanceEntry(e.id);
         moved -= e.kind == BalanceEntryKind.deposit ? e.amount : -e.amount;
         log.add('取り消し ${e.label}');
@@ -101,6 +121,27 @@ class _Run {
         moved = 0;
         entered = now;
         log.add('残高を入力 $entry');
+      case 12:
+        // メールを捨てる。⚠️ カード・額・時刻が同じ利用がほかにあるものは、どちらが残ったのか見分けられないので選ばない
+        final rows = {for (final p in a.payments) p.sourceId};
+        String key(_Mail m) => '${m.amount} ${m.date}';
+        final all = [...mails, ...gone].map(key).toList();
+        final some = [
+          for (final m in mails)
+            if (rows.contains(m.sourceId) && m.date.hour > 0 && all.where((k) => k == key(m)).length == 1) m,
+        ];
+        if (some.isEmpty) return;
+        final m = some[r.nextInt(some.length)];
+        mails.remove(m);
+        gone.add(m);
+        a.reconcilePayments(mails);
+        log.add('メールを捨てる ${m.cardName} ${m.amount}');
+      case 13:
+        if (gone.isEmpty) return;
+        final m = gone.removeAt(r.nextInt(gone.length));
+        mails.add(m);
+        a.reconcilePayments(mails);
+        log.add('メールを戻す ${m.cardName} ${m.amount}');
     }
   }
 

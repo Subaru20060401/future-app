@@ -341,10 +341,7 @@ class CardBills with HouseholdView {
     if (best == null) return;
     final id = cardDrawId(best.card, month);
     var own = best.draft.lateEstimate;
-    if (own <= 0) {
-      if (handledDrawIds.contains(id)) return; // 中身の分からない処理済みは、確定の全部とみなす
-      own = best.draft.late.fold(0, (s, p) => s + p.amount) - total; // 通知の来ないカード。Amazonマスターの残りの全部
-    }
+    if (own <= 0) own = best.draft.late.fold(0, (s, p) => s + p.amount) - total; // 通知の来ないカード。Amazonマスターの残りの全部
     for (final p in best.draft.late) {
       if (!handledDrawIds.contains(bankDrawId(p))) _settledRows.remove(bankDrawId(p));
     }

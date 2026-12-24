@@ -207,7 +207,7 @@ const String kAmazonDefaultCard = 'Amazonマスター';
     ..clear()
     ..addAll(next);
   // もう残高から引いたデビットの利用は、メールがなくなっても戻さない（debit_ledger.dart）
-  markGoneInDebitLedger(s.foldedDebitKeys, replaced.where((p) => !rebuilt.containsKey(p)), payments);
+  settleGoneInDebitLedger(s.foldedDebitKeys, gone: replaced.where((p) => !rebuilt.containsKey(p)), left: payments);
 
   // 💡 期間外として保持したAmazon明細も、今回届いたカード通知と突き合わせる。
   //   付け替え時と同じ判定を使い、重複分は記録だけ残す。

@@ -46,9 +46,13 @@ void changeCardType(HouseholdState s, DateTime now, String card, CardType type) 
   //   まだ処理していない利用は、新しい支払い方で数える（デビットなら使った日に、クレジットなら請求で引く）
   List<Payment> billed() {
     final calc = HouseholdCalc(s.view(), now);
+    final before = _CardBefore(s, now, card);
     final refs = {
-      for (final b in _CardBefore(s, now, card).settled)
+      for (final b in before.settled)
         for (final c in b.charges) c.ref,
+      // ⚠️ 引いた請求の、銀行の確定の行も。デビットでは「使った額」の 1 行に見えるので、もう一度引いてしまう
+      for (final r in before.rows)
+        if (r.handled || calc.bills.settledPartOf(r.payment) > 0) paymentRef(r.payment),
     };
     return [for (final p in calc.payments) if (refs.contains(paymentRef(p))) p];
   }
@@ -381,8 +385,7 @@ class _Keeper {
       final here = own[id];
       if (here == null || s.handledDrawIds.contains(id)) return false;
       final rows = [for (final k in here) ...k.bill.rows];
-      // 三井住友の確定に入っている Amazonマスター（額がぴったり合っていれば、ほかの利用は入っていない）
-      if (rows.isEmpty) return !before.any((x) => here.any((k) => x.calc.bills.isExplained(k.bill)));
+      if (rows.isEmpty) return false; // 三井住友の確定に入っている Amazonマスター。この利用も入っていたとは言えない
       return _confirms(
           CardBill(card: card, month: here.first.bill.month, date: now, rows: rows, charges: [
             for (final k in here) ...[...k.bill.charges, ...k.bill.subscriptions],

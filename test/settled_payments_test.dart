@@ -84,12 +84,27 @@ void main() {
       expect(view(), '100000 [100000, 100000, 100000] ');
     });
 
+    test('同じ額の定期が 2 つ・明細も 2 件なら、1 件ずつ対応させる', () {
+      video();
+      a.addSubscription(title: '音楽', amount: 980, payDay: 16, method: debit, startMonth: DateTime(2026, 12));
+      mails([(debit, 980, DateTime(2026, 12, 15, 14), PaymentSource.usage), (debit, 980, DateTime(2026, 12, 20, 9), PaymentSource.usage)]);
+      expect(view(), '98040 [98040, 96080, 94120] ');
+    });
+
+    test('「記録のみ」の明細は、定期の支払いとはみなさない', () {
+      video();
+      debitMail(980, DateTime(2026, 12, 15, 14));
+      a.store.transact('テスト', (tx) => tx.data.payments = [for (final p in tx.data.payments) p.copyWith(infoOnly: true)]);
+      expect(view(), '100000 [99020, 98040, 97060] 動画980@12/15');
+    });
+
     test('違う額（1,080）で引いたら、1,080 の明細と対応させる。取り消せば、明細の分だけ引く', () {
       video();
       draw('動画', 1080);
       debitMail(1080, DateTime(2026, 12, 15, 14));
       expect(view(), '98920 [98920, 97940, 96960] '); // 100,000 − 1,080
       a.undoBalanceEntry(a.balanceHistory.first.id);
+      expect(a.store.state.handledDebitDues, isEmpty);
       // 1,080 の明細は、980 の定期とは別の利用: 残高から 1,080、確認待ちに 980
       expect(view(), '98920 [97940, 96960, 95980] 動画980@12/15');
     });
@@ -154,6 +169,37 @@ void main() {
       expect(view(), '95000 [95000, 90000, 85000] '); // 12/25 の請求に、12 月分をもう一度入れない
     });
 
+    test('確定だけが来ている口座のローンを、カード払いにする', () {
+      a.setCardPaymentDay('A', 25);
+      a.addLoan(name: '自転車', principal: 60000, totalCount: 12, startMonth: DateTime(2026, 11), monthlyOverride: 5000, payDay: 25);
+      mails([('自転車', 5000, DateTime(2026, 12, 25), PaymentSource.bank)]);
+      expect(view(), '100000 [95000, 90000, 85000] 自転車5000@12/25');
+      a.updateLoan(a.loans.single.id, (l) => l.copyWith(method: 'A'));
+      expect(view(), '100000 [95000, 90000, 85000] 自転車5000@12/25'); // 12/25 の A の請求に、もう一度入れない
+    });
+
+    // A の確定 5,200（記録は 4,000）は、ローンの 5,000 とは別。引いたローンの額に近くても、済みにしない
+    test('引いたローンをカード払いにしても、そのカードの確定は消えない', () {
+      a.setCardPaymentDay('A', 25);
+      a.addPayment(cardName: 'A', amount: 4000, date: DateTime(2026, 11, 5));
+      a.addLoan(name: '自転車', principal: 60000, totalCount: 12, startMonth: DateTime(2026, 11), monthlyOverride: 5000, payDay: 25);
+      draw('自転車');
+      mails([('A', 5200, DateTime(2026, 12, 25), PaymentSource.bank)]);
+      expect(view(), '95000 [89800, 84800, 79800] A5200@12/25');
+      a.updateLoan(a.loans.single.id, (l) => l.copyWith(method: 'A'));
+      expect(view(), '95000 [89800, 84800, 79800] A5200@12/25');
+    });
+
+    test('口座振替で引いた定期をデビットに直し、明細が届いてから消す', () {
+      video(method: '');
+      draw('動画');
+      a.setSubscriptionMethod(a.subscriptions.single.id, debit);
+      debitMail(980, DateTime(2026, 12, 15, 14));
+      expect(view(), '99020 [99020, 98040, 97060] ');
+      a.removeSubscription(a.subscriptions.single.id);
+      expect(view(), '99020 [99020, 99020, 99020] ');
+    });
+
     test('カードを決めずに引いた分割払いに、カードを付ける', () {
       a.setCardPaymentDay('A', 25);
       a.addInstallment(name: '机', totalAmount: 30000, count: 3, startDate: DateTime(2026, 11, 5));
@@ -182,6 +228,25 @@ void main() {
       expect(view(), '98040 [97060, 96080, 95100] '); // デビットなら 12 月分は 12/25
       expect(a.cardRepository.setCardType('A', CardType.credit), isTrue);
       expect(view(), '98040 [98040, 97060, 96080] ');
+    });
+
+    test('同じ内容の利用が 2 件ある請求を引いてから、デビットに直す', () {
+      a.setCardPaymentDay('A', 10);
+      for (var i = 0; i < 2; i++) {
+        a.addPayment(cardName: 'A', amount: 500, date: DateTime(2026, 11, 5));
+      }
+      a.addPayment(cardName: 'A', amount: 700, date: DateTime(2026, 12, 5)); // まだの利用は、使った日に引く
+      draw('A');
+      expect(view(), '99000 [99000, 98300, 98300] ');
+      a.updateBalance(99000);
+      at(DateTime(2027, 1, 12, 9));
+      for (var i = 0; i < 2; i++) {
+        a.addPayment(cardName: 'A', amount: 300, date: DateTime(2026, 12, 30));
+      }
+      draw('A'); // 1/12（10 日・11 日は休み）に 700 と 300 × 2
+      expect(view(), '97700 [97700, 97700, 97700] ');
+      expect(a.cardRepository.setCardType('A', CardType.debit), isTrue);
+      expect(view(), '97700 [97700, 97700, 97700] ');
     });
 
     test('カードの請求で引いた定期を、口座振替にする', () {
@@ -376,6 +441,16 @@ void main() {
       expect((a.effectiveBalance, a.payments.length), (94300, 2));
     });
 
+    test('戻ってきた明細を消して、残高を動かしてから復元したら、改めて引く', () {
+      mails([other]);
+      mails([(debit, 3000, used, PaymentSource.usage), other]);
+      a.removePayment(a.payments.firstWhere((p) => p.amount == 3000).id);
+      a.addDeposit(100);
+      expect(a.effectiveBalance, 97400); // 94,300 + 3,000 + 100
+      a.restorePayment(a.trashedPayments.single.id);
+      expect(a.effectiveBalance, 94400);
+    });
+
     test('自分で消した明細は、残高に戻す（間違いを直したとみなす）', () {
       a.removePayment(a.payments.firstWhere((p) => p.amount == 3000).id);
       expect(a.effectiveBalance, 97300);
@@ -402,6 +477,143 @@ void main() {
     });
   }
 
+  // A（月末締め）の 12 月の請求は、確定 30,000・記録 20,000 で、分からない分が 10,000。B（15 日締め）の 11/20 は 1 月の請求。
+  //   A にまとめると、11/20 は 12 月の請求の日付に入る。分からない分の半分にもならない 4,000 は、入っていたとは言えないので 1 月に残す
+  test('まとめたカードの、まだの利用を、額の合わない確定に入っていたことにしない', () {
+    at(DateTime(2026, 12, 5, 9));
+    a.setCardPaymentDay('A', 10);
+    a.setCardPaymentDay('B', 10);
+    a.setCardClosingDay('B', 15);
+    a.addPayment(cardName: 'A', amount: 20000, date: DateTime(2026, 11, 5));
+    a.addPayment(cardName: 'B', amount: 4000, date: DateTime(2026, 11, 20));
+    mails([('A', 30000, DateTime(2026, 12, 10), PaymentSource.bank)]);
+    expect(view(), '100000 [70000, 66000, 66000] ');
+    expect(a.renameOrMergeCard('B', 'A'), isNull);
+    expect(view(), '100000 [70000, 66000, 66000] ');
+  });
+
+  test('三井OLIVE を別の名前のカードにまとめても、Amazonマスターの分は、確定に入っているまま', () {
+    for (final c in ['三井OLIVE', 'Amazonマスター', 'メイン']) {
+      a.setCardPaymentDay(c, 26);
+    }
+    a.addPayment(cardName: '三井OLIVE', amount: 30000, date: DateTime(2026, 11, 20));
+    a.addPayment(cardName: 'メイン', amount: 1000, date: DateTime(2026, 11, 20));
+    a.addPayment(cardName: 'Amazonマスター', amount: 10000, date: DateTime(2026, 11, 21));
+    expect(a.renameOrMergeCard('三井OLIVE', 'メイン'), isNull);
+    mails([('三井OLIVE', 41000, DateTime(2026, 12, 28), PaymentSource.bank)]);
+    expect(view(), '100000 [59000, 59000, 59000] メイン41000@12/28');
+  });
+
+  test('三井OLIVE をデビットに直しても、引いた確定に入っていた Amazonマスターの分は、もう一度聞かない', () {
+    a.setCardPaymentDay('三井OLIVE', 26);
+    a.setCardPaymentDay('Amazonマスター', 26);
+    a.addPayment(cardName: '三井OLIVE', amount: 30000, date: DateTime(2026, 11, 20));
+    a.addPayment(cardName: 'Amazonマスター', amount: 10000, date: DateTime(2026, 11, 21));
+    mails([('三井OLIVE', 40000, DateTime(2026, 12, 28), PaymentSource.bank)]);
+    draw('三井OLIVE');
+    expect(view(), '60000 [60000, 60000, 60000] ');
+    expect(a.cardRepository.setCardType('三井OLIVE', CardType.debit), isTrue);
+    expect(view(), '60000 [60000, 60000, 60000] ');
+  });
+
+  group('まとめる前に 2 枚とも引いたあとで、確定が届く', () {
+    void merged(int amountB) {
+      a.setCardPaymentDay('A', 10);
+      a.setCardPaymentDay('B', 10);
+      a.addPayment(cardName: 'A', amount: 30000, date: DateTime(2026, 11, 5));
+      a.addPayment(cardName: 'B', amount: amountB, date: DateTime(2026, 11, 5));
+      draw('A');
+      draw('B');
+      expect(a.renameOrMergeCard('B', 'A'), isNull);
+    }
+
+    test('2 枚分を合わせた確定なら聞かない。そのあとで締め日を変えても同じ', () {
+      merged(10000);
+      mails([('A', 40000, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      expect(view(), '60000 [60000, 60000, 60000] ');
+      a.setCardClosingDay('A', 15);
+      expect(view(), '60000 [60000, 60000, 60000] ');
+    });
+
+    test('片方を取り消してから 2 枚分の確定が届いたら、残りだけ聞く。そのあとで締め日を変えても同じ', () {
+      merged(10000);
+      a.undoBalanceEntry(a.balanceHistory[1].id); // A の 30,000
+      expect(view(), '90000 [60000, 60000, 60000] A（予定）30000@12/10');
+      mails([('A', 40000, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      expect(view(), '90000 [60000, 60000, 60000] A30000@12/10');
+      a.setCardClosingDay('A', 15);
+      expect(view(), '90000 [60000, 60000, 60000] A30000@12/10');
+    });
+
+    test('2 枚分の確定に入っていた定期は、支払い方法を変えても、もう一度聞かない', () {
+      a.addSubscription(title: '動画', amount: 980, payDay: 15, method: 'A', startMonth: DateTime(2026, 11), endMonth: DateTime(2026, 11));
+      merged(10000);
+      a.undoBalanceEntry(a.balanceHistory[1].id); // A の 30,980
+      mails([('A', 40980, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      expect(view(), '90000 [59020, 59020, 59020] A30980@12/10');
+      a.setSubscriptionMethod(a.subscriptions.single.id, '');
+      expect(view(), '90000 [59020, 59020, 59020] A30980@12/10');
+    });
+
+    // 19,000 は、A の 30,000 より、取り消した B の 10,000 に少し近いだけ。B の確定とは決めつけない
+    test('少し近いだけの額なら、もう一方の確定とはみなさない', () {
+      merged(10000);
+      a.undoBalanceEntry(a.balanceHistory.first.id);
+      mails([('A', 19000, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      expect(view(), '70000 [60000, 60000, 60000] A（予定）10000@12/10');
+    });
+
+    // B（1,000）を取り消して、まだに戻す。32,000 は 30,000 だけでも 31,000（2 枚分）でも合わないので、B も入っていたとは決めつけない
+    test('2 枚分とは言えない額なら、まだの方は別に聞く', () {
+      merged(1000);
+      a.undoBalanceEntry(a.balanceHistory.first.id);
+      expect(view(), '70000 [69000, 69000, 69000] A（予定）1000@12/10');
+      mails([('A', 32000, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      expect(view(), '70000 [69000, 69000, 69000] A（予定）1000@12/10');
+    });
+  });
+
+  group('三井OLIVE の確定に入っている Amazonマスターの請求', () {
+    // 確定 40,000 ＝ 30,000 ＋ 10,000
+    setUp(() {
+      a.setCardPaymentDay('三井OLIVE', 26);
+      a.setCardPaymentDay('Amazonマスター', 26);
+      a.addPayment(cardName: '三井OLIVE', amount: 30000, date: DateTime(2026, 11, 20));
+      a.addPayment(cardName: 'Amazonマスター', amount: 10000, date: DateTime(2026, 11, 21));
+      mails([('三井OLIVE', 40000, DateTime(2026, 12, 28), PaymentSource.bank)]);
+      expect(view(), '100000 [60000, 60000, 60000] 三井OLIVE40000@12/28');
+    });
+
+    test('締め日を変えても、確定に入っていた利用は動かない', () {
+      a.setCardClosingDay('三井OLIVE', 15); // 11/20 は、15 日締めなら 1 月の請求
+      expect(view(), '100000 [60000, 60000, 60000] 三井OLIVE40000@12/28');
+    });
+
+    test('別のカードにまとめても、もう一度は聞かない', () {
+      a.setCardPaymentDay('楽天カード', 26);
+      a.addPayment(cardName: '楽天カード', amount: 500, date: DateTime(2026, 12, 5)); // 1/26 の請求
+      expect(a.renameOrMergeCard('Amazonマスター', '楽天カード'), isNull);
+      expect(view(), '100000 [60000, 59500, 59500] 三井OLIVE40000@12/28');
+    });
+
+    test('まとめたカードの、まだの利用が、その請求に入って消えない', () {
+      a.setCardPaymentDay('B', 26);
+      a.setCardClosingDay('B', 15);
+      a.addPayment(cardName: 'B', amount: 4000, date: DateTime(2026, 11, 20)); // 15 日締めなので 1/26 の請求
+      expect(view(), '100000 [60000, 56000, 56000] 三井OLIVE40000@12/28');
+      expect(a.renameOrMergeCard('B', 'Amazonマスター'), isNull);
+      expect(view(), '100000 [60000, 56000, 56000] 三井OLIVE40000@12/28');
+    });
+  });
+
+  test('カードを決めていない分割払いは、その月の確定が来たら出さない（確定に入っているかもしれない）', () {
+    a.addInstallment(name: '机', totalAmount: 30000, count: 3, startDate: DateTime(2026, 11, 5));
+    expect(view(), '100000 [90000, 80000, 80000] 分割払い（カード未設定）（予定）10000@12/28');
+    a.setCardPaymentDay('A', 25);
+    mails([('A', 50000, DateTime(2026, 12, 25), PaymentSource.bank)]);
+    expect(view(), '100000 [50000, 40000, 40000] A50000@12/25');
+  });
+
   // 行き先を記録してある利用（12 月の請求に残した 11/20 の 30,000）を 3 回払いにする: 初回は 12 月の請求のまま、残りは 1・2 月
   test('処理済みの請求に残した利用を分割にしても、初回の月は変わらない', () {
     at(DateTime(2026, 12, 11, 9));
@@ -413,5 +625,6 @@ void main() {
     a.convertPaymentToInstallment(a.payments.single.id, 3);
     final monthly = a.installments.single.monthlyAmount;
     expect(view(), '70000 [70000, ${70000 - monthly}, ${70000 - monthly * 2}] ');
+    expect(a.forecastMonths(count: 5).last.end, 70000 - monthly * 2); // 3 月以降は無い
   });
 }

@@ -173,7 +173,11 @@ class ForecastEngine with HouseholdView {
       // 入力した時刻の無い以前のデータ: 台帳には「入力した残高に入っている」という意味の行も混ざっているので、同じ内容なら引かない
       return debitsSinceEntered.where((p) => !foldedDebitKeys.contains(debitKeyOf(p))).fold(0, (s, p) => s + p.amount);
     }
-    return debitsSinceEntered.fold(0, (s, p) => s + p.amount) - debitLedgerSum(foldedDebitKeys, debitsSinceEntered, afterSnapshot);
+    var sum = debitsSinceEntered.fold(0, (s, p) => s + p.amount);
+    for (final e in foldedDebitKeys.map(debitLedgerEntryOf).nonNulls) {
+      if (afterSnapshot(e.date)) sum -= e.amount;
+    }
+    return sum;
   }();
 
   // #5 #6 実効的な現在残高＝編集時の残高 − 編集後に使ったデビット。
