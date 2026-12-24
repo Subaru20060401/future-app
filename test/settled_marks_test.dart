@@ -426,6 +426,23 @@ void main() {
       expect(view(), '99020 [99020, 99020, 99020] ');
     });
 
+    // 12/1 に 100,000 を入力 → 12/16 の引き出しなどで残高が動いた（980 はそのとき引いた）→ 12/14 に使った 500 のお知らせが、そのあとで
+    // 届いた。公開中の版は、残高が最後に動いた日までの利用を「入っている」とみなして、500 をどこからも引いていなかった
+    test('残高が動いたあとで届いた利用のうち、公開中の版が引いていなかった分を引く', () async {
+      mails([(debit, 980, date, usage), (debit, 500, DateTime(2026, 12, 14, 12), usage)]);
+      final m = jsonDecode(a.exportJson()) as Map<String, dynamic>;
+      expect(m['balanceEnteredAt'], DateTime(2026, 12, 1, 9).toIso8601String());
+      m
+        ..['version'] = 1
+        ..['currentBalance'] = 99020
+        ..['balanceUpdatedAt'] = DateTime(2026, 12, 16, 9).toIso8601String()
+        ..['foldedDebitKeys'] = [row(usage)];
+      await a.importJson(jsonEncode(m));
+      expect(view(), '98520 [98520, 98520, 98520] ');
+      a.addWithdrawal(date: now, amount: 1000); // 動かしても、引くのは 1 回だけ
+      expect(view(), '97520 [97520, 97520, 97520] ');
+    });
+
     test('いまある明細の行は、そのまま', () async {
       mails([(debit, 980, date, usage)]);
       await old([row(usage)], 99020);
