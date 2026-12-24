@@ -390,6 +390,8 @@ final _Check _installment = _item({
   'monthlyAmount': _int,
   'interestRate': _rate,
   'startDate': _orNull(_date),
+}, {
+  'sourceIds': _listOf(_string),
 });
 
 final _Check _subscription = _all([_subscriptionFields, _endNotBeforeStart]);

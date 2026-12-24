@@ -13,6 +13,7 @@ const Map<int, Map<String, List<String>>> kRowFieldsAddedIn = {
   },
   3: {
     'subscriptions': ['endMonth'],
+    'installments': ['sourceIds'],
   },
 };
 

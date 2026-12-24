@@ -105,6 +105,9 @@ class Installment {
   final int monthlyAmount; // 金利込みの月額
   final double interestRate; // 年率(%)
   final DateTime? startDate; // 利用日（残回数の自動計算に使用）
+  // 💡 この分割のもとの買い物の明細（取り込んだ明細の sourceId。InstallmentSources が書く）。
+  //   空＝まだ分からない（手で足した・手入力の明細から変えた・以前の版で変えた）
+  final List<String> sourceIds;
 
   Installment({
     required this.id,
@@ -116,7 +119,8 @@ class Installment {
     required this.monthlyAmount,
     this.interestRate = 0,
     this.startDate,
-  });
+    List<String> sourceIds = const [],
+  }) : sourceIds = List.unmodifiable(sourceIds);
 
   Installment copyWith({
     String? name,
@@ -127,6 +131,7 @@ class Installment {
     int? monthlyAmount,
     double? interestRate,
     Object? startDate = _keep,
+    List<String>? sourceIds,
   }) =>
       Installment(
         id: id,
@@ -138,6 +143,7 @@ class Installment {
         monthlyAmount: monthlyAmount ?? this.monthlyAmount,
         interestRate: interestRate ?? this.interestRate,
         startDate: identical(startDate, _keep) ? this.startDate : startDate as DateTime?,
+        sourceIds: sourceIds ?? this.sourceIds,
       );
 
   // 手数料込みの総支払額
@@ -179,6 +185,7 @@ class Installment {
         'monthlyAmount': monthlyAmount,
         'interestRate': interestRate,
         'startDate': startDate?.toIso8601String(),
+        if (sourceIds.isNotEmpty) 'sourceIds': sourceIds,
       };
 
   factory Installment.fromJson(Map<String, dynamic> json) => Installment(
@@ -191,6 +198,7 @@ class Installment {
         monthlyAmount: json['monthlyAmount'],
         interestRate: (json['interestRate'] ?? 0).toDouble(),
         startDate: json['startDate'] != null ? DateTime.parse(json['startDate']) : null,
+        sourceIds: [...?json['sourceIds'] as List?],
       );
 }
 
@@ -769,6 +777,23 @@ class BalanceEntry {
     this.salaryPayMonth,
     this.salaryBefore,
   });
+
+  /// 元の通知・確認待ちの ID だけを替えた写し（カード名を変えたとき）
+  BalanceEntry withSourceKey(String? sourceKey) => BalanceEntry(
+        id: id,
+        kind: kind,
+        label: label,
+        amount: amount,
+        at: at,
+        balanceAfter: balanceAfter,
+        workplaceId: workplaceId,
+        sourceKey: sourceKey,
+        recordOnly: recordOnly,
+        paidSalaryKey: paidSalaryKey,
+        receivedPlannedKey: receivedPlannedKey,
+        salaryPayMonth: salaryPayMonth,
+        salaryBefore: salaryBefore,
+      );
 
   // 残高への影響（入金＝＋、引き落とし＝−）
   int get signedAmount => kind == BalanceEntryKind.deposit ? amount : -amount;

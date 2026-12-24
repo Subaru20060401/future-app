@@ -13,6 +13,7 @@ import '../pending/draw_ids.dart';
 import '../rules/billing_rules.dart';
 import '../rules/date_keys.dart';
 import '../rules/japanese_holidays.dart';
+import 'keys.dart';
 
 /// 自己修復で書き換える家計データ（写しのコレクションを渡す）
 class RepairTarget {
@@ -100,15 +101,31 @@ bool markHandledPlannedExpensesPaid(
   return changed;
 }
 
-/// すでに分割払いへ登録済みの決済と一致するか（カード・金額・利用日が同じ）。
-/// 💡 分割に移した明細がGmail再取得で復活して二重計上になるのを防ぐ。
-///   ＝分割払いは元の決済そのものなので、カード側にも残ると同じ買い物を2回計上してしまう。
-bool matchesInstallment(Iterable<Installment> installments, String card, int amount, DateTime date) {
-  return installments.any((i) =>
-      i.cardName == card &&
-      i.totalAmount == amount &&
-      i.startDate != null &&
-      dayKey(i.startDate!) == dayKey(date));
+/// 分割払いと、そのもとの買い物の明細の対応。
+/// 💡 分割払いは元の決済そのものなので、カード側にも残ると同じ買い物を 2 回計上してしまう（Gmail の再取得で復活する・
+///   手で足した分割の通知があとから届く）。カード・金額・利用日が同じ明細を「もとの明細」とみなして外し、その ID を分割に書く。
+/// ⚠️ 分割 1 件は買い物 1 つ。外すのは、カードの通知・Amazon の注文メールの種類ごとに 1 件だけ。以前は同じ明細を全部
+///   外していたので、同じ日に同じ額の買い物が 2 つあると、片方を分割にしただけで、もう片方まで消えた（2026-12-24）
+class InstallmentSources {
+  /// [installments] に書き込む（取引・取り込みの写しを渡す）
+  InstallmentSources(this._installments);
+  final List<Installment> _installments;
+
+  /// この明細が、分割払いにした買い物そのものか（まだもとの明細が分からない分割があれば、その分割のものとして記録する）
+  bool takes(String card, int amount, DateTime date, {required String sourceId, required PaymentSource source}) {
+    final id = sourceId.isNotEmpty ? sourceId : paymentDupKey(card, amount, date, source);
+    if (_installments.any((i) => i.sourceIds.contains(id))) return true;
+    final at = _installments.indexWhere((i) =>
+        i.cardName == card &&
+        i.totalAmount == amount &&
+        i.startDate != null &&
+        dayKey(i.startDate!) == dayKey(date) &&
+        !i.sourceIds.any((known) => isAmazonSourceId(known) == isAmazonSourceId(id)));
+    if (at < 0) return false;
+    final i = _installments[at];
+    _installments[at] = i.copyWith(sourceIds: [...i.sourceIds, id]);
+    return true;
+  }
 }
 
 /// 分割払いへ移したはずの決済がカード側にも残っていたら取り除く（二重計上の自己修復）。消した件数を返す。
@@ -117,9 +134,10 @@ bool matchesInstallment(Iterable<Installment> installments, String card, int amo
 int cleanupInstallmentDuplicates(List<Payment> payments, List<Installment> installments) {
   if (installments.isEmpty) return 0;
   final before = payments.length;
+  final sources = InstallmentSources(installments);
   payments.removeWhere((p) =>
       p.source != PaymentSource.manual &&
-      matchesInstallment(installments, p.cardName, p.amount, p.paymentDate));
+      sources.takes(p.cardName, p.amount, p.paymentDate, sourceId: p.sourceId, source: p.source));
   return before - payments.length;
 }
 

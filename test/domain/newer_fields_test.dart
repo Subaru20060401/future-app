@@ -36,7 +36,7 @@ const _publishedRowFields = {
 };
 
 /// 行の型 → 書き出しの一覧の名前（後から項目を足した型だけ）
-const _listOf = {'Workplace': 'workplaces', 'BalanceEntry': 'balanceHistory', 'Subscription': 'subscriptions'};
+const _listOf = {'Workplace': 'workplaces', 'BalanceEntry': 'balanceHistory', 'Subscription': 'subscriptions', 'Installment': 'installments'};
 
 /// 形式 2 で新しくできた型（以前の版に、その一覧ごと無い。別の方法で戻す）
 const _newTypes = {'SettledReceipt', 'UnresolvedReceipt'};

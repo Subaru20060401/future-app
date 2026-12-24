@@ -86,7 +86,7 @@ void main() {
       expect(store.revision, 1);
     });
 
-    test('移せない明細（無い・最低金額未満）は何もしない。同じ分割が既にあれば分割は足さずに明細だけ外す', () {
+    test('移せない明細（無い・最低金額未満）は何もしない。同じ日・同じ額の別の明細は、別の分割になる', () {
       store.debugMutableState.payments.add(usage('small', '楽天カード', 2999)); // 楽天は 3,000 円から
       repo.convertPaymentToInstallment('small', 3);
       repo.convertPaymentToInstallment('無い', 3);
@@ -96,9 +96,10 @@ void main() {
 
       store.debugMutableState.payments.add(usage('p1', 'A', 60000));
       repo.convertPaymentToInstallment('p1', 4);
-      store.debugMutableState.payments.add(usage('p2', 'A', 60000)); // 同じ日・同じ額をもう 1 度
+      store.debugMutableState.payments.add(usage('p2', 'A', 60000)); // 同じ日・同じ額の、別の買い物
       repo.convertPaymentToInstallment('p2', 4);
-      expect(store.state.installments, hasLength(1));
+      // ⚠️ 2026-12-24 まで「分割は 1 件のまま、明細だけ外す」を期待していた（60,000 円の買い物が 1 つ消える）
+      expect(store.state.installments, hasLength(2));
       expect(store.state.payments.map((p) => p.id), ['small']);
     });
   });

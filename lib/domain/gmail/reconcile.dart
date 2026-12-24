@@ -90,14 +90,22 @@ const String kAmazonDefaultCard = 'Amazonマスター';
   // 💡 同じ内容のメールが 2 通あるときは、前に取り込んだ方を選ぶ（あとから届いた方に替わると、手書きのメモや付け替えが外れる）
   final knownSources = {for (final p in payments) p.sourceId};
   bool isKnown(MailPayment it) => it.sourceId.isNotEmpty && knownSources.contains(it.sourceId);
+  // 💡 分割へ移動済みは復活させない。dupKey（日時・金額が変われば外れる）に加え、
+  //   sourceId と「既存の分割払いのもとの明細か」でも照合して取りこぼしを防ぐ。
+  bool isConverted(MailPayment it) =>
+      s.convertedPaymentKeys.contains(paymentDupKey(it.cardName, it.amount, it.date, it.source)) ||
+      it.sourceId.isNotEmpty && s.convertedSourceIds.contains(it.sourceId);
+  // ⚠️ 分割へ移したと分かっている明細を、先に分割と結び付ける（同じ日・同じ額の別の買い物を、その分割のものとみなさないため）
+  final sources = repair.InstallmentSources(s.installments);
+  for (final it in items.where(isConverted)) {
+    sources.takes(s.amazonCardOverrides[it.sourceId] ?? it.cardName, it.amount, it.date,
+        sourceId: it.sourceId, source: it.source);
+  }
   for (final it in [...items.where(isKnown), ...items.where((it) => !isKnown(it))]) {
     // 💡 取得できた明細は日付にかかわらず追加する。since は既存明細を消す範囲だけ。
     final key = paymentDupKey(it.cardName, it.amount, it.date, it.source);
-    // 💡 分割へ移動済みは復活させない。dupKey（日時・金額が変われば外れる）に加え、
-    //   sourceId と「既存の分割払いと一致するか」でも照合して取りこぼしを防ぐ。
-    if (s.convertedPaymentKeys.contains(key)) continue;
-    if (it.sourceId.isNotEmpty && s.convertedSourceIds.contains(it.sourceId)) continue;
-    if (repair.matchesInstallment(s.installments, it.cardName, it.amount, it.date)) continue;
+    if (isConverted(it)) continue;
+    if (sources.takes(it.cardName, it.amount, it.date, sourceId: it.sourceId, source: it.source)) continue;
     // 💡 ユーザーが削除した明細は更新で復活させない（墓石照合）。
     if (s.deletedDupKeys.contains(key)) continue;
     if (it.sourceId.isNotEmpty && s.deletedSourceIds.contains(it.sourceId)) continue;

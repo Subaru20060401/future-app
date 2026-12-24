@@ -28,47 +28,29 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
     DateTime? startDate,
   }) =>
       _store.transact('分割払いを追加', (tx) {
-        if (!_addInstallment(tx.data,
-            name: name,
-            totalAmount: totalAmount,
-            count: count,
-            cardName: cardName,
-            interestRate: interestRate,
-            start: startDate ?? _store.clock())) {
+        final s = tx.data;
+        final start = startDate ?? _store.clock();
+        // 💡 同じ買い物の二重登録を防ぐ（カード・総額・回数・利用日が同じものは足さない。画面が理由を出す）
+        if (s.installments.any((i) =>
+            i.cardName == cardName &&
+            i.totalAmount == totalAmount &&
+            i.installmentCount == count &&
+            i.startDate != null &&
+            dayKey(i.startDate!) == dayKey(start))) {
           tx.unchanged();
           return false;
         }
+        s.installments.add(newInstallment(
+          id: _newId(),
+          name: name,
+          cardName: cardName,
+          totalAmount: totalAmount,
+          count: count,
+          interestRate: interestRate,
+          start: start,
+        ));
         return true;
       });
-
-  // 足したら true。💡 同一取引の二重登録を防止（カード・総額・回数・利用日が同じものは追加しない）。
-  bool _addInstallment(
-    HouseholdState s, {
-    required String name,
-    required int totalAmount,
-    required int count,
-    required String cardName,
-    required double interestRate,
-    required DateTime start,
-  }) {
-    final dup = s.installments.any((i) =>
-        i.cardName == cardName &&
-        i.totalAmount == totalAmount &&
-        i.installmentCount == count &&
-        i.startDate != null &&
-        dayKey(i.startDate!) == dayKey(start));
-    if (dup) return false;
-    s.installments.add(newInstallment(
-      id: _newId(),
-      name: name,
-      cardName: cardName,
-      totalAmount: totalAmount,
-      count: count,
-      interestRate: interestRate,
-      start: start,
-    ));
-    return true;
-  }
 
   @override
   void editInstallment(String id, {required int count, String? cardName, bool interestFree = false}) =>
@@ -104,13 +86,17 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
         //   （例: Amazonは発送メールの受信日時が日付になるので、再同期で時刻がズレうる）
         s.convertedPaymentKeys.add(paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source));
         if (p.sourceId.isNotEmpty) s.convertedSourceIds.add(p.sourceId);
-        _addInstallment(s,
-            name: '${p.cardName} (${dayKey(p.paymentDate)})',
-            totalAmount: p.amount,
-            count: count,
-            cardName: p.cardName,
-            interestRate: rate,
-            start: p.paymentDate);
+        // ⚠️ 同じ内容の分割があっても足す。明細が別にある＝別の買い物（以前は足さずに明細だけ外していて、
+        //   同じ日に同じ額の買い物が 2 つあると 1 つ消えた。2026-12-24）
+        s.installments.add(newInstallment(
+          id: _newId(),
+          name: '${p.cardName} (${dayKey(p.paymentDate)})',
+          cardName: p.cardName,
+          totalAmount: p.amount,
+          count: count,
+          interestRate: rate,
+          start: p.paymentDate,
+        ).copyWith(sourceIds: [if (p.sourceId.isNotEmpty) p.sourceId]));
         s.payments.removeAt(idx);
       });
 
