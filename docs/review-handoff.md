@@ -313,7 +313,8 @@
 
 ## 最終レビューの指摘の修正: F1〜F9（2026-12-24）— **確認してほしいところ**
 
-`3b24d7f` への指摘 9 件を全部採用して直した。採否の表・共通の原因・Windows の失敗は `docs/migration-progress.md` の 10-6、設計は
+`3b24d7f` への指摘 9 件を全部採用して直した。そのあと独立したレビューを 2 回行い、見つかったものも直した（18 件中 17 件を採用）。
+採否の表・共通の原因・Windows の失敗は `docs/migration-progress.md` の 10-6、設計は
 `docs/bill-and-debit-design.md`。GPT のテスト 13 件は `test/gpt_final_test.dart` に、期待値を変えずに入れてある。
 
 ### 1. とくに見てほしい所
@@ -321,22 +322,30 @@
 |---|---|---|
 | カードの請求の組み立て（見込み・確認待ち・カレンダーが同じ一覧を使う）・あとから届いた確定の割り当て | `lib/domain/expense/card_bills.dart` | `card_settings_change_test`・`settled_payments_test` |
 | 設定・名前・まとめで、処理済みの請求を動かさない（額から推定する所がある） | `lib/domain/household/bill_links.dart` | `card_settings_invariant_test` |
-| 定期・ローン・分割の支払い方を変える・消す | `lib/domain/household/commitment_changes.dart` | `commitment_change_invariant_test` |
+| 済んだ支払いを 1 回ずつ「どこで数えたか」で覚える（`settledAt`）。支払い方を変える・消す・取り消す・確定がなくなる | `lib/domain/household/commitment_changes.dart`・`lib/domain/rules/bill_link.dart` | `commitment_change_invariant_test`・`far_forecast_invariant_test`・`settled_marks_test` |
+| 設定・名前を変える・まとめる前に、確定で数えた支払いを固定する | `commitment_changes.dart` の `pinConfirmedBills`・`_linkRows` | `settled_marks_test`・`far_forecast_invariant_test` |
+| 公開中の版の台帳の読み替え（開いたときに 1 回だけ） | `debit_ledger.dart` の `markGoneInOldLedger` | `settled_marks_test` の 6 |
 | デビットの台帳（引いた額・なくなったメール・同じ内容の 2 件目） | `lib/domain/household/debit_ledger.dart` | `debit_ledger_invariant_test`・`mail_replacement_test` |
-| 決まった支払いと利用の明細の対応 | `BillingRules._debitRows` | `debit_due_test`・`settled_payments_test` |
+| 決まった支払いと利用の明細の対応 | `BillingRules._debitRows` | `debit_due_test`・`settled_payments_test`・`settled_marks_test` |
 | 足した保存項目 4 つと、公開中の版との行き来 | `lib/domain/household/newer_fields.dart`・`backup_format.dart` | `domain/newer_fields_test`・`backup_import_test` |
 
 ### 2. 公開中の版から、さらに表示の金額が変わりうる所
 - 「記録のみ」にしたデビットの利用を残高から引かない（引いていた）
 - デビットで払う定期・ローンを、翌月の引き落としではなく、支払日に数える
 - F4・F7・F9 の形のデータ
+- 公開中の版で、デビットのカードの名前から「デビット」を外してある場合（F6）: 公開中の版は、残高と請求の両方から引いている。新しい版では
+  請求のカードとして 1 回だけ引く（月末は合うが、請求が落ちるまで、いまの残高はその分だけ多く見える）。カードの設定で支払い方を
+  「デビット」に直すと、いまの残高も合う。クレジットのカードにまとめた場合と見分けられないので、自動では直さない
 
 ### 3. 残っている限界（分かっていて直していないもの）
 - 中身と額が合わない確定は、締め日などを変えると新しい設定で数え直す。次の確定が来るまで、見込みが少なめに（安全な側に）出ることがある
 - 額から推定する所は、まれに外れる。外れたときは「まだ」として確認待ちに出る側に倒してある
-- 支払い方を変える前の履歴の行を取り消すと、残高は戻るが、その回は済みのまま（もう一度聞かない）
+- クレジットの頃に引いた請求の行を、**デビットに直したあとで**取り消すと、残高は戻るが、その利用は引いたまま（もう一度は引かない）
+- 三井住友の確定が来た月の Amazonマスターの分は、確定の額が三井住友の分だけと合っていても、入っているとみなす（公開中の版と同じ）
 - 1 件ずつの明細のカードを、処理したあとで手で直したときは、直したとおりに数える
-- 請求を処理したあとで届いた利用の明細は、別には聞かない（処理した請求に入っていたとみなす）
+- 請求を処理した・確定が来たあとで、その請求の月に入った利用の明細は、別には聞かない（入っていたとみなす。締め日を直して入った月も）
+- 三井住友の見込みを引き、そこから支払いを別のカードに直したあとで、Amazonマスターと合わせた確定が届くと、直した分だけ多く聞く
+  ことがある（確認待ちで額を直せる）
 - 毎回額の変わる定期（デビット）は、利用の明細が届いていても確認待ちで聞く
 - 支出の内訳は、デビットの定期とその利用の明細を両方数える（公開中の版と同じ。残高・見込みは 1 回）
 - 公開中の版のまま使っている端末でカードの名前を変えると、支払い方の設定は付いて行かない。両方の端末を新しい版にすれば起きない

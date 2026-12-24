@@ -1,7 +1,7 @@
 # テスト方針 — 2026-12-18（設計レビュー第 1 回を反映）、2026-12-24 に実装後の置き場所へ更新
 
 ## 1. 状態
-**今（2026-12-24）**: 約 2,060 件。UTC と `TZ=Asia/Tokyo` の両方で全件を流す。下の「弱いところ」は全部埋めた
+**今（2026-12-24）**: 約 2,440 件。UTC と `TZ=Asia/Tokyo` の両方で全件を流す。下の「弱いところ」は全部埋めた
 （時計の固定は `architecture_test` で検査、自動同期は `sync_coordinator_test`、複数タブは `tabs_test`、日付の変わり目は
 `forecast_month_turn_test`、性能は `test/perf/`（計測のときだけ）と `docs/perf/`、PR の CI は `pr-check.yml`）。
 
