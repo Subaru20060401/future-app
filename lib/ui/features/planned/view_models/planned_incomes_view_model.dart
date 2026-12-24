@@ -2,7 +2,6 @@
 //   給料はシフトから自動計算するので、それ以外の入ってくるお金をここに登録する。
 //   予定日が過ぎて受け取っていないものは「受け取り待ち」（確認待ちと同じ duePlannedIncomes）。
 // ⚠️ 行はモデル（PlannedIncome）を持たず値を写す。
-// ⚠️ 受け取りは残高の基準日を進める。未処理の引き落としの先確認は View（confirmDrawsBeforeDeposit）。
 import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 

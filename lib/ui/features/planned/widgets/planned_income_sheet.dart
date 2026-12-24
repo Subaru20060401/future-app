@@ -6,7 +6,6 @@ import 'package:intl/intl.dart';
 
 import '../../../../widgets/app_sheet.dart';
 import '../../../../widgets/edit_check.dart';
-import '../../balance/widgets/balance_dialogs.dart' show confirmDrawsBeforeDeposit;
 import '../view_models/planned_incomes_view_model.dart';
 import '../../../notice.dart';
 import '../../../tokens.dart';
@@ -59,13 +58,10 @@ class _PlannedIncomeSheet extends ConsumerWidget {
                         child: const Text('今回は無し'),
                       ),
                       TextButton(
-                        onPressed: () async {
-                          // ⚠️ 受け取りも残高の基準日を進める。未処理の引き落としを先に
-                          if (!await confirmDrawsBeforeDeposit(context)) return;
-                          // ⚠️ 引き落としを確かめている間に処理されていたら、二重に足さない（判定は取引の中）
-                          if (!vm.receive(e) && context.mounted) {
-                            showNotice(context, PlannedIncomesViewModel.changed);
-                          }
+                        onPressed: () {
+                          // ⚠️ もう処理されていたら、二重に足さない（判定は取引の中）
+                          if (vm.receive(e)) return;
+                          showNotice(context, PlannedIncomesViewModel.changed);
                         },
                         child: const Text('受け取った'),
                       ),

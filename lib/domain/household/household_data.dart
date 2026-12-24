@@ -139,8 +139,8 @@ class HouseholdData {
 
   // ── 残高と確認待ち ──
   final int currentBalance;
-  final DateTime? balanceUpdatedAt; // 予想のゲート（入金・引落の反映でも進む）
-  final DateTime? balanceEnteredAt; // 残高そのものを入力した時刻（反映の推定に使う）
+  final DateTime? balanceUpdatedAt; // 残高が最後に動いた時刻（入金・引落の反映でも進む）
+  final DateTime? balanceEnteredAt; // 残高そのものを入力した時刻（以前のデータは null）
   final Set<String> handledDrawIds; // 処理済みの確認待ちの ID
   final List<BalanceEntry> balanceHistory; // 入出金の履歴（入出金の一覧に使う）
 
@@ -222,8 +222,8 @@ mixin HouseholdView {
   DateTime? get balanceUpdatedAt => data.balanceUpdatedAt;
   DateTime? get balanceEnteredAt => data.balanceEnteredAt;
 
-  /// 残高を本人が入力した時刻。基準日（[balanceUpdatedAt]）は入金・引き落としの反映でも進むので、
-  /// 「何日書き直していないか」「いつより後の支払いを聞くか」はこちらで数える（以前のデータには無いので基準日）
+  /// 残高を本人が入力した時刻。予想のゲート・「いつより後の支払いを聞くか」・「何日書き直していないか」は、全部これで数える。
+  /// ⚠️ [balanceUpdatedAt] は入金・引き落としの反映でも進むので使わない（以前のデータには入力した時刻が無いので、そのときだけ使う）
   DateTime? get balanceWrittenAt => data.balanceEnteredAt ?? data.balanceUpdatedAt;
   Set<String> get handledDrawIds => data.handledDrawIds;
   List<BalanceEntry> get balanceHistory => data.balanceHistory;

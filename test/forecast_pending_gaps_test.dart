@@ -207,13 +207,13 @@ void main() {
       return a;
     }
 
-    test('日付が過ぎたら確認待ちに出し、入金の前にも知らせる', () async {
+    test('日付が過ぎたら確認待ちに出し、入金してもまだ予想で引く', () async {
       final a = await other();
       expect(_ends(a), '96000 96000 96000');
       expect(_pending(a), 'その他（予定） 4000 12/28');
-      expect(a.drawsAtRiskOnSnapshotAdvance, hasLength(1));
-      a.applyDraw(a.pendingDraws.single.id, 4000);
       a.addDeposit(1000);
+      expect((a.currentBalance, _ends(a)), (101000, '97000 97000 97000'));
+      a.applyDraw(a.pendingDraws.single.id, 4000);
       expect((a.currentBalance, _ends(a), _pending(a)), (97000, '97000 97000 97000', ''));
     });
 
@@ -324,10 +324,9 @@ void main() {
       expect(_pending(a),
           '楽天カード（予定） 1000 9/10、楽天カード（予定） 1000 10/13、楽天カード（予定） 1000 11/10、楽天カード（予定） 1000 12/10');
       expect([for (final e in a.duePlannedIncomes) e.income.title], ['祝い金']);
-      expect(a.drawsAtRiskOnSnapshotAdvance, hasLength(4), reason: '入金の前に、先に確かめてもらう');
-      // まとめて引くと、4 件とも引かれる（62 日より前の 2 件だけが、黙って消えない）
+      // まとめて引くと、4 件とも引かれる（62 日より前の 2 件だけが、黙って消えない）。まだ受け取っていない祝い金は見込みに残る
       a.applyLikelyNotIncludedDraws();
-      expect((a.currentBalance, _end(a), _pending(a)), (96000, 96000, ''));
+      expect((a.currentBalance, _end(a), _pending(a)), (96000, 101000, ''));
     });
 
     // ⚠️ 以前は、起点が「残高の基準日」だった。基準日は 1 件引くたびに今日へ進むので、残りが聞かれずに消えた

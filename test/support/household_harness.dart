@@ -828,8 +828,6 @@ class HouseholdHarness extends ChangeNotifier {
   List<({PlannedIncome income, DateTime date})> get duePlannedIncomes => _calc.pending.duePlannedIncomes;
   List<({Payday payday, int amount})> get dueSalaries => _calc.pending.dueSalaries;
   List<({String id, String label, int amount, DateTime date})> get pendingDraws => _calc.pending.pendingDraws;
-  List<({String id, String label, int amount, DateTime date})>
-      get drawsAtRiskOnSnapshotAdvance => _calc.pending.drawsAtRiskOnSnapshotAdvance;
   List<HomeNotice> get homeNotices => _calc.pending.homeNotices;
   DrawReflection drawReflectionOf(DateTime drawDate) => _calc.pending.drawReflectionOf(drawDate);
 

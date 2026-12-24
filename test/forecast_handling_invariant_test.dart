@@ -40,29 +40,125 @@ void main() {
         final before = ends();
 
         // 残高を書いた日までのものは、残高に入っている（引かずに「確認した」）
+        // 💡 PayPay からの入金は、銀行の入金のお知らせが来たときに受け取る（確認待ちには出ない）。
+        //   来ないうちに残高が動くと見込みから外れる（聞く画面が無いので、残さない。少なく見える側）
+        final waiting = app.pendingTransfers
+            .where((t) => _day(t.scheduledDate).isAfter(wrote) && !_day(t.scheduledDate).isAfter(_day(app.clockNow())))
+            .fold(0, (s, t) => s + t.amount);
+        // 1 件ずつ、処理するたびに確かめる（途中でも変わらない。⚠️ 以前は、1 件処理しただけで残りが見込みから外れていた）
+        var moved = false;
+        void same(String what) => expect([for (final e in ends()) e + (moved ? waiting : 0)], before, reason: '種 $seed: $what のあと');
+
         for (final d in [...app.pendingDraws]..shuffle(Random(seed))) {
           if (_day(d.date).isAfter(wrote)) {
             app.applyDraw(d.id, d.amount);
+            moved = true;
             handled++;
           } else {
             app.skipDraw(d.id);
           }
+          same('${d.label} ${d.amount}');
         }
         for (final s in [...app.dueSalaries]) {
-          if (_day(s.payday.date).isAfter(wrote)) app.receiveSalary(s.payday.workplace.id, s.payday.date, s.amount);
+          if (!_day(s.payday.date).isAfter(wrote)) continue;
+          app.receiveSalary(s.payday.workplace.id, s.payday.date, s.amount);
+          moved = true;
+          same('給料 ${s.payday.date}');
         }
         for (final i in [...app.duePlannedIncomes]) {
-          if (_day(i.date).isAfter(wrote)) app.receivePlannedIncome(i.income.id, i.income.amount, i.date);
+          if (!_day(i.date).isAfter(wrote)) continue;
+          app.receivePlannedIncome(i.income.id, i.income.amount, i.date);
+          moved = true;
+          same('予定入金 ${i.date}');
         }
-        // 💡 PayPay からの入金は、銀行の入金のお知らせが来たときに受け取る（確認待ちには出ない）。来ていない分は見込みから外れる
-        final waiting = app.pendingTransfers
-            .where((t) => _day(t.scheduledDate).isAfter(wrote) && !_day(t.scheduledDate).isAfter(_day(app.clockNow())))
-            .fold(0, (s, t) => s + t.amount);
-
         expect(app.pendingDraws, isEmpty, reason: '種 $seed: 処理し終えた');
-        expect([for (final e in ends()) e + waiting], before, reason: '種 $seed: 月末（今月から 4 か月）');
       }
       expect(handled, greaterThan(20), reason: '確かめた引き落としが少なすぎる（データの作り方が変わった）');
     });
   }
+
+  // 手計算: 12/1 に残高 200,000 を書き、12/10 の引き落とし 50,000 と 30,000 はまだ処理していない。月末は 120,000
+  group('まだ処理していない引き落としがあるまま、ほかの操作で残高を動かす', () {
+    Future<HouseholdHarness> start() async {
+      var now = DateTime(2026, 12, 1, 9);
+      final a = await clockApp(() => now);
+      a.cardPaymentDays.addAll({'A': 10, 'B': 10});
+      a.balanceRepository.updateBalance(200000);
+      a.payments.addAll([usage('A', 50000, DateTime(2026, 11, 5, 9)), usage('B', 30000, DateTime(2026, 11, 5, 9))]);
+      now = DateTime(2026, 12, 18, 10);
+      expect(a.thisMonthBalance, 120000);
+      return a;
+    }
+
+    void check(String name, void Function(HouseholdHarness) act, int end) => test(name, () async {
+          final a = await start();
+          act(a);
+          expect(a.thisMonthBalance, end);
+          expect(a.pendingDraws.map((d) => d.amount).toSet().intersection({50000, 30000}), isNotEmpty, reason: '確認待ちは残っている');
+        });
+
+    check('ATM で 10,000 引き出す', (a) => a.addWithdrawal(date: DateTime(2026, 12, 18), amount: 10000), 110000);
+    check('手で 10,000 引く', (a) => a.subtractFromBalance(10000), 110000);
+    check('10,000 入金する', (a) => a.addDeposit(10000), 130000);
+    check('片方の引き落とし 30,000 だけ引く', (a) => a.applyDraw(a.pendingDraws.firstWhere((d) => d.amount == 30000).id, 30000), 120000);
+    check('片方を引いてから取り消す', (a) {
+      a.applyDraw(a.pendingDraws.firstWhere((d) => d.amount == 30000).id, 30000);
+      a.undoBalanceEntry(a.balanceHistory.first.id);
+    }, 120000);
+    check('予定支出 5,000 を足して、払って引く', (a) {
+      a.addPlannedExpense(title: '本', amount: 5000, date: DateTime(2026, 12, 18));
+      a.applyDraw(a.pendingDraws.firstWhere((d) => d.amount == 5000).id, 5000);
+    }, 115000);
+
+    test('操作のあとに届いた、操作より前のデビットの利用も引く', () async {
+      final a = await start();
+      a.subtractFromBalance(10000); // 12/18
+      a.payments.add(usage('三菱UFJデビット', 3000, DateTime(2026, 12, 17, 15))); // 12/17 に使い、お知らせはあとから届いた
+      expect(a.effectiveBalance, 187000, reason: '200,000 − 10,000 − 3,000');
+      a.subtractFromBalance(1000); // ここで残高に畳み込む。二度は引かない
+      expect(a.currentBalance, 186000);
+      expect(a.effectiveBalance, 186000);
+    });
+
+    // 💡 聞く画面が無い PayPay の出金だけは、予定日を過ぎて残高が動いたら、もう入っているとみなして外す（残高を書き直すまで
+    //   多く見えたままにしない）。外れた理由は「なくなった」ではなく、残高の変化として扱う
+    test('予定日を過ぎた PayPay の出金は、残高が動いたら見込みから外す', () async {
+      final a = await start();
+      a.paypayTransfers.add(PayPayTransfer(
+          id: 't', amount: 7000, acceptedAt: DateTime(2026, 12, 14), scheduledDate: DateTime(2026, 12, 16), bank: 'テスト銀行'));
+      expect(a.thisMonthBalance, 127000);
+      final before = a.forecastRecord();
+      a.subtractFromBalance(1);
+      expect(a.thisMonthBalance, 119999);
+      final change = a.changeSince(before, DateTime(2026, 12))!;
+      expect(change.amount, -7001);
+      expect([for (final r in change.reasons) (r.kind.name, r.amount)], [('balance', -7001)]);
+    });
+
+    test('予定日を過ぎた予定支出を、残高を動かしたあとに消したら、理由は「なくなった」', () async {
+      final a = await start();
+      a.plannedExpenses.add(PlannedExpense(id: 'p', title: '本', amount: 5000, date: DateTime(2026, 12, 15)));
+      a.subtractFromBalance(1);
+      expect(a.thisMonthBalance, 114999);
+      final before = a.forecastRecord();
+      a.removePlannedExpense('p');
+      final change = a.changeSince(before, DateTime(2026, 12))!;
+      expect((change.amount, change.reasons.single.kind.name, change.reasons.single.label), (5000, 'removed', '本'));
+    });
+
+    test('残高を書いた時刻の無い以前のデータでも、動かしたときに起点を残す', () async {
+      final a = await start();
+      a.balanceEnteredAt = null; // 2026-11-20 より前の版の形（balanceUpdatedAt だけ）
+      a.subtractFromBalance(10000);
+      a.addDeposit(3000);
+      expect(a.thisMonthBalance, 113000);
+      expect(a.pendingDraws.map((d) => d.amount).toSet(), {50000, 30000});
+    });
+
+    test('残高を書き直したら、その日までのものは引かない', () async {
+      final a = await start();
+      a.updateBalance(120000); // 通帳の値（80,000 はもう落ちている）
+      expect(a.thisMonthBalance, 120000);
+    });
+  });
 }

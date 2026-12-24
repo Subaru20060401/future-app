@@ -68,8 +68,8 @@ class HouseholdState {
   // ── 残高と確認待ち ──
   int currentBalance = 0;
   int walletCash = 0; // 財布の現金（口座の予想には入れない）
-  DateTime? balanceUpdatedAt; // 予想のゲート（入金・引落の反映でも進む）
-  DateTime? balanceEnteredAt; // 残高そのものを入力した時刻（反映の推定に使う。旧データは null）
+  DateTime? balanceUpdatedAt; // 残高が最後に動いた時刻（入金・引落の反映でも進む）
+  DateTime? balanceEnteredAt; // 残高そのものを入力した時刻（予想のゲート。旧データは null で、balanceUpdatedAt を使う）
   final Set<String> handledDrawIds = {}; // 処理済みの確認待ちの ID
   List<BalanceEntry> balanceHistory = [];
 

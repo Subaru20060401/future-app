@@ -46,8 +46,13 @@ class ForecastEngine with HouseholdView {
       .where((t) =>
           t.scheduledDate.year == month.year &&
           t.scheduledDate.month == month.month &&
-          forecastInclude(t.scheduledDate))
+          _transferIncluded(t))
       .toList();
+
+  // ⚠️ PayPay の出金だけは、残高が最後に動いた日（balanceUpdatedAt）より後のものだけ。
+  //   着いたかを聞く画面が無い（銀行の入金のお知らせで受け取る）ので、予定日を過ぎて残高が動いたら、もう入っているとみなして外す。
+  //   残すと、お知らせの来ない銀行では、残高を書き直すまで見込みが多いままになる
+  bool _transferIncluded(PayPayTransfer t) => _isAfterDay(t.scheduledDate, balanceUpdatedAt);
 
   int transferForecastIn(DateTime month) =>
       transfersForecastIn(month).fold(0, (s, t) => s + t.amount);
@@ -129,9 +134,11 @@ class ForecastEngine with HouseholdView {
       .fold(0, (s, e) => s + e.amount);
 
   // #6 スナップショット日より「後」のイベントだけ予測へ反映するための判定。
-  //   基準日が無い（未編集）なら過去全部を引くと誤るので false（反映しない）。
+  //   残高を書いた日が無い（未編集）なら過去全部を引くと誤るので false（反映しない）。
+  //   💡 基準は本人が残高を書いた日（balanceWrittenAt）。そのあとの「引く」・入金で残高に畳み込んだ分は foldedDebitKeys で外す。
+  //   ⚠️ 以前は残高が最後に動いた日で切っていて、動かしたあとに届いた、それより前の日のデビットがどこからも引かれなかった
   bool afterSnapshot(DateTime d) {
-    final since = balanceUpdatedAt;
+    final since = balanceWrittenAt;
     if (since == null) return false;
     return d.isAfter(DateTime(since.year, since.month, since.day));
   }
@@ -150,17 +157,19 @@ class ForecastEngine with HouseholdView {
   // #5 #6 実効的な現在残高＝編集時の残高 − 編集後に使ったデビット。
   int get effectiveBalance => currentBalance - debitsAfterSnapshot();
 
-  // 二重計上防止ゲート：日付が「残高を編集した日」より後なら予想へ反映（true）。
-  //   基準日が無ければ従来どおり全部反映（true）。
-  bool forecastInclude(DateTime d) {
-    final since = balanceUpdatedAt;
-    if (since == null) return true;
-    // 日付で比べる（時刻が付いた日付でも、その日は「残高に入っている」）
-    return DateTime(d.year, d.month, d.day).isAfter(DateTime(since.year, since.month, since.day));
-  }
+  // 二重計上防止ゲート：日付が「本人が残高を書いた日」より後なら予想へ反映（true）。
+  //   残高を書いた日が無ければ従来どおり全部反映（true）。
+  //   💡 書いたあとに残高を動かした分（引いた・受け取った・入っていると確かめた）は、1 件ずつの印（handledDrawIds・salaryReceipts など）で外す。
+  //   ⚠️ 残高が最後に動いた日（balanceUpdatedAt）で切らない。1 件引く・ATM で引き出す・入金するだけで今日まで進み、まだ処理していない
+  //     ほかの引き落としが、残高からも引かれないまま見込みから外れて、月末が多く見えていた（2026-12-24）
+  bool forecastInclude(DateTime d) => _isAfterDay(d, balanceWrittenAt);
+
+  // 日付で比べる（時刻が付いた日付でも、その日は「残高に入っている」）
+  static bool _isAfterDay(DateTime d, DateTime? since) =>
+      since == null || DateTime(d.year, d.month, d.day).isAfter(DateTime(since.year, since.month, since.day));
 
   /// 残高を書いた月まで、何か月さかのぼるか（まだ反映していない古い行を拾うため。長くても 1 年）
-  int get monthsBackToSnapshot => monthsBackTo(balanceUpdatedAt, now);
+  int get monthsBackToSnapshot => monthsBackTo(balanceWrittenAt, now);
 
   // n月に口座から引き落とされる支出の内訳。＝ n-1月の「月ごとの支出詳細」から
   //   デビット/Vポイント/ATMを除き、編集日より後の引き落としだけを残す。
@@ -416,7 +425,7 @@ class ForecastEngine with HouseholdView {
     }
     return ForecastRecord(
       at: now,
-      since: balanceUpdatedAt,
+      since: balanceWrittenAt,
       firstMonth: months.first.month,
       monthCount: months.length,
       start: months.first.start,
@@ -451,6 +460,8 @@ class ForecastEngine with HouseholdView {
       for (final (id, month) in receivedPlannedKeys.where((k) => k.contains('|')).map(split)) ...['income:$id', 'income:$id:$month'],
       for (final (id, month) in paidPlannedExpenseKeys.where((k) => k.contains('|')).map(split)) ...['plan:$id', 'plan:$id:$month'],
       for (final id in receivedTransfers.keys) 'paypay:$id',
+      for (final t in income.pendingTransfers)
+        if (!_transferIncluded(t)) 'paypay:${t.id}', // もう入っているとみなして外した
     };
   }
 

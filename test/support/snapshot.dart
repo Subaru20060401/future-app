@@ -315,7 +315,6 @@ Map<String, Object?> extraSnapshotOf(HouseholdHarness app) {
           [for (final c in app.billMonthCandidatesOf(p)) '${d10(c.month)}>${d10(c.expectedDate)}'].join(','),
       ],
       'loanOf': [for (final p in bankPayments) app.loanForBankBillingName(p.cardName)?.id],
-      'atRisk': [for (final x in app.drawsAtRiskOnSnapshotAdvance) x.id],
       'transferFor': [
         for (var i = -8; i <= 6; i += 2)
           app.transferForDeposit(DepositNotice(sourceId: 'x$i', date: today.add(Duration(days: i))))?.id,

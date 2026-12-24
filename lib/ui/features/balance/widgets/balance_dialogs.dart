@@ -17,7 +17,7 @@ import '../../../form_parts.dart';
 
 export '../view_models/balance_actions_view_model.dart' show PendingDraw, SalaryDue;
 
-// 💡 続けて開くダイアログ（入金の前に引き落としを確かめる）から使うので、根の ProviderScope から読む
+// 💡 ダイアログを閉じたあとにも使うので、根の ProviderScope から読む
 BalanceActions _actions(BuildContext context) =>
     ProviderScope.containerOf(context, listen: false).read(balanceActionsProvider);
 
@@ -26,65 +26,10 @@ void _toast(BuildContext context, String message) {
   showNotice(context, message);
 }
 
-// 💡 入金を反映する前に、日付の過ぎた未処理の引き落としを先に確認してもらう。
-// ⚠️ 入金を反映すると残高の基準日が今日に進み、それより前の引き落としは
-//   予想から外れる。未処理のまま進めると、口座からは出ていったのに予想にも
-//   残高にも入らず、予想が実際より多く見える（画面は壊れないので気づけない）。
-//   true＝入金の手続きへ進んでよい。
-Future<bool> confirmDrawsBeforeDeposit(BuildContext context) async {
-  final atRisk = _actions(context).drawsAtRisk();
-  if (atRisk.isEmpty) return true;
-  final choice = await showDialog<String>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('先に引き落としを確認してください'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('まだ残高に反映していない引き落としがあります。このまま入金を反映すると、これらは見込みから外れます。'),
-          const SizedBox(height: AppSpace.s),
-          for (final d in atRisk.take(5))
-            AmountRow(
-              label: d.label,
-              caption: '${d.date.month}/${d.date.day}',
-              amount: d.amount,
-              padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-            ),
-          if (atRisk.length > 5) Text('ほか${atRisk.length - 5}件', style: AppText.caption),
-        ],
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, 'cancel'), child: const Text('キャンセル')),
-        TextButton(onPressed: () => Navigator.pop(context, 'proceed'), child: const Text('このまま入金')),
-        FilledButton(onPressed: () => Navigator.pop(context, 'draws'), child: const Text('引き落としを先に確認')),
-      ],
-    ),
-  );
-  if (!context.mounted) return false;
-  switch (choice) {
-    case 'proceed':
-      return true;
-    case 'draws':
-      // 古い順に1件ずつ聞く。「あとで」で閉じたら、そこで止める（入金にも進まない）
-      for (final d in atRisk) {
-        if (!context.mounted) return false;
-        await showDrawDialog(context, d);
-        if (!context.mounted) return false;
-        if (_actions(context).isPending(d.id)) return false;
-      }
-      return context.mounted;
-    default:
-      return false;
-  }
-}
-
 // 💡 「振込入金のお知らせ」メールを受けて、金額を入力してもらうポップアップ。
 //   メールに金額が載らないため、ユーザーに入力してもらって口座残高へ加算する。
 //   給料日が一致する勤務先は自動で選ばれ、見込み額が金額欄に入る。
 Future<void> showDepositDialog(BuildContext context, DepositNotice notice) async {
-  if (!await confirmDrawsBeforeDeposit(context)) return;
-  if (!context.mounted) return;
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -337,8 +282,6 @@ class _RecommendedMark extends StatelessWidget {
 
 // 💡 手入力で口座に入金する（メール通知が無いときや現金入金用）
 Future<void> showManualDepositDialog(BuildContext context) async {
-  if (!await confirmDrawsBeforeDeposit(context)) return;
-  if (!context.mounted) return;
   await showDialog<void>(context: context, builder: (_) => const _ManualDepositDialog());
 }
 
@@ -729,7 +672,6 @@ class _ManualSubtractRowState extends ConsumerState<_ManualSubtractRow> {
 // 💡 給料の入金確認（確認待ちから）。給料日が過ぎて、まだ受け取っていない給料。
 //   ・受け取った → 金額（見込みが入っている。実際の額に直せる）を残高に足し、受け取り済みにする
 //   ・もう残高に入っている → 残高は変えず、受け取り済みにする（予想でも二重に足さない）
-//   ⚠️ 受け取ると残高の基準日が進むので、先に未処理の引き落としを確かめる（confirmDrawsBeforeDeposit）。
 Future<void> showSalaryDialog(BuildContext context, SalaryDue salary) async {
   final result = await showDialog<({bool included, int amount})>(
     context: context,
@@ -740,8 +682,6 @@ Future<void> showSalaryDialog(BuildContext context, SalaryDue salary) async {
     if (!_actions(context).markSalaryIncluded(salary)) _toast(context, BalanceActions.alreadyReceived);
     return;
   }
-  if (!await confirmDrawsBeforeDeposit(context)) return;
-  if (!context.mounted) return;
   if (!_actions(context).receiveSalary(salary, result.amount)) {
     _toast(context, BalanceActions.alreadyReceived);
   }

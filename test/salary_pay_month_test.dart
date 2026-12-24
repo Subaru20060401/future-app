@@ -101,8 +101,8 @@ void main() {
       app.receiveSalary('w', DateTime(2027, 10, 25), 5000);
       app.undoBalanceEntry(app.balanceHistory.single.id);
       expect(app.currentBalance, 0);
-      expect(due(app), ['10/25 5000'], reason: '基準日は今日まで進んでいるので、予想ではなく確認待ちに出る');
-      expect(forecast(app), ['11/25 6000']);
+      expect(due(app), ['10/25 5000']);
+      expect(forecast(app), ['10/25 5000', '11/25 6000'], reason: '受け取る前と同じ');
     });
   });
 
@@ -150,7 +150,7 @@ void main() {
       expect(app.currentBalance, 0);
       expect(app.actualSalariesByWp['2027-10|w'], 6000);
       expect(due(app), ['11/1 5000']);
-      expect(forecast(app), ['11/30 6000']);
+      expect(forecast(app), ['11/1 5000', '11/30 6000'], reason: '受け取る前と同じ');
     });
 
     test('カレンダーに出る額（端末の中・Google への書き出しの元）: 受け取ったあとも 11/1 は 5,000 円、11/30 は 6,000 円', () async {

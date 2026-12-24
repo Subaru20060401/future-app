@@ -26,13 +26,19 @@ class BalanceRepositoryLocal implements BalanceRepository {
   // 💡 計算（デビットの判定・予想の基準日・勤務先）は lib/domain のもの。呼んだ時点の値で見る。
   HouseholdCalc _calc(HouseholdState s) => HouseholdCalc(s.view(), _now());
 
-  // 💡 残高を「増減で」動かす前に、それまでのデビット利用を残高へ畳み込む。
-  // ⚠️ 基準日(balanceUpdatedAt)が進むと、それより前のデビットは「反映済み」と
-  //   みなされて差し引かれなくなる。畳み込まずに基準日だけ進めると、
-  //   使ったはずのデビットが消えて残高が増えて見える。
+  // 💡 残高を増減で動かした（引いた・受け取った・取り消した）ときに、動いた時刻を進める。
+  //   予想は「本人が残高を書いた日」から数えるので、ここで動かしても、まだ処理していないものは予想に残る。
+  //   ⚠️ 残高を書いた時刻の無い以前のデータは、これまで数えていた日（balanceUpdatedAt）を起点として残す。残さないと、
+  //     1 件引いただけで起点が今日まで進み、残りが予想から黙って消える（2026-12-24）
+  void _balanceMoved(HouseholdState s) {
+    s.balanceEnteredAt ??= s.balanceUpdatedAt;
+    s.balanceUpdatedAt = _now();
+  }
+
+  // 💡 残高を「増減で」動かす前に、それまでのデビット利用を残高へ畳み込む（畳み込んだものは foldedDebitKeys に入り、二度と引かない）。
   //   （手入力の updateBalance では呼ばないこと＝二重に引くため）
   void _foldDebits(HouseholdState s) {
-    final calc = _calc(s); // ⚠️ 基準日を進める前の値で判定する（呼ぶ側は畳み込んでから基準日を進める）
+    final calc = _calc(s); // ⚠️ 残高を動かす前の値で判定する（呼ぶ側は畳み込んでから動かす）
     var spent = 0;
     for (final p in s.payments) {
       if (!calc.billing.isDebitCard(p.cardName) || !calc.forecast.afterSnapshot(p.paymentDate)) continue;
@@ -101,12 +107,11 @@ class BalanceRepositoryLocal implements BalanceRepository {
   }
 
   // 💡 入金を口座残高へ加算する（手入力・通知どちらも共通）。⚠️ [amount] は 0 以外（呼ぶ側で確かめる）。
-  //   残高の編集日時も更新するので、この入金が予想残高で二重計上されない。
   //   [salary]: どの給料か（_payableSalary で確かめたもの）。その勤務月の実給料と、その支払月の受け取り済みにも記録する
   void _deposit(HouseholdState s, int amount, {Payday? salary, String? sourceKey, String? label}) {
     _foldDebits(s);
     s.currentBalance += amount;
-    s.balanceUpdatedAt = _now();
+    _balanceMoved(s);
     int? before;
     if (salary != null) {
       before = s.actualSalariesByWp[workplaceSalaryKey(salary.workMonth, salary.workplace.id)];
@@ -153,7 +158,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
     if (amount != 0) {
       _foldDebits(s);
       s.currentBalance -= amount;
-      s.balanceUpdatedAt = _now();
+      _balanceMoved(s);
       _record(s, kind: BalanceEntryKind.draw, label: label, amount: amount, sourceKey: id);
     }
     _markDrawHandled(s, id);
@@ -180,7 +185,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
     }
     _foldDebits(s);
     s.currentBalance -= e.signedAmount; // 反映を打ち消す
-    s.balanceUpdatedAt = _now();
+    _balanceMoved(s);
     s.balanceHistory.removeAt(i);
     final key = e.sourceKey;
     // 💡 ATM 引き出しの取り消し: 財布に足した分も戻し、引き出しの記録も消す（口座だけ戻ると二重になる）
@@ -269,7 +274,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
         final s = tx.data;
         _foldDebits(s);
         s.currentBalance -= amount;
-        s.balanceUpdatedAt = _now();
+        _balanceMoved(s);
         _record(s, kind: BalanceEntryKind.draw, label: label, amount: amount);
       });
 
@@ -286,7 +291,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
           _foldDebits(s);
           s.currentBalance -= amount;
           s.walletCash += amount;
-          s.balanceUpdatedAt = _now();
+          _balanceMoved(s);
           _record(s, kind: BalanceEntryKind.draw, label: 'ATM引き出し', amount: amount, sourceKey: _atmKey(w.id));
         }
       });
@@ -302,7 +307,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
           _foldDebits(s);
           s.currentBalance += w.amount;
           s.walletCash -= w.amount;
-          s.balanceUpdatedAt = _now();
+          _balanceMoved(s);
           s.balanceHistory.removeWhere((e) => e.sourceKey == _atmKey(w.id));
         }
       });
@@ -666,7 +671,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
         if (amount > 0) {
           _foldDebits(s);
           s.currentBalance += amount;
-          s.balanceUpdatedAt = _now();
+          _balanceMoved(s);
           _record(s,
               kind: BalanceEntryKind.deposit,
               label: p.title.isEmpty ? '予定入金' : p.title,

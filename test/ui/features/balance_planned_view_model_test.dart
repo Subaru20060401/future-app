@@ -135,12 +135,6 @@ void main() {
       expect(actions.subtract('1,500'), isNull);
       expect(a.currentBalance, 198500);
     });
-
-    test('入金の前の確認の対象: 予想のゲートより後の未処理（入力した日より後の 2 件）', () async {
-      final (_, c) = await setup(seedBalance);
-      // ゲート（balanceUpdatedAt＝11/20 9:00）より後の日付は 11/24 の 2 件だけ
-      expect(c.read(balanceActionsProvider).drawsAtRisk().map(byLabel).toSet(), {'I Phone（予定支出）', 'PCローン（返済）'});
-    });
   });
 
   group('入金', () {
@@ -428,32 +422,17 @@ void main() {
       expect(a.currentBalance, 200000);
     });
 
-    // 💡 入金で基準日が進むと、未処理の引き落としが予想から外れる。入金の前に 1 件ずつ確かめ、「あとで」ならそこで止める
-    testWidgets('入金の前の確認: 「あとで」で閉じたら入金に進まない。全部確かめたら入金の画面へ', (t) async {
+    // 💡 未処理の引き落としは、入金しても予想に残る（以前は外れたので、入金の前に 1 件ずつ確かめさせていた。2026-12-24）
+    testWidgets('未処理の引き落としがあっても、そのまま入金の画面が開き、見込みは入金した分だけ増える', (t) async {
       late HouseholdHarness a;
       await t.runAsync(() async => (a, _) = await setup(seedBalance));
+      final before = a.thisMonthBalance;
+      expect(a.pendingDraws, isNotEmpty);
       await pumpOpener(t, a, (context) => showManualDepositDialog(context));
-      expect(find.text('先に引き落としを確認してください'), findsOneWidget);
-      await t.tap(find.text('引き落としを先に確認'));
-      await t.pumpAndSettle();
-      expect(find.text('引き落としの確認'), findsOneWidget);
-      await t.tap(find.text('あとで'));
-      await t.pumpAndSettle();
-      expect(find.text('引き落としの確認'), findsNothing);
-      expect(find.text('口座に入金'), findsNothing, reason: '入金に進まない');
-
-      // もう一度: 2 件とも「残高はそのまま」にすると、入金の画面が開く
-      await t.tap(find.text('開く'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('引き落としを先に確認'));
-      await t.pumpAndSettle();
-      for (var i = 0; i < 2; i++) {
-        await t.tap(find.text('残高はそのまま'));
-        await t.pumpAndSettle();
-      }
       expect(find.text('口座に入金'), findsOneWidget);
-      expect(a.currentBalance, 200000);
-      expect(a.drawsAtRiskOnSnapshotAdvance, isEmpty);
+      a.addDeposit(1000);
+      expect(a.thisMonthBalance, before + 1000);
+      await t.pumpAndSettle();
     });
 
     testWidgets('予定支出の追加: 空のまま保存すると理由を出す（以前は何も起きなかった）', (t) async {

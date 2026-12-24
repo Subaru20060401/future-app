@@ -92,7 +92,7 @@ List<ForecastLine> linesByDate(Iterable<MonthForecast> months) {
 }
 
 /// 日ごとの、いちばん少なくなる瞬間（出金を全部引いた後・入金の前）の残高。
-///   今日より前の日付の行（残高の基準日より後で、まだ反映していないもの）は、いまの残高に織り込むだけで日としては返さない。
+///   今日より前の日付の行（残高を書いた日より後で、まだ反映していないもの）は、いまの残高に織り込むだけで日としては返さない。
 ///   [now] は織り込んだ後の、いまの残高。[events] は日付順（同じ日の並びは問わない）
 ({int now, List<({DateTime date, int balance, List<String> draws})> days}) _dailyLows({
   required int start,

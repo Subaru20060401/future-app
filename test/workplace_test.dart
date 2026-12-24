@@ -787,7 +787,7 @@ void main() {
       final app = HouseholdHarness(clock: testClock);
       await app.loadData();
       app.updateBalance(100000);
-      app.balanceUpdatedAt = DateTime(2026, 6, 12);
+      app.balanceUpdatedAt = app.balanceEnteredAt = DateTime(2026, 6, 12); // 残高を書いた日
       app.payments = [
         // 11日のデビット＝編集前→既に残高に含まれるので引かない
         Payment(id: 'd1', cardName: '三井OLIVE（デビット）', amount: 1000, paymentDate: DateTime(2026, 6, 11), source: PaymentSource.usage),

@@ -112,41 +112,36 @@ void main() {
     });
   });
 
-  group('入金の前に確認すべき引き落とし', () {
-    test('基準日より後の未処理の引き落としは、入金で予想から抜けるので警告対象', () {
-      final app = HouseholdHarness(clock: testClock);
+  group('まだ処理していない引き落としがあるときの入金', () {
+    // ⚠️ 2026-12-24 まで、入金すると未処理の引き落としが予想から外れていた（だから入金の前に「先に引き落としを確認」と止めていた）。
+    //   残高を書いた時刻の無い以前のデータ（balanceUpdatedAt だけ）でも、外れないことを確かめる
+    test('先に入金しても、未処理の引き落としは予想に残る（何度動かしても）', () {
+      final app = HouseholdHarness(clock: testClock)..setCardPaymentDay('三井OLIVE', 26);
       app.balanceUpdatedAt = lastWeek; // 先週に残高を書いた
       app.payments.add(bankDraw('三井OLIVE', 30000, yesterday));
-      expect(app.drawsAtRiskOnSnapshotAdvance, hasLength(1));
-    });
-
-    test('実際に、そのまま入金を反映すると予想から抜ける（だから先に聞く）', () {
-      final app = HouseholdHarness(clock: testClock)..setCardPaymentDay('三井OLIVE', 26);
-      app.balanceUpdatedAt = lastWeek;
-      app.payments.add(bankDraw('三井OLIVE', 30000, yesterday));
-      final before = app.drawsAtRiskOnSnapshotAdvance.length;
-      app.addDeposit(1000); // 基準日が今日に進む
-      expect(before, 1);
-      // 引き落としは「反映待ち」に残るが、予想の基準日より前になった
+      final before = app.thisMonthBalance;
+      app.addDeposit(1000);
+      app.subtractFromBalance(300);
       expect(app.pendingDraws, hasLength(1));
-      expect(app.drawsAtRiskOnSnapshotAdvance, isEmpty);
+      expect(app.thisMonthBalance, before + 700);
     });
 
-    test('先に引き落としを反映すれば、警告対象は無くなる', () {
+    test('引き落としを反映すれば、確認待ちは無くなる', () {
       final app = HouseholdHarness(clock: testClock);
       app.balanceUpdatedAt = lastWeek;
       app.payments.add(bankDraw('三井OLIVE', 30000, yesterday));
-      final d = app.drawsAtRiskOnSnapshotAdvance.single;
+      final d = app.pendingDraws.single;
+      final before = app.thisMonthBalance;
       app.applyDraw(d.id, d.amount);
-      expect(app.drawsAtRiskOnSnapshotAdvance, isEmpty);
+      expect(app.thisMonthBalance, before);
       expect(app.homeNotices, isEmpty);
     });
 
-    test('基準日より前の引き落としは、もう予想に入っていないので対象外', () {
+    test('残高を書いた日より前の引き落としは、予想では引かない（確認待ちには残る）', () {
       final app = HouseholdHarness(clock: testClock);
       app.balanceUpdatedAt = today; // 今日、通帳を見て残高を書いた
       app.payments.add(bankDraw('三井OLIVE', 30000, yesterday));
-      expect(app.drawsAtRiskOnSnapshotAdvance, isEmpty);
+      expect(app.thisMonthBalance, app.currentBalance);
       // ただし未処理としては残る（スキップしてもらう）
       expect(app.homeNotices.single.kind, HomeNoticeKind.draw);
     });

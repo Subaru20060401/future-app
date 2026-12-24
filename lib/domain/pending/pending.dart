@@ -92,10 +92,8 @@ class PendingQueue with HouseholdView {
   final ForecastEngine forecast;
 
   /// 確認待ちに出すいちばん古い日。直近 62 日（kReceiptWindowDays）と、残高を入力した日の次の日の、早い方。
-  /// ⚠️ 残高を書いた日より後のものは、まだ残高に入っていないので予想に入っている。62 日で切ると、残高を長く書き直して
-  ///   いないとき、聞かれないまま予想に残り、次に残高が動いた瞬間に予想から黙って消える（2026-12-24）
-  /// ⚠️ 基準日（balanceUpdatedAt）ではなく、入力した日から数える。基準日は「引く」・入金のたびに今日へ進むので、
-  ///   古いものが 2 件あると、1 件を処理しただけで残りが聞かれずに消えていた（2026-12-24）
+  /// ⚠️ 残高を書いた日より後のものは、まだ残高に入っていないので予想に入っている（同じ balanceWrittenAt から数える）。
+  ///   62 日で切ると、残高を長く書き直していないとき、聞かれないまま予想に残る（2026-12-24）
   DateTime get _oldest {
     final window = DateTime(now.year, now.month, now.day - kReceiptWindowDays);
     final since = balanceWrittenAt;
@@ -208,7 +206,7 @@ class PendingQueue with HouseholdView {
     //   締め期間で集計し、分割払い・カード払いのローン・頭金も合算する（以前は暦月の利用合計だけ）。
     //   ⚠️ 予想のゲート（残高を書いた日）はここでは使わない。確認待ちは「処理したか」で消える。
     //   引き落とし日を設定していないカード（「その他」など）・カードを決めていない分割払いも、予想は 27 日に引いているので出す。
-    //   ⚠️ 以前は設定したカードだけで、聞かれないまま、残高の基準日が進むと予想から黙って消えた（2026-12-24）
+    //   ⚠️ 以前は設定したカードだけで、聞かれないまま予想に残っていた（2026-12-24）
     for (var back = 0; back < _monthsBack(4); back++) {
       final m = DateTime(now.year, now.month - back); // 請求の月
       final cards = {
@@ -294,16 +292,8 @@ class PendingQueue with HouseholdView {
     return out;
   }
 
-  // 💡 入金などで残高の基準日が進んだら、予想から外れてしまう未処理の引き落とし。
-  // ⚠️ 予想は「基準日より後」の引き落としだけを引く。未処理のまま入金を反映すると
-  //   基準日が今日に進み、日付の過ぎた引き落としが予想からも残高からも抜ける
-  //   （画面は壊れず、予想が実際より多く見えるだけなので気づけない）。
-  //   入金を反映する前に、これを先に確認してもらう。
-  List<PendingDraw> get drawsAtRiskOnSnapshotAdvance =>
-      pendingDraws.where((d) => forecast.forecastInclude(d.date)).toList();
-
   // 💡 ホームの「確認待ち」。重要な順（＝処理すべき順）に並べる。
-  //   引き落としを入金より先に置く（上の drawsAtRiskOnSnapshotAdvance の理由）。
+  //   引き落としを入金より先に置く（足りなくなる側を先に確かめる）。
   List<HomeNotice> get homeNotices {
     final out = <HomeNotice>[];
     for (final d in pendingDraws) {

@@ -58,10 +58,11 @@ void main() {
     expect(a.thisMonthBalance, 123000);
   });
 
-  test('予定入金を受け取る前に、未処理の予定支出・ローンを先に確かめる（基準日が進むと予想から外れるため）', () async {
+  test('予定入金を先に受け取っても、未処理の予定支出・ローンは予想に残る', () async {
     final a = await build();
-    expect(a.drawsAtRiskOnSnapshotAdvance.map((d) => d.label),
-        containsAll(['I Phone（予定支出）', 'PCローン（返済）']));
+    a.receivePlannedIncome('pi', 11000, DateTime(2026, 11, 25));
+    expect(a.currentBalance, 211000);
+    expect(a.thisMonthBalance, 123000, reason: '受け取る前と同じ（以前は、未処理の 93,000 と給料 5,000 が見込みから外れて 211,000）');
   });
 
   test('確認待ちを順に処理すると、いまの残高と予想がそろう', () async {

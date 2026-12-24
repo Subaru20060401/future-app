@@ -326,9 +326,6 @@ class BalanceActions {
 
   List<PendingDraw> pendingDraws() => _calc.pending.pendingDraws;
 
-  /// 入金などで残高の基準日が進んだら、予想から外れてしまう未処理の引き落とし
-  List<PendingDraw> drawsAtRisk() => _calc.pending.drawsAtRiskOnSnapshotAdvance;
-
   /// まだ確認待ちか（処理したら false）
   bool isPending(String drawId) => pendingDraws().any((d) => d.id == drawId);
 
