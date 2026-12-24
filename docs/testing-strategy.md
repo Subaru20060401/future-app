@@ -48,6 +48,8 @@
 - **デプロイしない**（Pages の権限を持たない。`deploy-web.yml` は触らない）
 - ⚠️ `flutter analyze` は info があると終了コード 1 になる（今 52 件の非推奨予告）。`--no-fatal-infos` で warning 以上を失敗にする
 - 失敗時はテストの結果（JSON）を成果物として残す（7 日）
+- ⚠️ CI は手元の 4 倍ほど遅く、1 つのテストが 30 秒を超えると打ち切られて失敗になる。乱数の家計を回すテストは、**1 つが手元で 5 秒以内**に
+  なるように分ける。手元で `--timeout` を延ばして確かめない（延ばしていて、CI の失敗に気づかなかった。2026-12-24）
 
 ### 4.1 日付・時刻に依存しないことの確かめ方（Phase 2）
 - 静的な検査（`test/architecture_test.dart`）: テストで `HouseholdHarness`・`HouseholdSession` を時計なしで作らない／入口（`HouseholdHarness`）は転送だけで、計算・判定を持たない／テストのデータを `DateTime.now()` で作らない
