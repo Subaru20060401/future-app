@@ -1,6 +1,11 @@
-# テスト方針 — 2026-12-18（設計レビュー第 1 回を反映）
+# テスト方針 — 2026-12-18（設計レビュー第 1 回を反映）、2026-12-24 に実装後の置き場所へ更新
 
-## 1. 今の状態（2026-12-18、`58d564a`）
+## 1. 状態
+**今（2026-12-24）**: 約 2,060 件。UTC と `TZ=Asia/Tokyo` の両方で全件を流す。下の「弱いところ」は全部埋めた
+（時計の固定は `architecture_test` で検査、自動同期は `sync_coordinator_test`、複数タブは `tabs_test`、日付の変わり目は
+`forecast_month_turn_test`、性能は `test/perf/`（計測のときだけ）と `docs/perf/`、PR の CI は `pr-check.yml`）。
+
+**始めたとき（2026-12-18、`58d564a`）**
 - 786 成功・2 スキップ・1 失敗（`test/payday_calendar_test.dart:142`。日付に依存。調査 B-1）（2026-12-18 訂正: 記録した実行ログ `+786 ~2 -1` のとおり成功は 786）
 - 強いところ: 手計算テスト（`forecast_hand_calc`・`wallet_forecast`・`subscription_start_month`・`due_items` など）、
   回帰の記録（`test/regression/`）、保存の途中停止・false・競合（`storage_recovery`・`save_paths`・`import_lock`・`reviewer_concurrency`）、
@@ -24,13 +29,14 @@
 | Domain の単体 | 予想・締め日・請求の月・給料・定期（開始/終了月）・分割/ローン・確認待ち・自由に使える金額・変化理由・シミュレーション | `test/domain/` |
 | 差分テスト | 移す前の AppState の出力（記録）と、移した後の出力を同じデータで比べる（架空データ＋乱数で作る 120 件） | `test/regression/parity_test.dart`・`parity_hashes.json`（4-1 で作った。記録の取り直しは理由をコミットに書く） |
 | Store・Repository | 取引・保存の直列化・一時保存・復旧点・false・取り込みの鍵・自己修復・往復・古いバックアップ・Undo | `test/data/` |
-| Service | 偽の HTTP で Gmail・Drive（付加情報だけの判定）・Calendar の入出力 | `test/data/services/` |
-| ViewModel | 画面の状態（読み込み・空・失敗・データ）と操作（Command）。`ProviderContainer` で偽物に差し替え | `test/ui/<feature>/` |
-| Widget | 表示・はみ出し（幅 320/390/PC、文字 1.3 倍）・タップ領域・読み上げ・操作の流れ | `test/ui/<feature>/` |
-| 自動同期 | きっかけ（起動・復帰・表示・オンライン・変更・日付・定期）、単一実行、バックオフ、非表示で止まる、タイマーの破棄、複数タブ、ループしない | `test/sync/`（偽の時計とタイマー: `fake_async`） |
-| 失敗 | 通信失敗・認証切れ（画面を出さない）・クォータ・一部失敗（反映しない） | `test/sync/`・`test/data/` |
+| Service | 偽の HTTP で Gmail・Drive（付加情報だけの判定）・Calendar の入出力 | `test/drive_sync_test.dart`・`gmail_*_test.dart`・`google_calendar_sync_test.dart`・`test/data/timeout_client_test.dart` |
+| ViewModel | 画面の状態（読み込み・空・失敗・データ）と操作（Command）。`ProviderContainer` で偽物に差し替え | `test/ui/features/` |
+| Widget | 表示・はみ出し（幅 320/390/PC、文字 1.3 倍）・タップ領域・読み上げ・操作の流れ | `test/ui/features/`・`test/ui/contrast_test.dart`（全画面の読みやすさ） |
+| 自動同期 | きっかけ（起動・復帰・表示・オンライン・変更・日付・定期）、単一実行、バックオフ、非表示で止まる、タイマーの破棄、複数タブ、ループしない | `test/app/sync_coordinator_test.dart`（偽の時計とタイマー: `fake_async`） |
+| 失敗 | 通信失敗・認証切れ（画面を出さない）・クォータ・一部失敗（反映しない） | `test/app/`・`test/gmail_sync_safety_test.dart`・`test/data/` |
 | 保存の途中終了・復旧 | 入口（`HouseholdHarness`）を通した試験（`storage_recovery`・`save_paths`・`import_lock`）はそのまま残し、Store の部品を直接試す試験を足す（4-4: `test/data/household_store_test.dart`・`import_gate_test.dart`・`startup_writes_test.dart`） | `test/data/` |
-| 日付 | 0 時・月末・年末年始・うるう年をまたぐ | `test/domain/`・`test/sync/` |
+| 日付 | 0 時・月末・年末年始・うるう年をまたぐ | `test/forecast_month_turn_test.dart`・`test/bank_holiday_test.dart`・`test/domain/` |
+| 性質（乱数） | どんな家計でも成り立つはずのこと。処理しても月末が変わらない・共有した計算と作り直した計算が同じ・変化理由の合計が月末の差と一致する | `test/forecast_handling_invariant_test.dart`・`forecast_shared_calc_test.dart`・`forecast_change_test.dart` |
 | 移行 | 古いバックアップ（以前の版が書いたもの）を読む・取り込めないものを断る | `test/backup_import_test.dart`・`test/fixtures/backups/` |
 | 起動・入金の守り | 読めないときの保護、連打・再起動・保存失敗のあとの再操作 | `test/startup_phase_test.dart`・`test/double_receipt_test.dart`・`test/save_retry_stamp_test.dart` |
 | 依存の向き | `docs/architecture-plan.md` §1 の規則 | `test/architecture_test.dart` |
@@ -64,19 +70,19 @@
 各 Phase の終わりに: 全テスト・解析・Web ビルド・撮影（画面に触れた段階）。結果は `docs/migration-progress.md` に記録。
 
 ## 6. 設計レビュー（第 1 回）を受けて足すテスト
-採否と理由は `docs/architecture-plan.md` §15。ここは確かめ方だけ。
+採否と理由は `docs/architecture-plan.md` §15（実装で変えた所は §16）。ここは確かめ方だけ。どれも足し終えた（見出しは今の置き場所）。
 
-### 6.1 複数タブ（S2）— `test/data/tab_coordinator_test.dart`
+### 6.1 複数タブ（S2）— `test/tabs_test.dart`
 2 つの Store が同じ保存先（偽の localStorage）と偽の `storage` イベントを共有する形で再現する。
 - 編集の権利は 1 つのタブだけが持つ。権利の無いタブの保存は断られ、データが変わらない
-- 権利の期限切れ（前面のタブが閉じた）で、もう一方が取れる。取るときに最新を読み直す
+- 「このタブで続ける」で、もう一方が取れる。取るときに最新を読み直す（権利の期限は作らなかった。印だけで決まる）
 - 保存の直前に永続化済みのリビジョンが読んだものと違えば保存しない（古い状態からの上書きを断る）
 - 保存の途中（全キーの一部だけ書いた時点）で届いたイベントでは読み直さない。`saved_store_revision` のイベントだけで読み直す
 - 一時保存が残った状態での読み直しは、起動時と同じ回復を通る
 - Web Locks が無い場合（偽で無効にする）も、リビジョンの確認で上書きを断る
 - 同期（Gmail・ドライブ・カレンダー）は権利を持つタブだけが動く
 
-### 6.2 ドライブの同時更新（S3）— `test/data/services/drive_lineage_test.dart`
+### 6.2 ドライブの同時更新（S3）— `test/drive_lineage_test.dart`・`test/drive_push_pull_test.dart`
 偽のドライブ（版の ID・`appProperties.baseRev`・版の一覧・消える版・2 つのファイル）を作る。
 - メタデータの `headRevisionId` が前回と同じなら中身を落とさない（落とした回数を数える）
 - 書く直前に版が進んでいたら書かない
@@ -88,17 +94,17 @@
 - 上書きされた版が消えていた（偽で消す）ときに、黙って成功にしない
 - 判定に時刻と端末名を使わない（同じ時刻・同じ端末名でも版の ID で区別できる）
 
-### 6.3 旧バージョンとの混在（A7）— `test/data/migration_test.dart`
-- 古い版が保存した状態（`saved_writer_schema` が無い・古い）を読むと、控え（`local_schema_ext`）と比べて失われた終了月などが一覧に出る
+### 6.3 旧バージョンとの混在（A7）— `test/domain/newer_fields_test.dart`・`test/backup_import_test.dart`・`test/salary_migration_test.dart`
+- 古い版が保存した状態を読むと、控え（`saved_newer_fields`）から、失われた終了月などを戻す
 - 古い版のデータをドライブから取り込むときは確認を経る。確認までドライブへの自動保存は止まる
 - 古い形式のバックアップ（2026-11 以前・メールから予定のデータ入り）を読める。メールから予定のデータは読み書き・書き出しの対象外で、
   保存先からは消さない（Q5）
 
-### 6.4 編集中の入力（A8）— `test/ui/editing_session_test.dart`
+### 6.4 編集中の入力（A8）— `test/app/sync_coordinator_test.dart`・`test/edit_check_test.dart`
 - 編集中（フォームを開いている）はドライブの自動の取り込みが待つ。保存は続く
 - 編集の元にした版と保存時の対象が違えば、上書きせず選ばせる
 
-### 6.5 Riverpod のライフサイクル（A6）— `test/app/provider_lifecycle_test.dart`
+### 6.5 Riverpod のライフサイクル（A6）— `test/app/providers_test.dart`・`test/app/sync_coordinator_test.dart`・`test/forecast_shared_calc_test.dart`
 `ProviderContainer`・偽の時計とタイマー（`fake_async`）で確かめる。
 - Provider を作り直す・破棄すると、タイマー・リスナー・購読が残らない（数を数える）
 - 非同期の完了が遅れて届いたとき、古い結果を捨てる（世代・取り消し）
@@ -107,13 +113,13 @@
 - Riverpod の自動再試行は無効（`ProviderScope(retry:)`）。失敗時の再試行は自前のバックオフだけで、回数と間隔が決めたとおり
 - 家計データが変わらない限り、予想は計算し直さない（計算の回数を数える。調査で 1 回の通知につき 6 回だったもの）
 
-### 6.6 同じ日の順番（A5）— `test/domain/lowest_balance_test.dart`（手計算）
+### 6.6 同じ日の順番（A5）— `test/free_to_spend_test.dart`（手計算）
 - 同じ日に引き落としと給料があるとき、出金を先に引いて最低残高を求める。例: 今日の残高 ¥10,000、25 日に引き落とし ¥30,000 と給料 ¥50,000
   → 今の計算は 25 日を 10,000 − 30,000 + 50,000 = ¥30,000 とまとめるので、最低は今日の ¥10,000（不足なし）。
   新しい計算は 25 日の出金のあと 10,000 − 30,000 = **−¥20,000** を最低とし、25 日を不足日とする（そのあと給料で ¥30,000）
 - 最低残高・不足日・不足の通知・自由に使える金額が同じ規則になっている
 - 仕様変更なので、変更前後の値を `docs/migration-progress.md` に記録する
 
-### 6.7 診断ログ（追加改善）— `test/data/diagnostic_log_test.dart`
+### 6.7 診断ログ（追加改善）— `test/app/event_log_test.dart`
 - 300 件・30 日を超えた分が消える
 - 記録に金額・カード名・メールアドレス・名前・メールの本文が入らない（入れようとした値が残らないことを確かめる）
