@@ -3,13 +3,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../money_format.dart';
 import '../../../../widgets/edit_check.dart';
 import '../../../../widgets/month_picker_field.dart';
 import '../../../../widgets/swipe_to_delete.dart';
 import '../../../tokens.dart';
 import '../view_models/subscriptions_view_model.dart';
 import '../../../components.dart';
+import '../../../form_parts.dart';
 
 class SubscriptionsTab extends ConsumerWidget {
   const SubscriptionsTab({super.key});
@@ -18,28 +18,33 @@ class SubscriptionsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(subscriptionsViewModelProvider);
     if (s.lines.isEmpty) {
-      return const Center(child: Text('定期支払いはありません', style: TextStyle(color: AppColors.subtle)));
+      return const EmptyState(
+        icon: Icons.autorenew,
+        message: '定期支払いはありません',
+        detail: '右下の＋から、サブスクや家賃などの毎月の支払いを追加できます',
+      );
     }
-    return ListView(
+    return PageList(
+      bottom: 88, // ＋ ボタンで最後の行が隠れないように
       children: [
         for (final sub in s.lines)
           SwipeToDelete(
             itemKey: Key(sub.id),
             onDelete: () => ref.read(subscriptionsViewModelProvider.notifier).remove(sub),
-            child: Card(
-              child: ListTile(
-                leading: Icon(sub.ended ? Icons.event_busy : Icons.subscriptions,
-                    color: sub.ended ? AppColors.subtle : Colors.purple),
-                title: Text(sub.title, style: sub.ended ? const TextStyle(color: AppColors.subtle) : null),
-                subtitle: Text([
-                  if (sub.ended) '終了' else '毎月${sub.payDay}日',
-                  sub.methodLabel,
-                  if (_periodLabel(sub) case final period?) period,
-                ].join(' ・ ')),
-                trailing: Text(yen(sub.amount),
-                    style: TextStyle(fontWeight: FontWeight.bold, color: sub.ended ? AppColors.subtle : null)),
-                onTap: () => showDialog<void>(context: context, builder: (_) => _SubscriptionDialog(edit: sub)),
-              ),
+            child: ItemCard(
+              leading: sub.ended
+                  ? const IconBadge(Icons.event_busy, color: AppColors.subtle, background: AppColors.infoBg)
+                  : const IconBadge(Icons.autorenew),
+              title: sub.title,
+              muted: sub.ended,
+              tags: [if (sub.ended) const Tag('終了')],
+              caption: [
+                if (!sub.ended) '毎月${sub.payDay}日',
+                sub.methodLabel,
+                ?_periodLabel(sub),
+              ].join(' ・ '),
+              trailing: MoneyText(sub.amount, color: sub.ended ? AppColors.subtle : null),
+              onTap: () => showDialog<void>(context: context, builder: (_) => _SubscriptionDialog(edit: sub)),
             ),
           ),
       ],
@@ -113,9 +118,7 @@ class _SubscriptionDialogState extends ConsumerState<_SubscriptionDialog> {
     return AlertDialog(
       title: Text(edit == null ? '定期支払いを追加' : '${edit.title} の設定'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
             if (edit == null) ...[
               TextField(
@@ -125,42 +128,36 @@ class _SubscriptionDialogState extends ConsumerState<_SubscriptionDialog> {
               TextField(
                   controller: _amount,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: '金額(円)'),
+                  decoration: yenInput('金額'),
                   onChanged: (_) => clearError()),
               TextField(
                   controller: _day,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: '支払日(日)'),
+                  decoration: const InputDecoration(labelText: '支払日', suffixText: '日'),
                   onChanged: (_) => clearError()),
-              const SizedBox(height: 12),
             ],
-            const Text('支払い方法', style: TextStyle(fontSize: 12, color: AppColors.subtle)),
-            const SizedBox(height: 4),
+            FieldLabel('支払い方法', caption: _methodHint(_method)),
             Wrap(
-              spacing: 6,
-              runSpacing: 4,
+              spacing: AppSpace.s,
               children: [
                 ChoiceChip(
-                  label: const Text('口座振替', style: TextStyle(fontSize: 12)),
+                  label: const Text('口座振替'),
                   selected: _method.isEmpty,
                   onSelected: (_) => setState(() => _method = ''),
                 ),
                 ChoiceChip(
-                  label: const Text('手動で払う', style: TextStyle(fontSize: 12)),
+                  label: const Text('手動で払う'),
                   selected: _method == manualPayMethod,
                   onSelected: (_) => setState(() => _method = manualPayMethod),
                 ),
                 for (final c in s.cards)
                   ChoiceChip(
-                    label: Text(c, style: const TextStyle(fontSize: 12)),
+                    label: Text(c),
                     selected: _method == c,
                     onSelected: (_) => setState(() => _method = c),
                   ),
               ],
             ),
-            SizedBox(height: edit == null ? 6 : 8),
-            Text(_methodHint(_method), style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-            const SizedBox(height: 12),
             MonthPickerField(
               label: '開始月（最初に使う月）',
               value: _startMonth,
@@ -170,8 +167,7 @@ class _SubscriptionDialogState extends ConsumerState<_SubscriptionDialog> {
               unsetHint: edit != null ? '未設定です。これまでどおり、どの月の支出にも載せます' : '',
               onChanged: (m) => setState(() => _startMonth = m),
             ),
-            _firstDrawHint(vm),
-            const SizedBox(height: 12),
+            ?_firstDrawHint(vm),
             MonthPickerField(
               label: '終了月（最後に使う月）',
               value: _endMonth,
@@ -187,14 +183,14 @@ class _SubscriptionDialogState extends ConsumerState<_SubscriptionDialog> {
                 _error = null;
               }),
             ),
-            _lastDrawHint(vm),
+            ?_lastDrawHint(vm),
             if (_error != null) FormErrorLine(_error!),
           ],
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(
+        FilledButton(
           onPressed: () async {
             if (!await _check.confirm(context) || !context.mounted) return;
             final err = edit != null
@@ -217,24 +213,24 @@ class _SubscriptionDialogState extends ConsumerState<_SubscriptionDialog> {
   }
 
   // 最初に口座から落ちる月の説明（開始月と支払い方法から。計算は ViewModel → 請求の規則）
-  Widget _firstDrawHint(SubscriptionsViewModel vm) {
+  Widget? _firstDrawHint(SubscriptionsViewModel vm) {
     final first = vm.drawMonthOf(_method, _startMonth);
-    if (first == null) return const SizedBox.shrink();
+    if (first == null) return null;
     return Text(
       '${yearMonthLabel(_startMonth)}の利用から支出に載せます。'
       '口座から最初に落ちるのは${yearMonthLabel(first)}$_cardNote',
-      style: const TextStyle(fontSize: 12, color: AppColors.subtle),
+      style: AppText.caption,
     );
   }
 
   // 最後に口座から落ちる月の説明
-  Widget _lastDrawHint(SubscriptionsViewModel vm) {
+  Widget? _lastDrawHint(SubscriptionsViewModel vm) {
     final last = vm.drawMonthOf(_method, _endMonth);
-    if (last == null) return const SizedBox.shrink();
+    if (last == null) return null;
     return Text(
       '${yearMonthLabel(_endMonth)}の利用まで支出に載せます。'
       '口座から最後に落ちるのは${yearMonthLabel(last)}$_cardNote',
-      style: const TextStyle(fontSize: 12, color: AppColors.subtle),
+      style: AppText.caption,
     );
   }
 

@@ -26,7 +26,7 @@ void main() {
 
   // タブ名 → そのタブの中身（空のとき）と、＋で開く追加画面の見出し
   const cases = [
-    ('カード', 'この月の請求はありません', 'カードの利用を追加'),
+    ('カード', 'この月の明細はありません', 'カードの利用を追加'),
     ('分割', '分割払いはありません', '分割払いを追加'),
     ('定期', '定期支払いはありません', '定期支払いを追加'),
     ('ローン', 'ローンはありません', 'ローンを追加'),
@@ -82,7 +82,7 @@ void main() {
     expect(find.text('利用額を入力してください'), findsOneWidget);
     expect(app.payments, isEmpty);
 
-    await t.enterText(find.widgetWithText(TextField, '利用額(円)'), '2400');
+    await t.enterText(find.widgetWithText(TextField, '利用額'), '2400');
     await t.tap(find.text('保存'));
     await t.pumpAndSettle();
     expect(find.text('カードの利用を追加'), findsNothing);
@@ -108,7 +108,7 @@ void main() {
   }
 
   Future<void> save(WidgetTester t) async {
-    await t.tap(find.widgetWithText(ElevatedButton, '保存'));
+    await t.tap(find.widgetWithText(FilledButton, '保存'));
     await t.pumpAndSettle();
   }
 
@@ -121,7 +121,7 @@ void main() {
     expect(app.installments, isEmpty);
 
     await t.enterText(find.widgetWithText(TextField, '品名'), 'PC');
-    await t.enterText(find.widgetWithText(TextField, '総額(円)'), '36000');
+    await t.enterText(find.widgetWithText(TextField, '総額'), '36000');
     await t.pumpAndSettle();
     expect(find.text('品名を入力してください'), findsNothing, reason: '入力し直したら理由を消す');
     await save(t);
@@ -131,7 +131,7 @@ void main() {
     //   設定なし＝15%・回数の初期値 12 回: 手数料 36,000×0.15×12÷12＝5,400 → (36,000＋5,400)÷12＝3,450
     expect((i.name, i.totalAmount, i.installmentCount, i.monthlyAmount), ('PC', 36000, 12, 3450));
     expect(i.cardName, isNotEmpty);
-    expect(find.text('月¥3,450'), findsOneWidget);
+    expect(find.text('¥3,450'), findsOneWidget);
   });
 
   testWidgets('定期支払いを追加: 支払日が 1〜31 でなければ理由を出す', (t) async {
@@ -139,13 +139,13 @@ void main() {
     await t.tap(find.byType(FloatingActionButton));
     await t.pumpAndSettle();
     await t.enterText(find.widgetWithText(TextField, 'サービス名'), '動画');
-    await t.enterText(find.widgetWithText(TextField, '金額(円)'), '990');
-    await t.enterText(find.widgetWithText(TextField, '支払日(日)'), '40');
+    await t.enterText(find.widgetWithText(TextField, '金額'), '990');
+    await t.enterText(find.widgetWithText(TextField, '支払日'), '40');
     await save(t);
     expect(find.text('支払日は1〜31の日にちを入力してください'), findsOneWidget);
     expect(app.subscriptions, isEmpty);
 
-    await t.enterText(find.widgetWithText(TextField, '支払日(日)'), '10');
+    await t.enterText(find.widgetWithText(TextField, '支払日'), '10');
     await save(t);
     final s = app.subscriptions.single;
     expect((s.title, s.amount, s.payDay, s.method, s.startMonth), ('動画', 990, 10, '', DateTime(2026, 12)));
@@ -161,7 +161,7 @@ void main() {
     expect(app.withdrawals, isEmpty);
 
     final wallet = app.walletCash;
-    await t.enterText(find.widgetWithText(TextField, '金額(円)'), '20000');
+    await t.enterText(find.widgetWithText(TextField, '金額'), '20000');
     await save(t);
     expect((app.currentBalance, app.walletCash - wallet), (30000, 20000));
     expect(find.text('¥20,000'), findsOneWidget);

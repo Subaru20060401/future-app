@@ -188,7 +188,7 @@ void main() {
       home: button(showPlannedIncomeSheet),
       open: (t) async {
         await press(t, '開く');
-        await tap(t, find.byIcon(Icons.edit).last);
+        await press(t, 'お祝い');
       },
       change: (t) async {
         await fill(t, 'お祝い', 'お年玉');
@@ -310,11 +310,11 @@ void main() {
       expect(find.widgetWithText(TextField, c.field), findsOneWidget);
       app.store.transact('別のタブ', c.other);
       await t.pumpAndSettle();
-      await tap(t, find.byType(ElevatedButton).last);
+      await tap(t, find.byType(FilledButton).last);
       expect(find.text('編集している間に変わりました'), findsOneWidget);
       await press(t, 'やめる');
       expect(c.read(app.store.state), c.others);
-      await tap(t, find.byType(ElevatedButton).last);
+      await tap(t, find.byType(FilledButton).last);
       await press(t, '上書きする');
       expect(c.read(app.store.state), c.mine);
       expect(find.byType(TextField), findsNothing);

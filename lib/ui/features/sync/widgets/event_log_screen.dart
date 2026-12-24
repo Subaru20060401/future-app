@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../tokens.dart';
 import '../view_models/event_log_view_model.dart';
+import '../../../notice.dart';
+import '../../../components.dart';
+import '../../../form_parts.dart';
 
 class EventLogScreen extends ConsumerWidget {
   const EventLogScreen({super.key});
@@ -23,7 +26,7 @@ class EventLogScreen extends ConsumerWidget {
                 ? null
                 : () {
                     Clipboard.setData(ClipboardData(text: actions.asText()));
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('コピーしました')));
+                    showNotice(context, 'コピーしました');
                   },
             icon: const Icon(Icons.copy),
           ),
@@ -34,48 +37,20 @@ class EventLogScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpace.l),
-            children: [
-              const Text(
-                'うまくいったか・いつだったか・件数だけを、この端末に 30 日ぶん残しています。金額・名前・メールの中身は残しません。',
-                style: AppText.caption,
-              ),
-              if (days.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppSpace.xl),
-                  child: Text('まだ記録がありません', textAlign: TextAlign.center, style: AppText.body),
-                ),
-              for (final d in days) ...[
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpace.l, bottom: AppSpace.xs),
-                  child: Semantics(header: true, child: Text(d.label, style: AppText.title)),
-                ),
-                for (final r in d.rows) _Row(r),
-              ],
-            ],
-          ),
-        ),
+      body: PageList(
+        children: [
+          const PageNote('うまくいったか・いつだったか・件数だけを、この端末に 30 日ぶん残しています。金額・名前・メールの中身は残しません。'),
+          if (days.isEmpty) const EmptyState(icon: Icons.receipt_long_outlined, message: 'まだ記録がありません'),
+          for (final d in days)
+            CardGroup(title: d.label, indent: 48, children: [for (final r in d.rows) _Row(r)]),
+        ],
       ),
     );
   }
 
   Future<void> _clear(BuildContext context, EventLogActions actions) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('動作の記録を消しますか？'),
-        content: const Text('家計のデータは変わりません。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('キャンセル')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('消す')),
-        ],
-      ),
-    );
-    if (ok ?? false) actions.clear();
+    final ok = await confirmAction(context, title: '動作の記録を消しますか？', message: '家計のデータは変わりません。', action: '消す');
+    if (ok) actions.clear();
   }
 }
 
@@ -86,7 +61,7 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.l, vertical: AppSpace.m),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

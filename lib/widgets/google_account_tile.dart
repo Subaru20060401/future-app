@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/drive_link.dart';
 import '../gmail_service.dart';
 import 'drive_sync_dialog.dart';
+import '../ui/notice.dart';
+import '../ui/tokens.dart';
 
 class GoogleAccountTile extends ConsumerStatefulWidget {
   const GoogleAccountTile({super.key});
@@ -71,7 +73,7 @@ class _GoogleAccountTileState extends ConsumerState<GoogleAccountTile> {
             onPressed: () => Navigator.pop(context, false),
             child: const Text('キャンセル'),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('解除する'),
           ),
@@ -92,8 +94,7 @@ class _GoogleAccountTileState extends ConsumerState<GoogleAccountTile> {
     }
     await _refresh();
     if (!saved && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ドライブ同期をオフにした設定を保存できませんでした。空き容量を確認してください')));
+      showNotice(context, 'ドライブ同期をオフにした設定を保存できませんでした。空き容量を確認してください');
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -106,8 +107,8 @@ class _GoogleAccountTileState extends ConsumerState<GoogleAccountTile> {
             ? Icons.account_circle
             : (_known ? Icons.error_outline : Icons.account_circle_outlined),
         color: _connected
-            ? Colors.green
-            : (_known ? Colors.orange : Colors.grey),
+            ? AppColors.income
+            : (_known ? AppColors.caution : AppColors.subtle),
       ),
       title: const Text('Googleアカウント'),
       subtitle: Text(
@@ -116,7 +117,6 @@ class _GoogleAccountTileState extends ConsumerState<GoogleAccountTile> {
             : (_known
                   ? '${_email ?? ''}\n有効期限が切れています。「連携し直す」を押してください'
                   : '未連携。メール取り込みとドライブ同期に必要です'),
-        style: const TextStyle(fontSize: 12),
       ),
       isThreeLine: _connected || _known,
       trailing: _busy
@@ -137,7 +137,7 @@ class _GoogleAccountTileState extends ConsumerState<GoogleAccountTile> {
                     onPressed: _disconnect,
                     child: const Text(
                       '解除',
-                      style: TextStyle(color: Colors.grey),
+                      style: TextStyle(color: AppColors.subtle),
                     ),
                   ),
               ],

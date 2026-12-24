@@ -10,6 +10,8 @@ import '../../../core/command.dart';
 import '../../../tokens.dart';
 import '../../backup/widgets/backup_sheets.dart';
 import '../view_models/startup_view_model.dart';
+import '../../../notice.dart';
+import '../../../form_parts.dart';
 
 class StartupFailedScreen extends ConsumerWidget {
   const StartupFailedScreen({super.key});
@@ -90,27 +92,23 @@ class StartupFailedScreen extends ConsumerWidget {
   }
 
   static Future<void> _restoreFromDrive(BuildContext context, StartupRecoveryViewModel vm) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('ドライブから復元しますか？'),
-        content: const Text('この端末の読めないデータを、Googleドライブに保存してある内容で置き換えます。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('やめる')),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('復元する')),
-        ],
-      ),
+    final ok = await confirmAction(
+      context,
+      title: 'ドライブから復元しますか？',
+      message: 'この端末の読めないデータを、Googleドライブに保存してある内容で置き換えます。',
+      action: '復元する',
+      cancel: 'やめる',
     );
-    if (ok == true) await vm.restoreFromDrive();
+    if (ok) await vm.restoreFromDrive();
   }
 
   static Future<void> _exportRaw(BuildContext context, StartupRecoveryViewModel vm) async {
-    final messenger = ScaffoldMessenger.of(context);
+    final notify = noticesOf(context);
     final String text;
     try {
       text = await vm.exportRaw();
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text('端末の保存を開けませんでした')));
+      notify('端末の保存を開けませんでした');
       return;
     }
     if (context.mounted) await exportTextToFile(context, 'pocket_maid_unreadable', 'json', text);

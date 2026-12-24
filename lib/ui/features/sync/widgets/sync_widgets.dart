@@ -13,6 +13,7 @@ import '../../../core/routes.dart';
 import '../../../tokens.dart';
 import '../view_models/sync_view_model.dart';
 import 'event_log_screen.dart';
+import '../../../notice.dart';
 
 (IconData, Color) _look(SyncTone tone) => switch (tone) {
       SyncTone.ok => (Icons.cloud_done_outlined, AppColors.subtle),
@@ -26,9 +27,9 @@ Future<void> _run(BuildContext context, WidgetRef ref, SyncAction action) async 
     await runDriveSyncFrom(context);
     return;
   }
-  final messenger = ScaffoldMessenger.of(context);
+  final notify = noticesOf(context);
   final error = await ref.read(syncActionsProvider).syncNow();
-  if (error != null) messenger.showSnackBar(SnackBar(content: Text(error)));
+  if (error != null) notify(error);
 }
 
 /// アプリバーの印。同期を使っていなければ出さない
@@ -88,6 +89,9 @@ class SyncStatusLine extends ConsumerWidget {
   }
 }
 
+/// メール・ドライブの自動の更新を使っているか（使っていなければ、状態の行を並べない）
+bool usesSync(WidgetRef ref) => ref.watch(syncViewProvider.select((s) => s.used));
+
 /// 設定の行（自動の更新・同期が今どうなっているか。押すと詳細と「今すぐ確認」）
 class SyncStatusTile extends ConsumerWidget {
   const SyncStatusTile({super.key});
@@ -107,7 +111,7 @@ class SyncStatusTile extends ConsumerWidget {
   }
 }
 
-Future<void> showSyncDetails(BuildContext context) => showAppSheet<void>(context, (_) => const _SyncDetails(), dragHandle: true);
+Future<void> showSyncDetails(BuildContext context) => showAppSheet<void>(context, (_) => const _SyncDetails());
 
 class _SyncDetails extends ConsumerWidget {
   const _SyncDetails();
@@ -115,49 +119,42 @@ class _SyncDetails extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(syncViewProvider);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpace.l, 0, AppSpace.l, AppSpace.l),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('同期の状態', style: AppText.title),
-          const SizedBox(height: AppSpace.s),
-          for (final line in [s.storage, s.gmail, s.drive]) _DetailRow(line),
-          const SizedBox(height: AppSpace.s),
-          const Text('画面を開いている間は、自動で確認します。', style: AppText.caption),
-          const SizedBox(height: AppSpace.m),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: s.busy || !s.used
-                  ? null
-                  : () async {
-                      // 選ぶ画面は、このシートを閉じてから出す
-                      final host = Navigator.of(context).context;
-                      if (s.action == SyncAction.choose) Navigator.pop(context);
-                      await _run(s.action == SyncAction.choose ? host : context, ref, s.action);
-                    },
-              child: Text(s.busy
-                  ? '確認しています…'
-                  : switch (s.action) {
-                      SyncAction.choose => 'どちらを残すか選ぶ',
-                      SyncAction.reconnect => 'Google の連携を更新する',
-                      _ => '今すぐ確認',
-                    }),
-            ),
+    return SheetBody(
+      title: '同期の状態',
+      caption: '画面を開いている間は、自動で確認します',
+      children: [
+        for (final line in [s.storage, s.gmail, s.drive]) _DetailRow(line),
+        const SizedBox(height: AppSpace.m),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: s.busy || !s.used
+                ? null
+                : () async {
+                    // 選ぶ画面は、このシートを閉じてから出す
+                    final host = Navigator.of(context).context;
+                    if (s.action == SyncAction.choose) Navigator.pop(context);
+                    await _run(s.action == SyncAction.choose ? host : context, ref, s.action);
+                  },
+            child: Text(s.busy
+                ? '確認しています…'
+                : switch (s.action) {
+                    SyncAction.choose => 'どちらを残すか選ぶ',
+                    SyncAction.reconnect => 'Google の連携を更新する',
+                    _ => '今すぐ確認',
+                  }),
           ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () {
-                final navigator = Navigator.of(context)..pop();
-                navigator.push(viewRoute<void>((_) => const EventLogScreen()));
-              },
-              child: const Text('これまでの記録を見る'),
-            ),
+        ),
+        Center(
+          child: TextButton(
+            onPressed: () {
+              final navigator = Navigator.of(context)..pop();
+              navigator.push(viewRoute<void>((_) => const EventLogScreen()));
+            },
+            child: const Text('これまでの記録を見る'),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

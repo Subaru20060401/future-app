@@ -8,6 +8,7 @@ import '../../../../widgets/app_sheet.dart';
 import '../../../components.dart';
 import '../../../tokens.dart';
 import '../view_models/forecast_change_view_model.dart';
+import '../../../notice.dart';
 
 String _day(DateTime d) => '${d.month}月${d.day}日';
 
@@ -71,7 +72,7 @@ class ForecastChangeSheet extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('見込みが変わった理由', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const Text('見込みが変わった理由', style: AppText.sheetTitle),
           const SizedBox(height: AppSpace.xs),
           Text(
             '前回の確認（${_day(s.since)}）の見込みと比べています。予定どおりの入金・引き落としは、見込みを変えないので出しません。',
@@ -83,13 +84,13 @@ class ForecastChangeSheet extends ConsumerWidget {
             width: double.infinity,
             child: FilledButton(
               onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
+                final notify = noticesOf(context);
                 final navigator = Navigator.of(context);
                 final problem = await ref.read(forecastChangeActionsProvider).confirm(s);
                 if (problem == null) {
                   if (navigator.mounted && context.mounted) navigator.pop();
                 } else {
-                  messenger.showSnackBar(SnackBar(content: Text(problem)));
+                  notify(problem);
                 }
               },
               child: const Text('確認した'),

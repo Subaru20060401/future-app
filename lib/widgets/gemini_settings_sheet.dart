@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/gemini_settings.dart';
 import '../gemini_client.dart' show GeminiException;
 import 'app_sheet.dart';
+import '../ui/tokens.dart';
+import '../ui/components.dart';
 
 Future<void> showGeminiSettingsSheet(BuildContext context) async {
   final container = ProviderScope.containerOf(context, listen: false);
@@ -51,19 +53,11 @@ class _GeminiSettingsFormState extends ConsumerState<_GeminiSettingsForm> {
       if (!mounted) return;
       final picked = await showAppSheet<String>(
         context,
-        (c) => Column(
-          mainAxisSize: MainAxisSize.min,
+        (c) => SheetBody(
+          title: '使えるモデル',
           children: [
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text('使えるモデル', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
             for (final m in models)
-              ListTile(
-                dense: true,
-                title: Text(m),
-                onTap: () => Navigator.pop(c, m),
-              ),
+              ListTile(contentPadding: EdgeInsets.zero, title: Text(m), onTap: () => Navigator.pop(c, m)),
           ],
         ),
       );
@@ -95,21 +89,11 @@ class _GeminiSettingsFormState extends ConsumerState<_GeminiSettingsForm> {
   @override
   Widget build(BuildContext context) {
     final hasKey = ref.watch(geminiSettingsProvider.select((s) => s.hasKey));
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
-      child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SheetBody(
+      title: 'Gemini（シフト画像の読み取り）',
+      caption: 'Google AI Studio（aistudio.google.com）で発行した自分のAPIキーを使います。'
+          'キーはこの端末の中だけで使い、バックアップやドライブ同期には入りません',
       children: [
-        const Text('Gemini（シフト画像の読み取り）',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        const SizedBox(height: 6),
-        const Text(
-          'Google AI Studio（aistudio.google.com）で発行した自分のAPIキーを使います。'
-          'キーはこの端末の中だけで使い、バックアップやドライブ同期には入りません。',
-          style: TextStyle(fontSize: 12, color: Colors.black54),
-        ),
-        const SizedBox(height: 12),
         TextField(
           controller: _key,
           obscureText: _hide,
@@ -117,8 +101,8 @@ class _GeminiSettingsFormState extends ConsumerState<_GeminiSettingsForm> {
           enableSuggestions: false,
           decoration: InputDecoration(
             labelText: hasKey ? 'APIキー（入力済み・変えるときだけ入力）' : 'APIキー',
-            border: const OutlineInputBorder(),
             suffixIcon: IconButton(
+              tooltip: _hide ? 'キーを表示' : 'キーを隠す',
               icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
               onPressed: () => setState(() => _hide = !_hide),
             ),
@@ -126,47 +110,37 @@ class _GeminiSettingsFormState extends ConsumerState<_GeminiSettingsForm> {
         ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
           value: _remember,
           onChanged: (v) => setState(() => _remember = v ?? false),
-          title: const Text('この端末に保存する', style: TextStyle(fontSize: 14)),
-          subtitle: const Text('オフにすると、アプリを開き直すたびに入力が必要です',
-              style: TextStyle(fontSize: 12)),
+          title: const Text('この端末に保存する'),
+          subtitle: const Text('オフにすると、アプリを開き直すたびに入力が必要です'),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppSpace.xs),
         TextField(
           controller: _model,
-          decoration: const InputDecoration(
-            labelText: 'モデル',
-            helperText: '分からなければ「一覧から選ぶ」を押してください',
-            border: OutlineInputBorder(),
-          ),
+          decoration: const InputDecoration(labelText: 'モデル', helperText: '分からなければ「一覧から選ぶ」を押してください'),
         ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            icon: const Icon(Icons.list),
-            label: const Text('一覧から選ぶ'),
-            onPressed: _busy ? null : _pickModel,
-          ),
+        TextButton.icon(
+          icon: const Icon(Icons.list),
+          label: const Text('一覧から選ぶ'),
+          onPressed: _busy ? null : _pickModel,
         ),
-        if (_info != null) Text(_info!, style: const TextStyle(color: Colors.red, fontSize: 12)),
-        const SizedBox(height: 8),
+        if (_info != null) FormErrorLine(_info!),
+        const SizedBox(height: AppSpace.s),
         Row(
           children: [
             if (hasKey)
               TextButton(
+                style: TextButton.styleFrom(foregroundColor: AppColors.warning),
                 onPressed: _clearKey,
-                child: const Text('キーを消す', style: TextStyle(color: Colors.red)),
+                child: const Text('キーを消す'),
               ),
             const Spacer(),
-            FilledButton(
-              onPressed: _save,
-              child: const Text('保存'),
-            ),
+            FilledButton(onPressed: _save, child: const Text('保存')),
           ],
         ),
       ],
-      ),
     );
   }
 }

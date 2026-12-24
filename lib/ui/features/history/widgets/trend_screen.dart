@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../money_format.dart';
+import '../../../chart_parts.dart';
+import '../../../components.dart';
 import '../../../tokens.dart';
 import '../view_models/trend_view_model.dart';
 
@@ -13,10 +15,7 @@ class TrendScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final vm = ref.watch(trendViewModelProvider);
     final data = vm.months;
-    final maxY = data
-        .expand((e) => [e.income, e.expense])
-        .fold<int>(10000, (m, v) => v > m ? v : m)
-        .toDouble();
+    final scale = chartScale(data.expand((e) => [e.income, e.expense]).fold<int>(0, (m, v) => v > m ? v : m));
 
     // 前月比（最新と1つ前。差と割合は ViewModel が出す）
     // 💡 増減は記号と言葉で示す（色だけにしない）。⚠️ 以前はマイナスが「¥-5,000」になっていた
@@ -37,138 +36,162 @@ class TrendScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('収入・支出の推移')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: PageList(
         children: [
           // 前月比サマリー
           if (cur != null && incomeChange != null && expenseChange != null)
-            Row(
-              children: [
-                Expanded(
-                  child: _diffCard('収入（前月比）', cur.income, diffLabel(incomeChange),
-                      AppColors.income, incomeChange.diff >= 0),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _diffCard('支出（前月比）', cur.expense, diffLabel(expenseChange),
-                      AppColors.expense, expenseChange.diff <= 0),
-                ),
-              ],
-            ),
-          const SizedBox(height: 16),
-          const Text('過去6か月の推移', style: AppText.title),
-          const Text('収入はシフトからの給与の見込み、支出は利用月の支出（月ごとの支出詳細と同じ）',
-              style: AppText.caption),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 260,
-            child: LineChart(
-              LineChartData(
-                minY: 0,
-                maxY: maxY * 1.2,
-                gridData: const FlGridData(show: true, drawVerticalLine: false),
-                borderData: FlBorderData(show: false),
-                titlesData: FlTitlesData(
-                  leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      interval: 1,
-                      getTitlesWidget: (value, meta) {
-                        final i = value.toInt();
-                        if (i < 0 || i >= data.length) return const Text('');
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text('${data[i].month.month}月',
-                              style: const TextStyle(fontSize: 12)),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                lineBarsData: [
-                  _line(spots((e) => e.income), AppColors.income),
-                  // 💡 支出は点線（色が見分けにくくても線の種類で分かる）
-                  _line(spots((e) => e.expense), AppColors.expense, dashed: true),
+            // 💡 文字を大きくしても、2 枚の高さがそろうように
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: _MonthCard('${cur.month.month}月の収入', cur.income, diffLabel(incomeChange))),
+                  Expanded(child: _MonthCard('${cur.month.month}月の支出', cur.expense, diffLabel(expenseChange))),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _legend('収入（実線）', AppColors.income),
-              const SizedBox(width: 24),
-              _legend('支出（点線）', AppColors.expense),
-            ],
-          ),
-          const SizedBox(height: 16),
-          // 月別の数値リスト
-          ...data.reversed.map((e) => Card(
-                child: ListTile(
-                  dense: true,
-                  title: Text('${e.month.year}年${e.month.month}月'),
-                  trailing: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text('収入 ${yen(e.income)}',
-                          style: const TextStyle(color: AppColors.income, fontSize: 13)),
-                      Text('支出 ${yen(e.expense)}',
-                          style: const TextStyle(color: AppColors.expense, fontSize: 13)),
-                    ],
+          SectionCard(
+            title: '過去6か月',
+            subtitle: '収入はシフトからの給料の見込み、支出は利用した月で数えたもの（月ごとの支出と同じ）',
+            child: Column(
+              children: [
+                const SizedBox(height: AppSpace.s),
+                const Wrap(
+                  spacing: AppSpace.l,
+                  children: [
+                    _LineLegend('収入', AppColors.income),
+                    _LineLegend('支出（点線）', AppColors.expense, dashed: true),
+                  ],
+                ),
+                const SizedBox(height: AppSpace.m),
+                SizedBox(
+                  height: 240,
+                  child: LineChart(
+                    LineChartData(
+                      minX: -0.2,
+                      maxX: data.length - 0.8,
+                      minY: 0,
+                      maxY: scale.top,
+                      gridData: chartGrid(scale.step),
+                      borderData: FlBorderData(show: false),
+                      titlesData: chartTitles(
+                        scale: scale,
+                        bottom: (i) => i < 0 || i >= data.length
+                            ? const SizedBox.shrink()
+                            : Text('${data[i].month.month}月', style: AppText.caption),
+                      ),
+                      lineTouchData: LineTouchData(
+                        touchTooltipData: LineTouchTooltipData(
+                          getTooltipColor: (_) => chartTooltipColor,
+                          fitInsideHorizontally: true,
+                          fitInsideVertically: true,
+                          getTooltipItems: (spots) => [
+                            for (final s in spots)
+                              LineTooltipItem('${s.barIndex == 0 ? '収入' : '支出'} ${yen(s.y.round())}', chartTooltipText),
+                          ],
+                        ),
+                      ),
+                      lineBarsData: [
+                        _line(spots((e) => e.income), AppColors.income),
+                        // 💡 支出は点線（色が見分けにくくても線の種類で分かる）
+                        _line(spots((e) => e.expense), AppColors.expense, dashed: true),
+                      ],
+                    ),
                   ),
                 ),
-              )),
+              ],
+            ),
+          ),
+          // 月別の数値
+          SectionCard(
+            title: '月ごとの額',
+            child: Column(
+              children: [
+                for (final (i, e) in data.reversed.indexed) ...[
+                  if (i > 0) const Divider(),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text('${e.month.year}年${e.month.month}月', style: AppText.body)),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text('収入 ${yen(e.income)}', style: AppText.bodyBold.copyWith(color: AppColors.income)),
+                            Text('支出 ${yen(e.expense)}', style: AppText.bodyBold.copyWith(color: AppColors.expense)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
 
-  LineChartBarData _line(List<FlSpot> spots, Color color, {bool dashed = false}) =>
-      LineChartBarData(
+  // ⚠️ 曲線では結ばない（0円の月の前後で、実際には無い上下に膨らんで見える）
+  LineChartBarData _line(List<FlSpot> spots, Color color, {bool dashed = false}) => LineChartBarData(
         spots: spots,
         color: color,
-        dashArray: dashed ? const [8, 4] : null,
-        // ⚠️ 曲線で結ぶと、0円の月の前後で線がマイナスへ膨らんで見えていた（実際の値には無い）
-        preventCurveOverShooting: true,
-        isCurved: true,
-        barWidth: 3,
-        dotData: const FlDotData(show: true),
-        belowBarData: BarAreaData(show: true, color: color.withValues(alpha: 0.08)),
+        dashArray: dashed ? const [6, 4] : null,
+        barWidth: 2,
+        isStrokeCapRound: !dashed,
+        dotData: FlDotData(
+          getDotPainter: (_, _, _, _) =>
+              FlDotCirclePainter(radius: 4, color: color, strokeWidth: 2, strokeColor: Colors.white),
+        ),
       );
+}
 
-  Widget _legend(String label, Color color) => Row(
+class _MonthCard extends StatelessWidget {
+  const _MonthCard(this.title, this.value, this.diff);
+
+  final String title;
+  final int value;
+  final String diff;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.l),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: AppText.caption),
+              FittedBox(fit: BoxFit.scaleDown, child: Text(yen(value), style: AppText.amountLarge)),
+              const SizedBox(height: AppSpace.xs),
+              Text(diff, style: AppText.caption),
+            ],
+          ),
+        ),
+      );
+}
+
+/// 線の凡例（線の種類もそのまま見せる）
+class _LineLegend extends StatelessWidget {
+  const _LineLegend(this.label, this.color, {this.dashed = false});
+
+  final String label;
+  final Color color;
+  final bool dashed;
+
+  @override
+  Widget build(BuildContext context) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(width: 12, height: 12, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-          const SizedBox(width: 6),
-          Text(label),
+          for (var i = 0; i < (dashed ? 3 : 1); i++)
+            Container(
+              width: dashed ? 6 : 24,
+              height: 3,
+              margin: EdgeInsets.only(right: dashed && i < 2 ? 3 : 0),
+              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+            ),
+          const SizedBox(width: AppSpace.s),
+          Text(label, style: AppText.body),
         ],
       );
-
-  Widget _diffCard(String title, int value, String diff, Color color, bool good) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: AppText.caption),
-            const SizedBox(height: 4),
-            Text(yen(value), style: AppText.amountLarge.copyWith(color: color)),
-            const SizedBox(height: 2),
-            Text(diff,
-                style: TextStyle(
-                    fontSize: 12,
-                    color: good ? AppColors.income : AppColors.expense,
-                    fontWeight: FontWeight.bold)),
-          ],
-        ),
-      ),
-    );
-  }
 }

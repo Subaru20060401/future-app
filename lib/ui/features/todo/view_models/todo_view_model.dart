@@ -64,9 +64,10 @@ class TodoRow {
     required this.repeatType,
     required this.label,
     required this.reminderDaysBefore,
+    required this.overdue,
   });
 
-  factory TodoRow.of(String dateKey, TodoData t) => TodoRow(
+  factory TodoRow.of(String dateKey, TodoData t, DateTime now) => TodoRow(
         id: t.id,
         dateKey: dateKey,
         title: t.title,
@@ -78,6 +79,9 @@ class TodoRow {
         repeatType: t.repeatType,
         label: t.label,
         reminderDaysBefore: List.unmodifiable(t.reminderDaysBefore),
+        // 時刻を決めていなければ、その日のうちは過ぎていない
+        overdue: !t.completed &&
+            t.deadline.isBefore(t.hasTime ? now : DateTime(now.year, now.month, now.day)),
       );
 
   final String id;
@@ -91,6 +95,9 @@ class TodoRow {
   final RepeatType repeatType;
   final String label;
   final List<int> reminderDaysBefore;
+
+  /// 締め切りを過ぎていて、まだ済んでいない
+  final bool overdue;
 
   /// 編集のダイアログの最初の値
   TodoDraft get draft => TodoDraft(
@@ -117,11 +124,12 @@ class TodoRow {
       other.priority == priority &&
       other.repeatType == repeatType &&
       other.label == label &&
+      other.overdue == overdue &&
       listEquals(other.reminderDaysBefore, reminderDaysBefore);
 
   @override
   int get hashCode => Object.hash(id, dateKey, title, description, deadline, hasTime, completed, priority, repeatType,
-      label, Object.hashAll(reminderDaysBefore));
+      label, overdue, Object.hashAll(reminderDaysBefore));
 }
 
 @immutable
@@ -154,7 +162,7 @@ class TodoViewModel extends Notifier<TodoViewState> {
     // 💡 並びは以前の AppState.allTodos と同じ（日ごとの一覧をつなげて、期限で並べる）
     final todos = [
       for (final e in calc.todos.entries)
-        for (final t in e.value) TodoRow.of(e.key, t),
+        for (final t in e.value) TodoRow.of(e.key, t, calc.now),
     ]..sort((a, b) => a.deadline.compareTo(b.deadline));
     final labels = <String>{for (final t in todos) if (t.label.isNotEmpty) t.label}.toList()..sort();
     return TodoViewState(todos: todos, labels: labels);

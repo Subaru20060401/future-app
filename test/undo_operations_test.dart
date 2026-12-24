@@ -27,6 +27,7 @@ import 'package:my_counter_app/ui/features/shifts/view_models/recurring_shift_vi
 import 'package:my_counter_app/ui/features/shifts/view_models/shift_form_view_model.dart';
 import 'package:my_counter_app/ui/features/shifts/view_models/shift_templates_view_model.dart';
 import 'package:my_counter_app/ui/features/todo/view_models/todo_view_model.dart';
+import 'package:my_counter_app/ui/features/trash/view_models/trash_view_model.dart';
 
 import 'support/household_harness.dart';
 import 'support/salary_targets.dart';
@@ -81,6 +82,9 @@ Future<HouseholdHarness> _start() async {
     tx.data.payments.add(Payment(
         id: 'az', cardName: 'Amazonマスター', amount: 2000, paymentDate: DateTime(2026, 12, 3),
         source: PaymentSource.usage, sourceId: 'amazon#1'));
+    tx.data.trashedPayments.add(Payment(
+        id: 'tr', cardName: 'B', amount: 700, paymentDate: DateTime(2026, 12, 1),
+        source: PaymentSource.usage, sourceId: 'mail#tr'));
   });
   await a.store.drain();
   return a;
@@ -196,6 +200,10 @@ void main() {
     '明細をゴミ箱へ': (
       message: '明細をゴミ箱に移しました',
       run: (c, a) => c.read(cardPaymentsViewModelProvider.notifier).remove(a.payments.firstWhere((p) => p.cardName == 'A').id),
+    ),
+    '明細をゴミ箱から完全に消す': (
+      message: '明細を完全に削除しました',
+      run: (c, _) => c.read(trashViewModelProvider.notifier).deleteForever('tr'),
     ),
     'Amazon の明細を付け替える': (
       message: 'A の支出に計上しました',

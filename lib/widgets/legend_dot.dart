@@ -2,6 +2,7 @@
 //   以前は calendar_screen と history_screen に同じものが別々にあった。
 //   ⚠️ 色だけで区別しないよう、カレンダーの印は形も変える（MarkShape）。凡例も同じ形で出す。
 import 'package:flutter/material.dart';
+import '../ui/tokens.dart';
 
 /// 印の形（カレンダー: シフト＝●、給料日・予定入金＝▲、引き落とし＝■、予定＝◆）
 enum MarkShape { circle, triangle, square, diamond }
@@ -85,7 +86,7 @@ class LegendDot extends StatelessWidget {
         const SizedBox(width: 4),
         Text(label,
             style: compact
-                ? const TextStyle(fontSize: 12, color: Colors.black54)
+                ? AppText.caption
                 : const TextStyle(fontSize: 12)),
       ],
     );

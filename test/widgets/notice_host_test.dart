@@ -1,11 +1,12 @@
-// 💡 「元に戻す」の帯（lib/widgets/undo_bar.dart。Phase 7d）。main.dart と同じく MaterialApp.builder の中に置く。
+// 💡 画面の下の帯（「元に戻す」と短い知らせ。lib/widgets/notice_host.dart）。main.dart と同じく MaterialApp.builder の中に置く。
 //   ⚠️ SnackBar だと、下から出るシートの後ろに隠れて押せない。シートの上から押せることをここで確かめる
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/app/providers.dart';
 import 'package:my_counter_app/app/undo.dart';
-import 'package:my_counter_app/widgets/undo_bar.dart';
+import 'package:my_counter_app/ui/notice.dart';
+import 'package:my_counter_app/widgets/notice_host.dart';
 
 import '../support/household_harness.dart';
 import '../support/test_app.dart';
@@ -30,7 +31,7 @@ void main() {
       MaterialApp(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(accessibleNavigation: accessible, textScaler: TextScaler.linear(textScale)),
-          child: UndoBar(child: child!),
+          child: NoticeHost(child: child!),
         ),
         home: Scaffold(
           body: Builder(
@@ -131,5 +132,61 @@ void main() {
     await t.pump();
     expect(find.byKey(bar), findsNothing);
     await t.runAsync(app.store.drain);
+  });
+
+  testWidgets('シートの中で出した知らせも、シートの上に出る。「元に戻す」と両方出て、別々に消える', (t) async {
+    await open(t);
+    await t.tap(find.text('開く'));
+    await t.pumpAndSettle();
+    await setBalance(t, 700);
+    showNotice(t.element(find.text('シート')), '保存できませんでした');
+    await t.pump();
+    final notice = find.byKey(const Key('notice-bar'));
+    expect(find.byKey(bar), findsOneWidget);
+    expect(t.getRect(notice).bottom, lessThanOrEqualTo(t.getRect(find.byKey(bar)).top), reason: '重ならない');
+    // 押せる＝シートの後ろに隠れていない
+    await t.tap(find.descendant(of: notice, matching: find.byIcon(Icons.close)));
+    await t.pump();
+    expect(notice, findsNothing);
+    expect(find.byKey(bar), findsOneWidget);
+    showNotice(t.element(find.text('シート')), '一つ目');
+    showNotice(t.element(find.text('シート')), '二つ目');
+    await t.pump();
+    expect(find.text('一つ目'), findsNothing, reason: '実行中の一言などを残さない');
+    expect(find.text('二つ目'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    expect(notice, findsNothing);
+    expect(find.byKey(bar), findsOneWidget, reason: '「元に戻す」は 8 秒');
+    await t.pump(const Duration(seconds: 4));
+    expect(find.byKey(bar), findsNothing);
+    await t.runAsync(app.store.drain);
+  });
+
+  testWidgets('閉じる前に受け取った出し先は、画面を閉じた後も使える。操作のボタンは 1 回で消える', (t) async {
+    await open(t);
+    await t.tap(find.text('開く'));
+    await t.pumpAndSettle();
+    final sheet = t.element(find.text('シート'));
+    final notify = noticesOf(sheet);
+    Navigator.pop(sheet);
+    await t.pumpAndSettle();
+    var pressed = 0;
+    notify('保存しました', actionLabel: '見る', onAction: () => pressed++);
+    await t.pump();
+    await t.tap(find.text('見る'));
+    await t.pump();
+    expect(pressed, 1);
+    expect(find.text('保存しました'), findsNothing);
+  });
+
+  testWidgets('長い文（失敗の理由など）は長めに出す', (t) async {
+    await open(t);
+    const long = 'まだ保存できません。空き容量を確認してから、もう一度お試しください（入力した内容はそのまま残っています）';
+    showNotice(t.element(find.text('開く')), long);
+    await t.pump();
+    await t.pump(const Duration(seconds: 6));
+    expect(find.text(long), findsOneWidget);
+    await t.pump(const Duration(seconds: 2));
+    expect(find.text(long), findsNothing);
   });
 }

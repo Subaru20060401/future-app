@@ -39,6 +39,7 @@ class BalanceCard extends ConsumerWidget {
       title: 'いまの残高',
       icon: Icons.account_balance_wallet_outlined,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _row(
             label: '口座',
@@ -49,16 +50,16 @@ class BalanceCard extends ConsumerWidget {
           ),
           if (s.debitsAfter > 0)
             Padding(
-              padding: const EdgeInsets.only(top: 2, bottom: AppSpace.xs),
+              padding: const EdgeInsets.only(bottom: AppSpace.s),
               child: Text(
-                '入力した ¥${yenNum(s.enteredBalance)} から、その後のデビット −¥${yenNum(s.debitsAfter)} を引いています',
+                '入力した ${yen(s.enteredBalance)} から、その後のデビット ${yen(-s.debitsAfter)} を引いています',
                 style: AppText.caption,
               ),
             ),
           if (s.showWallet)
             _row(
               label: '財布',
-              caption: '口座の見込みには入れません',
+              caption: '見込みには含めません',
               amount: MoneyText(s.walletCash, style: AppText.amount),
               editLabel: '財布の現金を書き直す',
               onEdit: onEditWallet,
@@ -90,26 +91,24 @@ class BalanceCard extends ConsumerWidget {
     required Widget amount,
     required String editLabel,
     required VoidCallback onEdit,
-  }) {
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: AppText.body),
-              Text(caption, style: AppText.caption),
-            ],
+  }) =>
+      Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: AppText.bodyBold),
+                Text(caption, style: AppText.caption),
+              ],
+            ),
           ),
-        ),
-        // 💡 文字を大きくしたときは金額を縮めて収める（はみ出して隠れないように）
-        Flexible(
-          child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: amount),
-        ),
-        IconButton(tooltip: editLabel, icon: const Icon(Icons.edit_outlined), onPressed: onEdit),
-      ],
-    );
-  }
+          const SizedBox(width: AppSpace.s),
+          // 💡 口座と財布の金額・えんぴつを縦にそろえる
+          FitAmount(maxFraction: 0.45, child: amount),
+          IconButton(tooltip: editLabel, icon: const Icon(Icons.edit_outlined, size: 20), onPressed: onEdit),
+        ],
+      );
 }
 
 /// 月末の見込み（今月・来月・翌々月）と、いちばん少なくなる日。
@@ -134,21 +133,23 @@ class ForecastCard extends ConsumerWidget {
             button: true,
             label: '${thisMonth.month.month}月末の見込み。根拠を見る',
             child: InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppRadius.m),
               onTap: () => showForecastDetail(context, 0),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
+              child: SizedBox(
+                width: double.infinity,
                 child: Column(
                   children: [
-                    Text('${thisMonth.month.month}月末', style: AppText.body),
-                    AnimatedAmount(
-                      value: thisMonth.end,
-                      alignment: CrossAxisAlignment.center,
-                      style:
-                          AppText.amountHero.copyWith(color: thisMonth.end < 0 ? AppColors.warning : AppColors.brand),
+                    Text('${thisMonth.month.month}月末', style: AppText.bodyBold),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: AnimatedAmount(
+                        value: thisMonth.end,
+                        alignment: CrossAxisAlignment.center,
+                        style: AppText.amountHero.copyWith(color: thisMonth.end < 0 ? AppColors.warning : AppColors.brand),
+                      ),
                     ),
-                    const SizedBox(height: 2),
-                    const Text('根拠を見る ›', style: AppText.caption),
+                    Text('根拠を見る ›', style: AppText.caption.copyWith(color: AppColors.brandDeep)),
+                    const SizedBox(height: AppSpace.xs),
                   ],
                 ),
               ),
@@ -171,11 +172,11 @@ class ForecastCard extends ConsumerWidget {
           ),
           const ForecastChangeLine(),
           if (low != null) ...[
-            const Divider(height: AppSpace.xl),
+            const Divider(height: AppSpace.l),
             Semantics(
               button: true,
               child: InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(AppRadius.m),
                 onTap: onShowLowPoint,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: AppSpace.minTap),
@@ -196,7 +197,8 @@ class ForecastCard extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      MoneyText(low.balance, style: AppText.amount),
+                      const SizedBox(width: AppSpace.s),
+                      FitAmount(maxFraction: 0.35, child: MoneyText(low.balance, style: AppText.amount)),
                     ],
                   ),
                 ),
@@ -208,30 +210,32 @@ class ForecastCard extends ConsumerWidget {
     );
   }
 
-  Widget _smallTile(BuildContext context, MonthEnd f, int offset) {
-    return Semantics(
-      button: true,
-      label: '${f.month.month}月末の見込み。根拠を見る',
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => showForecastDetail(context, offset),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: AppSpace.minTap),
-          padding: const EdgeInsets.symmetric(vertical: AppSpace.s, horizontal: AppSpace.m),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.6),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            children: [
-              Text('${f.month.month}月末', style: AppText.caption),
-              MoneyText(f.end, style: AppText.amount, color: f.end < 0 ? AppColors.warning : AppColors.brandDeep),
-            ],
+  Widget _smallTile(BuildContext context, MonthEnd f, int offset) => Semantics(
+        button: true,
+        label: '${f.month.month}月末の見込み。根拠を見る',
+        child: Material(
+          color: AppColors.surfaceMuted,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.m), side: const BorderSide(color: AppColors.line)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => showForecastDetail(context, offset),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpace.s, horizontal: AppSpace.s),
+              child: Column(
+                children: [
+                  Text('${f.month.month}月末', style: AppText.caption),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: MoneyText(f.end,
+                        style: AppText.amount, color: f.end < 0 ? AppColors.warning : AppColors.brandDeep),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }
 
 /// 月末の見込みの根拠。起点 → 入金 → 引き落とし → 一度きり → 月末。行の合計が月末の金額に一致する。
@@ -243,82 +247,55 @@ class _ForecastDetail extends ConsumerWidget {
 
   final int offset;
 
-  Widget _lineRow(ForecastRow l) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            SizedBox(width: 48, child: Text(_md(l.date), style: AppText.caption)),
-            Expanded(
-              child: Wrap(
-                spacing: AppSpace.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(l.label, style: AppText.body),
-                  CertaintyBadge(l.certainty),
-                  if (l.needsReview) const ReviewBadge(),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpace.s),
-            MoneyText(l.amount, signed: true, style: AppText.body.copyWith(fontWeight: FontWeight.bold)),
-          ],
-        ),
+  Widget _lineRow(ForecastRow l) => AmountRow(
+        leading: SizedBox(width: 48, child: Text(_md(l.date), style: AppText.caption)),
+        label: l.label,
+        tags: [CertaintyBadge(l.certainty), if (l.needsReview) const ReviewBadge()],
+        amount: l.amount,
+        signed: true,
+        amountStyle: AppText.bodyBold,
       );
 
-  Widget _totalRow(String label, int amount, {bool signed = false, TextStyle? style}) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            Expanded(child: Text(label, style: style ?? AppText.body)),
-            MoneyText(amount, signed: signed, style: style ?? AppText.amount),
-          ],
-        ),
+  Widget _head(String text, Color color) => Padding(
+        padding: const EdgeInsets.only(bottom: AppSpace.xs),
+        child: Text(text, style: AppText.title.copyWith(color: color)),
       );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final f = ref.watch(forecastDetailProvider(offset));
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('${f.month.month}月末の見込みの根拠', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          const Text(
-            '残高を書いた日より後の動きだけを足し引きしています。'
-            '「確定」は銀行の引落確定・入力した実給料、「見込み」はシフト・利用通知・登録した予定からの計算です。',
-            style: AppText.caption,
+    return SheetBody(
+      title: '${f.month.month}月末の見込みの根拠',
+      caption: '残高を書いた日より後の動きだけを足し引きしています。'
+          '「確定」は銀行の引落確定・入力した実給料、「見込み」はシフト・利用通知・登録した予定からの計算です。',
+      children: [
+        if (f.previousMonth == null) ...[
+          AmountRow(label: '口座の残高', amount: f.enteredBalance),
+          if (f.debitsAfter > 0) AmountRow(label: 'その後のデビット', amount: -f.debitsAfter, signed: true),
+        ] else
+          AmountRow(label: '${f.previousMonth!.month}月末の見込み', amount: f.start),
+        const Divider(height: AppSpace.xl),
+        _head('入金', AppColors.income),
+        if (f.incomes.isEmpty) const Text('なし', style: AppText.caption),
+        ...f.incomes.map(_lineRow),
+        const SizedBox(height: AppSpace.l),
+        _head('引き落とし・支払い', AppColors.expense),
+        if (f.outgoes.isEmpty) const Text('なし', style: AppText.caption),
+        ...f.outgoes.map(_lineRow),
+        // 💡 分割払いは各カードの請求に含まれて落ちる。参考表示で、合計には足さない
+        if (f.installmentPart > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.xs),
+            child: Text('※ カードの金額のうち分割払い ${yen(f.installmentPart)}（合計には足していません）', style: AppText.caption),
           ),
-          const SizedBox(height: AppSpace.m),
-          if (f.previousMonth == null) ...[
-            _totalRow('口座の残高', f.enteredBalance),
-            if (f.debitsAfter > 0) _totalRow('その後のデビット', -f.debitsAfter, signed: true),
-          ] else
-            _totalRow('${f.previousMonth!.month}月末の見込み', f.start),
-          const Divider(height: AppSpace.xl),
-          Text('入金', style: AppText.title.copyWith(color: AppColors.income)),
-          if (f.incomes.isEmpty) const Text('なし', style: AppText.caption),
-          ...f.incomes.map(_lineRow),
-          const SizedBox(height: AppSpace.m),
-          Text('引き落とし・支払い', style: AppText.title.copyWith(color: AppColors.expense)),
-          if (f.outgoes.isEmpty) const Text('なし', style: AppText.caption),
-          ...f.outgoes.map(_lineRow),
-          // 💡 分割払いは各カードの請求に含まれて落ちる。参考表示で、合計には足さない
-          if (f.installmentPart > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpace.xs),
-              child: Text(
-                '※ カードの金額のうち分割払い ¥${yenNum(f.installmentPart)}（合計には足していません）',
-                style: AppText.caption,
-              ),
-            ),
-          const Divider(height: AppSpace.xl),
-          _totalRow('= ${f.month.month}月末の見込み', f.end,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        ],
-      ),
+        const Divider(height: AppSpace.xl),
+        AmountRow(
+          label: '= ${f.month.month}月末の見込み',
+          amount: f.end,
+          style: AppText.title,
+          amountStyle: AppText.amountLarge,
+        ),
+      ],
     );
   }
 }
@@ -339,45 +316,20 @@ class UpcomingDrawsCard extends ConsumerWidget {
           : Column(
               children: [
                 for (final r in rows.take(8))
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 48,
-                          child: Text(_md(r.line.date), style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
-                        ),
-                        Container(
-                          width: 8,
-                          height: 8,
-                          margin: const EdgeInsets.only(right: AppSpace.s),
-                          decoration: BoxDecoration(color: cardColorOf(r.line.label), shape: BoxShape.circle),
-                        ),
-                        // 💡 狭い画面・文字を大きくしたときも溢れないよう、名前と状態を2段にする
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(r.line.label, style: AppText.body),
-                              Wrap(
-                                spacing: AppSpace.xs,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  CertaintyBadge(r.line.certainty),
-                                  if (r.line.needsReview) const ReviewBadge(),
-                                  if (r.short)
-                                    const Text('⚠ 残高が足りない日',
-                                        style: TextStyle(fontSize: 12, color: AppColors.warning)),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: AppSpace.s),
-                        MoneyText(r.line.amount,
-                            signed: true, style: AppText.body.copyWith(fontWeight: FontWeight.bold)),
-                      ],
-                    ),
+                  AmountRow(
+                    leading: Row(children: [
+                      SizedBox(width: 44, child: Text(_md(r.line.date), style: AppText.bodyBold)),
+                      _Dot(cardColorOf(r.line.label)),
+                    ]),
+                    label: r.line.label,
+                    tags: [
+                      CertaintyBadge(r.line.certainty),
+                      if (r.line.needsReview) const ReviewBadge(),
+                      if (r.short) const Tag('残高が足りない日', color: AppColors.warning, background: AppColors.warningBg),
+                    ],
+                    amount: r.line.amount,
+                    signed: true,
+                    amountStyle: AppText.bodyBold,
                   ),
                 if (rows.length > 8)
                   Align(
@@ -404,11 +356,12 @@ class MonthFlowCard extends ConsumerWidget {
       subtitle: '月末の見込みと同じ計算です',
       child: Column(
         children: [
-          _flowRow('いまの口座残高', f.start), // 💡 財布は口座の予想に入れない（2026-11）
-          _flowRow('入金', f.incomeTotal, signed: true),
-          _flowRow('出金', -total, signed: true),
+          AmountRow(label: 'いまの口座残高', amount: f.start), // 💡 財布は口座の予想に入れない（2026-11）
+          AmountRow(label: '入金', amount: f.incomeTotal, signed: true),
+          AmountRow(label: '出金', amount: -total, signed: true),
           const Divider(height: AppSpace.l),
-          _flowRow('= ${f.month.month}月末', f.end, bold: true),
+          AmountRow(
+              label: '= ${f.month.month}月末', amount: f.end, style: AppText.bodyBold, amountStyle: AppText.amountLarge),
           if (total > 0) ...[
             const SizedBox(height: AppSpace.m),
             // 出金の割合（帯）。色に加えて下に名前と金額を並べる（色だけで区別しない）
@@ -417,6 +370,7 @@ class MonthFlowCard extends ConsumerWidget {
               child: SizedBox(
                 height: 12,
                 child: Row(
+                  spacing: 2, // 似た色のカードが並んでも、境目が分かるように
                   children: [
                     for (final g in f.outGroups)
                       Expanded(
@@ -429,36 +383,33 @@ class MonthFlowCard extends ConsumerWidget {
             ),
             const SizedBox(height: AppSpace.s),
             for (final g in f.outGroups)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      margin: const EdgeInsets.only(right: AppSpace.s),
-                      decoration: BoxDecoration(color: cardColorOf(g.group), shape: BoxShape.circle),
-                    ),
-                    Expanded(child: Text(g.group, style: AppText.body)),
-                    MoneyText(g.amount, signed: true, style: AppText.body),
-                  ],
-                ),
+              AmountRow(
+                leading: _Dot(cardColorOf(g.group)),
+                label: g.group,
+                amount: g.amount,
+                signed: true,
+                amountStyle: AppText.body,
+                padding: const EdgeInsets.symmetric(vertical: 3),
               ),
           ],
         ],
       ),
     );
   }
+}
 
-  Widget _flowRow(String label, int amount, {bool signed = false, bool bold = false}) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          children: [
-            Expanded(
-                child: Text(label, style: bold ? AppText.body.copyWith(fontWeight: FontWeight.bold) : AppText.body)),
-            MoneyText(amount, signed: signed, style: bold ? AppText.amountLarge : AppText.amount),
-          ],
-        ),
+/// カードの色の点（色だけで区別しないよう、必ず名前と並べる）
+class _Dot extends StatelessWidget {
+  const _Dot(this.color);
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 10,
+        height: 10,
+        margin: const EdgeInsets.only(right: AppSpace.s),
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       );
 }
 
@@ -473,7 +424,7 @@ class MoneyActionsCard extends ConsumerWidget {
     final s = ref.watch(moneyActionsProvider);
     final pending = s.pendingDraws;
     final dueIncome = s.dueIncomes;
-    final actions = <({IconData icon, String label, String? badge, VoidCallback onTap})>[
+    final actions = <_Action>[
       (
         icon: Icons.savings_outlined,
         label: '口座に入金',
@@ -510,40 +461,62 @@ class MoneyActionsCard extends ConsumerWidget {
       title: 'お金の操作',
       icon: Icons.touch_app_outlined,
       child: LayoutBuilder(builder: (context, c) {
-        final cols = c.maxWidth >= 480 ? 3 : 2;
-        final w = (c.maxWidth - AppSpace.s * (cols - 1)) / cols;
+        const cols = 3;
+        // 💡 端数で最後の 1 つが次の段に落ちないように切り捨てる
+        final w = ((c.maxWidth - AppSpace.s * (cols - 1)) / cols).floorToDouble();
         return Wrap(
           spacing: AppSpace.s,
           runSpacing: AppSpace.s,
-          children: [
-            for (final a in actions)
-              SizedBox(
-                width: w,
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(AppSpace.minTap),
-                    padding: const EdgeInsets.symmetric(horizontal: AppSpace.s, vertical: AppSpace.s),
-                    alignment: Alignment.centerLeft,
-                  ),
-                  onPressed: a.onTap,
-                  child: Row(
-                    children: [
-                      Badge(
-                        isLabelVisible: a.badge != null,
-                        label: Text(a.badge ?? ''),
-                        child: Icon(a.icon, size: 20),
-                      ),
-                      const SizedBox(width: AppSpace.s),
-                      Expanded(
-                        child: Text(a.badge != null ? '${a.label}（${a.badge}件）' : a.label, style: AppText.body),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
+          children: [for (final a in actions) SizedBox(width: w, child: _ActionTile(a))],
         );
       }),
+    );
+  }
+}
+
+typedef _Action = ({IconData icon, String label, String? badge, VoidCallback onTap});
+
+/// 印と名前を縦に並べたボタン（件数があれば印の右上に出し、読み上げでは「◯件」と言う）
+class _ActionTile extends StatelessWidget {
+  const _ActionTile(this.action);
+
+  final _Action action;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = action;
+    return Semantics(
+      button: true,
+      label: a.badge == null ? a.label : '${a.label}（${a.badge}件）',
+      onTap: a.onTap,
+      excludeSemantics: true,
+      child: Material(
+        color: AppColors.surfaceMuted,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.m), side: const BorderSide(color: AppColors.line)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: a.onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 76),
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: AppSpace.s),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 6,
+              children: [
+                Badge(
+                  isLabelVisible: a.badge != null,
+                  label: Text(a.badge ?? ''),
+                  child: Icon(a.icon, color: AppColors.brandDeep),
+                ),
+                Text(a.label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 12, height: 1.25, fontWeight: FontWeight.w600, color: AppColors.text)),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

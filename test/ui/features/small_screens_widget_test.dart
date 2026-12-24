@@ -43,7 +43,8 @@ void main() {
     await t.enterText(find.byType(TextField), '5000');
     await t.tap(find.text('決定'));
     await t.pumpAndSettle();
-    expect(find.text('¥6,000 / ¥5,000  ⚠ 超過'), findsOneWidget); // 色だけでなく文字でも超過を示す
+    expect(find.text('¥6,000 / ¥5,000'), findsOneWidget);
+    expect(find.text('超過'), findsOneWidget); // 色だけでなく文字でも超過を示す
     expect(app.budgets['A'], 5000);
 
   });

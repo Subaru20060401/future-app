@@ -8,6 +8,7 @@ import '../app/drive_link.dart';
 import '../app/household_status.dart';
 import '../data/stores/persistence_engine.dart';
 import '../ui/components.dart';
+import '../ui/notice.dart';
 
 /// 保存の状態（失敗・回復待ち・回復不能・起動時に戻したこと）と、次にする操作。
 class StorageStatusBanner extends ConsumerWidget {
@@ -16,8 +17,7 @@ class StorageStatusBanner extends ConsumerWidget {
   Future<void> _retry(BuildContext context, WidgetRef ref) async {
     final ok = await ref.read(storageStatusProvider.notifier).retry();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(ok ? '保存しました' : 'まだ保存できません。空き容量を確認してください')));
+    showNotice(context, ok ? '保存しました' : 'まだ保存できません。空き容量を確認してください');
   }
 
   Future<void> _pullFromDrive(BuildContext context, WidgetRef ref) async {
@@ -28,15 +28,14 @@ class StorageStatusBanner extends ConsumerWidget {
         content: const Text('この端末のデータを、ドライブに保存されている内容で置き換えます。'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('やめる')),
-          ElevatedButton(onPressed: () => Navigator.pop(c, true), child: const Text('取り込む')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('取り込む')),
         ],
       ),
     );
     if (ok != true || !context.mounted) return;
     final r = await ref.read(driveLinkProvider).replaceWithDrive();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(r.message)));
+    showNotice(context, r.message);
   }
 
   @override

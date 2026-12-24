@@ -148,7 +148,7 @@ void main() {
       expect(on(), isFalse);
 
       store.falseOnSet = {};
-      await t.pump(const Duration(seconds: 5)); // お知らせが消えるのを待つ
+      await t.pump(const Duration(seconds: 8)); // お知らせが消えるのを待つ（長い文は 7 秒出す）
       await t.pumpAndSettle();
       await decide();
       expect(on(), isTrue);

@@ -10,6 +10,8 @@ import '../app/providers.dart';
 import '../domain/household/household_diff.dart';
 import '../app/sync/drive_sync.dart';
 import '../money_format.dart';
+import '../ui/notice.dart';
+import '../ui/tokens.dart';
 
 String _fmt(DateTime? d) =>
     d == null ? '—' : DateFormat('M/d HH:mm').format(d.toLocal());
@@ -33,11 +35,9 @@ Future<bool> runDriveSync(
   final drive = sync;
   // 💡 silent は「順調なときに黙る」ためのもの。
   //   失敗まで黙ると「ログインしても何も起きない」になるので、エラーは必ず出す。
-  void toast(String text, {Color? color, bool always = false}) {
+  void toast(String text, {bool always = false}) {
     if (!context.mounted || (silent && !always)) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), backgroundColor: color));
+    showNotice(context, text);
   }
 
   final r = await drive.check(session);
@@ -54,7 +54,7 @@ Future<bool> runDriveSync(
     case DriveSyncState.notSignedIn:
     case DriveSyncState.error:
     case DriveSyncState.localChangedSinceCheck: // check は返さないが、網羅のため
-      toast(r.message, color: Colors.orange[800], always: true);
+      toast(r.message, always: true);
       return false;
 
     case DriveSyncState.noRemote:
@@ -65,7 +65,6 @@ Future<bool> runDriveSync(
       final pushed = up.state == DriveSyncState.upToDate;
       toast(
         pushed ? 'ドライブへ保存しました' : up.message,
-        color: pushed ? null : Colors.orange[800],
         always: !pushed,
       );
       return pushed;
@@ -77,7 +76,6 @@ Future<bool> runDriveSync(
       final failed = down.state != DriveSyncState.upToDate;
       toast(
         failed ? down.message : '別の端末の変更を取り込みました（${r.remote?.device ?? ''}）',
-        color: failed ? Colors.orange[800] : null,
         always: failed,
       );
       return !failed;
@@ -98,7 +96,6 @@ Future<bool> runDriveSync(
         final pushed = up.state == DriveSyncState.upToDate;
         toast(
           pushed ? 'この端末の内容で上書きしました' : up.message,
-          color: pushed ? null : Colors.orange[800],
           always: !pushed,
         );
         return pushed;
@@ -107,7 +104,6 @@ Future<bool> runDriveSync(
       final pulled = down.state == DriveSyncState.upToDate;
       toast(
         pulled ? 'ドライブの内容で置き換えました' : down.message,
-        color: pulled ? null : Colors.orange[800],
         always: !pulled,
       );
       return pulled;
@@ -146,7 +142,7 @@ Future<_Keep?> _askConflict(
                       '取り込むと、この端末のデータは置き換わります。'
                 : 'この端末と別の端末で、違う変更が保存されています。'
                       '選ばなかった方の変更は消えます。',
-            style: const TextStyle(fontSize: 13),
+            style: AppText.body,
           ),
           const SizedBox(height: 12),
           Text(
@@ -160,14 +156,14 @@ Future<_Keep?> _askConflict(
           ),
           if (diff != null) ...[
             const SizedBox(height: 16),
-            const Text('違うところ', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text('違うところ', style: AppText.bodyBold),
             for (final l in diff.lines) _DiffRow(l),
             if (diff.otherDiffers)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   diff.lines.isEmpty ? '細かい設定や、済ませた印だけが違います' : 'ほかに、細かい設定や済ませた印も違います',
-                  style: const TextStyle(fontSize: 12),
+                  style: AppText.caption,
                 ),
               ),
           ],
@@ -182,7 +178,7 @@ Future<_Keep?> _askConflict(
           onPressed: () => Navigator.pop(context, _Keep.local),
           child: Text(pullOnly ? 'このまま使う' : 'この端末を残す'),
         ),
-        ElevatedButton(
+        FilledButton(
           onPressed: () => Navigator.pop(context, _Keep.remote),
           child: Text(pullOnly ? '取り込む' : 'ドライブを残す'),
         ),
@@ -203,7 +199,7 @@ class _DiffRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(line.label, style: const TextStyle(fontSize: 12)),
+          Text(line.label, style: AppText.caption),
           // 💡 左右の位置だけで区別しない（どちらの値かを言葉で書く）
           Text(line.a == line.b ? 'どちらも${text(line.a)}（中身が違います）' : 'この端末 ${text(line.a)} ／ ドライブ ${text(line.b)}'),
         ],

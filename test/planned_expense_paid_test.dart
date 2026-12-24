@@ -71,7 +71,7 @@ void main() {
     await t.pumpWidget(hostApp(a, MaterialApp(
       home: Builder(
         builder: (context) => Scaffold(
-          body: ElevatedButton(
+          body: FilledButton(
             onPressed: () => showPlannedExpenseSheet(context),
             child: const Text('開く'),
           ),
@@ -87,7 +87,7 @@ void main() {
     await t.pumpAndSettle();
     expect(a.isPlannedExpensePaid(a.plannedExpenses.single.id, d), isTrue);
     expect(a.currentBalance, 20000); // 100,000 − 80,000
-    expect(find.text('払い済み（予想から外しています）'), findsOneWidget);
+    expect(find.textContaining('払い済み'), findsOneWidget);
 
     await t.tap(find.byTooltip('払い済みを取り消す'));
     await t.pumpAndSettle();
@@ -104,7 +104,7 @@ void main() {
     await t.pumpWidget(hostApp(a, MaterialApp(
       home: Builder(
         builder: (context) => Scaffold(
-          body: ElevatedButton(
+          body: FilledButton(
             onPressed: () => showPlannedExpenseSheet(context),
             child: const Text('開く'),
           ),

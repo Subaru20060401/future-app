@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/models/money.dart' show DepositNotice;
 import '../../../../domain/models/salary_receipt.dart';
-import '../../../../domain/pending/pending.dart' show HomeNoticeKind;
+import '../../../../domain/pending/pending.dart' show HomeNotice, HomeNoticeKind;
 
 export '../../../../domain/pending/pending.dart' show HomeNoticeKind;
 
@@ -108,13 +108,22 @@ class HomeNoticesState {
   int get hashCode => Object.hashAll(rows);
 }
 
+/// 行の見出し。💡 「引き落としの確認：」のような前置きは付けない（何の用事かは、下の一行・矢印の印・金額の符号で分かる。
+///   付けると、狭い画面では前置きだけで一行が埋まり、肝心の名前が折り返す）
+String _subjectOf(HomeNotice n) => switch (n.kind) {
+      HomeNoticeKind.draw => n.draw!.label,
+      HomeNoticeKind.salary => '${n.salary!.payday.workplace.name} の給料',
+      HomeNoticeKind.plannedIncome => '${n.planned!.income.title.isEmpty ? '入金' : n.planned!.income.title}（予定の入金）',
+      _ => n.title,
+    };
+
 final homeNoticesProvider = Provider.autoDispose<HomeNoticesState>((ref) {
   final calc = ref.watch(householdCalcProvider);
   return HomeNoticesState([
     for (final n in calc.pending.homeNotices)
       HomeNoticeRow(
         kind: n.kind,
-        title: n.title,
+        title: _subjectOf(n),
         detail: n.detail,
         amount: n.amount,
         draw: n.draw,

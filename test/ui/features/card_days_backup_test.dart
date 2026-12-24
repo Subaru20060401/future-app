@@ -193,7 +193,7 @@ void main() {
         app,
         MaterialApp(
           home: Scaffold(
-            body: Builder(builder: (context) => ElevatedButton(onPressed: () => onTap(context), child: const Text('開く'))),
+            body: Builder(builder: (context) => FilledButton(onPressed: () => onTap(context), child: const Text('開く'))),
           ),
         ),
         overrides: overrides,
@@ -213,8 +213,8 @@ void main() {
 
     testWidgets('カード: 一覧・条件・未確認の請求名', (tester) async {
       await pumpButton(tester, showCardDaysSheet);
-      expect(find.text('締め日 月末／引落日 27日'), findsOneWidget);
-      expect(find.text('締め日 15日／引落日 10日'), findsOneWidget);
+      expect(find.text('締め日 月末 ・ 引き落とし日 27日'), findsOneWidget);
+      expect(find.text('締め日 15日 ・ 引き落とし日 10日'), findsOneWidget);
       expect(find.text('ギンコウヒョウキ'), findsOneWidget);
       expect(find.text('明細 2件'), findsOneWidget);
     });
@@ -236,7 +236,7 @@ void main() {
       await tester.tap(find.text('追加'));
       await tester.pumpAndSettle();
       expect(find.text('カードを追加'), findsOneWidget); // シートの行だけ（ダイアログは閉じた）
-      expect(find.text('締め日 月末／引落日 4日'), findsOneWidget);
+      expect(find.text('締め日 月末 ・ 引き落とし日 4日'), findsOneWidget);
       expect(app.cardPaymentDays['Cカード'], 4);
     });
 
@@ -253,7 +253,7 @@ void main() {
       await tester.enterText(closing, '20');
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
-      expect(find.text('締め日 20日／引落日 10日'), findsOneWidget);
+      expect(find.text('締め日 20日 ・ 引き落とし日 10日'), findsOneWidget);
       expect(app.cardClosingDays['Bカード'], 20);
     });
 
@@ -275,7 +275,7 @@ void main() {
       await tester.tap(find.text('実行する'));
       await tester.pumpAndSettle();
       expect(app.cardPaymentDays.keys, ['Bカード']);
-      expect(find.text('締め日 月末／引落日 27日'), findsNothing);
+      expect(find.text('締め日 月末 ・ 引き落とし日 27日'), findsNothing);
     });
 
     testWidgets('一覧から外す: 確認してから外す（明細は残る）', (tester) async {

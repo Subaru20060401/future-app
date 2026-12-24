@@ -131,6 +131,31 @@ void main() {
         expect((a.currentBalance, _end(a), _pending(a)), (100000 - rest, 100000 - rest, ''));
       }
     });
+
+    // 月々 10,000（12/10）だけの確定が届いた。頭金は入っていないので、別に落ちるものとして残す
+    for (final (name, down, day, rest) in [
+      ('同じ日でも、額が頭金に届かなければ', 50000, 10, 40000), // 100,000 − 10,000 − 50,000
+      ('額が頭金以上でも、日が違えば', 5000, 25, 85000), // 100,000 − 10,000 − 5,000
+    ]) {
+      test('月々だけの確定に、頭金を含めない（$name）', () async {
+        final a = await clockApp(() => now);
+        a.commitmentRepository
+            .addLoan(name: 'バイク', principal: 240000, totalCount: 24, startMonth: DateTime(2026, 11), payDay: 10);
+        a.loans[0] = a.loans.single.copyWith(
+            bankBillingNames: ['ジャックス'],
+            downPayment: down,
+            downPaymentDate: DateTime(2026, 12, day),
+            downPaymentMethod: '');
+        a.balanceRepository.updateBalance(100000);
+        a.payments.add(bank('ジャックス', 10000, DateTime(2026, 12, 10)));
+        expect(_end(a), rest);
+        now = DateTime(2026, 12, 26, 10);
+        expect(_end(a), rest);
+        expect(a.pendingDraws.map((d) => d.amount).toList()..sort(), [10000, down]..sort());
+        a.applyLikelyNotIncludedDraws();
+        expect((a.currentBalance, _end(a), _pending(a)), (rest, rest, ''));
+      });
+    }
   });
 
   group('締め日が月末以外の Amazonマスター', () {

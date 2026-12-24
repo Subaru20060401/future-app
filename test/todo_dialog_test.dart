@@ -29,7 +29,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('振込'));
     await t.pumpAndSettle();
-    expect(find.text('Todo編集'), findsOneWidget);
+    expect(find.text('やることを編集'), findsOneWidget);
     return (app, todo);
   }
 
@@ -37,7 +37,7 @@ void main() {
     final (app, todo) = await open(t);
     final r = app.revision;
     await t.enterText(find.widgetWithText(TextField, 'タイトル'), '家賃の振込');
-    await t.tap(find.widgetWithText(ElevatedButton, '保存'));
+    await t.tap(find.widgetWithText(FilledButton, '保存'));
     await t.pumpAndSettle();
     expect(app.allTodos.single.title, '家賃の振込');
     // 💡 モデルは不変（GPT 第 2 回レビュー A2）。同じ ID の行が差し替わり、前に受け取った物は変わらない
@@ -51,7 +51,7 @@ void main() {
     app.removeTodo(dateKey(todo.deadline), todo.id);
     final r = app.revision;
     await t.enterText(find.widgetWithText(TextField, 'タイトル'), '家賃の振込');
-    await t.tap(find.widgetWithText(ElevatedButton, '保存'));
+    await t.tap(find.widgetWithText(FilledButton, '保存'));
     await t.pumpAndSettle();
     expect(app.allTodos, isEmpty);
     expect(todo.title, '振込');

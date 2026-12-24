@@ -39,7 +39,7 @@ void main() {
     await t.pumpWidget(hostApp(
       app,
       const MaterialApp(
-        builder: withUndoBar,
+        builder: withNoticeHost,
         locale: Locale('ja'),
         localizationsDelegates: [
           GlobalMaterialLocalizations.delegate,
@@ -66,7 +66,7 @@ void main() {
     await t.tap(find.text('28'));
     await t.pumpAndSettle();
     expect(find.text('A'), findsOneWidget);
-    expect(find.text('請求予定'), findsOneWidget);
+    expect(find.text('引き落とし（請求予定）'), findsOneWidget);
     await t.tap(find.text('A'));
     await t.pumpAndSettle();
     // 見出し −¥7,500、明細 お店 −¥6,000 ＋ 手動 −¥1,500（以前は前の月の請求予定だけで空だった）

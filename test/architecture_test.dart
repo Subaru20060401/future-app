@@ -337,7 +337,7 @@ void main() {
       for (final f in dartFiles('lib/ui').followedBy(dartFiles('lib/widgets')))
         if (RegExp(r'\bTimer(\.periodic)?\(').hasMatch(codeOf(f)) &&
             f.path != 'lib/widgets/animated_amount.dart' && // 金額の動き
-            f.path != 'lib/widgets/undo_bar.dart') // 「元に戻す」を消す時間
+            f.path != 'lib/widgets/notice_host.dart') // 「元に戻す」を消す時間
           f.path,
     ];
     expect(timers, isEmpty);

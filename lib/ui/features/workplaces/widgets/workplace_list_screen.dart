@@ -5,6 +5,8 @@ import '../../../components.dart';
 import '../../../tokens.dart';
 import '../view_models/workplace_list_view_model.dart';
 import 'workplace_edit_screen.dart';
+import '../../../notice.dart';
+import '../../../form_parts.dart';
 
 // 勤務先一覧。タップで編集、下部のボタンで追加。退職済みは下に畳む。ViewModel: workplace_list_view_model.dart
 class WorkplaceListScreen extends ConsumerWidget {
@@ -16,15 +18,14 @@ class WorkplaceListScreen extends ConsumerWidget {
     void open(String? id) =>
         Navigator.push(context, MaterialPageRoute(builder: (_) => WorkplaceEditScreen(workplaceId: id)));
 
-    Widget tile(WorkplaceRow w) => ListTile(
-          leading: Container(
-            width: 14,
-            height: 14,
-            decoration: BoxDecoration(color: Color(w.colorValue), shape: BoxShape.circle),
+    Widget tile(WorkplaceRow w) => ItemCard(
+          leading: ColorDot(w.colorValue),
+          title: w.name,
+          caption: w.subtitle,
+          action: const Padding(
+            padding: EdgeInsets.only(right: AppSpace.m),
+            child: Icon(Icons.chevron_right, color: AppColors.subtle),
           ),
-          title: Text(w.name),
-          subtitle: w.subtitle == null ? null : Text(w.subtitle!, style: AppText.caption),
-          trailing: const Icon(Icons.chevron_right),
           onTap: () => open(w.id),
         );
 
@@ -33,7 +34,7 @@ class WorkplaceListScreen extends ConsumerWidget {
       body: Column(
         children: [
           Expanded(
-            child: ListView(
+            child: PageList(
               children: [
                 for (final u in s.unlinked)
                   Padding(
@@ -42,41 +43,47 @@ class WorkplaceListScreen extends ConsumerWidget {
                       kind: BannerKind.caution,
                       message: '「${u.name}」のシフト ${u.count} 件が、勤務先とつながっていません',
                       detail: '以前に勤務先を削除したシフトです（${_day(u.first)}〜${_day(u.last)}）。'
-                          '給料日が分からないため、残高の予想に入っていません',
+                          '給料日が分からないため、残高の見込みに入っていません',
                       actionLabel: '勤務先を選ぶ',
                       onAction: () => _link(context, ref, u, [...s.rows, ...s.retired]),
                     ),
                   ),
                 if (s.rows.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(AppSpace.xl),
-                    child: Text(
-                      s.retired.isEmpty ? '勤務先がまだありません。\n下のボタンから追加してください。' : '勤務中の勤務先はありません。',
-                      textAlign: TextAlign.center,
-                      style: AppText.body.copyWith(color: AppColors.subtle),
+                  s.retired.isEmpty
+                      ? const EmptyState(
+                          icon: Icons.storefront_outlined,
+                          message: '勤務先がまだありません',
+                          detail: '勤務先に時給と給料日を入れると、シフトから給料の見込みを計算します',
+                        )
+                      : const PageNote('勤務中の勤務先はありません'),
+                for (final w in s.rows) tile(w),
+                if (s.retired.isNotEmpty)
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: ExpansionTile(
+                      shape: const Border(),
+                      title: Text('退職済み（${s.retired.length}）', style: AppText.bodyBold),
+                      children: [
+                        for (final w in s.retired)
+                          ListTile(
+                            leading: ColorDot(w.colorValue),
+                            title: Text(w.name),
+                            subtitle: w.subtitle == null ? null : Text(w.subtitle!),
+                            trailing: const Icon(Icons.chevron_right, color: AppColors.subtle),
+                            onTap: () => open(w.id),
+                          ),
+                      ],
                     ),
                   ),
-                for (final (i, w) in s.rows.indexed) ...[if (i > 0) const Divider(height: 1), tile(w)],
-                if (s.retired.isNotEmpty) ...[
-                  const Divider(height: 1),
-                  ExpansionTile(
-                    shape: const Border(),
-                    title: Text('退職済み（${s.retired.length}）', style: AppText.body.copyWith(color: AppColors.subtle)),
-                    children: [for (final w in s.retired) tile(w)],
-                  ),
-                ],
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(AppSpace.l),
-            child: SizedBox(
-              height: 52,
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-                onPressed: () => open(null),
-                child: const Text('勤務先を追加する', style: TextStyle(fontSize: 16)),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: AppWidth.form),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.l),
+                child: WideButton('勤務先を追加する', icon: Icons.add, onPressed: () => open(null)),
               ),
             ),
           ),
@@ -90,7 +97,7 @@ class WorkplaceListScreen extends ConsumerWidget {
   // つながりの切れたシフトを、どの勤務先のものか選んでつなぐ
   static Future<void> _link(
       BuildContext context, WidgetRef ref, UnlinkedShifts group, List<WorkplaceRow> choices) async {
-    final messenger = ScaffoldMessenger.of(context);
+    final notify = noticesOf(context);
     final id = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
@@ -112,8 +119,7 @@ class WorkplaceListScreen extends ConsumerWidget {
               onPressed: () => Navigator.pop(context, w.id),
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
               child: Row(children: [
-                Container(
-                    width: 12, height: 12, decoration: BoxDecoration(color: Color(w.colorValue), shape: BoxShape.circle)),
+                ColorDot(w.colorValue, size: 12),
                 const SizedBox(width: AppSpace.s),
                 Expanded(child: Text(w.name)),
               ]),
@@ -130,7 +136,6 @@ class WorkplaceListScreen extends ConsumerWidget {
     );
     if (id == null || !context.mounted) return;
     final n = ref.read(workplaceListViewModelProvider.notifier).link(group, id);
-    messenger.showSnackBar(SnackBar(
-        content: Text(n > 0 ? 'シフト $n 件をつなぎました' : 'つなげませんでした。開いている間に内容が変わったので、もう一度確認してください')));
+    notify(n > 0 ? 'シフト $n 件をつなぎました' : 'つなげませんでした。開いている間に内容が変わったので、もう一度確認してください');
   }
 }

@@ -11,6 +11,10 @@ import '../../../card_icon.dart';
 import '../../../card_icon_image.dart';
 import '../../payments/widgets/billing_link_sheet.dart';
 import '../view_models/card_days_view_model.dart';
+import '../../../notice.dart';
+import '../../../tokens.dart';
+import '../../../form_parts.dart';
+import '../../../components.dart';
 
 Future<void> showCardDaysSheet(BuildContext context) => showAppSheet(context, (_) => const _CardDaysSheet());
 
@@ -21,19 +25,16 @@ class _CardDaysSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // 💡 追加・変更・外すと取引でリビジョンが上がり、このシートは自分で描き直す（以前は setLocal で手で描き直していた）
     final s = ref.watch(cardDaysProvider);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('カードの締め日・引き落とし日', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
+    return SheetBody(
+      title: 'カードの締め日・引き落とし日',
+      children: [
           // 💡 説明は折りたたむ（カードの一覧を先に見せる）
           const ExpansionTile(
             tilePadding: EdgeInsets.zero,
-            dense: true,
-            title: Text('締め日・引落日とは', style: TextStyle(fontSize: 13, color: Colors.black54)),
+            shape: Border(),
+            collapsedShape: Border(),
+            title: Text('締め日・引落日とは', style: AppText.caption),
+            childrenPadding: EdgeInsets.only(bottom: AppSpace.s),
             children: [
               Text(
                   '締め日＝どこまでの利用が次の引き落としに入るか。'
@@ -41,22 +42,17 @@ class _CardDaysSheet extends ConsumerWidget {
                   '月末締めなら「前月1日〜前月末日」の利用が当月の引き落としになります。'
                   '15日締めなら「前々月16日〜前月15日」ぶんです'
                   '（銀行の事前お知らせメールが届いている場合は、そちらの金額を優先）。',
-                  style: TextStyle(fontSize: 12, color: Colors.black54)),
-              SizedBox(height: 8),
+                  style: AppText.caption),
             ],
           ),
-          const SizedBox(height: 12),
           for (final c in s.cards)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: CardIcon(c.name, size: 32),
               // 💡 名前を上、条件を下に。操作はメニューへ（UI改善計画 2026-10-14 の段階2）。
               //   以前は「変更・名前・×」が横に並び、名前と説明が押しつぶされていた。
-              title: Text(c.name),
-              subtitle: Text(
-                '締め日 ${c.monthEnd ? '月末' : '${c.closingDay}日'}／引落日 ${c.paymentDay}日',
-                style: const TextStyle(fontSize: 12),
-              ),
+              title: Text(c.name, style: AppText.bodyBold),
+              subtitle: Text('締め日 ${c.monthEnd ? '月末' : '${c.closingDay}日'} ・ 引き落とし日 ${c.paymentDay}日'),
               trailing: PopupMenuButton<String>(
                 tooltip: '操作',
                 icon: const Icon(Icons.more_vert),
@@ -85,34 +81,32 @@ class _CardDaysSheet extends ConsumerWidget {
           //   自分が付けた名前と食い違って同じカードが2つに割れる。
           //   割れている候補をここに出して、1つにまとめられるようにする。
           if (s.unregistered.isNotEmpty) ...[
-            const Divider(height: 24),
-            const Text('未確認の請求名', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-            const SizedBox(height: 2),
-            const Text(
-                '銀行やカード会社のメールから、この名前で明細が入っています。'
-                '登録済みのカード・ローンと同じ支払いなら、対応を選んでください。',
-                style: TextStyle(fontSize: 12, color: Colors.black54)),
-            const SizedBox(height: 6),
+            const Divider(height: AppSpace.xl),
+            const FieldLabel('未確認の請求名',
+                caption: '銀行やカード会社のメールから、この名前で明細が入っています。'
+                    '登録済みのカード・ローンと同じ支払いなら、対応を選んでください。'),
             for (final u in s.unregistered)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.help_outline, size: 20, color: Colors.orange),
+                leading: const IconBadge(Icons.help_outline, color: AppColors.caution, background: AppColors.cautionBg, size: 32),
                 title: Text(u.name),
-                subtitle: Text('明細 ${u.count}件', style: const TextStyle(fontSize: 12)),
+                subtitle: Text('明細 ${u.count}件'),
                 trailing: TextButton(
                   child: const Text('対応を選ぶ'),
                   onPressed: () => showBillingLinkSheet(context),
                 ),
               ),
           ],
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.add, color: Colors.blue),
-            title: const Text('カードを追加'),
-            onTap: () => showDialog<void>(context: context, builder: (_) => const _AddCardDialog()),
+          const SizedBox(height: AppSpace.s),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.add),
+              label: const Text('カードを追加'),
+              onPressed: () => showDialog<void>(context: context, builder: (_) => const _AddCardDialog()),
+            ),
           ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -153,9 +147,7 @@ class _AddCardDialogState extends ConsumerState<_AddCardDialog> {
     return AlertDialog(
       title: const Text('カードを追加'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
             TextField(controller: _name, decoration: const InputDecoration(labelText: 'カード名')),
             TextField(
@@ -166,17 +158,13 @@ class _AddCardDialogState extends ConsumerState<_AddCardDialog> {
                 controller: _payment,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: '引き落とし日', suffixText: '日')),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(_error!, style: const TextStyle(fontSize: 12, color: Colors.red)),
-              ),
+            if (_error != null) FormErrorLine(_error!),
           ],
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(onPressed: _add, child: const Text('追加')),
+        FilledButton(onPressed: _add, child: const Text('追加')),
       ],
     );
   }
@@ -192,8 +180,7 @@ Future<void> _editCardDays(BuildContext context, CardDaysRow card) async {
       .read(cardDaysActionsProvider)
       .setIcon(card.name, result.icon);
   if (!saved && context.mounted) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('アイコンを保存できませんでした（容量不足など）。元のアイコンのままです')));
+    showNotice(context, 'アイコンを保存できませんでした（容量不足など）。元のアイコンのままです');
   }
 }
 
@@ -251,9 +238,7 @@ class _CardDaysDialogState extends ConsumerState<_CardDaysDialog> {
     return AlertDialog(
       title: Text(widget.card.name),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
             _CardIconEditor(
               cardName: widget.card.name,
@@ -271,7 +256,6 @@ class _CardDaysDialogState extends ConsumerState<_CardDaysDialog> {
                 _iconError = null;
               }),
             ),
-            const SizedBox(height: 12),
             TextField(
               controller: _closing,
               keyboardType: TextInputType.number,
@@ -282,7 +266,6 @@ class _CardDaysDialogState extends ConsumerState<_CardDaysDialog> {
                 helperText: 'ここまでの利用が次の引き落としに入ります',
               ),
             ),
-            const SizedBox(height: 8),
             TextField(
               controller: _payment,
               keyboardType: TextInputType.number,
@@ -292,17 +275,13 @@ class _CardDaysDialogState extends ConsumerState<_CardDaysDialog> {
                 helperText: '土日祝なら翌営業日にずれます',
               ),
             ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(_error!, style: const TextStyle(fontSize: 12, color: Colors.red)),
-              ),
+            if (_error != null) FormErrorLine(_error!),
           ],
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(onPressed: _busy ? null : _save, child: const Text('保存')),
+        FilledButton(onPressed: _busy ? null : _save, child: const Text('保存')),
       ],
     );
   }
@@ -331,21 +310,18 @@ Future<void> _renameCard(BuildContext context, String card) async {
     context: context,
     builder: (_) => AlertDialog(
       title: const Text('カード名を変える'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+      content: FormColumn(
         children: [
           TextField(controller: ctrl, autofocus: true, decoration: const InputDecoration(labelText: 'カード名')),
-          const SizedBox(height: 8),
           const Text(
               '既にあるカード名を入れると、その1枚にまとまります。'
               '明細・分割払い・定期支払い・ローン・予算もすべて付け替わります。',
-              style: TextStyle(fontSize: 12, color: Colors.black54)),
+              style: AppText.caption),
         ],
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('キャンセル')),
-        ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
       ],
     ),
   );
@@ -377,8 +353,8 @@ Future<bool?> _confirm(BuildContext context, String title, String body) {
       content: Text(body),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('キャンセル')),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+        FilledButton(
+          style: dangerButton(),
           onPressed: () => Navigator.pop(context, true),
           child: const Text('実行する'),
         ),
@@ -415,7 +391,7 @@ class _CardIconEditor extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('アイコン', style: TextStyle(fontSize: 12, color: Colors.black54)),
+        const Text('アイコン', style: AppText.caption),
         const SizedBox(height: 6),
         Row(
           children: [
@@ -435,7 +411,7 @@ class _CardIconEditor extends StatelessWidget {
                             : changed
                                 ? '選んだ画像（保存すると変わります）'
                                 : '自分の画像',
-                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                    style: AppText.caption,
                   ),
                 ],
               ),
@@ -454,7 +430,7 @@ class _CardIconEditor extends StatelessWidget {
             if (pending != null) TextButton(onPressed: busy ? null : onDefault, child: const Text('既定に戻す')),
           ],
         ),
-        if (error != null) Text(error!, style: const TextStyle(fontSize: 12, color: Colors.red)),
+        if (error != null) FormErrorLine(error!),
       ],
     );
   }

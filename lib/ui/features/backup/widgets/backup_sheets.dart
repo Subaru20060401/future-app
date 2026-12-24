@@ -15,84 +15,53 @@ import 'package:share_plus/share_plus.dart';
 import '../../../../download_file.dart';
 import '../../../../widgets/app_sheet.dart';
 import '../view_models/backup_view_model.dart';
+import '../../../notice.dart';
+import '../../../tokens.dart';
+import '../../../form_parts.dart';
+import '../../../components.dart';
 
 BackupActions _actions(BuildContext context) =>
     ProviderScope.containerOf(context, listen: false).read(backupActionsProvider);
 
 void _snack(BuildContext context, String text) =>
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    showNotice(context, text);
 
 /// バックアップ（書き出し・取り込み）のメニュー
 Future<void> showBackupSheet(BuildContext context) => showAppSheet(
       context,
-      (sheet) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('データのバックアップ', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
+      (sheet) {
+        ListTile row(IconData icon, String title, String subtitle, void Function() run) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(icon),
+              title: Text(title),
+              subtitle: Text(subtitle),
+              onTap: () {
+                Navigator.pop(sheet);
+                run();
+              },
+            );
+        return SheetBody(
+          title: 'データのバックアップ',
           // 💡 Web版はブラウザの中にしか保存されない（端末をまたがない）ので、
           //   「別の端末で開いたらデータが無い」を先に説明しておく。
-          if (kIsWeb)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text(
-                'Web版のデータは、この端末のこのブラウザにだけ保存されます。'
-                '別の端末（iPhoneなど）で使うには、ここでJSONを書き出して、'
-                'その端末の「ファイルから読み込み」で取り込んでください。',
-                style: TextStyle(fontSize: 12, color: Colors.black54),
-              ),
-            ),
-          ListTile(
-            leading: const Icon(Icons.ios_share, color: Colors.green),
-            title: const Text('ファイルに書き出し（JSON）'),
-            subtitle: const Text('ファイルとして保存・共有'),
-            onTap: () {
-              Navigator.pop(sheet);
-              exportBackupFile(context);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.grid_on, color: Colors.teal),
-            title: const Text('シフトをCSVファイルに書き出し'),
-            onTap: () {
-              Navigator.pop(sheet);
-              exportTextToFile(context, 'pocket_maid_shifts', 'csv', _actions(context).exportShiftsCsv());
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.file_open, color: Colors.blue),
-            title: const Text('ファイルから読み込み（JSON）'),
-            subtitle: const Text('保存したJSONファイルを選んで復元'),
-            onTap: () {
-              Navigator.pop(sheet);
-              importBackupFromFile(context);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.upload_file, color: Colors.indigo),
-            title: const Text('シフトをCSVから読み込み'),
-            subtitle: const Text('別の端末で書き出したシフトCSVを取り込む'),
-            onTap: () {
-              Navigator.pop(sheet);
-              _importShiftsCsvFromFile(context);
-            },
-          ),
-          const Divider(),
-          ListTile(
-            dense: true,
-            leading: const Icon(Icons.content_paste, color: Colors.grey),
-            title: const Text('コピー/貼り付けで入出力'),
-            subtitle: const Text('テキストでエクスポート・インポート'),
-            onTap: () {
-              Navigator.pop(sheet);
-              _showTextBackup(context);
-            },
-          ),
-          const SizedBox(height: 12),
-        ],
-      ),
+          caption: kIsWeb
+              ? 'Web版のデータは、この端末のこのブラウザにだけ保存されます。'
+                  '別の端末（iPhoneなど）で使うには、ここで書き出して、その端末の「ファイルから読み込み」で取り込んでください'
+              : null,
+          children: [
+            const FieldLabel('すべてのデータ'),
+            row(Icons.ios_share, 'ファイルに書き出し（JSON）', 'ファイルとして保存・共有', () => exportBackupFile(context)),
+            row(Icons.file_open_outlined, 'ファイルから読み込み（JSON）', '保存したJSONファイルを選んで復元', () => importBackupFromFile(context)),
+            row(Icons.content_paste, 'コピー/貼り付けで入出力', 'ファイルを使えないときに', () => _showTextBackup(context)),
+            const Divider(height: AppSpace.xl),
+            const FieldLabel('シフトだけ'),
+            row(Icons.grid_on, 'シフトをCSVファイルに書き出し', '表計算ソフトで開けます',
+                () => exportTextToFile(context, 'pocket_maid_shifts', 'csv', _actions(context).exportShiftsCsv())),
+            row(Icons.upload_file_outlined, 'シフトをCSVから読み込み', '別の端末で書き出したシフトCSVを取り込む',
+                () => _importShiftsCsvFromFile(context)),
+          ],
+        );
+      },
     );
 
 /// 全データをファイルに書き出す
@@ -111,35 +80,24 @@ Future<void> showRestoreBackupSheet(BuildContext context) async {
   }
   await showAppSheet(
     context,
-    (sheet) => Column(
-      mainAxisSize: MainAxisSize.min,
+    (sheet) => SheetBody(
+      title: 'バックアップから復元',
+      caption: 'この端末に自動で保存したものです。新しい順に並んでいます',
       children: [
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Text('バックアップから復元', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        ),
-        const Divider(height: 1),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 300),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final f in files)
-                ListTile(
-                  leading: const Icon(Icons.insert_drive_file, color: Colors.teal),
-                  title: Text(backupLabelOf(f.name)),
-                  trailing: TextButton(
-                    child: const Text('復元', style: TextStyle(color: Colors.red)),
-                    onPressed: () {
-                      Navigator.pop(sheet);
-                      _restore(context, f);
-                    },
-                  ),
-                ),
-            ],
+        for (final (i, f) in files.indexed) ...[
+          if (i > 0) const Divider(),
+          ItemRow(
+            leading: const Icon(Icons.insert_drive_file_outlined, color: AppColors.brandDeep),
+            title: backupLabelOf(f.name),
+            action: TextButton(
+              onPressed: () {
+                Navigator.pop(sheet);
+                _restore(context, f);
+              },
+              child: const Text('復元'),
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
+        ],
       ],
     ),
   );
@@ -147,7 +105,7 @@ Future<void> showRestoreBackupSheet(BuildContext context) async {
 
 Future<void> _restore(BuildContext context, BackupFile f) async {
   final ok = await _confirmReplace(context, '復元の確認', '復元する');
-  if (ok != true || !context.mounted) return;
+  if (!ok || !context.mounted) return;
   try {
     await _actions(context).restore(f);
     if (context.mounted) _snack(context, '復元しました');
@@ -157,21 +115,8 @@ Future<void> _restore(BuildContext context, BackupFile f) async {
 }
 
 // 全置換の確認（赤いボタン）。⚠️ ドライブ・ほかの端末への影響も必ず書く（BackupActions.replaceImpact）
-Future<bool?> _confirmReplace(BuildContext context, String title, String action) => showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(title),
-        content: SingleChildScrollView(child: Text(_actions(context).replaceImpact)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('キャンセル')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(action),
-          ),
-        ],
-      ),
-    );
+Future<bool> _confirmReplace(BuildContext context, String title, String action) =>
+    confirmAction(context, title: title, message: _actions(context).replaceImpact, action: action, danger: true);
 
 /// #1 ファイルに書き出して共有（保存）シートを開く
 ///
@@ -223,7 +168,7 @@ Future<void> importBackupFromFile(BuildContext context) async {
     final text = await _pickText('json');
     if (text == null || !context.mounted) return;
     final ok = await _confirmReplace(context, 'インポートの確認', '取り込む（全置換）');
-    if (ok != true || !context.mounted) return;
+    if (!ok || !context.mounted) return;
     await _actions(context).importJson(text);
     if (context.mounted) _snack(context, 'インポートしました');
   } catch (e) {
@@ -247,8 +192,8 @@ Future<void> _importShiftsCsvFromFile(BuildContext context) async {
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, null), child: const Text('キャンセル')),
           TextButton(onPressed: () => Navigator.pop(dialog, 'merge'), child: const Text('追加（重複はスキップ）')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+          FilledButton(
+            style: dangerButton(),
             onPressed: () => Navigator.pop(dialog, 'replace'),
             child: const Text('シフトを全置換'),
           ),
@@ -267,15 +212,12 @@ Future<void> _importShiftsCsvFromFile(BuildContext context) async {
 void _showTextBackup(BuildContext context) {
   showAppSheet(
     context,
-    (sheet) => Column(
-      mainAxisSize: MainAxisSize.min,
+    (sheet) => SheetBody(
+      title: 'コピー/貼り付けで入出力',
       children: [
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Text('コピー/貼り付けで入出力', style: TextStyle(fontWeight: FontWeight.bold)),
-        ),
         ListTile(
-          leading: const Icon(Icons.upload_file, color: Colors.green),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.copy),
           title: const Text('エクスポート（JSON・コピー）'),
           onTap: () {
             Navigator.pop(sheet);
@@ -283,14 +225,14 @@ void _showTextBackup(BuildContext context) {
           },
         ),
         ListTile(
-          leading: const Icon(Icons.download, color: Colors.blue),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.content_paste_go),
           title: const Text('インポート（JSON・貼り付け）'),
           onTap: () {
             Navigator.pop(sheet);
             showPasteImportDialog(context);
           },
         ),
-        const SizedBox(height: 12),
       ],
     ),
   );
@@ -330,6 +272,7 @@ class _PasteImportDialog extends StatefulWidget {
 
 class _PasteImportDialogState extends State<_PasteImportDialog> {
   final _ctrl = TextEditingController();
+  String? _error;
 
   @override
   void dispose() {
@@ -344,8 +287,7 @@ class _PasteImportDialogState extends State<_PasteImportDialog> {
       Navigator.pop(context);
       _snack(context, 'インポートしました');
     } catch (e) {
-      if (!mounted) return;
-      _snack(context, '読み込み失敗（今のデータはそのままです）: $e');
+      if (mounted) setState(() => _error = '読み込み失敗（今のデータはそのままです）: $e');
     }
   }
 
@@ -356,25 +298,23 @@ class _PasteImportDialogState extends State<_PasteImportDialog> {
       content: SizedBox(
         width: double.maxFinite,
         child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: FormColumn(
             children: [
               TextField(
                 controller: _ctrl,
                 maxLines: 8,
-                decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'エクスポートしたJSONを貼り付け'),
+                decoration: const InputDecoration(hintText: 'エクスポートしたJSONを貼り付け'),
               ),
-              const SizedBox(height: 12),
               // 💡 このダイアログが確認の画面を兼ねる（ボタンは「取り込む（全置換）」）
-              Text(_actions(context).replaceImpact, style: const TextStyle(fontSize: 13)),
+              Text(_actions(context).replaceImpact, style: AppText.body),
+              if (_error != null) FormErrorLine(_error!),
             ],
           ),
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(onPressed: _import, child: const Text('取り込む（全置換）')),
+        FilledButton(style: dangerButton(), onPressed: _import, child: const Text('取り込む（全置換）')),
       ],
     );
   }

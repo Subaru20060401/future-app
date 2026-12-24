@@ -518,7 +518,7 @@ void main() {
       final app = await pump(tester);
       expect(find.text('最終同期: まだ'), findsNothing);
       // 💡 一覧の上から順に押す（下へ送って探すので）
-      await tapText(tester, '翌々月の予想残高を表示');
+      await tapText(tester, '翌々月の残高の見込みを出す');
       expect(app.showMonthAfterNext, isFalse);
       await tapText(tester, '財布の現金を使う');
       expect(app.showWalletCash, isFalse);
@@ -539,6 +539,7 @@ void main() {
     testWidgets('ドライブの内容で置き換える: キャンセルなら何もしない。実行したら結果の言葉を出す', (tester) async {
       await pump(tester, seed: (a) => a.driveSyncEnabled = true);
       drive.replace = (ok: false, message: 'ドライブにまだバックアップがありません');
+      await tapText(tester, '手動の更新と診断');
       await tapText(tester, 'ドライブの内容で置き換える');
       expect(find.text('この端末のデータはすべて消えて、ドライブの内容になります。'), findsOneWidget);
       await tester.tap(find.text('キャンセル'));
@@ -554,6 +555,7 @@ void main() {
 
     testWidgets('この端末の内容で上書きする: 確認してから上書きし、結果の言葉を出す', (tester) async {
       await pump(tester, seed: (a) => a.driveSyncEnabled = true);
+      await tapText(tester, '手動の更新と診断');
       await tapText(tester, 'この端末の内容で上書きする');
       await tester.tap(find.text('キャンセル'));
       await tester.pumpAndSettle();
@@ -585,6 +587,7 @@ void main() {
 
     testWidgets('同期の診断: 診断の結果を出す', (tester) async {
       await pump(tester, seed: (a) => a.driveSyncEnabled = true);
+      await tapText(tester, '手動の更新と診断');
       await tapText(tester, '同期の診断');
       expect(find.text('診断の結果'), findsOneWidget);
     });
@@ -647,6 +650,7 @@ void main() {
 
     testWidgets('カード利用メールを今すぐ取得: 差分を取り込み、結果の言葉を出す', (tester) async {
       await pump(tester);
+      await tapText(tester, '手動の更新と診断');
       await tapText(tester, 'カード利用メールを今すぐ取得');
       expect(gmail.calls, ['fetchRecent']);
       expect(find.text('3件を取り込みました'), findsOneWidget);
@@ -689,10 +693,10 @@ void main() {
       expect(find.text('APIキー設定済み・モデル: gemini-test-model'), findsOneWidget);
     });
 
-    testWidgets('詳細設定: アプリ内の Amazon の明細を出す', (tester) async {
+    testWidgets('メールの取り込み直し: アプリ内の Amazon の明細を出す', (tester) async {
       await pump(tester, seed: (a) => a.payments.add(usage('Amazonマスター', 1200, DateTime(2026, 12, 1), note: '本')));
-      await tapText(tester, '詳細設定');
-      await tapText(tester, '🔧 アプリ内のAmazon登録状況');
+      await tapText(tester, 'メールの取り込み直し');
+      await tapText(tester, 'アプリ内のAmazon登録状況');
       expect(find.textContaining('2026-12-01  ¥1,200  本'), findsOneWidget);
     });
   });

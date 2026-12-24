@@ -77,14 +77,18 @@ void main() {
     }
   }
 
-  testWidgets('広い幅では金額を1行目の右、狭い幅では下段に置く', (t) async {
+  testWidgets('金額は1行目の右。名前と 1 行に収まらない狭い幅では下段に置く', (t) async {
     await pumpRow(t, payment(card: '楽天カード', amount: 1280), width: 430);
     final wideName = t.getTopLeft(find.text('楽天カード')).dy;
     final wideAmount = t.getTopLeft(find.text('¥1,280')).dy;
     expect((wideAmount - wideName).abs(), lessThan(8), reason: '同じ行');
 
+    // 狭くても、短い名前なら横に並べる（一覧を見渡せるように）
     await pumpRow(t, payment(card: '楽天カード', amount: 1280), width: 320);
-    final narrowName = t.getTopLeft(find.text('楽天カード')).dy;
+    expect((t.getTopLeft(find.text('¥1,280')).dy - t.getTopLeft(find.text('楽天カード')).dy).abs(), lessThan(8), reason: '同じ行');
+
+    await pumpRow(t, payment(card: longName, amount: 1280), width: 320);
+    final narrowName = t.getTopLeft(find.text(longName)).dy;
     final narrowAmount = t.getTopLeft(find.text('¥1,280')).dy;
     expect(narrowAmount, greaterThan(narrowName + 30), reason: '下段に移る');
   });

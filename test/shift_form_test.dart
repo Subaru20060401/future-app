@@ -27,7 +27,7 @@ void main() {
       MaterialApp(
         home: Builder(
           builder: (context) => Scaffold(
-            body: ElevatedButton(
+            body: FilledButton(
               onPressed: () => showShiftFormDialog(context, day: day, id: initial?.id),
               child: const Text('開く'),
             ),

@@ -5,6 +5,9 @@ import '../../../../domain/models/money.dart' show BalanceEntryKind;
 import '../../../../money_format.dart';
 import '../../../tokens.dart';
 import '../view_models/balance_history_view_model.dart';
+import '../../../notice.dart';
+import '../../../form_parts.dart';
+import '../../../components.dart';
 
 // 💡 口座残高に反映した「入金・引き落とし」の履歴。ViewModel: balance_history_view_model.dart
 //   いつ・何を・いくら反映したかを確認でき、間違えたら取り消せる。
@@ -16,293 +19,212 @@ class BalanceHistoryScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(balanceHistoryViewModelProvider);
     final vm = ref.read(balanceHistoryViewModelProvider.notifier);
-    final list = state.rows;
+    // 月の見出しと行を 1 つの一覧にする（行が多くても、見えるぶんだけ作る）
+    final items = <Object>[];
+    DateTime? month;
+    for (final e in state.rows) {
+      final m = DateTime(e.at.year, e.at.month);
+      if (m != month) items.add(m);
+      month = m;
+      items.add(e);
+    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('入出金の履歴')),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'add_past_entry',
-        backgroundColor: Colors.indigo,
-        foregroundColor: Colors.white,
         icon: const Icon(Icons.playlist_add),
         label: const Text('記録を追加'),
-        onPressed: () => _addPastEntry(context, vm),
+        onPressed: () => showDialog<void>(context: context, builder: (_) => _PastEntryDialog(vm)),
       ),
-      body: Column(
+      body: LayoutBuilder(
+        builder: (context, c) => ListView.builder(
+          padding: EdgeInsets.fromLTRB(_side(c), 0, _side(c), 88),
+          itemCount: items.length + 1 + (items.isEmpty ? 1 : 0),
+          itemBuilder: (context, i) {
+            if (i == 0) return _header(state, vm);
+            if (items.isEmpty) {
+              return const EmptyState(
+                icon: Icons.receipt_long_outlined,
+                message: '履歴はまだありません',
+                detail: '入金や引き落としを残高に反映すると、ここに残ります',
+              );
+            }
+            final e = items[i - 1];
+            return e is LedgerItem ? _row(context, vm, e) : GroupHeader(DateFormat('yyyy年M月').format(e as DateTime));
+          },
+        ),
+      ),
+    );
+  }
+
+  static double _side(BoxConstraints c) => c.maxWidth > AppWidth.form ? (c.maxWidth - AppWidth.form) / 2 : 0;
+
+  Widget _header(BalanceHistoryState state, BalanceHistoryViewModel vm) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 合計サマリー
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _summaryTile('入金の合計', state.depositTotal, Colors.green, '+'),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _summaryTile('引き落としの合計', state.drawTotal, Colors.red, '-'),
-                ),
-              ],
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.l, vertical: AppSpace.s),
+              child: Column(
+                children: [
+                  AmountRow(label: '入金の合計', amount: state.depositTotal, signed: true),
+                  AmountRow(label: '引き落としの合計', amount: -state.drawTotal, signed: true),
+                ],
+              ),
             ),
           ),
-          // 絞り込み
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Row(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.l, vertical: AppSpace.xs),
+            child: Wrap(
+              spacing: AppSpace.s,
               children: [
-                for (final opt in const [
+                for (final (filter, label) in const [
                   (LedgerFilter.all, 'すべて'),
                   (LedgerFilter.deposits, '入金'),
                   (LedgerFilter.draws, '引き落とし'),
                 ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(opt.$2),
-                      selected: state.filter == opt.$1,
-                      onSelected: (_) => vm.setFilter(opt.$1),
-                    ),
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: state.filter == filter,
+                    onSelected: (_) => vm.setFilter(filter),
                   ),
               ],
             ),
           ),
-          const Divider(height: 1),
-          Expanded(
-            child: list.isEmpty
-                ? const Center(
-                    child: Text('履歴はまだありません',
-                        style: TextStyle(color: AppColors.subtle)))
-                : ListView.builder(
-                    itemCount: list.length,
-                    itemBuilder: (context, i) {
-                      final e = list[i];
-                      final isDeposit = e.isDeposit;
-                      final color = isDeposit ? Colors.green : Colors.red;
-                      return Card(
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: color.withValues(alpha: 0.15),
-                            child: Icon(
-                              isDeposit ? Icons.south_west : Icons.north_east,
-                              color: color,
-                              size: 18,
-                            ),
-                          ),
-                          title: Row(
-                            children: [
-                              Flexible(
-                                child: Text(e.label,
-                                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                              ),
-                              // 💡 デビットは明細から作った行。残高は動かしていない
-                              if (e.isDebit)
-                                Container(
-                                  margin: const EdgeInsets.only(left: 6),
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 6, vertical: 1),
-                                  decoration: BoxDecoration(
-                                    color: Colors.blueGrey.withValues(alpha: 0.15),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: const Text('デビット',
-                                      style: TextStyle(
-                                          fontSize: 12, color: Colors.blueGrey)),
-                                ),
-                            ],
-                          ),
-                          subtitle: Text(
-                            e.balanceAfter == null
-                                ? '${DateFormat('M/d HH:mm').format(e.at)}  ・  使った時点で口座から引かれています'
-                                // 💡 記録だけの行は残高を動かしていない（「→ 残高」と出すと反映したように見える）
-                                : e.recordOnly
-                                    ? '${DateFormat('M/d HH:mm').format(e.at)}  ・  記録のみ（残高は動かしていません）'
-                                    : '${DateFormat('M/d HH:mm').format(e.at)}  →  残高 ¥${yenNum(e.balanceAfter!)}',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '${isDeposit ? '+' : '-'}¥${yenNum(e.amount)}',
-                                style: TextStyle(
-                                    color: color, fontWeight: FontWeight.bold),
-                              ),
-                              // デビットは明細が正本なので、ここでは取り消せない
-                              if (!e.isDebit)
-                                IconButton(
-                                  tooltip: '取り消す',
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(Icons.undo, size: 18),
-                                  onPressed: () => _confirmUndo(context, vm, e),
-                                ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
         ],
-      ),
-    );
-  }
+      );
 
-  Widget _summaryTile(String label, int amount, Color color, String sign) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(12),
+  Widget _row(BuildContext context, BalanceHistoryViewModel vm, LedgerItem e) {
+    final at = DateFormat('M/d HH:mm').format(e.at);
+    return ItemCard(
+      leading: IconBadge(
+        e.isDeposit ? Icons.south_west : Icons.north_east,
+        color: e.isDeposit ? AppColors.income : AppColors.expense,
+        background: e.isDeposit ? AppColors.incomeBg : AppColors.expenseBg,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: Colors.black54)),
-          const SizedBox(height: 2),
-          Text('$sign¥${yenNum(amount)}',
-              style: TextStyle(
-                  fontSize: 16, fontWeight: FontWeight.bold, color: color)),
-        ],
-      ),
-    );
-  }
-
-  // 💡 過去の入出金を履歴だけに書き足す（残高は変えない）
-  Future<void> _addPastEntry(BuildContext context, BalanceHistoryViewModel vm) async {
-    var kind = BalanceEntryKind.draw;
-    final labelCtrl = TextEditingController();
-    final amountCtrl = TextEditingController();
-    var date = vm.now();
-
-    await showDialog<void>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: const Text('記録を追加'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('すでに反映済みの入出金を、記録としてだけ残します。\n残高は変わりません。',
-                    style: TextStyle(fontSize: 12, color: AppColors.subtle)),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    ChoiceChip(
-                      label: const Text('入金'),
-                      selected: kind == BalanceEntryKind.deposit,
-                      onSelected: (_) =>
-                          setLocal(() => kind = BalanceEntryKind.deposit),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('引き落とし'),
-                      selected: kind == BalanceEntryKind.draw,
-                      onSelected: (_) => setLocal(() => kind = BalanceEntryKind.draw),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: labelCtrl,
-                  decoration: const InputDecoration(
-                      labelText: '内容（カード名・バイト名など）', isDense: true),
-                ),
-                TextField(
-                  controller: amountCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                      labelText: '金額', prefixText: '¥ ', isDense: true),
-                ),
-                const SizedBox(height: 8),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('日付'),
-                  trailing: Text(DateFormat('yyyy/M/d').format(date)),
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: date,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime(2035),
-                    );
-                    if (picked != null) setLocal(() => date = picked);
-                  },
-                ),
-              ],
+      title: e.label,
+      // 💡 デビットは明細から作った行。残高は動かしていない
+      tags: [if (e.isDebit) const Tag('デビット')],
+      caption: e.balanceAfter == null
+          ? '$at  ・  使った時点で口座から引かれています'
+          // 💡 記録だけの行は残高を動かしていない（「→ 残高」と出すと反映したように見える）
+          : e.recordOnly
+              ? '$at  ・  記録のみ（残高は動かしていません）'
+              : '$at  →  残高 ${yen(e.balanceAfter!)}',
+      trailing: MoneyText(e.isDeposit ? e.amount : -e.amount, signed: true),
+      // デビットは明細が正本なので、ここでは取り消せない
+      action: e.isDebit
+          ? null
+          : IconButton(
+              tooltip: '取り消す',
+              icon: const Icon(Icons.undo),
+              onPressed: () => _confirmUndo(context, vm, e),
             ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('キャンセル')),
-            ElevatedButton(
-              onPressed: () {
-                final error = vm.addPastEntry(
-                  kind: kind,
-                  label: labelCtrl.text,
-                  amountText: amountCtrl.text,
-                  at: date,
-                );
-                if (error != null) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
-                  return;
-                }
-                Navigator.pop(context);
-              },
-              child: const Text('記録する'),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
   Future<void> _confirmUndo(BuildContext context, BalanceHistoryViewModel vm, LedgerItem e) async {
-    final isDeposit = e.isDeposit;
-    final after = vm.balanceAfterUndo(e);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('この記録を取り消しますか？'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${e.label}  ${isDeposit ? '+' : '-'}¥${yenNum(e.amount)}'),
-            const SizedBox(height: 8),
-            // 💡 記録だけの行は残高を動かしていないので、取り消しても残高は変わらない
-            if (e.recordOnly)
-              const Text('記録だけを消します。残高は変わりません。',
-                  style: TextStyle(fontSize: 12, color: Colors.black54))
-            else ...[
-              Text('残高が ¥${yenNum(after)} に戻ります。',
-                  style: const TextStyle(fontSize: 12, color: Colors.black54)),
-              const SizedBox(height: 4),
-              const Text('元の通知は未処理に戻るので、入力し直せます。',
-                  style: TextStyle(fontSize: 12, color: AppColors.subtle)),
-            ],
+    final ok = await confirmAction(
+      context,
+      title: 'この記録を取り消しますか？',
+      action: '取り消す',
+      cancel: 'やめる',
+      danger: true,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${e.label}  ${yen(e.isDeposit ? e.amount : -e.amount, signed: true)}', style: AppText.bodyBold),
+          const SizedBox(height: AppSpace.s),
+          // 💡 記録だけの行は残高を動かしていないので、取り消しても残高は変わらない
+          if (e.recordOnly)
+            const Text('記録だけを消します。残高は変わりません。', style: AppText.body)
+          else ...[
+            Text('残高が ${yen(vm.balanceAfterUndo(e))} に戻ります。', style: AppText.body),
+            const Text('元の通知は未処理に戻るので、入力し直せます。', style: AppText.caption),
           ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('やめる')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('取り消す'),
-          ),
         ],
       ),
     );
-    if (ok == true) {
-      final message = vm.undo(e);
-      if (message != null && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-      }
-    }
+    if (!ok) return;
+    final message = vm.undo(e);
+    if (message != null && context.mounted) showNotice(context, message);
   }
+}
+
+// 💡 過去の入出金を履歴だけに書き足す（残高は変えない）
+class _PastEntryDialog extends StatefulWidget {
+  const _PastEntryDialog(this.vm);
+
+  final BalanceHistoryViewModel vm;
+
+  @override
+  State<_PastEntryDialog> createState() => _PastEntryDialogState();
+}
+
+class _PastEntryDialogState extends State<_PastEntryDialog> {
+  final _label = TextEditingController();
+  final _amount = TextEditingController();
+  var _kind = BalanceEntryKind.draw;
+  late DateTime _date = widget.vm.now();
+  String? _error;
+
+  @override
+  void dispose() {
+    _label.dispose();
+    _amount.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final error = widget.vm.addPastEntry(kind: _kind, label: _label.text, amountText: _amount.text, at: _date);
+    if (error != null) return setState(() => _error = error);
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('記録を追加'),
+        content: SingleChildScrollView(
+          child: FormColumn(
+            children: [
+              const Text('すでに反映済みの入出金を、記録としてだけ残します。残高は変わりません。', style: AppText.caption),
+              Wrap(
+                spacing: AppSpace.s,
+                children: [
+                  for (final (kind, label) in const [
+                    (BalanceEntryKind.deposit, '入金'),
+                    (BalanceEntryKind.draw, '引き落とし'),
+                  ])
+                    ChoiceChip(
+                      label: Text(label),
+                      selected: _kind == kind,
+                      onSelected: (_) => setState(() => _kind = kind),
+                    ),
+                ],
+              ),
+              TextField(controller: _label, decoration: const InputDecoration(labelText: '内容（カード名・バイト名など）')),
+              TextField(controller: _amount, keyboardType: TextInputType.number, decoration: yenInput('金額')),
+              PickField(
+                label: '日付',
+                value: DateFormat('yyyy/M/d').format(_date),
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _date,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2035),
+                  );
+                  if (picked != null) setState(() => _date = picked);
+                },
+              ),
+              if (_error != null) FormErrorLine(_error!),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
+          FilledButton(onPressed: _save, child: const Text('記録する')),
+        ],
+      );
 }

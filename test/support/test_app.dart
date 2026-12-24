@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/app/providers.dart';
-import 'package:my_counter_app/widgets/undo_bar.dart';
+import 'package:my_counter_app/widgets/notice_host.dart';
 import 'household_harness.dart';
 
 /// 💡 「今」を特に決めていないテストの既定の時刻（2026-12-18 10:00）。
@@ -92,8 +92,8 @@ Widget hostApp(HouseholdHarness app, Widget child, {List<Override> overrides = c
       child: child,
     );
 
-/// 「元に戻す」の帯を出す（main.dart と同じ置き場所）。`MaterialApp(builder: withUndoBar, …)` と書く
-Widget withUndoBar(BuildContext context, Widget? child) => UndoBar(child: child!);
+/// 「元に戻す」の帯を出す（main.dart と同じ置き場所）。`MaterialApp(builder: withNoticeHost, …)` と書く
+Widget withNoticeHost(BuildContext context, Widget? child) => NoticeHost(child: child!);
 
 /// 💡 ViewModel・Provider のテストの入口（画面を作らずに Riverpod だけで読む）。main.dart と同じく自動の再試行なし。
 ///   ⚠️ 使い終わったら dispose する（`addTearDown(c.dispose)`）。Store の通知が残る

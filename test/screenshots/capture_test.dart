@@ -6,19 +6,51 @@
 //   ・データは架空（test/support/rich_fixture.dart ＋ ここで足す予定・やること）。今日は 2026-11-20 10:00 に固定
 //   ・日本語は同梱の NotoSansJP、アイコンは Flutter 同梱の MaterialIcons を読み込んで描く
 //   ・画面は単体で組み立てる（下のタブバー・起動時の同期・ロック画面は含まない）。
-//     テーマは lib/main.dart の MyApp と同じ設定を写している（⚠️ main.dart を変えたらここも合わせる）
+//     テーマ・背景は本物（lib/ui/theme.dart）
 //   ⚠️ 実際のブラウザの描画ではない（ブラウザでの確認は別に行う）。見た目の比較・崩れの発見に使う
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../support/household_harness.dart';
+import 'package:my_counter_app/app/data_transfer.dart';
 import 'package:my_counter_app/app/event_log.dart';
 import 'package:my_counter_app/background_themes.dart';
+import 'package:my_counter_app/app/providers.dart';
+import 'package:my_counter_app/screens/lock_screen.dart';
+import 'package:my_counter_app/screens/login_screen.dart';
+import 'package:my_counter_app/ui/features/backup/widgets/backup_sheets.dart';
+import 'package:my_counter_app/ui/features/balance/widgets/balance_dialogs.dart';
+import 'package:my_counter_app/ui/features/breakdown/view_models/breakdown_view_model.dart';
+import 'package:my_counter_app/ui/features/breakdown/widgets/breakdown_screen.dart';
+import 'package:my_counter_app/ui/features/cards/widgets/card_days_sheet.dart';
+import 'package:my_counter_app/ui/features/gmail/widgets/gmail_screen.dart';
+import 'package:my_counter_app/ui/features/home/view_models/home_guides_view_model.dart';
+import 'package:my_counter_app/ui/features/home/widgets/home_cards.dart';
+import 'package:my_counter_app/ui/features/home/widgets/home_guides.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/billing_link_sheet.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/card_payments_tab.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/installments_tab.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/loans_tab.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/payment_row.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/subscriptions_tab.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/withdrawals_tab.dart';
+import 'package:my_counter_app/ui/features/planned/widgets/planned_expense_sheet.dart';
+import 'package:my_counter_app/ui/features/planned/widgets/planned_income_sheet.dart';
+import 'package:my_counter_app/ui/features/shifts/widgets/shift_image_import_screen.dart';
+import 'package:my_counter_app/ui/features/shifts/widgets/shift_sheets.dart';
+import 'package:my_counter_app/ui/features/startup/widgets/startup_failed_screen.dart';
+import 'package:my_counter_app/ui/features/sync/widgets/sync_widgets.dart';
+import 'package:my_counter_app/domain/models/workplace.dart';
+import 'package:my_counter_app/ui/features/workplaces/widgets/wage_period_edit_screen.dart';
+import 'package:my_counter_app/widgets/gemini_settings_sheet.dart';
+import 'package:my_counter_app/ui/theme.dart';
 import 'package:my_counter_app/ui/features/balance_history/widgets/balance_history_screen.dart';
 import 'package:my_counter_app/ui/features/budget/widgets/budget_screen.dart';
 import 'package:my_counter_app/ui/features/calendar/widgets/calendar_screen.dart';
@@ -56,46 +88,8 @@ Future<void> loadFonts() async {
   await icons.load();
 }
 
-// lib/main.dart の MyApp と同じテーマ
-ThemeData appTheme() {
-  final scheme = ColorScheme.fromSeed(seedColor: Colors.pink);
-  return ThemeData(
-    colorScheme: scheme,
-    useMaterial3: true,
-    fontFamily: 'NotoSansJP',
-    scaffoldBackgroundColor: Colors.transparent,
-    appBarTheme: const AppBarTheme(
-      backgroundColor: Colors.transparent,
-      foregroundColor: Color(0xFFAD1457),
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      scrolledUnderElevation: 0,
-      centerTitle: true,
-    ),
-    cardTheme: CardThemeData(
-      elevation: 0,
-      color: Colors.white.withValues(alpha: 0.85),
-      surfaceTintColor: Colors.transparent,
-      shadowColor: Colors.pink.withValues(alpha: 0.15),
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-    ),
-    listTileTheme: const ListTileThemeData(iconColor: Colors.pink),
-    floatingActionButtonTheme: const FloatingActionButtonThemeData(
-      backgroundColor: Colors.pink,
-      foregroundColor: Colors.white,
-    ),
-    chipTheme: ChipThemeData(
-      selectedColor: Colors.pink[100],
-      backgroundColor: Colors.pink[50],
-      labelStyle: TextStyle(fontSize: 13, fontFamily: 'NotoSansJP', color: scheme.onSurface),
-    ),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
-  );
-}
-
-Widget host(HouseholdHarness app, Widget screen, {double textScale = 1.0}) =>
-    hostApp(app, MaterialApp(
+Widget host(HouseholdHarness app, Widget screen, {double textScale = 1.0, bool withBackups = false}) =>
+    hostApp(app, overrides: [if (withBackups) dataTransferProvider.overrideWithValue(_BackupFiles())], MaterialApp(
         debugShowCheckedModeBanner: false,
         locale: const Locale('ja'),
         localizationsDelegates: const [
@@ -104,19 +98,12 @@ Widget host(HouseholdHarness app, Widget screen, {double textScale = 1.0}) =>
           GlobalCupertinoLocalizations.delegate,
         ],
         supportedLocales: const [Locale('ja'), Locale('en')],
-        theme: appTheme(),
+        theme: buildAppTheme(),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: backgroundThemeByKey(app.backgroundTheme).colors,
-                stops: const [0.0, 0.5, 1.0],
-              ),
-            ),
-            child: child,
+          child: AppBackdrop(
+            background: backgroundThemeByKey(app.backgroundTheme),
+            child: child!,
           ),
         ),
         home: screen,
@@ -134,6 +121,10 @@ Future<HouseholdHarness> richData() async {
     TodoData(id: 't1', title: '家賃の振込', deadline: DateTime(2026, 11, 21, 18), hasTime: true),
     TodoData(id: 't2', title: '書類を出す', deadline: DateTime(2026, 11, 21), completed: true),
   ];
+  app.trashedPayments.addAll([
+    usage('楽天カード', 1980, DateTime(2026, 11, 12), id: 'tr1', note: 'ネット書店'),
+    usage('三井OLIVE', 640, DateTime(2026, 11, 9), id: 'tr2', note: 'コンビニ'),
+  ]);
   return app;
 }
 
@@ -178,6 +169,18 @@ Future<HouseholdHarness> _withLog() async {
     e(LogKind.mail, LogResult.auth, DateTime(2026, 11, 20, 9, 45)),
   ]);
   return app;
+}
+
+/// 自動バックアップの一覧だけを返す（撮影用。ファイルは作らない）
+class _BackupFiles implements DataTransfer {
+  @override
+  Future<List<BackupFile>> listBackups() async => [
+        for (final d in ['20261220_093015', '20261213_201102', '20261206_080001'])
+          BackupFile(path: '/b/pocket_maid_$d.json', name: 'pocket_maid_$d.json'),
+      ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 typedef Shot = ({String name, Widget Function() screen, Future<HouseholdHarness> Function() data});
@@ -232,7 +235,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       app = await (data ?? s.data)();
     });
-    await t.pumpWidget(host(app, s.screen(), textScale: textScale));
+    await t.pumpWidget(host(app, s.screen(), textScale: textScale, withBackups: s.name == 'restore'));
     await act?.call();
     await t.pump(const Duration(milliseconds: 500));
     await t.pump(const Duration(milliseconds: 500));
@@ -282,26 +285,84 @@ void main() {
     }
   });
 
-  group('シート', () {
-    testWidgets('予想の根拠（今月）', (t) async {
-      t.view.physicalSize = sizes['w390']!;
-      t.view.devicePixelRatio = 1;
-      addTearDown(t.view.resetPhysicalSize);
-      late HouseholdHarness app;
-      await t.runAsync(() async {
-        SharedPreferences.setMockInitialValues({});
-        app = await richData();
-      });
-      await t.pumpWidget(host(app, Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: ElevatedButton(onPressed: () => showForecastDetail(context, 0), child: const Text('開く')),
-          ),
-        ),
-      )));
-      await t.tap(find.text('開く'));
-      await t.pumpAndSettle();
-      await expectLater(find.byType(MaterialApp), matchesGoldenFile('../../docs/screenshots/$capture/sheet_forecast_detail__w390.png'));
-    }, skip: skip != null);
+  // 開いたシート・ダイアログ・タブ。[open] は画面の中から呼ぶ（context・ref はその画面のもの）
+  group('開いたところ', () {
+    void opened(String name, FutureOr<void> Function(BuildContext context, WidgetRef ref) open,
+        {Future<HouseholdHarness> Function() data = richData, Future<void> Function(WidgetTester t)? then}) {
+      for (final (size, scale) in [('w390', 1.0), ('w320', 1.0), ('w390', 1.3)]) {
+        testWidgets('$name $size $scale', (t) async {
+          await shoot(
+            t,
+            'open_${name}__$size${scale == 1 ? '' : '_text$scale'}',
+            (
+              name: name,
+              screen: () => Consumer(
+                    builder: (context, ref, _) => Scaffold(
+                      body: Align(
+                        alignment: Alignment.topLeft,
+                        child: TextButton(onPressed: () => open(context, ref), child: const Text('開く')),
+                      ),
+                    ),
+                  ),
+              data: data,
+            ),
+            Size(sizes[size]!.width, 1000),
+            textScale: scale,
+            act: () async {
+              await t.tap(find.text('開く'));
+              await t.pumpAndSettle();
+              await then?.call(t);
+              await t.pumpAndSettle();
+            },
+          );
+        }, skip: skip != null);
+      }
+    }
+
+    Future<void> tab(WidgetTester t, String label) => t.tap(find.widgetWithText(Tab, label));
+    Future<void> go(BuildContext context, Widget screen) =>
+        Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
+
+    opened('forecast_detail', (c, _) => showForecastDetail(c, 0));
+    opened('low_point', (c, _) => showLowPointDetail(c));
+    opened('notices', (c, _) => showAllNotices(c));
+    opened('goal', (c, ref) => showGoalDialog(c, ref.read(goalProvider)));
+    opened('balance_edit', (c, _) => showAmountEditDialog(c, '口座の残高', 148250, (_) => null));
+    opened('draws', (c, _) => showDrawSheet(c));
+    opened('draw', (c, ref) => showDrawDialog(c, ref.read(householdCalcProvider).pending.pendingDraws.last));
+    opened('deposit', (c, _) => showManualDepositDialog(c));
+    opened('salary', (c, _) => showSalaryDialog(
+        c, (workplaceId: 'w', workplaceName: 'カフェ', payMonth: DateTime(2026, 11), payDate: DateTime(2026, 11, 20), amount: 84500)));
+    opened('planned_income', (c, _) => showPlannedIncomeSheet(c));
+    opened('planned_expense', (c, _) => showPlannedExpenseSheet(c));
+    opened('payment_installments', (c, _) => go(c, const PaymentScreen()), then: (t) => tab(t, '分割'));
+    opened('payment_subscriptions', (c, _) => go(c, const PaymentScreen()), then: (t) => tab(t, '定期'));
+    opened('payment_loans', (c, _) => go(c, const PaymentScreen()), then: (t) => tab(t, 'ローン'));
+    opened('payment_atm', (c, _) => go(c, const PaymentScreen()), then: (t) => tab(t, 'ATM'));
+    opened('payment_detail', (c, _) => go(c, const PaymentScreen()), then: (t) => t.tap(find.byType(PaymentRow).first));
+    opened('billing_link', (c, _) => showBillingLinkSheet(c));
+    opened('add_usage', (c, _) => showAddCardUsageDialog(c));
+    opened('add_installment', (c, _) => showAddInstallmentDialog(c));
+    opened('add_subscription', (c, _) => showAddSubscriptionDialog(c));
+    opened('add_loan', (c, _) => showAddLoanDialog(c));
+    opened('add_withdrawal', (c, _) => showAddWithdrawalDialog(c));
+    opened('add_entry', (c, _) => showAddEntrySheet(c, now));
+    opened('add_shift', (c, _) => showAddShiftSheet(c, now));
+    opened('shift_form', (c, _) => showShiftFormDialog(c, day: now));
+    opened('recurring_shift', (c, _) => showRecurringShiftDialog(c, now));
+    opened('shift_image', (c, _) => go(c, const ShiftImageImportScreen()));
+    opened('card_days', (c, _) => showCardDaysSheet(c));
+    opened('wage_period', (c, ref) => go(c, WagePeriodEditScreen(period: WagePeriod(hourlyWage: 1200, transportPerDay: 400, nightMultiplier: 1.25), periodLabel: '2026年4月1日〜')));
+    opened('breakdown_income', (c, _) => go(c, const BreakdownScreen(kind: BreakdownKind.income)));
+    opened('breakdown_expense', (c, _) => go(c, const BreakdownScreen(kind: BreakdownKind.expense)));
+    opened('backup', (c, _) => showBackupSheet(c));
+    opened('restore', (c, _) => showRestoreBackupSheet(c));
+    opened('paste_import', (c, _) => showPasteImportDialog(c));
+    opened('gemini', (c, _) => showGeminiSettingsSheet(c));
+    opened('gmail', (c, _) => go(c, const GmailScreen()));
+    opened('sync', (c, _) => showSyncDetails(c));
+    opened('startup_failed', (c, _) => go(c, const StartupFailedScreen()));
+    opened('lock', (c, _) => go(c, const LockScreen()));
+    opened('login', (c, _) => go(c, LoginScreen(onDone: () {})));
   });
 }

@@ -181,7 +181,7 @@ void main() {
       final d = a.pendingDraws.single;
       await open(tester, a, d);
       expect(find.textContaining('含まれている可能性があります'), findsOneWidget);
-      expect(find.widgetWithText(ElevatedButton, '残高はそのまま（確認した）'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '残高はそのまま（確認した）'), findsOneWidget);
       await tester.tap(find.text('残高から引く…'));
       await tester.pumpAndSettle();
       expect(find.text('残高から引きますか？'), findsOneWidget);

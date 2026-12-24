@@ -10,6 +10,7 @@ import '../../../../widgets/swipe_to_delete.dart';
 import '../../../tokens.dart';
 import '../view_models/loans_view_model.dart';
 import '../../../components.dart';
+import '../../../form_parts.dart';
 
 class LoansTab extends ConsumerWidget {
   const LoansTab({super.key});
@@ -18,42 +19,35 @@ class LoansTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(loansViewModelProvider);
     if (s.lines.isEmpty) {
-      return const Center(
-          child: Text('ローンはありません\n奨学金や車のローンを登録できます', style: TextStyle(color: AppColors.subtle)));
+      return const EmptyState(
+        icon: Icons.account_balance_outlined,
+        message: 'ローンはありません',
+        detail: '右下の＋から、奨学金や車のローンを登録できます',
+      );
     }
-    return ListView(
+    return PageList(
+      bottom: 88, // ＋ ボタンで最後の行が隠れないように
       children: [
         for (final l in s.lines)
           SwipeToDelete(
             itemKey: ValueKey('loan_${l.id}'),
             onDelete: () => ref.read(loansViewModelProvider.notifier).remove(l),
-            child: Card(
-              child: ListTile(
-                leading: const Icon(Icons.account_balance, color: Colors.indigo),
-                title: Text(l.name),
-                subtitle: Text(
-                  l.started
-                      ? '毎月${l.payDay}日 ・ 残り${l.remainingCount}回 ・ ${l.isFromAccount ? '口座から' : l.method}\n'
-                          '完済予定 ${l.finishMonth.year}年${l.finishMonth.month}月'
-                      : '${l.startMonth.year}年${l.startMonth.month}月から返済開始\n'
-                          '全${l.totalCount}回 ・ ${l.isFromAccount ? '口座から' : l.method}',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                isThreeLine: true,
-                trailing: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(yen(l.thisMonthAmount),
-                        style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.indigo)),
-                    Text('残債 ¥${yenNum(l.remainingAmount)}',
-                        style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-                    if (l.hasDownPayment)
-                      Text('頭金 ¥${yenNum(l.downPayment)}', style: const TextStyle(fontSize: 12, color: Colors.indigo)),
-                  ],
-                ),
-                onTap: () => showDialog<void>(context: context, builder: (_) => _LoanDialog(edit: l)),
-              ),
+            child: ItemCard(
+              leading: const IconBadge(Icons.account_balance_outlined),
+              title: l.name,
+              caption: [
+                if (l.started) ...[
+                  '毎月${l.payDay}日 ・ 残り${l.remainingCount}回 ・ ${l.isFromAccount ? '口座から' : l.method}',
+                  '完済予定 ${l.finishMonth.year}年${l.finishMonth.month}月',
+                ] else ...[
+                  '${l.startMonth.year}年${l.startMonth.month}月から返済開始',
+                  '全${l.totalCount}回 ・ ${l.isFromAccount ? '口座から' : l.method}',
+                ],
+                if (l.hasDownPayment) '頭金 ${yen(l.downPayment)}',
+              ].join('\n'),
+              trailing: MoneyText(l.thisMonthAmount),
+              trailingCaption: '残債 ${yen(l.remainingAmount)}',
+              onTap: () => showDialog<void>(context: context, builder: (_) => _LoanDialog(edit: l)),
             ),
           ),
       ],
@@ -132,16 +126,16 @@ class _LoanDialogState extends ConsumerState<_LoanDialog> {
     final p = vm.preview(_input);
 
     Widget methodChips(String selected, ValueChanged<String> onSelected) => Wrap(
-          spacing: 6,
+          spacing: AppSpace.s,
           children: [
             ChoiceChip(
-              label: const Text('口座から', style: TextStyle(fontSize: 12)),
+              label: const Text('口座から'),
               selected: selected.isEmpty,
               onSelected: (_) => onSelected(''),
             ),
             for (final c in s.cards)
               ChoiceChip(
-                label: Text(c, style: const TextStyle(fontSize: 12)),
+                label: Text(c),
                 selected: selected == c,
                 onSelected: (_) => onSelected(c),
               ),
@@ -151,9 +145,7 @@ class _LoanDialogState extends ConsumerState<_LoanDialog> {
     return AlertDialog(
       title: Text(edit == null ? 'ローンを追加' : 'ローンを編集'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
             TextField(
               controller: _name,
@@ -163,33 +155,31 @@ class _LoanDialogState extends ConsumerState<_LoanDialog> {
             TextField(
               controller: _principal,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '借入総額(円)'),
+              decoration: yenInput('借入総額'),
               onChanged: (_) => _changed(),
             ),
             TextField(
               controller: _count,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '返済回数（月）'),
+              decoration: const InputDecoration(labelText: '返済回数（月）', suffixText: '回'),
               onChanged: (_) => _changed(),
             ),
             TextField(
               controller: _rate,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: '年利(%)', hintText: '無利息なら 0'),
+              decoration: const InputDecoration(labelText: '年利', hintText: '無利息なら 0', suffixText: '%'),
               onChanged: (_) => _changed(),
             ),
             TextField(
               controller: _day,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '返済日（毎月）'),
+              decoration: const InputDecoration(labelText: '返済日（毎月）', suffixText: '日'),
             ),
-            const SizedBox(height: 8),
             // 💡 奨学金のように「卒業後から返済」があるので開始年月を持つ
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('返済開始', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('この月から予想残高に反映されます', style: TextStyle(fontSize: 12, color: AppColors.subtle)),
-              trailing: Text('${_start.year}年${_start.month}月'),
+            PickField(
+              label: '返済開始',
+              helper: '最初の引き落としは、この月の翌月です',
+              value: '${_start.year}年${_start.month}月',
               onTap: () async {
                 final picked = await showDatePicker(
                   context: context,
@@ -201,35 +191,31 @@ class _LoanDialogState extends ConsumerState<_LoanDialog> {
                 if (picked != null && mounted) setState(() => _start = DateTime(picked.year, picked.month));
               },
             ),
-            const Text('引き落とし方法', style: TextStyle(fontSize: 12, color: AppColors.subtle)),
+            const FieldLabel('引き落とし方法'),
             methodChips(_method, (m) => setState(() => _method = m)),
-            const SizedBox(height: 8),
             TextField(
               controller: _first,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '初回だけ違う金額（任意）', hintText: '例: 第1回 9800円'),
+              decoration: yenInput('初回だけ違う金額（任意）', hint: '例: 9800'),
               onChanged: (_) => _changed(),
             ),
             TextField(
               controller: _monthly,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '2回目以降の返済額を指定（任意）', hintText: '空欄なら残りを回数で割って計算'),
+              decoration: yenInput('2回目以降の返済額（任意）', helper: '空欄なら、残りを回数で割って計算します'),
               onChanged: (_) => _changed(),
             ),
-            const Divider(height: 24),
-            const Text('頭金（任意）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-            const Text('最初にまとめて払うぶん。借入額には含みません。', style: TextStyle(fontSize: 12, color: AppColors.subtle)),
+            const Divider(),
+            const FieldLabel('頭金（任意）', caption: '最初にまとめて払うぶん。借入額には含みません。'),
             TextField(
               controller: _down,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '頭金(円)'),
+              decoration: yenInput('頭金'),
               onChanged: (_) => _changed(),
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('支払日', style: TextStyle(fontSize: 14)),
-              trailing: Text(
-                  _downDate == null ? '未設定' : '${_downDate!.year}/${_downDate!.month}/${_downDate!.day}'),
+            PickField(
+              label: '頭金の支払日',
+              value: _downDate == null ? '未設定' : '${_downDate!.year}/${_downDate!.month}/${_downDate!.day}',
               onTap: () async {
                 final picked = await showDatePicker(
                   context: context,
@@ -242,29 +228,26 @@ class _LoanDialogState extends ConsumerState<_LoanDialog> {
               },
             ),
             methodChips(_downMethod, (m) => setState(() => _downMethod = m)),
-            const SizedBox(height: 10),
-            if (p.first > 0)
-              Text('初回 ¥${yenNum(p.first)} ＋ 2回目以降 ¥${yenNum(p.monthly)} × ${p.count - 1}回',
-                  style: const TextStyle(fontWeight: FontWeight.bold))
-            else
-              Text('毎月 ¥${yenNum(p.monthly)} × ${p.count}回', style: const TextStyle(fontWeight: FontWeight.bold)),
-            if (p.count > 0)
-              Text('支払総額 ¥${yenNum(p.totalRepayment)}', style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-            if (p.downPayment > 0)
+            const Divider(),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
               Text(
-                '総額 ¥${yenNum(p.totalPrice)}（頭金 ¥${yenNum(p.downPayment)} ＋ 借入 ¥${yenNum(p.principal)}）',
-                style: const TextStyle(fontSize: 12, color: AppColors.subtle),
-              ),
-            if (p.finishMonth != null)
-              Text('完済予定 ${p.finishMonth!.year}年${p.finishMonth!.month}月',
-                  style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
+                  p.first > 0
+                      ? '初回 ${yen(p.first)} ＋ 2回目以降 ${yen(p.monthly)} × ${p.count - 1}回'
+                      : '毎月 ${yen(p.monthly)} × ${p.count}回',
+                  style: AppText.bodyBold),
+              if (p.count > 0) Text('支払総額 ${yen(p.totalRepayment)}', style: AppText.caption),
+              if (p.downPayment > 0)
+                Text('総額 ${yen(p.totalPrice)}（頭金 ${yen(p.downPayment)} ＋ 借入 ${yen(p.principal)}）', style: AppText.caption),
+              if (p.finishMonth != null)
+                Text('完済予定 ${p.finishMonth!.year}年${p.finishMonth!.month}月', style: AppText.caption),
+            ]),
             if (_error != null) FormErrorLine(_error!),
           ],
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(
+        FilledButton(
           onPressed: !p.valid
               ? null
               : () async {

@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/ui/components.dart';
 import 'package:my_counter_app/app/providers.dart';
 import 'package:my_counter_app/data/stores/household_store.dart';
 import 'package:my_counter_app/domain/household/backup_format.dart';
@@ -244,7 +245,7 @@ void main() {
       app.cardRepository.setInterestRate('A', 12.25);
       await tester.pumpWidget(hostApp(app, const MaterialApp(home: CardSettingsScreen())));
       expect(find.text('12.25 %'), findsOneWidget);
-      await tester.tap(find.byType(ListTile));
+      await tester.tap(find.byType(ItemRow));
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '12.25');
       await tester.enterText(find.byType(TextField), '12%');
@@ -291,7 +292,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1.25倍'), findsOneWidget);
 
-    await tester.tap(find.text('交通費'));
+    await tester.tap(find.text('交通費（一日）'));
     await tester.pumpAndSettle();
     await tester.enterText(dialogField, _over);
     await tester.tap(find.text('決定'));
@@ -301,14 +302,24 @@ void main() {
     await tester.tap(find.text('決定'));
     await tester.pumpAndSettle();
 
+    // 画面の「決定」はいちばん下（一覧の外なので、送ってから押す）
+    Future<void> submit() async {
+      await tester.scrollUntilVisible(find.text('決定'), 200, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(find.text('決定'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('決定'));
+      await tester.pumpAndSettle();
+    }
+
     await tester.enterText(find.byType(TextField), '千円');
-    await tester.tap(find.text('保存する'));
-    await tester.pump();
+    await submit();
     expect(find.text('時給は0以上の数字で入力してください'), findsOneWidget);
     expect(saved, isNull);
-    await tester.enterText(find.byType(TextField), '1,200');
-    await tester.tap(find.text('保存する'));
+    await tester.pump(const Duration(seconds: 5)); // 下に出ている知らせが消えるのを待つ（決定に重なる）
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byType(TextField), -200, scrollable: find.byType(Scrollable).first);
+    await tester.enterText(find.byType(TextField), '1,200');
+    await submit();
     expect((saved!.hourlyWage, saved!.transportPerDay, saved!.nightMultiplier), (1200, 1100, 1.25));
   });
 

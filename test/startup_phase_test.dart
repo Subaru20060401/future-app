@@ -520,7 +520,7 @@ void main() {
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextField), json);
       await t.pump();
-      await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(ElevatedButton)));
+      await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(FilledButton)));
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
       await t.pumpAndSettle();
       expect(find.text('ふだんの画面'), findsOneWidget);

@@ -13,6 +13,7 @@ import 'package:my_counter_app/ui/features/home/view_models/home_guides_view_mod
 import 'package:my_counter_app/ui/features/home/view_models/home_notices_view_model.dart';
 import 'package:my_counter_app/ui/features/home/view_models/home_view_model.dart';
 import 'package:my_counter_app/ui/features/home/widgets/home_cards.dart';
+import 'package:my_counter_app/ui/features/home/widgets/home_guides.dart';
 import 'package:my_counter_app/ui/features/home/widgets/home_screen.dart';
 
 import '../../support/test_app.dart';
@@ -459,7 +460,7 @@ void main() {
         child: MaterialApp(
           home: Scaffold(
             body: Builder(
-              builder: (context) => ElevatedButton(onPressed: () => onTap(context, c), child: const Text('開く')),
+              builder: (context) => FilledButton(onPressed: () => onTap(context, c), child: const Text('開く')),
             ),
           ),
         ),
@@ -474,12 +475,12 @@ void main() {
         tester,
         (context, c) => showAmountEditDialog(context, '口座の残高', 200000, c.read(homeActionsProvider).updateBalance),
       );
-      expect(find.text('口座の残高 を編集'), findsOneWidget);
+      expect(find.text('口座の残高を編集'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '');
       await tester.tap(find.text('保存'));
       await tester.pump();
       expect(find.text('金額を数字で入力してください'), findsOneWidget);
-      expect(find.text('口座の残高 を編集'), findsOneWidget);
+      expect(find.text('口座の残高を編集'), findsOneWidget);
       expect(app.currentBalance, 200000);
       // 入力し直すと理由は消える
       await tester.enterText(find.byType(TextField), '12,345');
@@ -487,7 +488,7 @@ void main() {
       expect(find.text('金額を数字で入力してください'), findsNothing);
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
-      expect(find.text('口座の残高 を編集'), findsNothing);
+      expect(find.text('口座の残高を編集'), findsNothing);
       expect(app.currentBalance, 12345);
     });
 

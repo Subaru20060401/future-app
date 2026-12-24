@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../widgets/app_sheet.dart';
 import '../view_models/billing_link_view_model.dart';
+import '../../../components.dart';
+import '../../../tokens.dart';
 
 void showBillingLinkSheet(BuildContext context) => showAppSheet(context, (_) => const _BillingLinkSheet());
 
@@ -15,20 +17,12 @@ class _BillingLinkSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(billingLinkViewModelProvider);
     final vm = ref.read(billingLinkViewModelProvider.notifier);
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('メールの請求名を確認', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          const Text(
-            '同じ支払いのカード・ローンを選ぶと、次回からも対応を記憶します。'
-            'ローンの銀行確定額には、手動の予定額を重ねて足しません。',
-          ),
-          const SizedBox(height: 12),
-          if (s.unregistered.isEmpty) const Text('未確認の請求名はありません'),
+    return SheetBody(
+      title: 'メールの請求名を確認',
+      caption: '同じ支払いのカード・ローンを選ぶと、次回からも対応を記憶します。'
+          'ローンの銀行確定額には、手動の予定額を重ねて足しません。',
+      children: [
+          if (s.unregistered.isEmpty) const Text('未確認の請求名はありません', style: AppText.body),
           for (final u in s.unregistered)
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -50,8 +44,7 @@ class _BillingLinkSheet extends ConsumerWidget {
                 child: const Text('解除'),
               ),
             ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -60,15 +53,10 @@ void _pickTarget(BuildContext context, BillingLinkViewModel vm, String name) {
   final targets = vm.targetsOf(name);
   showAppSheet(
     context,
-    (ctx) => Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('「$name」はどの支払い？', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          const Text('同じ会社でも別の契約なら、紐づけずに閉じてください。'),
+    (ctx) => SheetBody(
+      title: '「$name」はどの支払い？',
+      caption: '同じ会社でも別の契約なら、紐づけずに閉じてください。',
+      children: [
           for (final t in targets)
             ListTile(
               leading: Icon(t.isLoan ? Icons.account_balance : Icons.credit_card),
@@ -79,8 +67,7 @@ void _pickTarget(BuildContext context, BillingLinkViewModel vm, String name) {
                 Navigator.pop(ctx);
               },
             ),
-        ],
-      ),
+      ],
     ),
   );
 }

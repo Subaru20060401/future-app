@@ -10,6 +10,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../money_format.dart';
+import '../ui/tokens.dart';
 
 class AnimatedAmount extends StatefulWidget {
   const AnimatedAmount({
@@ -103,7 +104,7 @@ class _AnimatedAmountState extends State<AnimatedAmount>
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: delta > 0 ? Colors.green[700] : Colors.red[700],
+                color: delta > 0 ? AppColors.income : AppColors.warning,
               ),
             ),
         ],

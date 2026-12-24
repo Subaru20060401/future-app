@@ -90,43 +90,43 @@ class MonthPickerField extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-        Row(
+  Widget build(BuildContext context) => InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          floatingLabelBehavior: FloatingLabelBehavior.always,
+          contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.xs, vertical: 2),
+          helperText: value == null && unsetHint.isNotEmpty ? unsetHint : null,
+          helperMaxLines: 3,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
-              tooltip: '1か月前',
-              icon: const Icon(Icons.chevron_left),
-              onPressed: () => _shift(-1),
+            Row(
+              children: [
+                IconButton(
+                  tooltip: '1か月前',
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: () => _shift(-1),
+                ),
+                Expanded(
+                  child: TextButton(
+                    onPressed: () => _pick(context),
+                    child: Text(value == null ? unsetLabel : yearMonthLabel(value), style: AppText.title),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '1か月後',
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: () => _shift(1),
+                ),
+              ],
             ),
-            Expanded(
-              child: TextButton(
-                onPressed: () => _pick(context),
-                child: Text(value == null ? unsetLabel : yearMonthLabel(value),
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            if (allowUnset && value != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(onPressed: () => onChanged(null), child: Text(unsetAction)),
               ),
-            ),
-            IconButton(
-              tooltip: '1か月後',
-              icon: const Icon(Icons.chevron_right),
-              onPressed: () => _shift(1),
-            ),
           ],
         ),
-        if (allowUnset && value != null)
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () => onChanged(null),
-              child: Text(unsetAction, style: const TextStyle(fontSize: 12)),
-            ),
-          ),
-        if (value == null && unsetHint.isNotEmpty)
-          Text(unsetHint, style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-      ],
-    );
-  }
+      );
 }

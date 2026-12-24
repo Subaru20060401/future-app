@@ -24,6 +24,7 @@ import '../view_models/home_view_model.dart';
 import 'backup_hint_card.dart';
 import 'free_to_spend_card.dart';
 import 'home_cards.dart';
+import 'home_guides.dart';
 import 'home_layout_screen.dart';
 import 'home_sections.dart';
 
@@ -43,7 +44,7 @@ class HomeScreen extends ConsumerWidget {
     if (!frame.loaded) {
       return Scaffold(
         appBar: AppBar(title: const Text('ホーム')),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const LoadingState(),
       );
     }
 
@@ -66,13 +67,13 @@ class HomeScreen extends ConsumerWidget {
           HomeSection.draws => const UpcomingDrawsCard(),
           HomeSection.actions => MoneyActionsCard(onEditWallet: editWallet),
           HomeSection.schedule => const UpcomingScheduleCard(),
-          HomeSection.monthly => const _DetailButtons(),
+          HomeSection.monthly => const MonthlyDetailButtons(),
           // 💡 収支の内訳は月末の見込みと同じ行から作る（合計と内訳が食い違わない）
           HomeSection.monthFlow => const MonthFlowCard(),
-          HomeSection.wall => const _FuyouWallCard(),
-          HomeSection.goal => const _GoalCard(),
-          HomeSection.fixedCosts => const _SubscriptionReviewCard(),
-          HomeSection.years => const _YearSummary(),
+          HomeSection.wall => const IncomeWallCard(),
+          HomeSection.goal => const GoalCard(),
+          HomeSection.fixedCosts => const FixedCostsCard(),
+          HomeSection.years => const YearSummaryCard(),
         };
     final shown = layout.at(HomePlace.shown);
     final tail = <Widget>[
@@ -100,17 +101,9 @@ class HomeScreen extends ConsumerWidget {
               child: const Icon(Icons.notifications_none),
             ),
           ),
-          IconButton(
-            tooltip: '収入・支出の推移',
-            icon: const Icon(Icons.show_chart),
-            onPressed: () => Navigator.push(context, viewRoute((_) => const TrendScreen())),
-          ),
-          IconButton(
-            tooltip: '収支の履歴',
-            icon: const Icon(Icons.bar_chart),
-            onPressed: () => Navigator.push(context, viewRoute((_) => const HistoryScreen())),
-          ),
+          const _ReportMenu(),
           const SyncIndicator(),
+          const SizedBox(width: AppSpace.xs),
         ],
       ),
       body: LayoutBuilder(builder: (context, c) {
@@ -160,6 +153,34 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
+/// 記録を見る画面（グラフ・一覧）。見出しの印が並びすぎないように、1 つにまとめて言葉で選ぶ
+class _ReportMenu extends StatelessWidget {
+  const _ReportMenu();
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<Widget>(
+        tooltip: 'グラフ・一覧',
+        icon: const Icon(Icons.insert_chart_outlined),
+        onSelected: (screen) => Navigator.push(context, viewRoute((_) => screen)),
+        itemBuilder: (_) => [
+          for (final (icon, label, screen) in const [
+            (Icons.south_west, '月ごとの収入', BreakdownScreen(kind: BreakdownKind.income)),
+            (Icons.north_east, '月ごとの支出', BreakdownScreen(kind: BreakdownKind.expense)),
+            (Icons.show_chart, '収入・支出の推移', TrendScreen()),
+            (Icons.bar_chart, '収支の履歴', HistoryScreen()),
+          ])
+            PopupMenuItem<Widget>(
+              value: screen,
+              child: Row(children: [
+                Icon(icon, size: 20, color: AppColors.brandDeep),
+                const SizedBox(width: AppSpace.m),
+                Text(label),
+              ]),
+            ),
+        ],
+      );
+}
+
 /// 金額を書き直すダイアログ（口座の残高・財布の現金）。[onSave] は入力に問題があれば理由を返す（保存しない）
 /// ⚠️ 以前は読めない入力（空・桁区切り）が 0 円として保存された
 Future<void> showAmountEditDialog(
@@ -207,18 +228,18 @@ class _AmountEditDialogState extends State<_AmountEditDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('${widget.title} を編集'),
+      title: Text('${widget.title}を編集'),
       content: TextField(
         controller: _ctrl,
         keyboardType: TextInputType.number,
         onChanged: (_) {
           if (_error != null) setState(() => _error = null);
         },
-        decoration: InputDecoration(labelText: '金額(円)', errorText: _error),
+        decoration: InputDecoration(labelText: '金額', suffixText: '円', errorText: _error),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(onPressed: _save, child: const Text('保存')),
+        FilledButton(onPressed: _save, child: const Text('保存')),
       ],
     );
   }
@@ -232,33 +253,33 @@ class _HomeEmptyGuide extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('はじめに', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            const Text(
-              '今の口座残高を入れると、月末の予想残高が出ます。'
-              'シフトを入れると給料の見込みが、カードを連携すると引き落としが入ります。',
-              style: TextStyle(fontSize: 13, color: Colors.black87),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                FilledButton.tonal(onPressed: onEditBalance, child: const Text('残高を入力')),
-                OutlinedButton(
-                  onPressed: () => showAddShiftSheet(context, ref.read(homeFrameProvider).today),
-                  child: const Text('シフトを追加'),
-                ),
-              ],
-            ),
-          ],
-        ),
+    return SectionCard(
+      title: 'はじめに',
+      icon: Icons.waving_hand_outlined,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('いまの口座の残高を入れると、月末の見込みが出ます。', style: AppText.body),
+          const SizedBox(height: AppSpace.xs),
+          const Text('シフトを入れると給料が、Gmail とつなぐとカードの引き落としが、見込みに入ります。', style: AppText.caption),
+          const SizedBox(height: AppSpace.m),
+          Wrap(
+            spacing: AppSpace.s,
+            runSpacing: AppSpace.s,
+            children: [
+              FilledButton.icon(
+                onPressed: onEditBalance,
+                icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+                label: const Text('残高を入力'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => showAddShiftSheet(context, ref.read(homeFrameProvider).today),
+                icon: const Icon(Icons.event_available, size: 18),
+                label: const Text('シフトを追加'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -268,53 +289,48 @@ class _HomeEmptyGuide extends ConsumerWidget {
 class _ShortfallCard extends ConsumerWidget {
   const _ShortfallCard();
 
+  static const _shown = 5;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final days = ref.watch(shortfallProvider).days;
     if (days.isEmpty) return const SizedBox.shrink();
+    final body = AppText.body.copyWith(color: AppColors.warning);
     return Card(
-      color: Colors.red[50],
+      color: AppColors.warningBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        side: BorderSide(color: AppColors.warning.withValues(alpha: 0.35)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(AppSpace.l, AppSpace.m, AppSpace.l, AppSpace.m),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               children: [
-                Icon(Icons.warning_amber, color: Colors.red, size: 20),
-                SizedBox(width: 6),
-                Text('引き落としに足りない日', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+                const Icon(Icons.warning_amber, color: AppColors.warning, size: 22),
+                const SizedBox(width: AppSpace.s),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text('引き落としに足りない日', style: AppText.title.copyWith(color: AppColors.warning)),
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 6),
-            for (final e in days.take(5))
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 52,
-                      child: Text('${e.date.month}/${e.date.day}',
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.red)),
-                    ),
-                    Expanded(
-                      child: Text(e.labels.isEmpty ? '引き落とし' : e.labels.join('・'),
-                          style: const TextStyle(fontSize: 13, color: Colors.red)),
-                    ),
-                    Text('¥${yenNum(e.balance)}',
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.red)),
-                  ],
-                ),
+            const SizedBox(height: AppSpace.xs),
+            for (final e in days.take(_shown))
+              AmountRow(
+                label: '${e.date.month}/${e.date.day}　${e.labels.isEmpty ? '引き落とし' : e.labels.join('・')}',
+                amount: e.balance,
+                style: body,
+                color: AppColors.warning,
+                padding: const EdgeInsets.symmetric(vertical: 3),
               ),
-            if (days.length > 5)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text('ほか${days.length - 5}日', style: const TextStyle(fontSize: 12, color: Colors.red)),
-              ),
-            const SizedBox(height: 4),
-            const Text('その日の引き落とし後の残高です。入金を早めるか、支払いを分ける必要があります',
-                style: TextStyle(fontSize: 12, color: Colors.black54)),
+            if (days.length > _shown) Text('ほか${days.length - _shown}日', style: body),
+            const SizedBox(height: AppSpace.xs),
+            const Text('その日の引き落とし後の残高です。入金を早めるか、支払いを分ける必要があります', style: AppText.caption),
           ],
         ),
       ),
@@ -330,62 +346,34 @@ void showLowPointDetail(BuildContext context) {
 class _LowPointDetail extends ConsumerWidget {
   const _LowPointDetail();
 
-  Widget _row(String label, int value, {String? date, bool bold = false}) {
-    final color = value > 0 ? Colors.green[700]! : (value < 0 ? Colors.red : Colors.black54);
-    final sign = value > 0 ? '+' : '';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        children: [
-          SizedBox(width: 58, child: Text(date ?? '', style: const TextStyle(fontSize: 12, color: Colors.black45))),
-          Expanded(child: Text(label, style: const TextStyle(fontSize: 14))),
-          Text('$sign¥${yenNum(value)}',
-              style: TextStyle(fontWeight: bold ? FontWeight.bold : FontWeight.w600, color: color, fontSize: 14)),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final d = ref.watch(lowPointDetailProvider);
     if (d == null) {
-      return const Padding(
-        padding: EdgeInsets.fromLTRB(20, 20, 20, 32),
-        child: Text('いちばん少なくなる日はありません', style: AppText.caption),
+      return const SheetBody(
+        title: 'いちばん少なくなる日',
+        children: [Text('いちばん少なくなる日はありません', style: AppText.caption)],
       );
     }
     final low = d.low;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('最低残高までの内訳', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Text(
-            '${low.date.month}月${low.date.day}日が、いちばん残高が少なくなる日です。'
-            '月末の予想だけでは見えません',
-            style: const TextStyle(fontSize: 12, color: Colors.black54),
-          ),
-          const SizedBox(height: 12),
-          _row('現在の残高', d.start),
-          for (final e in d.events) _row(e.label, e.amount, date: '${e.date.month}/${e.date.day}'),
-          const Divider(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: Text('= ${low.date.month}月${low.date.day}日の残高',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-              ),
-              Text('¥${yenNum(low.balance)}',
-                  style: TextStyle(
-                      fontSize: 20, fontWeight: FontWeight.bold, color: low.balance < 0 ? Colors.red : Colors.pink)),
-            ],
-          ),
-        ],
-      ),
+    Widget date(String text) =>
+        ConstrainedBox(constraints: const BoxConstraints(minWidth: 52), child: Text(text, style: AppText.caption));
+    return SheetBody(
+      title: '最低残高までの内訳',
+      caption: '${low.date.month}月${low.date.day}日が、いちばん残高が少なくなる日です。月末の見込みだけでは見えません',
+      children: [
+        AmountRow(label: 'いまの残高', amount: d.start, leading: date('')),
+        const Divider(),
+        for (final e in d.events)
+          AmountRow(label: e.label, amount: e.amount, signed: true, leading: date('${e.date.month}/${e.date.day}')),
+        const Divider(),
+        AmountRow(
+          label: '${low.date.month}月${low.date.day}日の残高',
+          amount: low.balance,
+          style: AppText.title,
+          amountStyle: AppText.amountLarge,
+        ),
+      ],
     );
   }
 }
@@ -473,371 +461,6 @@ class _OverBudgetBanner extends ConsumerWidget {
       detail: over
           .map((e) => '${e.label}: ${yen(e.spent)} / ${yen(e.budget)}（${yen(e.spent - e.budget, signed: true)}）')
           .join('\n'),
-    );
-  }
-}
-
-// 目標貯金と達成予測カード
-class _GoalCard extends ConsumerWidget {
-  const _GoalCard();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final goal = ref.watch(goalProvider);
-    final f = goal.forecast;
-    if (f == null) {
-      return Card(
-        child: ListTile(
-          leading: const Icon(Icons.savings, color: Colors.pink),
-          title: const Text('目標貯金を設定'),
-          subtitle: const Text('いつまでにいくら貯めるか'),
-          trailing: const Icon(Icons.add),
-          onTap: () => showGoalDialog(context, goal),
-        ),
-      );
-    }
-    final ok = f.achievable;
-    final color = ok ? Colors.green : Colors.orange[800]!;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.savings, color: Colors.pink, size: 20),
-                const SizedBox(width: 6),
-                Text('${f.date.year}年${f.date.month}月までに ¥${yenNum(f.goal)}',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                const Spacer(),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.edit, size: 18),
-                  onPressed: () => showGoalDialog(context, goal),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: goal.ratio,
-                minHeight: 8,
-                backgroundColor: Colors.grey[200],
-                color: color,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              ok
-                  ? '✅ このペース（月 ¥${yenNum(f.pace)}）なら達成見込み（予測 ¥${yenNum(f.projected)}）'
-                  : '⚠ このペース（月 ¥${yenNum(f.pace)}）では不足（予測 ¥${yenNum(f.projected)}）',
-              style: TextStyle(fontSize: 13, color: color),
-            ),
-            if (f.monthsLeft > 0)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text('残り${f.monthsLeft}か月・必要月額 ¥${yenNum(f.requiredMonthly)}',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// 目標貯金の設定ダイアログ
-Future<void> showGoalDialog(BuildContext context, GoalState goal) =>
-    showDialog<void>(context: context, builder: (_) => _GoalDialog(goal: goal));
-
-class _GoalDialog extends ConsumerStatefulWidget {
-  const _GoalDialog({required this.goal});
-
-  final GoalState goal;
-
-  @override
-  ConsumerState<_GoalDialog> createState() => _GoalDialogState();
-}
-
-class _GoalDialogState extends ConsumerState<_GoalDialog> {
-  late final _amount = TextEditingController(text: widget.goal.hasGoal ? '${widget.goal.amount}' : '');
-  late DateTime _date = widget.goal.date ?? DateTime(widget.goal.today.year, widget.goal.today.month + 6);
-  String? _error;
-
-  @override
-  void dispose() {
-    _amount.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final err = ref.read(homeActionsProvider).setGoal(_amount.text, _date);
-    if (err != null) {
-      setState(() => _error = err);
-      return;
-    }
-    Navigator.pop(context);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final hasGoal = widget.goal.hasGoal;
-    return AlertDialog(
-      title: const Text('目標貯金の設定'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _amount,
-            keyboardType: TextInputType.number,
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            decoration: InputDecoration(labelText: '目標額', suffixText: '円', errorText: _error),
-          ),
-          const SizedBox(height: 8),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('目標の年月'),
-            subtitle: Text('${_date.year}年${_date.month}月'),
-            trailing: const Icon(Icons.calendar_month),
-            onTap: () async {
-              final picked = await showDatePicker(
-                context: context,
-                initialDate: _date,
-                firstDate: DateTime(widget.goal.today.year - 1),
-                lastDate: DateTime(2040, 12, 31),
-                helpText: '目標の年月を選択',
-              );
-              if (picked != null) setState(() => _date = picked);
-            },
-          ),
-        ],
-      ),
-      actions: [
-        if (hasGoal)
-          TextButton(
-            onPressed: () {
-              ref.read(homeActionsProvider).clearGoal();
-              Navigator.pop(context);
-            },
-            child: const Text('目標を削除', style: TextStyle(color: Colors.red)),
-          ),
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(onPressed: _save, child: const Text('保存')),
-      ],
-    );
-  }
-}
-
-// 固定費（サブスク）の見直しサジェストカード
-class _SubscriptionReviewCard extends ConsumerWidget {
-  const _SubscriptionReviewCard();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final (:monthly, subs: RowsState(rows: subs)) = ref.watch(fixedCostsProvider);
-    if (subs.isEmpty) return const SizedBox.shrink();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.subscriptions, color: Colors.purple, size: 20),
-                SizedBox(width: 6),
-                Expanded(child: Text('固定費（サブスク）の見直し', style: TextStyle(fontWeight: FontWeight.bold))),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text('月 ¥${yenNum(monthly)} ・ 年 ¥${yenNum(monthly * 12)}',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.purple)),
-            const SizedBox(height: 6),
-            for (final s in subs)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(s.title, style: const TextStyle(fontSize: 13))),
-                    Flexible(
-                      child: Text('¥${yenNum(s.amount)}/月（年¥${yenNum(s.amount * 12)}）',
-                          textAlign: TextAlign.end, style: const TextStyle(fontSize: 12, color: Colors.black54)),
-                    ),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 4),
-            const Text('使っていないものは解約を検討しましょう。', style: TextStyle(fontSize: 12, color: Colors.grey)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// 扶養・社保の「壁」までの進捗カード
-class _FuyouWallCard extends ConsumerWidget {
-  const _FuyouWallCard();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final st = ref.watch(incomeWallProvider);
-    if (st == null) return const SizedBox.shrink();
-    final wall = st.nextWall;
-    // 壁の手前5万円以内で警告色（オレンジ）、超過直前/超過はさらに強調
-    final color = wall == null
-        ? Colors.red
-        : st.near
-            ? Colors.orange[800]!
-            : Colors.teal;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.flag, color: color, size: 20),
-                const SizedBox(width: 6),
-                // 💡 スマホ幅（375px前後）で右の金額とぶつかってはみ出していたので、
-                //   見出しの方を縮める（金額は削らない）
-                Expanded(
-                  child: Text('扶養・社保の壁（${st.year}年）',
-                      style: const TextStyle(fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
-                ),
-                const SizedBox(width: 6),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('見込み ¥${yenNum(st.estimated)}',
-                        style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 13)),
-                    if (st.actual != null)
-                      Text('実 ¥${yenNum(st.actual!)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue, fontSize: 13)),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: st.ratio,
-                minHeight: 8,
-                backgroundColor: Colors.grey[200],
-                color: color,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              wall == null
-                  ? 'すべての壁（〜150万）を超えています'
-                  : '次の壁: ${wall.label} まで あと ¥${yenNum(st.remaining)}${st.near ? ' ⚠ もうすぐ到達！' : ''}',
-              style: TextStyle(fontSize: 13, color: color),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// 月ごとの収入／支出の詳細（円グラフ）へ
-class _DetailButtons extends StatelessWidget {
-  const _DetailButtons();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.income,
-                minimumSize: const Size.fromHeight(AppSpace.minTap),
-              ),
-              icon: const Icon(Icons.pie_chart),
-              label: const Text('月ごとの収入'),
-              onPressed: () => Navigator.push(
-                context,
-                viewRoute((_) => const BreakdownScreen(kind: BreakdownKind.income)),
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpace.m),
-          Expanded(
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.expense,
-                minimumSize: const Size.fromHeight(AppSpace.minTap),
-              ),
-              icon: const Icon(Icons.pie_chart),
-              label: const Text('月ごとの支出'),
-              onPressed: () => Navigator.push(
-                context,
-                viewRoute((_) => const BreakdownScreen(kind: BreakdownKind.expense)),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// 💡 年間サマリー（年収の見込み・実績と、年間支出）
-class _YearSummary extends ConsumerWidget {
-  const _YearSummary();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final years = ref.watch(yearSummaryProvider).rows;
-    if (years.isEmpty) return const SizedBox.shrink();
-    return SectionCard(
-      title: '年間サマリー',
-      icon: Icons.calendar_today_outlined,
-      child: Column(
-        children: [
-          for (final y in years)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('${y.year}年', style: AppText.title),
-                        Text('年間支出 ¥${yenNum(y.spending)}', style: AppText.body),
-                        if (y.fromSettings > 0)
-                          Text('うち設定から計算 ¥${yenNum(y.fromSettings)}（定期・分割・ローン）', style: AppText.caption),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const Text('年収（見込み）', style: AppText.caption),
-                      Text('¥${yenNum(y.estimatedSalary)}', style: AppText.amount.copyWith(color: AppColors.income)),
-                      if (y.actualSalary != null) ...[
-                        const Text('年収（実績）', style: AppText.caption),
-                        Text('¥${yenNum(y.actualSalary!)}', style: AppText.amount.copyWith(color: AppColors.confirmed)),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

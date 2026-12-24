@@ -13,6 +13,9 @@ import '../../../../widgets/app_sheet.dart';
 import '../../../../widgets/gemini_settings_sheet.dart';
 import '../view_models/shift_form_view_model.dart' show ClockTime;
 import '../view_models/shift_image_import_view_model.dart';
+import '../../../components.dart';
+import '../../../tokens.dart';
+import '../../../form_parts.dart';
 
 class ShiftImageImportScreen extends ConsumerStatefulWidget {
   const ShiftImageImportScreen({super.key, this.initialMonth});
@@ -87,128 +90,127 @@ class _ShiftImageImportScreenState extends ConsumerState<ShiftImageImportScreen>
   Widget _inputView(ShiftImageImportState s) {
     final image = s.image;
     final error = s.command.error;
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    return PageList(
       children: [
-        const Text(
-          'シフトアプリ（ジョブカンなど）の「確定シフト」のカレンダー画面をスクリーンショットして選んでください。'
-          '画像はこの端末の中で読み取り、どこにも送りません。',
-          style: TextStyle(fontSize: 12, color: Colors.black54),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: s.reading ? null : _pick,
-          icon: const Icon(Icons.image_outlined),
-          label: Text(image == null ? 'シフト表の画像を選ぶ' : '画像を選び直す'),
-        ),
-        if (image != null) ...[
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 260),
-              child: Image.memory(image.bytes, fit: BoxFit.contain),
-            ),
-          ),
-          Text('${image.name}（${(image.bytes.length / 1024).round()}KB）',
-              style: const TextStyle(fontSize: 12, color: Colors.black54)),
-        ],
-        const SizedBox(height: 16),
-        DropdownButtonFormField<DateTime>(
-          key: ValueKey(s.month),
-          initialValue: s.month,
-          decoration: const InputDecoration(labelText: 'シフトの年月', border: OutlineInputBorder()),
-          items: [
-            for (final m in s.monthChoices)
-              DropdownMenuItem(value: m, child: Text(DateFormat('yyyy年M月').format(m))),
-          ],
-          onChanged: (v) {
-            if (v != null) _vm.setMonth(v);
-          },
-        ),
-        const SizedBox(height: 12),
-        if (s.workplaces.isEmpty)
-          const Text('先に 設定→勤務先の管理 で勤務先を登録してください（時給などはそこから使います）',
-              style: TextStyle(color: Colors.red))
-        else
-          DropdownButtonFormField<String>(
-            initialValue: s.workplaceId,
-            decoration: const InputDecoration(labelText: '勤務先', border: OutlineInputBorder()),
-            items: [
-              for (final w in s.workplaces) DropdownMenuItem(value: w.id, child: Text(w.name)),
-            ],
-            onChanged: _vm.setWorkplace,
-          ),
-        if (error != null) ...[
-          const SizedBox(height: 12),
-          Text(error, style: const TextStyle(color: Colors.red)),
-        ],
-        const SizedBox(height: 16),
-        // 💡 おすすめ：端末の中で読む（無料・画像を送らない）。カレンダー形式の画面向け
-        FilledButton.icon(
-          onPressed: s.readyOnDevice ? _vm.readOnDevice : null,
-          icon: s.reading
-              ? const SizedBox(
-                  width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.document_scanner_outlined),
-          label: Text(s.reading ? '読み取り中…（初回は部品の読み込みで少しかかります）' : 'この端末で読み取る（無料・送信なし）'),
-        ),
-        if (!s.canReadOnDevice)
-          const Padding(
-            padding: EdgeInsets.only(top: 4),
-            child: Text('この端末では使えません（Web版で使ってください）',
-                style: TextStyle(fontSize: 12, color: Colors.black54)),
-          ),
-        const SizedBox(height: 16),
-        // 表の形がばらばらなときだけ使う（AIへ画像を送る）
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          title: const Text('表の形の画像をAI（Gemini）で読む', style: TextStyle(fontSize: 14)),
-          subtitle: const Text('自分のAPIキーが必要。画像をGoogleへ送ります', style: TextStyle(fontSize: 12)),
+        FormCard(
+          title: 'シフト表の画像',
+          caption: 'シフトアプリ（ジョブカンなど）の「確定シフト」のカレンダー画面をスクリーンショットして選んでください。'
+              '画像はこの端末の中で読み取り、どこにも送りません',
           children: [
-            if (!s.hasGeminiKey)
-              Card(
-                color: Colors.amber[50],
-                child: ListTile(
-                  leading: const Icon(Icons.key, color: Colors.orange),
-                  title: const Text('GeminiのAPIキーが必要です'),
-                  subtitle: const Text('Google AI Studio で発行したキーを入れてください'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: _openGeminiSettings,
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: s.reading ? null : _pick,
+                icon: const Icon(Icons.image_outlined),
+                label: Text(image == null ? 'シフト表の画像を選ぶ' : '画像を選び直す'),
+              ),
+            ),
+            if (image != null) ...[
+              Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.s),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 260),
+                    child: Image.memory(image.bytes, fit: BoxFit.contain, semanticLabel: '選んだシフト表の画像'),
+                  ),
                 ),
               ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _person,
-              decoration: const InputDecoration(
-                labelText: '表の中の自分の名前',
-                helperText: '他の人のシフトと取り違えないための目印です',
-                border: OutlineInputBorder(),
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.blueGrey[50],
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Text(
-                '「AIで読み取る」を押すと、この画像と、名前・年月を Google（Gemini API）へ送ります。'
-                '家計のデータやメールは送りません。\n'
-                '・無料枠では、送った画像がGoogleのサービス改善に使われることがあります\n'
-                '・他の人の名前が写っているときは、自分の行の周りだけ切り出してから選ぶと安心です',
-                style: TextStyle(fontSize: 12),
-              ),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: s.readyWithGemini(_person.text) ? () => _vm.readWithGemini(_person.text) : null,
-              icon: const Icon(Icons.auto_awesome),
-              label: const Text('AIで読み取る'),
-            ),
+              Text('${image.name}（${(image.bytes.length / 1024).round()}KB）', style: AppText.caption),
+            ],
           ],
+        ),
+        FormCard(
+          title: '読み取る月と勤務先',
+          children: [
+            DropdownButtonFormField<DateTime>(
+              key: ValueKey(s.month),
+              initialValue: s.month,
+              decoration: const InputDecoration(labelText: 'シフトの年月'),
+              items: [
+                for (final m in s.monthChoices)
+                  DropdownMenuItem(value: m, child: Text(DateFormat('yyyy年M月').format(m))),
+              ],
+              onChanged: (v) {
+                if (v != null) _vm.setMonth(v);
+              },
+            ),
+            if (s.workplaces.isEmpty)
+              const StatusBanner(
+                kind: BannerKind.caution,
+                message: '勤務先がまだありません',
+                detail: '先に 設定→勤務先の管理 で勤務先を登録してください（時給などはそこから使います）',
+              )
+            else
+              DropdownButtonFormField<String>(
+                initialValue: s.workplaceId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: '勤務先'),
+                items: [
+                  for (final w in s.workplaces) DropdownMenuItem(value: w.id, child: Text(w.name)),
+                ],
+                onChanged: _vm.setWorkplace,
+              ),
+            if (error != null) FormErrorLine(error),
+            // 💡 おすすめ：端末の中で読む（無料・画像を送らない）。カレンダー形式の画面向け
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: s.readyOnDevice ? _vm.readOnDevice : null,
+                icon: s.reading
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.document_scanner_outlined),
+                label: Text(s.reading ? '読み取り中…（初回は少しかかります）' : 'この端末で読み取る（無料・送信なし）'),
+              ),
+            ),
+            if (!s.canReadOnDevice) const Text('この端末では使えません（Web版で使ってください）', style: AppText.caption),
+          ],
+        ),
+        // 表の形がばらばらなときだけ使う（AIへ画像を送る）
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            shape: const Border(),
+            title: const Text('表の形の画像をAI（Gemini）で読む'),
+            subtitle: const Text('自分のAPIキーが必要。画像をGoogleへ送ります'),
+            childrenPadding: const EdgeInsets.fromLTRB(AppSpace.l, 0, AppSpace.l, AppSpace.l),
+            children: [
+              FormColumn(
+                children: [
+                  if (!s.hasGeminiKey)
+                    StatusBanner(
+                      kind: BannerKind.caution,
+                      message: 'GeminiのAPIキーが必要です',
+                      detail: 'Google AI Studio で発行したキーを入れてください',
+                      actionLabel: 'キーを入れる',
+                      onAction: _openGeminiSettings,
+                    ),
+                  TextField(
+                    controller: _person,
+                    decoration: const InputDecoration(
+                      labelText: '表の中の自分の名前',
+                      helperText: '他の人のシフトと取り違えないための目印です',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const StatusBanner(
+                    kind: BannerKind.info,
+                    message: '「AIで読み取る」を押すと、この画像と、名前・年月を Google（Gemini API）へ送ります',
+                    detail: '家計のデータやメールは送りません。\n'
+                        '・無料枠では、送った画像がGoogleのサービス改善に使われることがあります\n'
+                        '・他の人の名前が写っているときは、自分の行の周りだけ切り出してから選ぶと安心です',
+                  ),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: s.readyWithGemini(_person.text) ? () => _vm.readWithGemini(_person.text) : null,
+                      icon: const Icon(Icons.auto_awesome),
+                      label: const Text('AIで読み取る'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -222,41 +224,40 @@ class _ShiftImageImportScreenState extends ConsumerState<ShiftImageImportScreen>
     return Column(
       children: [
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+          child: PageList(
             children: [
-              Text(
-                  [
-                    DateFormat('yyyy年M月').format(s.month),
-                    s.workplaceName,
-                    if (person.isNotEmpty) person,
-                  ].join(' ・ '),
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              const Text('画像と見比べて、違うところは直してください。チェックしたものだけ登録します。',
-                  style: TextStyle(fontSize: 12, color: Colors.black54)),
+              GroupHeader(
+                [
+                  DateFormat('yyyy年M月').format(s.month),
+                  s.workplaceName,
+                  if (person.isNotEmpty) person,
+                ].join(' ・ '),
+                caption: '画像と見比べて、違うところは直してください。チェックしたものだけ登録します',
+              ),
               if (s.totalMatched == true) ...[
-                const SizedBox(height: 8),
-                const _Notice(color: Colors.green, lines: ['画面の「シフト合計時間」と、読み取った合計が一致しました']),
+                const SizedBox(height: AppSpace.s),
+                const StatusBanner(kind: BannerKind.info, message: '画面の「シフト合計時間」と、読み取った合計が一致しました'),
               ],
               if (s.warnings.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                _Notice(
-                  color: Colors.orange,
-                  lines: ['読み取りで気になった点', ...s.warnings.map((e) => '・$e')],
+                StatusBanner(
+                  kind: BannerKind.caution,
+                  message: '読み取りで気になった点',
+                  detail: s.warnings.map((e) => '・$e').join('\n'),
                 ),
               ],
               if (review.noWage) ...[
                 const SizedBox(height: 8),
-                const _Notice(color: Colors.red, lines: [
-                  'この勤務先に時給が設定されていません。',
-                  '設定→勤務先の管理 で時給を入れてから登録してください（給料の見込みが0円になるため）。',
-                ]),
+                const StatusBanner(
+                  kind: BannerKind.error,
+                  message: 'この勤務先に時給が設定されていません',
+                  detail: '設定→勤務先の管理 で時給を入れてから登録してください（給料の見込みが0円になるため）。',
+                ),
               ],
               if (s.image != null)
                 ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('元の画像を見る', style: TextStyle(fontSize: 14)),
+                  shape: const Border(),
+                  title: const Text('元の画像を見る'),
                   children: [
                     InteractiveViewer(
                       maxScale: 5,
@@ -275,7 +276,7 @@ class _ShiftImageImportScreenState extends ConsumerState<ShiftImageImportScreen>
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text('空欄の休憩を', style: TextStyle(fontSize: 13)),
+                        const Text('空欄の休憩を', style: AppText.body),
                         SizedBox(
                           width: 56,
                           child: TextField(
@@ -294,10 +295,10 @@ class _ShiftImageImportScreenState extends ConsumerState<ShiftImageImportScreen>
                 ],
               ),
               if (candidates.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('登録できるシフトが見つかりませんでした。名前・年月・画像を確認してください。',
-                      textAlign: TextAlign.center),
+                const EmptyState(
+                  icon: Icons.event_busy_outlined,
+                  message: '登録できるシフトが見つかりませんでした',
+                  detail: '名前・年月・画像を確認してください',
                 ),
               for (var i = 0; i < candidates.length; i++)
                 _CandidateTile(
@@ -317,8 +318,7 @@ class _ShiftImageImportScreenState extends ConsumerState<ShiftImageImportScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (review.missingBreak > 0)
-                  Text('休憩が空欄のシフトが${review.missingBreak}件あります。入れてから登録してください',
-                      style: const TextStyle(fontSize: 12, color: Colors.red)),
+                  FormErrorLine('休憩が空欄のシフトが${review.missingBreak}件あります。入れてから登録してください'),
                 Row(
                   children: [
                     TextButton(
@@ -343,30 +343,6 @@ class _ShiftImageImportScreenState extends ConsumerState<ShiftImageImportScreen>
   }
 }
 
-class _Notice extends StatelessWidget {
-  const _Notice({required this.color, required this.lines});
-  final MaterialColor color;
-  final List<String> lines;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: color[50],
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final l in lines)
-            Text(l, style: TextStyle(fontSize: 12, color: color[900])),
-        ],
-      ),
-    );
-  }
-}
 
 typedef _EditCandidate = void Function(DateTime date, ClockTime start, ClockTime end, String breakText);
 
@@ -382,44 +358,23 @@ class _CandidateTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final endText = '${c.overnight ? '翌' : ''}${_hm.format(c.end)}';
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      child: InkWell(
-        onTap: () => _edit(context),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
-          child: Row(
-            children: [
-              Checkbox(value: c.selected, onChanged: (v) => onToggle(v ?? false)),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${_md.format(c.date)}  ${_hm.format(c.start)}〜$endText',
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
-                    Text(
-                      c.needsBreak ? '休憩: 未入力（タップして入れる）' : '休憩: ${c.breakMinutes}分',
-                      style: TextStyle(
-                          fontSize: 12, color: c.needsBreak ? Colors.red : Colors.black54),
-                    ),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 2,
-                      children: [
-                        if (c.duplicate) const _Tag('登録済みと重複', Colors.grey),
-                        if (c.overlapWith != null) _Tag('${c.overlapWith}と時間が重なる', Colors.orange),
-                        if (c.uncertain) const _Tag('要確認', Colors.orange),
-                        if (c.note.isNotEmpty) _Tag(c.note, Colors.blueGrey),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.edit, size: 18, color: Colors.black38),
-            ],
-          ),
-        ),
+    return ItemCard(
+      leading: Checkbox(value: c.selected, onChanged: (v) => onToggle(v ?? false)),
+      title: '${_md.format(c.date)}  ${_hm.format(c.start)}〜$endText',
+      tags: [
+        if (c.needsBreak) const Tag('休憩が空欄', color: AppColors.warning, background: AppColors.warningBg),
+        if (c.duplicate) const Tag('登録済みと重複'),
+        if (c.overlapWith != null)
+          Tag('${c.overlapWith}と時間が重なる', color: AppColors.caution, background: AppColors.cautionBg),
+        if (c.uncertain) const ReviewBadge(),
+        if (c.note.isNotEmpty) Tag(c.note),
+      ],
+      caption: c.needsBreak ? '休憩: 未入力（タップして入れる）' : '休憩: ${c.breakMinutes}分',
+      action: const Padding(
+        padding: EdgeInsets.only(right: AppSpace.m),
+        child: Icon(Icons.edit_outlined, size: 20, color: AppColors.subtle),
       ),
+      onTap: () => _edit(context),
     );
   }
 
@@ -431,53 +386,52 @@ class _CandidateTile extends StatelessWidget {
     final ok = await showAppSheet<bool>(
       context,
       (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(ctx).viewInsets.bottom),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('シフトを直す',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              ListTile(
-                title: const Text('日付'),
-                trailing: Text(DateFormat('M/d(E)', 'ja_JP').format(date)),
-                onTap: () async {
-                  final d = await showDatePicker(
-                    context: ctx,
-                    initialDate: date,
-                    firstDate: DateTime(date.year, date.month, 1),
-                    lastDate: DateTime(date.year, date.month + 1, 0),
-                  );
-                  if (d != null) setSheet(() => date = d);
-                },
-              ),
-              ListTile(
-                title: const Text('開始'),
-                trailing: Text(start.format(ctx)),
-                onTap: () async {
-                  final t = await showTimePicker(context: ctx, initialTime: start);
-                  if (t != null) setSheet(() => start = t);
-                },
-              ),
-              ListTile(
-                title: const Text('終了'),
-                subtitle: const Text('開始より前なら翌日として扱います', style: TextStyle(fontSize: 12)),
-                trailing: Text(end.format(ctx)),
-                onTap: () async {
-                  final t = await showTimePicker(context: ctx, initialTime: end);
-                  if (t != null) setSheet(() => end = t);
-                },
-              ),
-              TextField(
-                controller: breakCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '休憩（分）', border: OutlineInputBorder()),
-              ),
-              const SizedBox(height: 12),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('反映')),
-            ],
-          ),
+        builder: (ctx, setSheet) => SheetBody(
+          title: 'シフトを直す',
+          children: [
+            FormColumn(
+              children: [
+                PickField(
+                  label: '日付',
+                  value: DateFormat('M/d(E)', 'ja_JP').format(date),
+                  onTap: () async {
+                    final d = await showDatePicker(
+                      context: ctx,
+                      initialDate: date,
+                      firstDate: DateTime(date.year, date.month, 1),
+                      lastDate: DateTime(date.year, date.month + 1, 0),
+                    );
+                    if (d != null) setSheet(() => date = d);
+                  },
+                ),
+                PickField(
+                  label: '開始',
+                  icon: Icons.schedule,
+                  value: start.format(ctx),
+                  onTap: () async {
+                    final t = await showTimePicker(context: ctx, initialTime: start);
+                    if (t != null) setSheet(() => start = t);
+                  },
+                ),
+                PickField(
+                  label: '終了',
+                  icon: Icons.schedule,
+                  helper: '開始より前なら翌日として扱います',
+                  value: end.format(ctx),
+                  onTap: () async {
+                    final t = await showTimePicker(context: ctx, initialTime: end);
+                    if (t != null) setSheet(() => end = t);
+                  },
+                ),
+                TextField(
+                  controller: breakCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: '休憩', suffixText: '分'),
+                ),
+                WideButton('反映', onPressed: () => Navigator.pop(ctx, true)),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -493,20 +447,3 @@ class _CandidateTile extends StatelessWidget {
   }
 }
 
-class _Tag extends StatelessWidget {
-  const _Tag(this.text, this.color);
-  final String text;
-  final MaterialColor color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: color[50],
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(text, style: TextStyle(fontSize: 12, color: color[800])),
-    );
-  }
-}

@@ -52,7 +52,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
             offstage: locked,
             child: TickerMode(enabled: !locked, child: ExcludeFocus(excluding: locked, child: widget.child)),
           ),
-        // 💡 この上には Navigator が無いので、入力欄に要る Overlay を置く。お知らせ（SnackBar）も分ける（中身の知らせを出さない）
+        // 💡 この上には Navigator が無いので、入力欄に要る Overlay を置く。お知らせの出し先（SnackBar の場所）も分ける
         if (locked)
           Positioned.fill(child: ScaffoldMessenger(child: Overlay.wrap(child: const LockScreen()))),
       ],

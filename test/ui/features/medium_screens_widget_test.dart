@@ -2,6 +2,7 @@
 //   画面は hostApp（main.dart と同じ包み方）で作る。今日＝2026-12-18
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/ui/components.dart';
 import 'package:my_counter_app/app/providers.dart' show gmailLinkProvider;
 import '../../support/household_harness.dart';
 import 'package:my_counter_app/domain/gmail/mail_models.dart' show MailKind;
@@ -58,7 +59,7 @@ void main() {
 
     await t.tap(find.text('実給料 未入力'));
     await t.pumpAndSettle();
-    expect(find.text('カフェ の実給料（12月） を編集'), findsOneWidget);
+    expect(find.text('カフェ の実給料（12月）'), findsOneWidget);
     await t.enterText(find.byType(TextField), '4800');
     await t.tap(find.text('保存'));
     await t.pumpAndSettle();
@@ -101,7 +102,7 @@ void main() {
     }
 
     Finder undoOf(String label) => find.descendant(
-        of: find.ancestor(of: find.text(label), matching: find.byType(ListTile)), matching: find.byTooltip('取り消す'));
+        of: find.ancestor(of: find.text(label), matching: find.byType(ItemCard)), matching: find.byTooltip('取り消す'));
 
     testWidgets('記録だけの行は「記録のみ」と出し、取り消しても残高は変わらない', (t) async {
       final app = await ledger();
@@ -111,7 +112,7 @@ void main() {
       await t.tap(undoOf('カードB'));
       await t.pumpAndSettle();
       expect(find.text('記録だけを消します。残高は変わりません。'), findsOneWidget);
-      await t.tap(find.widgetWithText(ElevatedButton, '取り消す'));
+      await t.tap(find.widgetWithText(FilledButton, '取り消す'));
       await t.pumpAndSettle();
       expect(find.text('カードB'), findsNothing);
       expect(app.currentBalance, 130000);
@@ -123,7 +124,7 @@ void main() {
       await t.tap(undoOf('お祝い'));
       await t.pumpAndSettle();
       expect(find.text('残高が ¥100,000 に戻ります。'), findsOneWidget);
-      await t.tap(find.widgetWithText(ElevatedButton, '取り消す'));
+      await t.tap(find.widgetWithText(FilledButton, '取り消す'));
       await t.pumpAndSettle();
       expect(app.currentBalance, 100000);
       expect(find.text('取り消しました'), findsOneWidget);
@@ -142,7 +143,7 @@ void main() {
       await t.tap(find.text('記録する'));
       await t.pumpAndSettle();
       expect(find.text('家賃'), findsOneWidget);
-      expect(find.text('-¥52,000'), findsOneWidget);
+      expect(find.text('−¥52,000'), findsOneWidget);
       expect(app.currentBalance, 130000);
     });
 
@@ -153,7 +154,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('お祝い'), findsOneWidget);
       expect(find.text('カードB'), findsNothing);
-      expect(find.text('-¥8,000'), findsOneWidget); // 合計は全部の行のまま
+      expect(find.text('−¥8,000'), findsOneWidget); // 合計は全部の行のまま
     });
   });
 
@@ -196,8 +197,8 @@ void main() {
       await t.tap(find.text('カード利用メールを取得'));
       await t.pumpAndSettle();
       expect(find.text('メールを確認しました'), findsOneWidget);
-      expect(find.text('A  ¥3,000'), findsOneWidget);
-      expect(find.text('B  ¥12,000'), findsOneWidget);
+      expect(find.text('¥3,000'), findsOneWidget);
+      expect(find.text('¥12,000'), findsOneWidget);
       expect(find.text('利用'), findsOneWidget);
       expect(find.text('銀行確定'), findsOneWidget);
     });

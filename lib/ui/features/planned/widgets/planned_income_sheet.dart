@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../../../money_format.dart';
 import '../../../../widgets/app_sheet.dart';
 import '../../../../widgets/edit_check.dart';
 import '../../balance/widgets/balance_dialogs.dart' show confirmDrawsBeforeDeposit;
 import '../view_models/planned_incomes_view_model.dart';
+import '../../../notice.dart';
+import '../../../tokens.dart';
+import '../../../components.dart';
+import '../../../form_parts.dart';
 
 Future<void> showPlannedIncomeSheet(BuildContext context) async {
   await showAppSheet<void>(context, (_) => const _PlannedIncomeSheet());
@@ -21,113 +24,79 @@ class _PlannedIncomeSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(plannedIncomesViewModelProvider);
     final vm = ref.read(plannedIncomesViewModelProvider.notifier);
-    return Padding(
-      padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: MediaQuery.of(context).viewInsets.bottom + 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(child: Text('予定入金', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
-              TextButton.icon(
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('追加'),
-                onPressed: () => _editPlanned(context, null),
-              ),
-            ],
-          ),
-          const Text('給料以外に入ってくる予定のお金（仕送り・返金など）', style: TextStyle(fontSize: 12, color: Colors.grey)),
-          const SizedBox(height: 10),
-
-          // 予定日が過ぎて未受け取りのもの
-          if (s.due.isNotEmpty) ...[
-            const Text('受け取り待ち', style: TextStyle(fontSize: 12, color: Colors.grey)),
-            for (final e in s.due)
-              Card(
-                color: Colors.green[50],
-                child: ListTile(
-                  dense: true,
-                  title: Text(e.title, style: const TextStyle(fontSize: 14)),
-                  subtitle: Text(DateFormat('M月d日').format(e.date), style: const TextStyle(fontSize: 12)),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
+    return SheetBody(
+      title: '予定入金',
+      caption: '給料以外に入ってくる予定のお金（仕送り・返金など）',
+      trailing: TextButton.icon(
+        icon: const Icon(Icons.add),
+        label: const Text('追加'),
+        onPressed: () => _editPlanned(context, null),
+      ),
+      children: [
+        // 予定日が過ぎて未受け取りのもの
+        if (s.due.isNotEmpty) ...[
+          const Text('受け取り待ち', style: AppText.bodyBold),
+          for (final e in s.due)
+            Container(
+              margin: const EdgeInsets.only(top: AppSpace.s),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.m),
+              decoration: BoxDecoration(color: AppColors.incomeBg, borderRadius: BorderRadius.circular(AppRadius.m)),
+              child: Column(
+                children: [
+                  ItemRow(
+                    title: e.title,
+                    caption: DateFormat('M月d日').format(e.date),
+                    trailing: MoneyText(e.amount, signed: true),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      Text('+¥${yenNum(e.amount)}',
-                          style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
-                      const SizedBox(width: 8),
                       TextButton(
-                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        onPressed: () {
+                          if (vm.skip(e)) return;
+                          showNotice(context, PlannedIncomesViewModel.changed);
+                        },
+                        child: const Text('今回は無し'),
+                      ),
+                      TextButton(
                         onPressed: () async {
                           // ⚠️ 受け取りも残高の基準日を進める。未処理の引き落としを先に
                           if (!await confirmDrawsBeforeDeposit(context)) return;
                           // ⚠️ 引き落としを確かめている間に処理されていたら、二重に足さない（判定は取引の中）
                           if (!vm.receive(e) && context.mounted) {
-                            ScaffoldMessenger.of(context)
-                                .showSnackBar(const SnackBar(content: Text(PlannedIncomesViewModel.changed)));
+                            showNotice(context, PlannedIncomesViewModel.changed);
                           }
                         },
                         child: const Text('受け取った'),
                       ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: '今回は無し',
-                        icon: const Icon(Icons.close, size: 16),
-                        onPressed: () {
-                          if (vm.skip(e)) return;
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(const SnackBar(content: Text(PlannedIncomesViewModel.changed)));
-                        },
-                      ),
                     ],
                   ),
-                ),
-              ),
-            const Divider(height: 20),
-          ],
-
-          // 登録一覧
-          if (s.lines.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Text('登録された予定入金はありません', style: TextStyle(fontSize: 13, color: Colors.grey)),
-            )
-          else
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 280),
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final p in s.lines)
-                    Card(
-                      child: ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.event_available, color: Colors.green, size: 20),
-                        title: Text(p.title),
-                        subtitle: Text(p.monthly ? '毎月${p.date.day}日' : DateFormat('yyyy/M/d').format(p.date)),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text('+¥${yenNum(p.amount)}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.edit, size: 16),
-                              onPressed: () => _editPlanned(context, p),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
-                              onPressed: () => vm.remove(p),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
+          const SizedBox(height: AppSpace.l),
+          const Text('登録した予定', style: AppText.bodyBold),
         ],
-      ),
+
+        // 登録一覧
+        if (s.lines.isEmpty)
+          const EmptyState(icon: Icons.savings_outlined, message: '登録された予定入金はありません')
+        else
+          for (final p in s.lines)
+            ItemRow(
+              leading: IconBadge(p.monthly ? Icons.event_repeat : Icons.event_available,
+                  color: AppColors.income, background: AppColors.incomeBg),
+              title: p.title,
+              caption: p.monthly ? '毎月${p.date.day}日' : DateFormat('yyyy/M/d').format(p.date),
+              trailing: MoneyText(p.amount, signed: true),
+              onTap: () => _editPlanned(context, p),
+              action: IconButton(
+                tooltip: '${p.title}を削除',
+                icon: const Icon(Icons.delete_outline, color: AppColors.subtle),
+                onPressed: () => vm.remove(p),
+              ),
+            ),
+      ],
     );
   }
 }
@@ -150,6 +119,7 @@ class _PlannedIncomeDialogState extends ConsumerState<_PlannedIncomeDialog> {
   late final _amount = TextEditingController(text: widget.existing == null ? '' : '${widget.existing!.amount}');
   late DateTime _date = widget.existing?.date ?? ref.read(plannedIncomesViewModelProvider).today;
   late bool _monthly = widget.existing?.monthly ?? false;
+  String? _error;
   late final EditCheck _check;
 
   @override
@@ -171,7 +141,7 @@ class _PlannedIncomeDialogState extends ConsumerState<_PlannedIncomeDialog> {
         .read(plannedIncomesViewModelProvider.notifier)
         .save(widget.existing?.id, title: _title.text, amountText: _amount.text, date: _date, monthly: _monthly);
     if (err != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      setState(() => _error = err);
       return;
     }
     Navigator.pop(context);
@@ -184,24 +154,20 @@ class _PlannedIncomeDialogState extends ConsumerState<_PlannedIncomeDialog> {
     return AlertDialog(
       title: Text(widget.existing == null ? '予定入金を追加' : '予定入金を編集'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
             TextField(
               controller: _title,
-              decoration: const InputDecoration(labelText: '内容（仕送り・返金など）', isDense: true),
+              decoration: const InputDecoration(labelText: '内容', hintText: '例: 仕送り、返金'),
             ),
             TextField(
               controller: _amount,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '金額', prefixText: '¥ ', isDense: true),
+              decoration: yenInput('金額'),
             ),
-            const SizedBox(height: 8),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('入金予定日'),
-              trailing: Text(DateFormat('yyyy/M/d').format(_date)),
+            PickField(
+              label: '入金予定日',
+              value: DateFormat('yyyy/M/d').format(_date),
               onTap: () async {
                 final picked = await showDatePicker(
                   context: context,
@@ -214,18 +180,18 @@ class _PlannedIncomeDialogState extends ConsumerState<_PlannedIncomeDialog> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              dense: true,
-              title: const Text('毎月繰り返す', style: TextStyle(fontSize: 14)),
-              subtitle: Text('毎月${_date.day}日に入る予定にする', style: const TextStyle(fontSize: 12)),
+              title: const Text('毎月くり返す'),
+              subtitle: Text('毎月${_date.day}日に入る予定にする'),
               value: _monthly,
               onChanged: (v) => setState(() => _monthly = v),
             ),
+            if (_error != null) FormErrorLine(_error!),
           ],
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(onPressed: _save, child: const Text('保存')),
+        FilledButton(onPressed: _save, child: const Text('保存')),
       ],
     );
   }

@@ -15,18 +15,14 @@ import 'data/services/google/google_redirect_auth.dart';
 import 'lock_service.dart';
 import 'notification_service.dart';
 import 'google_calendar_sync.dart';
-import 'ui/features/calendar/widgets/calendar_screen.dart';
-import 'ui/features/home/widgets/home_screen.dart';
-import 'ui/features/todo/widgets/todo_screen.dart';
-import 'ui/features/payments/widgets/payment_screen.dart';
-import 'ui/features/settings/widgets/settings_screen.dart';
+import 'ui/theme.dart';
 import 'widgets/app_gate.dart';
 import 'gemini_client.dart';
 import 'widgets/data_lock_overlay.dart';
 import 'widgets/editing_route_observer.dart';
 import 'widgets/lock_gate.dart';
-import 'widgets/sync_host.dart';
-import 'widgets/undo_bar.dart';
+import 'widgets/main_navigation.dart';
+import 'widgets/notice_host.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -106,7 +102,6 @@ class _MyAppState extends ConsumerState<MyApp> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = ColorScheme.fromSeed(seedColor: Colors.pink);
     return MaterialApp(
       title: 'ポケットメイド',
       debugShowCheckedModeBanner: false,
@@ -119,43 +114,7 @@ class _MyAppState extends ConsumerState<MyApp> {
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: const [Locale('ja'), Locale('en')],
-      theme: ThemeData(
-        colorScheme: scheme,
-        useMaterial3: true,
-        // 💡 同梱の日本語フォント（Webでも確実に日本語が出るように）
-        fontFamily: 'NotoSansJP',
-        // 💡 背景は builder のグラデーションを見せるため透明に
-        scaffoldBackgroundColor: Colors.transparent,
-        appBarTheme: const AppBarTheme(
-          // グラデーション背景に馴染ませるため透明＋影なし
-          backgroundColor: Colors.transparent,
-          foregroundColor: Color(0xFFAD1457),
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          centerTitle: true,
-        ),
-        cardTheme: CardThemeData(
-          elevation: 0,
-          color: Colors.white.withValues(alpha: 0.85),
-          surfaceTintColor: Colors.transparent,
-          shadowColor: Colors.pink.withValues(alpha: 0.15),
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        ),
-        listTileTheme: const ListTileThemeData(iconColor: Colors.pink),
-        floatingActionButtonTheme: const FloatingActionButtonThemeData(
-          backgroundColor: Colors.pink,
-          foregroundColor: Colors.white,
-        ),
-        chipTheme: ChipThemeData(
-          selectedColor: Colors.pink[100],
-          backgroundColor: Colors.pink[50],
-          // ⚠️ 色と書体も指定する。書かないと Chip は既定の色を使わず、白い文字になって読めない（どの給料か選ぶ札など）
-          labelStyle: TextStyle(fontSize: 13, fontFamily: 'NotoSansJP', color: scheme.onSurface),
-        ),
-        snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
-      ),
+      theme: buildAppTheme(),
       // 💡 全ページ共通のグラデーション背景（設定で色を変更可能）
       //
       // ⚠️ ここで家計データを見張ると、データが変わるたびに
@@ -168,77 +127,15 @@ class _MyAppState extends ConsumerState<MyApp> {
         child: child,
         builder: (context, ref, inner) {
           final bg = backgroundThemeByKey(ref.watch(deviceSettingsProvider.select((s) => s.backgroundTheme)));
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: bg.colors,
-                stops: const [0.0, 0.5, 1.0],
-              ),
-            ),
+          return AppBackdrop(
+            background: bg,
             // 💡 取り込み中は全体を覆って操作を止める（成功・失敗のどちらでも、終われば消える）
             // 💡 画面ロックはその上。開いている画面・ダイアログごと隠す
-            child: LockGate(child: DataLockOverlay(child: UndoBar(child: inner!))),
+            child: LockGate(child: DataLockOverlay(child: NoticeHost(child: inner!))),
           );
         },
       ),
       home: const AppGate(child: MainNavigationScreen()),
-    );
-  }
-}
-
-/// ふだんの画面（下のタブ）。自動の同期は、この画面が出ている間だけ動く（SyncHost）
-class MainNavigationScreen extends StatefulWidget {
-  const MainNavigationScreen({super.key});
-
-  @override
-  State<MainNavigationScreen> createState() => _MainNavigationScreenState();
-}
-
-class _MainNavigationScreenState extends State<MainNavigationScreen> {
-  int _selectedIndex = 0;
-
-  // 💡 最初に開くのはホーム（残高と確認待ち）。既存の残高画面をホームに発展させた。
-  final List<Widget> _screens = [
-    const HomeScreen(),
-    const CalendarScreen(),
-    const TodoScreen(),
-    const PaymentScreen(),
-    const SettingsScreen(),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return SyncHost(
-      child: Scaffold(
-        // 💡 選択中の画面だけを表示（全画面同時保持をやめ、FAB/AppBarの混線を防止）
-        // 💡 PCの広い画面では中身の幅を抑える（カードや金額が横に伸びすぎて、
-        //   ラベルと金額が離れていた）。スマホ幅では何も変わらない。
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
-            child: _screens[_selectedIndex],
-          ),
-        ),
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: _selectedIndex,
-          onTap: (index) => setState(() => _selectedIndex = index),
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: Colors.pink,
-          // 💡 選ぶと文字が大きくなる既定(14)だと、幅320pxで「カレンダー」が「カレン…」に切れた。
-          //   選択中も同じ大きさにして、5つとも読めるようにする。
-          selectedFontSize: 12,
-          unselectedFontSize: 12,
-          items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.home), label: 'ホーム'),
-            BottomNavigationBarItem(icon: Icon(Icons.calendar_month), label: 'カレンダー'),
-            BottomNavigationBarItem(icon: Icon(Icons.check_circle_outline), label: 'やること'),
-            BottomNavigationBarItem(icon: Icon(Icons.payments), label: '支払い'),
-            BottomNavigationBarItem(icon: Icon(Icons.settings), label: '設定'),
-          ],
-        ),
-      ),
     );
   }
 }

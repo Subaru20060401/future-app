@@ -12,6 +12,8 @@ import '../../../../widgets/app_sheet.dart';
 import '../../../components.dart';
 import '../../../tokens.dart';
 import '../view_models/balance_actions_view_model.dart';
+import '../../../notice.dart';
+import '../../../form_parts.dart';
 
 export '../view_models/balance_actions_view_model.dart' show PendingDraw, SalaryDue;
 
@@ -21,7 +23,7 @@ BalanceActions _actions(BuildContext context) =>
 
 void _toast(BuildContext context, String message) {
   if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  showNotice(context, message);
 }
 
 // 💡 入金を反映する前に、日付の過ぎた未処理の引き落としを先に確認してもらう。
@@ -40,31 +42,22 @@ Future<bool> confirmDrawsBeforeDeposit(BuildContext context) async {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'まだ残高に反映していない引き落としがあります。'
-            'このまま入金を反映すると、これらは予想残高から外れます。',
-            style: TextStyle(fontSize: 13),
-          ),
-          const SizedBox(height: 10),
+          const Text('まだ残高に反映していない引き落としがあります。このまま入金を反映すると、これらは見込みから外れます。'),
+          const SizedBox(height: AppSpace.s),
           for (final d in atRisk.take(5))
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  Text('${d.date.month}/${d.date.day}  ', style: const TextStyle(fontSize: 13, color: Colors.black54)),
-                  Expanded(child: Text(d.label, style: const TextStyle(fontSize: 13))),
-                  Text('¥${yenNum(d.amount)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                ],
-              ),
+            AmountRow(
+              label: d.label,
+              caption: '${d.date.month}/${d.date.day}',
+              amount: d.amount,
+              padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
             ),
-          if (atRisk.length > 5)
-            Text('ほか${atRisk.length - 5}件', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          if (atRisk.length > 5) Text('ほか${atRisk.length - 5}件', style: AppText.caption),
         ],
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, 'cancel'), child: const Text('キャンセル')),
         TextButton(onPressed: () => Navigator.pop(context, 'proceed'), child: const Text('このまま入金')),
-        ElevatedButton(onPressed: () => Navigator.pop(context, 'draws'), child: const Text('引き落としを先に確認')),
+        FilledButton(onPressed: () => Navigator.pop(context, 'draws'), child: const Text('引き落としを先に確認')),
       ],
     ),
   );
@@ -113,6 +106,7 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
   final _amount = TextEditingController();
   int? _prefilled; // 金額欄に入れておいた見込みの額（利用者が直したかを、保存のときに見分ける）
   DepositTarget? _target; // null＝まだ選んでいない
+  String? _error;
 
   BalanceActions get _actions => ref.read(balanceActionsProvider);
 
@@ -139,6 +133,7 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
   // 選んだものの見込みの額を金額欄に入れる。
   // 💡 見込みの無い給料なら、利用者が打った額は残し、入れておいた別の給料の見込みだけ消す
   void _select(DepositTarget target) => setState(() {
+        _error = null;
         _target = target;
         switch (target) {
           case TransferDeposit():
@@ -159,9 +154,9 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
 
   void _close([String? message]) {
     _closed = true;
-    final messenger = ScaffoldMessenger.of(context);
+    final notify = noticesOf(context);
     Navigator.pop(context);
-    if (message != null) messenger.showSnackBar(SnackBar(content: Text(message)));
+    if (message != null) notify(message);
   }
 
   void _save() {
@@ -173,10 +168,7 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
       prefilled: _prefilled,
     );
     if (err == BalanceActions.alreadyReceived) return _close(err);
-    if (err != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-      return;
-    }
+    if (err != null) return setState(() => _error = err);
     _close(); // 足した額は「元に戻す」の帯に出る
   }
 
@@ -185,46 +177,33 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
     final notice = widget.notice;
     final transfer = _setup.transfer;
     return AlertDialog(
-      title: const Row(
-        children: [
-          Text('💰 ', style: TextStyle(fontSize: 22)),
-          Expanded(child: Text('入金がありました', style: TextStyle(fontSize: 18))),
-        ],
-      ),
+      title: const Text('入金がありました'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
-            Text(
-              '${DateFormat('M月d日').format(notice.date)} に振込入金のお知らせが届いています。',
-              style: const TextStyle(fontSize: 13, color: Colors.black87),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              transfer != null
-                  ? 'PayPayの出金（${transfer.acceptedAt.month}/${transfer.acceptedAt.day}受付）の着金と見られます。金額が違えば直してください。'
-                  : 'メールに金額が無いため、入金額を入力してください。',
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-            const SizedBox(height: 14),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
+              Text('${DateFormat('M月d日').format(notice.date)} に振込入金のお知らせが届いています。'),
+              Text(
+                transfer != null
+                    ? 'PayPayの出金（${transfer.acceptedAt.month}/${transfer.acceptedAt.day}受付）の着金と見られます。金額が違えば直してください。'
+                    : 'メールに金額が無いため、入金額を入力してください。',
+                style: AppText.caption,
+              ),
+            ]),
             TextField(
               controller: _amount,
               keyboardType: TextInputType.number,
               autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '入金額',
-                prefixText: '¥ ',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: yenInput('入金額'),
             ),
             if (_setup.hasChoices) ...[
-              const SizedBox(height: 14),
-              const Text('どの入金ですか？', style: TextStyle(fontSize: 12, color: Colors.grey)),
-              const SizedBox(height: 4),
+              const FieldLabel('どの入金ですか？'),
               _DepositTargetPicker(setup: _setup, target: _target, onChanged: _select),
             ],
+            if (_error != null) FormErrorLine(_error!),
           ],
         ),
       ),
@@ -237,7 +216,7 @@ class _DepositDialogState extends ConsumerState<_DepositDialog> {
           },
           child: const Text('スキップ'),
         ),
-        ElevatedButton(onPressed: _save, child: const Text('残高に追加')),
+        FilledButton(onPressed: _save, child: const Text('残高に追加')),
       ],
     );
   }
@@ -262,13 +241,12 @@ class _DepositTargetPicker extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Wrap(
-          spacing: 6,
-          runSpacing: 4,
+          spacing: AppSpace.s,
           children: [
             if (transfer != null)
               ChoiceChip(
-                avatar: const Icon(Icons.account_balance_wallet, size: 14),
-                label: Text('PayPayの出金 ¥${yenNum(transfer.amount)}', style: const TextStyle(fontSize: 12)),
+                avatar: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+                label: Text('PayPayの出金 ${yen(transfer.amount)}'),
                 selected: target is TransferDeposit,
                 onSelected: (_) => onChanged(TransferDeposit(transfer.id)),
               ),
@@ -280,7 +258,7 @@ class _DepositTargetPicker extends StatelessWidget {
                   children: [
                     // 名前が長い・文字が大きいときは、印を残して名前を省略する
                     Flexible(
-                        child: Text('${w.name}の給料', style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis)),
+                        child: Text('${w.name}の給料', overflow: TextOverflow.ellipsis)),
                     // 給料日が入金日と近い勤務先には「推奨」マークを出す
                     if (w.recommended) ...const [SizedBox(width: 4), _RecommendedMark()],
                   ],
@@ -292,28 +270,26 @@ class _DepositTargetPicker extends StatelessWidget {
               ),
             if (setup.others.isNotEmpty)
               ChoiceChip(
-                label: const Text('一覧に無い給料', style: TextStyle(fontSize: 12)),
+                label: const Text('一覧に無い給料'),
                 selected: salary != null && workplace == null,
                 onSelected: (_) => onChanged(const SalaryDeposit(workplaceId: null)),
               ),
             ChoiceChip(
-              label: const Text('その他の入金', style: TextStyle(fontSize: 12)),
+              label: const Text('その他の入金'),
               selected: target is OtherDeposit,
               onSelected: (_) => onChanged(const OtherDeposit()),
             ),
           ],
         ),
         if (salary != null) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpace.s),
           if (workplace != null)
             Wrap(
-              spacing: 6,
-              runSpacing: 4,
+              spacing: AppSpace.s,
               children: [
                 for (final c in workplace.salaries)
                   ChoiceChip(
-                    label: Text(c.amount > 0 ? '${c.label} ${yen(c.amount)}' : c.label,
-                        style: const TextStyle(fontSize: 12), softWrap: true, maxLines: 2),
+                    label: Text(c.amount > 0 ? '${c.label} ${yen(c.amount)}' : c.label, softWrap: true, maxLines: 2),
                     selected: salary.choice == c,
                     onSelected: (_) => onChanged(SalaryDeposit(workplaceId: workplace.id, choice: c)),
                   ),
@@ -324,13 +300,12 @@ class _DepositTargetPicker extends StatelessWidget {
               key: const Key('other-salary'),
               isExpanded: true,
               initialValue: salary.choice,
-              decoration: const InputDecoration(labelText: 'どの給料ですか', border: OutlineInputBorder(), isDense: true),
+              decoration: const InputDecoration(labelText: 'どの給料ですか'),
               items: [
                 for (final c in setup.others)
                   DropdownMenuItem(
                     value: c,
-                    child: Text('${c.workplaceName} ${c.longLabel}',
-                        style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                    child: Text('${c.workplaceName} ${c.longLabel}', overflow: TextOverflow.ellipsis),
                   ),
               ],
               onChanged: (c) => onChanged(SalaryDeposit(workplaceId: null, choice: c)),
@@ -341,7 +316,7 @@ class _DepositTargetPicker extends StatelessWidget {
               null => 'どの給料か選んでください',
               final c => '※ ${c.workMonth.month}月分の実給料としても記録します',
             },
-            style: const TextStyle(fontSize: 12, color: AppColors.subtle),
+            style: AppText.caption,
           ),
         ],
       ],
@@ -354,16 +329,9 @@ class _RecommendedMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-        decoration: BoxDecoration(color: Colors.amber.shade700, borderRadius: BorderRadius.circular(6)),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.star, size: 9, color: Colors.white),
-            SizedBox(width: 2),
-            Text('推奨', style: TextStyle(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold)),
-          ],
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        decoration: BoxDecoration(color: AppColors.caution, borderRadius: BorderRadius.circular(AppRadius.s)),
+        child: const Text('推奨', style: TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold)),
       );
 }
 
@@ -385,6 +353,7 @@ class _ManualDepositDialogState extends ConsumerState<_ManualDepositDialog> {
   late final DepositSetup _setup;
   final _amount = TextEditingController();
   DepositTarget? _target;
+  String? _error;
 
   @override
   void initState() {
@@ -404,15 +373,10 @@ class _ManualDepositDialogState extends ConsumerState<_ManualDepositDialog> {
 
   void _save() {
     if (_closed) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final notify = noticesOf(context);
     final err = ref.read(balanceActionsProvider).addDeposit(_amount.text, target: _target);
-    if (err != null) {
-      messenger.showSnackBar(SnackBar(content: Text(err)));
-      if (err != BalanceActions.alreadyReceived) return;
-      _closed = true;
-      Navigator.pop(context);
-      return;
-    }
+    if (err != null && err != BalanceActions.alreadyReceived) return setState(() => _error = err);
+    if (err != null) notify(err); // 開いている間に受け取り済みになっていた
     _closed = true;
     Navigator.pop(context); // 足した額は「元に戻す」の帯に出る
   }
@@ -422,35 +386,31 @@ class _ManualDepositDialogState extends ConsumerState<_ManualDepositDialog> {
     return AlertDialog(
       title: const Text('口座に入金'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
-            const Text('現在の口座残高に加算します。', style: TextStyle(fontSize: 12, color: Colors.grey)),
-            const SizedBox(height: 10),
             TextField(
               controller: _amount,
               keyboardType: TextInputType.number,
               autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '入金額',
-                prefixText: '¥ ',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: yenInput('入金額', helper: '現在の口座残高に加算します'),
             ),
             if (_setup.hasChoices) ...[
-              const SizedBox(height: 12),
-              const Text('給料の場合は、どの給料かを選択', style: TextStyle(fontSize: 12, color: Colors.grey)),
-              const SizedBox(height: 4),
-              _DepositTargetPicker(setup: _setup, target: _target, onChanged: (t) => setState(() => _target = t)),
+              const FieldLabel('給料の場合は、どの給料かを選択'),
+              _DepositTargetPicker(setup: _setup, target: _target, onChanged: (t) => setState(() {
+                    _target = t;
+                    _error = null;
+                  })),
             ],
+            if (_error != null) FormErrorLine(_error!),
           ],
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(onPressed: _save, child: const Text('入金する')),
+        FilledButton(onPressed: _save, child: const Text('入金する')),
       ],
     );
   }
@@ -481,29 +441,31 @@ Future<bool> confirmSubtract(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             for (final e in items)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    Expanded(child: Text('${e.date.month}/${e.date.day}  ${e.label}', style: AppText.body)),
-                    MoneyText(-e.amount, signed: true, style: AppText.body),
-                  ],
-                ),
+              AmountRow(
+                label: '${e.date.month}/${e.date.day}  ${e.label}',
+                amount: -e.amount,
+                signed: true,
+                amountStyle: AppText.bodyBold,
+                padding: const EdgeInsets.symmetric(vertical: 3),
               ),
-            const Divider(height: 20),
-            Row(children: [
-              const Expanded(child: Text('いまの残高', style: AppText.body)),
-              MoneyText(before, style: AppText.body),
-            ]),
-            Row(children: [
-              const Expanded(child: Text('引く金額', style: AppText.body)),
-              MoneyText(-total, signed: true, style: AppText.body),
-            ]),
-            Row(children: [
-              const Expanded(
-                  child: Text('引いた後の残高', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold))),
-              MoneyText(before - total, style: AppText.amount),
-            ]),
+            const Divider(height: AppSpace.xl),
+            AmountRow(
+                label: 'いまの残高',
+                amount: before,
+                amountStyle: AppText.body,
+                padding: const EdgeInsets.symmetric(vertical: 3)),
+            AmountRow(
+                label: '引く金額',
+                amount: -total,
+                signed: true,
+                amountStyle: AppText.body,
+                padding: const EdgeInsets.symmetric(vertical: 3)),
+            AmountRow(
+                label: '引いた後の残高',
+                amount: before - total,
+                style: AppText.bodyBold,
+                padding: const EdgeInsets.symmetric(vertical: 3)),
+            const SizedBox(height: AppSpace.s),
             if (reflection != DrawReflection.likelyNotIncluded)
               const StatusBanner(
                 kind: BannerKind.caution,
@@ -515,7 +477,7 @@ Future<bool> confirmSubtract(
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('やめる')),
-        ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('引く')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('引く')),
       ],
     ),
   );
@@ -583,29 +545,18 @@ class _DrawDialogState extends State<_DrawDialog> {
     return AlertDialog(
       title: const Text('引き落としの確認'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
-            Text('${DateFormat('M月d日').format(draw.date)}  ${draw.label}',
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-            if (draw.label.contains('（予定）')) const Text('見込みの金額です。実際の引き落とし額に直せます', style: AppText.caption),
-            const SizedBox(height: 12),
+            FieldLabel('${DateFormat('M月d日').format(draw.date)}  ${draw.label}',
+                caption: draw.label.contains('（予定）') ? '見込みの金額です。実際の引き落とし額に直せます' : null),
             TextField(
               controller: _amount,
               keyboardType: TextInputType.number,
               onChanged: (_) {
                 if (_error != null) setState(() => _error = null);
               },
-              decoration: InputDecoration(
-                labelText: '引き落とし額',
-                prefixText: '¥ ',
-                border: const OutlineInputBorder(),
-                isDense: true,
-                errorText: _error,
-              ),
+              decoration: yenInput('引き落とし額', error: _error),
             ),
-            const SizedBox(height: 8),
             StatusBanner(kind: _bannerOf(widget.reflection), message: widget.reflectionText),
           ],
         ),
@@ -614,10 +565,10 @@ class _DrawDialogState extends State<_DrawDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('あとで')),
         if (notIncluded) ...[
           TextButton(onPressed: _keep, child: const Text('残高はそのまま')),
-          ElevatedButton(onPressed: _subtract, child: const Text('残高から引く…')),
+          FilledButton(onPressed: _subtract, child: const Text('残高から引く…')),
         ] else ...[
           TextButton(onPressed: _subtract, child: const Text('残高から引く…')),
-          ElevatedButton(onPressed: _keep, child: const Text('残高はそのまま（確認した）')),
+          FilledButton(onPressed: _keep, child: const Text('残高はそのまま（確認した）')),
         ],
       ],
     );
@@ -639,91 +590,67 @@ class _DrawSheet extends ConsumerWidget {
     final s = ref.watch(drawSheetProvider);
     final actions = ref.read(balanceActionsProvider);
     final notIncluded = s.notIncluded;
-    return Padding(
-      padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: MediaQuery.of(context).viewInsets.bottom + 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('口座から引き落とし', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 2),
-          Text('いまの残高 ¥${yenNum(s.balance)}', style: AppText.caption),
-          const SizedBox(height: 12),
-          if (s.lines.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('確認待ちの引き落としはありません', style: AppText.caption),
-            )
-          else ...[
-            const Text('確認待ちの引き落とし', style: AppText.caption),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 320),
-              child: ListView(
-                shrinkWrap: true,
+    return SheetBody(
+      title: '口座から引き落とし',
+      caption: 'いまの残高 ${yen(s.balance)}',
+      children: [
+        if (s.lines.isEmpty)
+          const EmptyState(icon: Icons.task_alt, message: '確認待ちの引き落としはありません')
+        else ...[
+          const Text('確認待ちの引き落とし', style: AppText.bodyBold),
+          for (final l in s.lines)
+            Container(
+              margin: const EdgeInsets.only(top: AppSpace.s),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.m),
+              decoration:
+                  BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(AppRadius.m)),
+              child: Column(
                 children: [
-                  for (final l in s.lines)
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text('${DateFormat('M/d').format(l.draw.date)}  ${l.draw.label}',
-                                      style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
-                                ),
-                                MoneyText(-l.draw.amount, signed: true, style: AppText.body),
-                              ],
-                            ),
-                            Text(l.reflectionText, style: AppText.caption),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                TextButton(
-                                  onPressed: () {
-                                    if (!actions.skipDraw(l.draw)) _toast(context, BalanceActions.drawChanged);
-                                  },
-                                  child: const Text('残高はそのまま'),
-                                ),
-                                TextButton(
-                                  onPressed: () async {
-                                    final ok = await confirmSubtract(context,
-                                        items: [(label: l.draw.label, date: l.draw.date, amount: l.draw.amount)],
-                                        reflection: l.reflection);
-                                    if (!ok || !context.mounted) return;
-                                    if (!actions.applyDraw(l.draw, l.draw.amount, reflection: l.reflection)) {
-                                      _toast(context, BalanceActions.drawChanged);
-                                    }
-                                  },
-                                  child: const Text('残高から引く…'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                  ItemRow(
+                    title: '${DateFormat('M/d').format(l.draw.date)}  ${l.draw.label}',
+                    caption: l.reflectionText,
+                    trailing: MoneyText(-l.draw.amount, signed: true),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () {
+                          if (!actions.skipDraw(l.draw)) _toast(context, BalanceActions.drawChanged);
+                        },
+                        child: const Text('残高はそのまま'),
                       ),
-                    ),
+                      TextButton(
+                        onPressed: () async {
+                          final ok = await confirmSubtract(context,
+                              items: [(label: l.draw.label, date: l.draw.date, amount: l.draw.amount)],
+                              reflection: l.reflection);
+                          if (!ok || !context.mounted) return;
+                          if (!actions.applyDraw(l.draw, l.draw.amount, reflection: l.reflection)) {
+                            _toast(context, BalanceActions.drawChanged);
+                          }
+                        },
+                        child: const Text('残高から引く…'),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 8),
-            if (notIncluded.isNotEmpty)
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () async {
-                    final ok = await confirmSubtract(context,
-                        items: [for (final d in notIncluded) (label: d.label, date: d.date, amount: d.amount)],
-                        reflection: DrawReflection.likelyNotIncluded);
-                    if (!ok || !context.mounted) return;
-                    if (actions.applyNotIncluded(notIncluded) case final missed?) _toast(context, missed);
-                  },
-                  child: Text('まだ入っていない見込みの${notIncluded.length}件を引く（−¥${yenNum(s.notIncludedTotal)}）…'),
-                ),
-              ),
-            TextButton(
+          const SizedBox(height: AppSpace.m),
+          if (notIncluded.isNotEmpty)
+            WideButton(
+              'まだ入っていない見込みの${notIncluded.length}件を引く（${yen(-s.notIncludedTotal)}）…',
+              onPressed: () async {
+                final ok = await confirmSubtract(context,
+                    items: [for (final d in notIncluded) (label: d.label, date: d.date, amount: d.amount)],
+                    reflection: DrawReflection.likelyNotIncluded);
+                if (!ok || !context.mounted) return;
+                if (actions.applyNotIncluded(notIncluded) case final missed?) _toast(context, missed);
+              },
+            ),
+          Center(
+            child: TextButton(
               onPressed: () async {
                 final ok = await showDialog<bool>(
                   context: context,
@@ -732,7 +659,7 @@ class _DrawSheet extends ConsumerWidget {
                     content: Text('${s.lines.length}件を、残高を変えずに確認済みにします。'),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('やめる')),
-                      ElevatedButton(onPressed: () => Navigator.pop(c, true), child: const Text('確認済みにする')),
+                      FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('確認済みにする')),
                     ],
                   ),
                 );
@@ -741,14 +668,14 @@ class _DrawSheet extends ConsumerWidget {
               },
               child: const Text('すべて確認済みにする（残高はそのまま）'),
             ),
-          ],
-          const Divider(height: 24),
-          // 手入力（通知に無い引き落とし・現金払いなど）
-          const Text('手入力で引く', style: AppText.caption),
-          const SizedBox(height: 6),
-          const _ManualSubtractRow(),
+          ),
         ],
-      ),
+        const Divider(height: AppSpace.xl),
+        // 手入力（通知に無い引き落とし・現金払いなど）
+        const FieldLabel('手入力で引く', caption: 'お知らせに無い引き落としなど'),
+        const SizedBox(height: AppSpace.m),
+        const _ManualSubtractRow(),
+      ],
     );
   }
 }
@@ -762,6 +689,7 @@ class _ManualSubtractRow extends ConsumerStatefulWidget {
 
 class _ManualSubtractRowState extends ConsumerState<_ManualSubtractRow> {
   final _ctrl = TextEditingController();
+  String? _error;
 
   @override
   void dispose() {
@@ -770,33 +698,29 @@ class _ManualSubtractRowState extends ConsumerState<_ManualSubtractRow> {
   }
 
   void _subtract() {
-    final messenger = ScaffoldMessenger.of(context);
     final err = ref.read(balanceActionsProvider).subtract(_ctrl.text);
-    if (err != null) {
-      messenger.showSnackBar(SnackBar(content: Text(err)));
-      return;
-    }
+    setState(() => _error = err);
+    if (err != null) return;
     _ctrl.clear(); // 引いた額は「元に戻す」の帯に出る
   }
 
   @override
   Widget build(BuildContext context) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
           child: TextField(
             controller: _ctrl,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: '金額',
-              prefixText: '¥ ',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            decoration: yenInput('金額', error: _error),
           ),
         ),
-        const SizedBox(width: 8),
-        ElevatedButton(onPressed: _subtract, child: const Text('引く')),
+        const SizedBox(width: AppSpace.s),
+        FilledButton(onPressed: _subtract, child: const Text('引く')),
       ],
     );
   }
@@ -857,13 +781,10 @@ class _SalaryDialogState extends State<_SalaryDialog> {
     final s = widget.salary;
     return AlertDialog(
       title: Text('給料の入金：${s.workplaceName}'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+      content: SingleChildScrollView(
+          child: FormColumn(
         children: [
-          Text('${DateFormat('M/d').format(s.payDate)} の給料日です。見込みは ${yen(s.amount)}（シフトからの計算）。',
-              style: const TextStyle(fontSize: 13)),
-          const SizedBox(height: 8),
+          Text('${DateFormat('M/d').format(s.payDate)} の給料日です。見込みは ${yen(s.amount)}（シフトからの計算）。'),
           TextField(
             key: const Key('salary-amount'),
             controller: _amount,
@@ -871,13 +792,11 @@ class _SalaryDialogState extends State<_SalaryDialog> {
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
-            decoration: InputDecoration(labelText: '受け取った金額', suffixText: '円', errorText: _error),
+            decoration: yenInput('受け取った金額', error: _error),
           ),
-          const SizedBox(height: 8),
-          const Text('残高をすでに書き直していて、この給料が入っているなら「もう残高に入っている」を選んでください。',
-              style: TextStyle(fontSize: 12, color: AppColors.subtle)),
+          const Text('残高をすでに書き直していて、この給料が入っているなら「もう残高に入っている」を選んでください。', style: AppText.caption),
         ],
-      ),
+      )),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('あとで')),
         TextButton(
@@ -927,12 +846,11 @@ class _SalaryRecordDialogState extends State<_SalaryRecordDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(q.reasonText, style: const TextStyle(fontSize: 13)),
+            Text(q.reasonText),
             const SizedBox(height: 4),
             for (final c in q.choices)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
-                dense: true,
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(c.longLabel),
                 subtitle: c.amount > 0 ? Text(yen(c.amount)) : null,
@@ -940,8 +858,8 @@ class _SalaryRecordDialogState extends State<_SalaryRecordDialog> {
                 onChanged: (v) => setState(() => v! ? _chosen.add(c) : _chosen.remove(c)),
               ),
             const SizedBox(height: 4),
-            const Text('受け取ったものすべてに印を付けてください。残高は変わりません。印を付けなかった給料は、まだ受け取っていない給料として予想と確認待ちに戻ります。',
-                style: TextStyle(fontSize: 12, color: AppColors.subtle)),
+            const Text('受け取ったものすべてに印を付けてください。残高は変わりません。印を付けなかった給料は、まだ受け取っていない給料として見込みと確認待ちに戻ります。',
+                style: AppText.caption),
           ],
         ),
       ),
@@ -991,9 +909,9 @@ class _StraySalaryDialogState extends ConsumerState<_StraySalaryDialog> {
   void _finish(String? problem) {
     if (problem != null && problem != BalanceActions.recordChanged) return setState(() => _error = problem);
     _closed = true;
-    final messenger = ScaffoldMessenger.of(context);
+    final notify = noticesOf(context);
     Navigator.pop(context);
-    if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem)));
+    if (problem != null) notify(problem);
   }
 
   @override
@@ -1004,16 +922,12 @@ class _StraySalaryDialogState extends ConsumerState<_StraySalaryDialog> {
     return AlertDialog(
       title: Text('実給料の月の確認：${q.workplaceName}'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
             Text(
               '$wrong月分の実給料が ${yen(q.amount)} になっています。以前の版で $right月分の給料を受け取ったとき、'
               '間違えて$wrong月分に書いた額かもしれません。',
-              style: const TextStyle(fontSize: 13),
             ),
-            const SizedBox(height: 10),
             TextField(
               key: const Key('stray-correct'),
               controller: _correct,
@@ -1021,18 +935,12 @@ class _StraySalaryDialogState extends ConsumerState<_StraySalaryDialog> {
               onChanged: (_) {
                 if (_error != null) setState(() => _error = null);
               },
-              decoration: InputDecoration(
-                labelText: '$wrong月分の正しい額',
-                helperMaxLines: 3,
-                helperText: q.canMove ? '空欄なら、$wrong月分はシフトからの見込みに戻します' : null,
-                suffixText: '円',
-                errorText: _error,
-              ),
+              decoration: yenInput('$wrong月分の正しい額',
+                  helper: q.canMove ? '空欄なら、$wrong月分はシフトからの見込みに戻します' : null, error: _error),
             ),
-            const SizedBox(height: 8),
             Text(
               q.canMove ? '残高は変わりません。' : '$right月分にはもう実給料が入っているので、$wrong月分だけを直します。残高は変わりません。',
-              style: const TextStyle(fontSize: 12, color: AppColors.subtle),
+              style: AppText.caption,
             ),
           ],
         ),

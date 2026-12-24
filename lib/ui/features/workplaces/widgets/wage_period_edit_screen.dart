@@ -3,6 +3,10 @@ import '../../../../domain/models/workplace.dart';
 import '../../../../domain/rules/value_limits.dart';
 import '../../../../money_format.dart';
 import '../../../number_dialog.dart';
+import '../../../notice.dart';
+import '../../../tokens.dart';
+import '../../../components.dart';
+import '../../../form_parts.dart';
 
 // 給料情報（1区間）の詳細編集。参考画像3準拠。
 // 期間（締日基準・読み取り）／時給／交通費／休日・深夜・残業手当（なし or 倍率）。
@@ -68,8 +72,7 @@ class _WagePeriodEditScreenState extends State<WagePeriodEditScreen> {
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
           title: Text(title),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
+          content: FormColumn(
             children: [
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -88,7 +91,7 @@ class _WagePeriodEditScreenState extends State<WagePeriodEditScreen> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-            ElevatedButton(
+            FilledButton(
               onPressed: () {
                 if (!enabled) {
                   Navigator.pop(context, 1.0);
@@ -114,10 +117,7 @@ class _WagePeriodEditScreenState extends State<WagePeriodEditScreen> {
   void _save() {
     // 💡 空欄は元の時給のまま。⚠️ 以前は「1,200」のように読めない入力も、黙って元の時給のままにしていた
     final wage = readYenInput(_wageCtrl.text, label: '時給', empty: widget.period.hourlyWage);
-    if (wage.problem case final problem?) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
-      return;
-    }
+    if (wage.problem case final problem?) return showNotice(context, problem);
     final result = widget.period.copyWith(
       hourlyWage: wage.value,
       transportPerDay: _transportPerDay,
@@ -132,110 +132,53 @@ class _WagePeriodEditScreenState extends State<WagePeriodEditScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.periodLabel)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      appBar: AppBar(title: const Text('時給と手当')),
+      body: PageList(
         children: [
           // 期間（読み取り）
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.grey[200],
-              borderRadius: BorderRadius.circular(12),
+          PageNote('${widget.periodLabel}（締日で区切った期間）'),
+          FormCard(children: [
+            TextField(
+              controller: _wageCtrl,
+              keyboardType: TextInputType.number,
+              decoration: yenInput('時給'),
             ),
-            child: Row(
-              children: [
-                const Text('期間', style: TextStyle(color: Colors.grey)),
-                const SizedBox(width: 24),
-                Expanded(
-                    child: Text(widget.periodLabel,
-                        style: const TextStyle(fontWeight: FontWeight.bold))),
-              ],
-            ),
+          ]),
+          CardGroup(
+            title: '交通費と手当',
+            indent: AppSpace.l,
+            children: [
+              _valueTile('交通費（一日）', null, _transportPerDay > 0 ? yen(_transportPerDay) : 'なし',
+                  () => _editAmount('交通費（一日）', _transportPerDay, (v) => setState(() => _transportPerDay = v))),
+              _valueTile('交通費の月上限', null, _transportMonthlyCap > 0 ? yen(_transportMonthlyCap) : 'なし',
+                  () => _editAmount('交通費の月上限', _transportMonthlyCap, (v) => setState(() => _transportMonthlyCap = v))),
+              _valueTile('休日給料', null, _multLabel(_holiday),
+                  () => _editMultiplier('休日給料', _holiday, 1.35, (v) => setState(() => _holiday = v))),
+              _valueTile('深夜給料', '22:00〜翌5:00', _multLabel(_night),
+                  () => _editMultiplier('深夜給料（22:00〜翌5:00）', _night, 1.25, (v) => setState(() => _night = v))),
+              _valueTile('残業手当', '1日8時間を超えたぶん', _multLabel(_overtime),
+                  () => _editMultiplier('残業手当（1日8時間超）', _overtime, 1.25, (v) => setState(() => _overtime = v))),
+            ],
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text('※期間は給料の締日に基づいて設定されています。',
-                style: TextStyle(fontSize: 12, color: Colors.grey)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.m, AppSpace.l, AppSpace.m, AppSpace.s),
+            // ⚠️ ここでは勤務先の画面に渡すだけ。家計データに入るのは、勤務先の「保存する」を押したとき
+            child: WideButton('決定', onPressed: _save),
           ),
-          // 時給
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(
-                children: [
-                  const Text('給料', style: TextStyle(color: Colors.grey)),
-                  const SizedBox(width: 16),
-                  const Text('時給'),
-                  const SizedBox(width: 8),
-                  const Text('|', style: TextStyle(color: Colors.grey)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _wageCtrl,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.right,
-                      decoration: const InputDecoration(
-                          border: InputBorder.none, suffixText: '円'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  title: const Text('交通費'),
-                  trailing: Text(_transportPerDay > 0 ? '一日 ${yenNum(_transportPerDay)} 円' : 'なし'),
-                  onTap: () => _editAmount('交通費（一日）', _transportPerDay,
-                      (v) => setState(() => _transportPerDay = v)),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('交通費の月上限'),
-                  trailing: Text(_transportMonthlyCap > 0 ? '月 ${yenNum(_transportMonthlyCap)} 円' : 'なし'),
-                  onTap: () => _editAmount('交通費の月上限', _transportMonthlyCap,
-                      (v) => setState(() => _transportMonthlyCap = v)),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('休日給料'),
-                  trailing: Text(_multLabel(_holiday)),
-                  onTap: () => _editMultiplier('休日給料', _holiday, 1.35,
-                      (v) => setState(() => _holiday = v)),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('深夜給料'),
-                  trailing: Text(_multLabel(_night)),
-                  onTap: () => _editMultiplier('深夜給料（22:00〜翌5:00）', _night, 1.25,
-                      (v) => setState(() => _night = v)),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('残業手当'),
-                  trailing: Text(_multLabel(_overtime)),
-                  onTap: () => _editMultiplier('残業手当（1日8時間超）', _overtime, 1.25,
-                      (v) => setState(() => _overtime = v)),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 52,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green, foregroundColor: Colors.white),
-              onPressed: _save,
-              child: const Text('保存する', style: TextStyle(fontSize: 16)),
-            ),
-          ),
+          const PageNote('勤務先の画面で「保存する」を押すと、給料の見込みに反映されます'),
         ],
       ),
     );
   }
+
+  Widget _valueTile(String label, String? caption, String value, VoidCallback onTap) => ListTile(
+        title: Text(label),
+        subtitle: caption == null ? null : Text(caption),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(value, style: AppText.bodyBold),
+          const SizedBox(width: AppSpace.xs),
+          const Icon(Icons.chevron_right, color: AppColors.subtle),
+        ]),
+        onTap: onTap,
+      );
 }

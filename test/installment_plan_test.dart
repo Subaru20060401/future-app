@@ -74,7 +74,7 @@ void main() {
     expect(find.text('月額 ¥20,000 × 6回'), findsOneWidget);
     expect(find.text('金利(年率): 0.0%'), findsOneWidget);
 
-    await t.tap(find.widgetWithText(ElevatedButton, '保存'));
+    await t.tap(find.widgetWithText(FilledButton, '保存'));
     await t.pumpAndSettle();
     expect(a.installments.single.monthlyAmount, 20000);
   });
@@ -154,7 +154,7 @@ void main() {
         await t.tap(find.byType(FloatingActionButton));
         await t.pumpAndSettle();
         await t.enterText(find.widgetWithText(TextField, '品名'), free ? '無金利' : 'PC');
-        await t.enterText(find.widgetWithText(TextField, '総額(円)'), '$total');
+        await t.enterText(find.widgetWithText(TextField, '総額'), '$total');
         await t.pumpAndSettle();
         expect(find.text('金利(年率): 15.0%'), findsOneWidget);
         if (!free) expect(find.text('月額 ¥11,500 × 12回'), findsOneWidget);
@@ -165,7 +165,7 @@ void main() {
           expect(find.text('月額 ¥20,000 × 12回'), findsOneWidget); // 240,000÷12
         }
         expect(t.takeException(), isNull);
-        await t.tap(find.widgetWithText(ElevatedButton, '保存'));
+        await t.tap(find.widgetWithText(FilledButton, '保存'));
         await t.pumpAndSettle();
       }
 

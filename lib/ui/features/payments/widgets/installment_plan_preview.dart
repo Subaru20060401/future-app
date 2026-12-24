@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../domain/rules/value_limits.dart' show rateText;
 import '../../../../money_format.dart';
+import '../../../tokens.dart';
 
 class InstallmentPlanPreview extends StatelessWidget {
   const InstallmentPlanPreview(
@@ -26,10 +27,9 @@ class InstallmentPlanPreview extends StatelessWidget {
                 : plan.free
                     ? '金利: 無料（$cardNameの2・3回）'
                     : '金利(年率): ${rateText(plan.rate)}%',
-            style: TextStyle(fontSize: 12, color: plan.free || interestFree ? Colors.green : Colors.grey)),
+            style: TextStyle(fontSize: 12, color: plan.free || interestFree ? AppColors.income : AppColors.subtle)),
         const SizedBox(height: 4),
-        Text('月額 ¥${yenNum(plan.monthly)} × $count回',
-            style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text('月額 ${yen(plan.monthly)} × $count回', style: AppText.bodyBold),
       ],
     );
   }

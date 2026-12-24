@@ -379,7 +379,7 @@ void main() {
   group('画面: 取り込み中の表示', () {
     Widget host(HouseholdHarness app, VoidCallback onTap) => hostApp(app, MaterialApp(
             builder: (context, child) => DataLockOverlay(child: child!),
-            home: Scaffold(body: Center(child: ElevatedButton(onPressed: onTap, child: const Text('押す')))),
+            home: Scaffold(body: Center(child: FilledButton(onPressed: onTap, child: const Text('押す')))),
           ),
         );
 
@@ -401,7 +401,7 @@ void main() {
           home: Scaffold(
             body: Column(children: [
               TextField(controller: input),
-              ElevatedButton(focusNode: focus, onPressed: () => taps++, child: const Text('押す')),
+              FilledButton(focusNode: focus, onPressed: () => taps++, child: const Text('押す')),
             ]),
           ),
         ),

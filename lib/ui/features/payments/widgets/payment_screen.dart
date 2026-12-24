@@ -50,7 +50,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> with SingleTicker
             onPressed: () => showBillingLinkSheet(context),
           ),
           IconButton(
-            tooltip: '削除した金額（ゴミ箱）',
+            tooltip: '削除した明細（ゴミ箱）',
             icon: Badge(
               isLabelVisible: badges.trashCount > 0,
               label: Text('${badges.trashCount}'),
@@ -66,6 +66,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> with SingleTicker
         bottom: TabBar(
           controller: _tab,
           isScrollable: true,
+          tabAlignment: TabAlignment.center,
           tabs: [for (final t in _paymentTabs) Tab(text: t)],
         ),
       ),
@@ -81,9 +82,8 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> with SingleTicker
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        backgroundColor: Colors.pink,
         onPressed: _onAdd,
-        child: const Icon(Icons.add, color: Colors.white),
+        child: const Icon(Icons.add),
       ),
     );
   }

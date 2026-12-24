@@ -21,7 +21,7 @@ import 'package:my_counter_app/gemini_client.dart';
 import 'package:my_counter_app/ui/features/shifts/view_models/shift_image_import_view_model.dart';
 import 'package:my_counter_app/ui/features/shifts/widgets/shift_image_import_screen.dart';
 import 'support/fake_shift_image_reader.dart';
-import 'support/test_app.dart' show hostApp, testClock, withUndoBar;
+import 'support/test_app.dart' show hostApp, testClock, withNoticeHost;
 
 String reply(List<Map<String, Object?>> shifts,
         {List<String> warnings = const [], bool personFound = true}) =>
@@ -379,11 +379,11 @@ void main() {
       await t.pumpWidget(hostApp(
         app,
         MaterialApp(
-          builder: withUndoBar,
+          builder: withNoticeHost,
           home: Builder(
             builder: (context) => Scaffold(
               body: Center(
-                child: ElevatedButton(
+                child: FilledButton(
                   onPressed: () => Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => ShiftImageImportScreen(initialMonth: DateTime(2026, 11, 20))),
@@ -456,7 +456,6 @@ void main() {
       expect(reader.calls, ['device:2026-11'], reason: '選んだ日の月（日は落とす）で読む');
       expect(t.takeException(), isNull, reason: '320pxでもはみ出さない');
       expect(find.textContaining('記号B'), findsOneWidget);
-      expect(find.textContaining('翌2:00'), findsOneWidget);
       expect(find.textContaining('シフト合計時間」と、読み取った合計が一致'), findsOneWidget);
       expect(find.textContaining('休憩が空欄のシフトが1件'), findsOneWidget);
       final btn = find.widgetWithText(FilledButton, '選んだ2件を登録');
@@ -465,6 +464,8 @@ void main() {
       await t.enterText(find.byType(TextField).first, '30');
       await t.tap(find.text('にする'));
       await t.pumpAndSettle();
+      await scrollTo(t, find.textContaining('翌2:00')); // 候補は 1 件ずつのカード。狭い画面では送らないと作られない
+      expect(find.textContaining('翌2:00'), findsOneWidget);
       expect(t.widget<FilledButton>(btn).onPressed, isNotNull);
 
       await t.tap(btn);

@@ -377,7 +377,7 @@ void main() {
         MaterialApp(
           home: Builder(
             builder: (context) => Scaffold(
-              body: ElevatedButton(onPressed: () => open(context), child: const Text('開く')),
+              body: FilledButton(onPressed: () => open(context), child: const Text('開く')),
             ),
           ),
         ),

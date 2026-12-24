@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../workplace_styles.dart';
-import '../../../../widgets/app_sheet.dart';
 import '../../../../widgets/edit_check.dart';
 import '../view_models/event_edit_view_model.dart';
+import '../../../notice.dart';
+import '../../../tokens.dart';
+import '../../../components.dart';
+import '../../../form_parts.dart';
 
 // 予定の詳細編集（タイトル/色タグ/終日/開始終了/場所/URL/メモ/通知）。
 // iOS純正カレンダーの新規画面を参考にしたレイアウト。ViewModel: event_edit_view_model.dart
@@ -97,46 +99,6 @@ class _EventEditScreenState extends ConsumerState<EventEditScreen> {
     });
   }
 
-  Future<void> _pickColor() async {
-    final v = await showDialog<int>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('色タグ'),
-        children: workplaceColorOptions
-            .map((o) => SimpleDialogOption(
-                  onPressed: () => Navigator.pop(context, o.color.toARGB32()),
-                  child: Row(children: [
-                    Container(
-                        width: 20,
-                        height: 20,
-                        decoration: BoxDecoration(color: o.color, shape: BoxShape.circle)),
-                    const SizedBox(width: 12),
-                    Text(o.name),
-                  ]),
-                ))
-            .toList(),
-      ),
-    );
-    if (v != null) setState(() => _colorValue = v);
-  }
-
-  Future<void> _pickNotify() async {
-    final v = await showAppSheet<Object?>(context, (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: _notifyOptions.entries
-              .map((e) => ListTile(
-                    title: Text(e.value),
-                    trailing: _notify == e.key ? const Icon(Icons.check, color: Colors.pink) : null,
-                    onTap: () => Navigator.pop(context, e.key ?? 'null'),
-                  ))
-              .toList(),
-        ),
-      ),
-    );
-    if (v != null) setState(() => _notify = v == 'null' ? null : v as int);
-  }
-
   String _fmt(DateTime d) =>
       '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
   String _fmtTime(DateTime d) =>
@@ -156,7 +118,7 @@ class _EventEditScreenState extends ConsumerState<EventEditScreen> {
       notifyMinutesBefore: _notify,
     ));
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      showNotice(context, error);
       return;
     }
     Navigator.pop(context);
@@ -166,122 +128,69 @@ class _EventEditScreenState extends ConsumerState<EventEditScreen> {
   Widget build(BuildContext context) {
     // 💡 開いている間 ViewModel を保つ（autoDispose）。フォームの値はこの画面の State（最初の値は initState で 1 回だけ読む）
     ref.watch(eventEditViewModelProvider(_args));
-    final color = Color(_colorValue);
     return Scaffold(
       appBar: AppBar(
         title: Text(_isNew ? '予定を追加' : '予定の編集'),
         actions: [
-          IconButton(icon: const Icon(Icons.check), onPressed: _save),
+          IconButton(tooltip: '保存する', icon: const Icon(Icons.check), onPressed: _save),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(12),
+      body: PageList(
         children: [
-          Card(
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: TextField(
-                    controller: _titleCtrl,
-                    decoration: const InputDecoration(hintText: 'タイトル', border: InputBorder.none),
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                const Divider(height: 1),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: TextField(
-                    controller: _locationCtrl,
-                    decoration: const InputDecoration(hintText: '場所', border: InputBorder.none),
-                  ),
-                ),
+          FormCard(children: [
+            TextField(
+              controller: _titleCtrl,
+              decoration: const InputDecoration(labelText: 'タイトル'),
+              style: AppText.title,
+            ),
+            TextField(controller: _locationCtrl, decoration: const InputDecoration(labelText: '場所')),
+          ]),
+          FormCard(children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('終日'),
+              value: _allDay,
+              onChanged: (v) => setState(() => _allDay = v),
+            ),
+            PickField(
+              label: '開始',
+              value: _allDay ? _fmt(_start) : '${_fmt(_start)}  ${_fmtTime(_start)}',
+              onTap: () => _pickDateTime(true),
+            ),
+            PickField(
+              label: '終了',
+              value: _allDay ? _fmt(_end) : '${_fmt(_end)}  ${_fmtTime(_end)}',
+              onTap: () => _pickDateTime(false),
+            ),
+          ]),
+          FormCard(children: [
+            ColorChoice(value: _colorValue, onChanged: (v) => setState(() => _colorValue = v)),
+            DropdownButtonFormField<int?>(
+              initialValue: _notifyOptions.containsKey(_notify) ? _notify : null,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: '通知'),
+              items: [
+                for (final e in _notifyOptions.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
               ],
+              onChanged: (v) => setState(() => _notify = v),
             ),
-          ),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  title: const Text('終日'),
-                  value: _allDay,
-                  onChanged: (v) => setState(() => _allDay = v),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('開始'),
-                  trailing: Text(_allDay ? _fmt(_start) : '${_fmt(_start)}  ${_fmtTime(_start)}'),
-                  onTap: () => _pickDateTime(true),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('終了'),
-                  trailing: Text(_allDay ? _fmt(_end) : '${_fmt(_end)}  ${_fmtTime(_end)}'),
-                  onTap: () => _pickDateTime(false),
-                ),
-              ],
+          ]),
+          FormCard(children: [
+            TextField(
+              controller: _urlCtrl,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(labelText: 'URL'),
             ),
-          ),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  title: const Text('色タグ'),
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Container(
-                        width: 16,
-                        height: 16,
-                        decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-                    const SizedBox(width: 8),
-                    Text(workplaceColorName(_colorValue)),
-                    const Icon(Icons.chevron_right, color: Colors.grey),
-                  ]),
-                  onTap: _pickColor,
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('通知'),
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text(_notifyOptions[_notify] ?? 'なし'),
-                    const Icon(Icons.chevron_right, color: Colors.grey),
-                  ]),
-                  onTap: _pickNotify,
-                ),
-              ],
+            TextField(
+              controller: _memoCtrl,
+              minLines: 3,
+              maxLines: 8,
+              decoration: const InputDecoration(labelText: 'メモ', alignLabelWithHint: true),
             ),
-          ),
-          Card(
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: TextField(
-                    controller: _urlCtrl,
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(hintText: 'URL', border: InputBorder.none),
-                  ),
-                ),
-                const Divider(height: 1),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  child: TextField(
-                    controller: _memoCtrl,
-                    maxLines: 4,
-                    decoration: const InputDecoration(hintText: 'メモ', border: InputBorder.none),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 50,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green, foregroundColor: Colors.white),
-              onPressed: _save,
-              child: const Text('保存する', style: TextStyle(fontSize: 16)),
-            ),
+          ]),
+          Padding(
+            padding: const EdgeInsets.all(AppSpace.m),
+            child: WideButton('保存する', onPressed: _save),
           ),
         ],
       ),

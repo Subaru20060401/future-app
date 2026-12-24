@@ -15,140 +15,102 @@ import '../../events/widgets/event_edit_screen.dart';
 import '../view_models/recurring_shift_view_model.dart';
 import '../view_models/shift_form_view_model.dart';
 import '../view_models/shift_templates_view_model.dart';
-
-// 勤務先の色が無いとき（手動・消した勤務先）の色
-const int _kNoWorkplaceColor = 0xFF42A5F5;
+import '../../../notice.dart';
+import '../../../tokens.dart';
+import '../../../components.dart';
+import '../../../form_parts.dart';
 
 ClockTime _clockOf(TimeOfDay t) => (hour: t.hour, minute: t.minute);
 TimeOfDay _timeOf(ClockTime c) => TimeOfDay(hour: c.hour, minute: c.minute);
 
 void showAddEntrySheet(BuildContext hostContext, DateTime selectedDay) {
-  showAppSheet(hostContext, (context) {
-      return Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('追加する項目', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 20),
-            ListTile(
-              leading: const Icon(Icons.work, color: Colors.blue),
-              title: const Text('シフトを追加'),
-              onTap: () {
-                Navigator.pop(context);
-                showAddShiftSheet(hostContext, selectedDay);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.repeat, color: Colors.teal),
-              title: const Text('繰り返しシフトを追加'),
-              subtitle: const Text('毎週○曜などをまとめて登録'),
-              onTap: () {
-                Navigator.pop(context);
-                showRecurringShiftDialog(hostContext, selectedDay);
-              },
-            ),
-            // 💡 シフト表の写真から、1か月分をまとめて登録する（Geminiで読み取り）
-            ListTile(
-              leading: const Icon(Icons.document_scanner_outlined, color: Colors.indigo),
-              title: const Text('画像からシフトを追加'),
-              subtitle: const Text('シフト表の写真を読み取って、確認してから登録'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  hostContext,
-                  MaterialPageRoute(
-                    builder: (_) => ShiftImageImportScreen(initialMonth: selectedDay),
-                  ),
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.event, color: Colors.orange),
-              title: const Text('予定を追加'),
-              onTap: () {
-                Navigator.pop(context);
-                openAddEvent(hostContext, selectedDay);
-              },
-            ),
-          ],
-        ),
-      );
-    },
-  );
+  showAppSheet(
+      hostContext,
+      (context) => SheetBody(
+            title: '追加する項目',
+            caption: '${selectedDay.month}月${selectedDay.day}日',
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const IconBadge(Icons.work_outline),
+                title: const Text('シフトを追加'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showAddShiftSheet(hostContext, selectedDay);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const IconBadge(Icons.repeat),
+                title: const Text('繰り返しシフトを追加'),
+                subtitle: const Text('毎週○曜などをまとめて登録'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showRecurringShiftDialog(hostContext, selectedDay);
+                },
+              ),
+              // 💡 シフト表の写真から、1か月分をまとめて登録する（Geminiで読み取り）
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const IconBadge(Icons.document_scanner_outlined),
+                title: const Text('画像からシフトを追加'),
+                subtitle: const Text('シフト表の写真を読み取って、確認してから登録'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    hostContext,
+                    MaterialPageRoute(
+                      builder: (_) => ShiftImageImportScreen(initialMonth: selectedDay),
+                    ),
+                  );
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const IconBadge(Icons.event_outlined),
+                title: const Text('予定を追加'),
+                onTap: () {
+                  Navigator.pop(context);
+                  openAddEvent(hostContext, selectedDay);
+                },
+              ),
+            ],
+          ));
 }
 
 // シフト追加：まず「履歴から追加」を出し、なければ/新規は入力ダイアログへ（シフトボード風）
 void showAddShiftSheet(BuildContext hostContext, DateTime selectedDay) {
   String hm(ClockTime c) => '${c.hour.toString().padLeft(2, '0')}:${c.minute.toString().padLeft(2, '0')}';
-  showAppSheet(hostContext, (context) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Consumer(
-          builder: (context, ref, _) {
-            final templates = ref.watch(shiftTemplatesViewModelProvider);
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('${selectedDay.month}月${selectedDay.day}日 にシフト追加',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                if (templates.isNotEmpty) ...[
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text('履歴から追加', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                  ),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 260),
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: templates.map((t) {
-                        return Card(
-                          child: ListTile(
-                            dense: true,
-                            leading: Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: Color(t.colorValue ?? _kNoWorkplaceColor),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            title: Text('${hm(t.start)} - ${hm(t.end)}  ${t.workplace}'),
-                            subtitle: Text('時給¥${yenNum(t.hourlyWage)} / 休憩${t.breakMinutes}分'),
-                            trailing: const Icon(Icons.add_circle_outline, color: Colors.green),
-                            onTap: () {
-                              // ⚠️ 閉じる前に足す（閉じたシートの ref は使えない）
-                              ref.read(shiftTemplatesViewModelProvider.notifier).addFrom(t, selectedDay);
-                              Navigator.pop(context);
-                            },
-                          ),
-                        );
-                      }).toList(),
+  showAppSheet(
+      hostContext,
+      (_) => Consumer(
+            builder: (context, ref, _) {
+              final templates = ref.watch(shiftTemplatesViewModelProvider);
+              return SheetBody(
+                title: '${selectedDay.month}月${selectedDay.day}日 にシフト追加',
+                caption: templates.isEmpty ? null : '履歴から選ぶと、そのまま追加します',
+                children: [
+                  for (final t in templates)
+                    ItemRow(
+                      leading: ColorDot(t.colorValue),
+                      title: '${hm(t.start)} - ${hm(t.end)}  ${t.workplace}',
+                      caption: '時給 ${yen(t.hourlyWage)} ・ 休憩 ${t.breakMinutes}分',
+                      action: const Icon(Icons.add_circle_outline, color: AppColors.brandDeep),
+                      onTap: () {
+                        // ⚠️ 閉じる前に足す（閉じたシートの ref は使えない）
+                        ref.read(shiftTemplatesViewModelProvider.notifier).addFrom(t, selectedDay);
+                        Navigator.pop(context);
+                      },
                     ),
-                  ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppSpace.m),
+                  WideButton('新規にシフトを入力する', onPressed: () {
+                    Navigator.pop(context);
+                    showShiftInputDialog(hostContext, selectedDay);
+                  }),
                 ],
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green, foregroundColor: Colors.white),
-                    onPressed: () {
-                      Navigator.pop(context);
-                      showShiftInputDialog(hostContext, selectedDay);
-                    },
-                    child: const Text('新規にシフトを入力する', style: TextStyle(fontSize: 16)),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    ),
-  );
+              );
+            },
+          ));
 }
 
 void showShiftInputDialog(BuildContext hostContext, DateTime selectedDay) =>
@@ -178,6 +140,7 @@ class _ShiftFormDialogState extends ConsumerState<ShiftFormDialog> {
   late final TextEditingController _title;
   late final TextEditingController _wage;
   late final TextEditingController _break;
+  String? _error;
   late TimeOfDay _start;
   late TimeOfDay _end;
 
@@ -212,8 +175,7 @@ class _ShiftFormDialogState extends ConsumerState<ShiftFormDialog> {
     return AlertDialog(
       title: Text(s.isNew ? 'シフト入力' : 'シフトを編集'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: FormColumn(
           children: [
             // 勤務先：登録済みから選択。未登録なら手動入力欄を表示。
             if (s.workplaces.isNotEmpty)
@@ -225,12 +187,9 @@ class _ShiftFormDialogState extends ConsumerState<ShiftFormDialog> {
                   ...s.workplaces.map((w) => DropdownMenuItem<String?>(
                         value: w.id,
                         child: Row(children: [
-                          Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(color: Color(w.colorValue), shape: BoxShape.circle)),
-                          const SizedBox(width: 8),
-                          Text(w.name),
+                          ColorDot(w.colorValue, size: 12),
+                          const SizedBox(width: AppSpace.s),
+                          Flexible(child: Text(w.name, overflow: TextOverflow.ellipsis)),
                         ]),
                       )),
                   const DropdownMenuItem<String?>(value: null, child: Text('その他（手動入力）')),
@@ -245,48 +204,31 @@ class _ShiftFormDialogState extends ConsumerState<ShiftFormDialog> {
             if (selected == null)
               TextField(controller: _title, decoration: const InputDecoration(labelText: '勤務先（手動）')),
             TextField(
-                controller: _wage, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '時給')),
+                controller: _wage, keyboardType: TextInputType.number, decoration: yenInput('時給')),
             TextField(
                 controller: _break,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '休憩(分)')),
-            const SizedBox(height: 8),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('開始'),
-              trailing: Text(_start.format(context)),
-              onTap: () async {
-                final t = await showTimePicker(context: context, initialTime: _start);
-                if (t != null) setState(() => _start = t);
-              },
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('終了'),
-              trailing: Text(_end.format(context)),
-              onTap: () async {
-                final t = await showTimePicker(context: context, initialTime: _end);
-                if (t != null) setState(() => _end = t);
-              },
+                decoration: const InputDecoration(labelText: '休憩', suffixText: '分')),
+            _TimeRow(
+              start: _start,
+              end: _end,
+              onStart: (t) => setState(() => _start = t),
+              onEnd: (t) => setState(() => _end = t),
             ),
             if (selected != null)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text('※交通費・休日/深夜/残業手当は勤務先の給料情報から自動で計算されます。',
-                    style: TextStyle(fontSize: 12, color: Colors.grey)),
-              ),
+              const Text('※交通費・休日/深夜/残業手当は勤務先の給料情報から自動で計算されます。', style: AppText.caption),
+            if (_error != null) FormErrorLine(_error!),
           ],
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(
+        FilledButton(
           onPressed: () async {
-            final messenger = ScaffoldMessenger.of(context);
+            final notify = noticesOf(context);
             final numbers = readShiftNumbers(_wage.text, _break.text);
             if (numbers.problem case final problem?) {
-              messenger.showSnackBar(SnackBar(content: Text(problem))); // 閉じない（入力を直してもらう）
-              return;
+              return setState(() => _error = problem); // 閉じない（入力を直してもらう）
             }
             if (!await _check.confirm(context) || !context.mounted) return;
             final problem = vm.save(ShiftDraft(
@@ -298,7 +240,7 @@ class _ShiftFormDialogState extends ConsumerState<ShiftFormDialog> {
               end: _clockOf(_end),
             ));
             Navigator.pop(context);
-            if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem)));
+            if (problem != null) notify(problem);
           },
           child: const Text('保存'),
         )
@@ -328,6 +270,7 @@ class _RecurringShiftDialogState extends ConsumerState<RecurringShiftDialog> {
   late final TextEditingController _title;
   late final TextEditingController _wage;
   late final TextEditingController _break;
+  String? _error;
   late TimeOfDay _start;
   late TimeOfDay _end;
   late DateTime _rangeStart;
@@ -375,9 +318,7 @@ class _RecurringShiftDialogState extends ConsumerState<RecurringShiftDialog> {
     return AlertDialog(
       title: const Text('繰り返しシフト'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
             if (s.workplaces.isNotEmpty)
               DropdownButtonFormField<String?>(
@@ -400,15 +341,14 @@ class _RecurringShiftDialogState extends ConsumerState<RecurringShiftDialog> {
             if (selected == null)
               TextField(controller: _title, decoration: const InputDecoration(labelText: '勤務先（手動）')),
             TextField(
-                controller: _wage, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '時給')),
+                controller: _wage, keyboardType: TextInputType.number, decoration: yenInput('時給')),
             TextField(
                 controller: _break,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '休憩(分)')),
-            const SizedBox(height: 12),
-            const Text('曜日', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                decoration: const InputDecoration(labelText: '休憩', suffixText: '分')),
+            const FieldLabel('曜日'),
             Wrap(
-              spacing: 4,
+              spacing: AppSpace.xs,
               children: [7, 1, 2, 3, 4, 5, 6].map((wd) {
                 final on = _weekdays.contains(wd);
                 return FilterChip(
@@ -420,35 +360,16 @@ class _RecurringShiftDialogState extends ConsumerState<RecurringShiftDialog> {
                 );
               }).toList(),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Text('開始'),
-                const Spacer(),
-                Text(_start.format(context)),
-                IconButton(
-                  icon: const Icon(Icons.schedule, size: 18),
-                  onPressed: () async {
-                    final t = await showTimePicker(context: context, initialTime: _start);
-                    if (t != null) setState(() => _start = t);
-                  },
-                ),
-                const Text('終了'),
-                const Spacer(),
-                Text(_end.format(context)),
-                IconButton(
-                  icon: const Icon(Icons.schedule, size: 18),
-                  onPressed: () async {
-                    final t = await showTimePicker(context: context, initialTime: _end);
-                    if (t != null) setState(() => _end = t);
-                  },
-                ),
-              ],
+            _TimeRow(
+              start: _start,
+              end: _end,
+              onStart: (t) => setState(() => _start = t),
+              onEnd: (t) => setState(() => _end = t),
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('期間'),
-              subtitle: Text('${_fmtDate(_rangeStart)} 〜 ${_fmtDate(_rangeEnd)}'),
+            PickField(
+              label: '期間',
+              icon: Icons.date_range_outlined,
+              value: '${_fmtDate(_rangeStart)} 〜 ${_fmtDate(_rangeEnd)}',
               onTap: () async {
                 final picked = await showDateRangePicker(
                   context: context,
@@ -465,19 +386,16 @@ class _RecurringShiftDialogState extends ConsumerState<RecurringShiftDialog> {
                 }
               },
             ),
+            if (_error != null) FormErrorLine(_error!),
           ],
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(
+        FilledButton(
           onPressed: () {
-            final messenger = ScaffoldMessenger.of(context);
             final numbers = readShiftNumbers(_wage.text, _break.text);
-            if (numbers.problem case final problem?) {
-              messenger.showSnackBar(SnackBar(content: Text(problem)));
-              return;
-            }
+            if (numbers.problem case final problem?) return setState(() => _error = problem);
             final problem = vm.add(
               ShiftDraft(
                 workplaceId: selected,
@@ -491,16 +409,39 @@ class _RecurringShiftDialogState extends ConsumerState<RecurringShiftDialog> {
               rangeStart: _rangeStart,
               rangeEnd: _rangeEnd,
             );
-            if (problem != null) {
-              messenger.showSnackBar(SnackBar(content: Text(problem)));
-              return;
-            }
+            if (problem != null) return setState(() => _error = problem);
             Navigator.pop(context); // 件数は「元に戻す」の帯に出る
           },
           child: const Text('まとめて追加'),
         ),
       ],
     );
+  }
+}
+
+/// 開始と終了の時刻（横に並べる。どちらも押すと選べる）
+class _TimeRow extends StatelessWidget {
+  const _TimeRow({required this.start, required this.end, required this.onStart, required this.onEnd});
+
+  final TimeOfDay start;
+  final TimeOfDay end;
+  final ValueChanged<TimeOfDay> onStart;
+  final ValueChanged<TimeOfDay> onEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget field(String label, TimeOfDay value, ValueChanged<TimeOfDay> onChanged) => Expanded(
+          child: PickField(
+            label: label,
+            icon: Icons.schedule,
+            value: value.format(context),
+            onTap: () async {
+              final t = await showTimePicker(context: context, initialTime: value);
+              if (t != null) onChanged(t);
+            },
+          ),
+        );
+    return Row(children: [field('開始', start, onStart), const SizedBox(width: AppSpace.s), field('終了', end, onEnd)]);
   }
 }
 

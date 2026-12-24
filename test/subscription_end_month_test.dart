@@ -146,7 +146,8 @@ void main() {
         sub(end: DateTime(2026, 10)),
         Subscription(id: 's2', title: '音楽', amount: 980, payDay: 5, method: 'カードA', startMonth: DateTime(2026, 4)),
       ]);
-      expect(find.text('終了 ・ 口座振替 ・ 2026年10月まで'), findsOneWidget);
+      expect(find.text('終了'), findsOneWidget); // 色だけでなく文字で分かる
+      expect(find.text('口座振替 ・ 2026年10月まで'), findsOneWidget);
       expect(t.getTopLeft(find.text('動画')).dy, greaterThan(t.getTopLeft(find.text('音楽')).dy));
       await t.tap(find.text('音楽'));
       await t.pumpAndSettle();

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'support/household_harness.dart';
+import 'package:my_counter_app/ui/components.dart';
 import 'package:my_counter_app/app/sync/gmail_sync.dart';
 import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
 import 'support/test_app.dart' show hostApp, testClock;
@@ -41,6 +42,9 @@ void main() {
     return app;
   }
 
+  // 「合計」の行に出ている額
+  int totalOf(WidgetTester t) => t.widget<AmountRow>(find.widgetWithText(AmountRow, '合計')).amount;
+
   testWidgets('幅320pxでも上の部分がはみ出さない', (t) async {
     await pumpScreen(t);
     expect(t.takeException(), isNull);
@@ -49,15 +53,15 @@ void main() {
   testWidgets('合計は桁区切りで、分割は「合計に含む」内数として別の行に出る', (t) async {
     await pumpScreen(t);
     // 1,234,567 + 800 + 分割 3,000
-    expect(find.text('合計 ¥1,238,367'), findsOneWidget);
+    expect(totalOf(t), 1238367);
     expect(find.text('うち分割 ¥3,000（合計に含む）'), findsOneWidget);
     expect(find.text('2件'), findsOneWidget);
   });
 
   testWidgets('カードの絞り込みは全名称とクレジット／デビットの区別が読める一覧から選ぶ', (t) async {
     await pumpScreen(t);
-    expect(find.text('カード：すべて ▾'), findsOneWidget);
-    await t.tap(find.text('カード：すべて ▾'));
+    expect(find.text('カード：すべて'), findsOneWidget);
+    await t.tap(find.text('カード：すべて'));
     await t.pumpAndSettle();
     // 一覧には切らずに全名称が出る（明細の行にも同じ名前があるので、シートの中で探す）
     final sheet = find.byType(BottomSheet);
@@ -68,15 +72,15 @@ void main() {
 
     await t.tap(find.descendant(of: sheet, matching: find.text(longDebit)));
     await t.pumpAndSettle();
-    expect(find.text('カード：$longDebit ▾'), findsOneWidget);
+    expect(find.text('カード：$longDebit'), findsOneWidget);
     expect(find.text('1件'), findsOneWidget);
-    expect(find.text('合計 ¥800'), findsOneWidget, reason: 'デビットには分割が乗っていない');
+    expect(totalOf(t), 800, reason: 'デビットには分割が乗っていない');
   });
 
   testWidgets('並びと「引落確定も表示」は、選んでいる状態が文字で読める', (t) async {
     await pumpScreen(t);
     // 💡 カード明細は最初から日付が新しい順（2026-11 変更。以前は古い順）
-    expect(find.text('並び：日付が新しい順 ▾'), findsOneWidget);
+    expect(find.text('日付が新しい順'), findsOneWidget);
     expect(find.widgetWithText(FilterChip, '引落確定も表示'), findsOneWidget);
   });
 
@@ -85,11 +89,11 @@ void main() {
     double y(String text) => t.getTopLeft(find.text(text).first).dy;
     // 4日（¥800）が 3日（¥1,234,567）より上
     expect(y('¥800'), lessThan(y('¥1,234,567')));
-    await t.tap(find.text('並び：日付が新しい順 ▾'));
+    await t.tap(find.text('日付が新しい順'));
     await t.pumpAndSettle();
     await t.tap(find.text('日付が古い順').last);
     await t.pumpAndSettle();
-    expect(find.text('並び：日付が古い順 ▾'), findsOneWidget);
+    expect(find.text('日付が古い順'), findsOneWidget);
     expect(y('¥1,234,567'), lessThan(y('¥800')));
   });
 

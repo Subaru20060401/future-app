@@ -13,6 +13,8 @@ import '../../../../domain/models/money.dart' show PaymentSource;
 import '../../../../money_format.dart';
 import '../../../card_icon.dart';
 import '../view_models/card_payments_view_model.dart';
+import '../../../tokens.dart';
+import '../../../components.dart';
 
 // 金額の表記をそろえる（桁区切り・マイナス）。表記は money_format.dart の yen で 1 か所
 String formatYen(int amount) => yen(amount);
@@ -62,8 +64,9 @@ class PaymentRow extends StatelessWidget {
   final PaymentActions actions;
   final VoidCallback onTap;
 
-  // 💡 この幅より狭いか、文字を大きくしているときは金額を下段に回す
+  // 💡 名前と金額が 1 行に収まらず、この幅より狭いか文字を大きくしているときは、金額を下段に回す
   static const double narrowWidth = 340;
+  static const TextStyle _nameStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w600);
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +76,7 @@ class PaymentRow extends StatelessWidget {
     final amountStyle = TextStyle(
       fontSize: 16,
       fontWeight: FontWeight.bold,
-      color: muted ? Colors.black45 : Colors.red[700],
+      color: muted ? AppColors.subtle : AppColors.expense,
       decoration: muted ? TextDecoration.lineThrough : null,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
@@ -82,7 +85,7 @@ class PaymentRow extends StatelessWidget {
 
     return Card(
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         onTap: onTap,
         child: LayoutBuilder(builder: (context, constraints) {
           final scaler = MediaQuery.textScalerOf(context);
@@ -90,18 +93,20 @@ class PaymentRow extends StatelessWidget {
           // 💡 金額を1行目に置くと、カード名がどれだけ残るかを実際の文字幅で測って決める。
           //   7桁の金額や長いカード名でも、カード名に半分以上の幅を残せないなら下段へ。
           //   （幅の固定値だけで決めると、360〜390pxで名前が数文字幅まで潰れていた）
-          final amountWidth = (TextPainter(
-            text: TextSpan(text: amountLabel, style: amountStyle),
-            textDirection: Directionality.of(context),
-            textScaler: scaler,
-            maxLines: 1,
-          )..layout())
-              .width;
+          double widthOf(String text, TextStyle style) => (TextPainter(
+                text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
+                textDirection: Directionality.of(context),
+                textScaler: scaler,
+                maxLines: 1,
+              )..layout())
+                  .width;
+          final amountWidth = widthOf(amountLabel, amountStyle);
           // 左右の余白(16)・アイコン(32)・操作ボタン(48) を除いた本文の幅
           final bodyWidth = constraints.maxWidth - 16 - 32 - 48;
-          final narrow = constraints.maxWidth < narrowWidth ||
-              scale > 1.3 ||
-              amountWidth + 8 > bodyWidth * 0.45;
+          // 💡 名前と金額が 1 行に収まるなら、狭い画面でも横に並べる（下段に回すと行が高くなり、一覧が見渡しにくい）
+          final fits = widthOf(p.cardName, _nameStyle) + 8 + amountWidth <= bodyWidth;
+          final narrow = !fits &&
+              (constraints.maxWidth < narrowWidth || scale > 1.3 || amountWidth + 8 > bodyWidth * 0.45);
           return Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
             child: Row(
@@ -126,8 +131,7 @@ class PaymentRow extends StatelessWidget {
                               p.cardName,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 15, fontWeight: FontWeight.w600),
+                              style: _nameStyle,
                             ),
                           ),
                           if (!narrow) ...[
@@ -139,7 +143,7 @@ class PaymentRow extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         '${paymentSourceLabel(p.source)} · ${paymentDateLabel(p)}',
-                        style: const TextStyle(fontSize: 12, color: Colors.black54),
+                        style: AppText.caption,
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -149,16 +153,16 @@ class PaymentRow extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 14,
                           color: (p.note.isEmpty || p.infoOnly)
-                              ? Colors.black38
-                              : Colors.black87,
+                              ? AppColors.subtle
+                              : AppColors.text,
                         ),
                       ),
                       if (status != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
-                          child: _StatusChip(label: status),
+                          child: Tag(status),
                         ),
                       // 下段の金額は1行を丸ごと使う。それでも入らないほど文字が大きいときだけ
                       // 縮めて全桁を見せる（省略記号や途中改行はしない）
@@ -179,23 +183,6 @@ class PaymentRow extends StatelessWidget {
           );
         }),
       ),
-    );
-  }
-}
-
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.label});
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: Colors.grey.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(label, style: const TextStyle(fontSize: 12, color: Colors.black54)),
     );
   }
 }
@@ -238,7 +225,7 @@ class _PaymentMenu extends StatelessWidget {
         ),
         const PopupMenuItem(
           value: _Action.delete,
-          child: Text('削除（ゴミ箱へ）', style: TextStyle(color: Colors.red)),
+          child: Text('削除（ゴミ箱へ）', style: TextStyle(color: AppColors.warning)),
         ),
       ],
     );

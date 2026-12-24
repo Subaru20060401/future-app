@@ -10,6 +10,9 @@ import '../../../../widgets/app_sheet.dart';
 import '../../../../widgets/edit_check.dart';
 import '../../../components.dart';
 import '../view_models/planned_expenses_view_model.dart';
+import '../../../notice.dart';
+import '../../../tokens.dart';
+import '../../../form_parts.dart';
 
 Future<void> showPlannedExpenseSheet(BuildContext context) async {
   await showAppSheet<void>(context, (_) => const _PlannedExpenseSheet());
@@ -22,87 +25,62 @@ class _PlannedExpenseSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(plannedExpensesViewModelProvider);
     final vm = ref.read(plannedExpensesViewModelProvider.notifier);
-    return Padding(
-      padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: MediaQuery.of(context).viewInsets.bottom + 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.event_busy, color: Colors.deepOrange),
-              const SizedBox(width: 8),
-              const Text('予定支出', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-              const Spacer(),
-              TextButton.icon(
-                icon: const Icon(Icons.add),
-                label: const Text('追加'),
-                onPressed: () => _edit(context, null),
-              ),
-            ],
-          ),
-          const Text(
-            '車検・旅行・家電の買い替えなど、決まった日に一度だけ出ていくお金。'
-            '予定日の月の残高から引かれます。',
-            style: TextStyle(fontSize: 12, color: Colors.black54),
-          ),
-          const SizedBox(height: 12),
-          if (s.lines.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: Text('まだありません', style: TextStyle(color: Colors.grey))),
-            )
-          else
-            for (final e in s.lines)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(e.monthly ? Icons.repeat : Icons.event,
-                    color: e.paidOnce ? Colors.grey : Colors.deepOrange),
-                title: Text(e.title),
-                subtitle: Text(
-                  e.paidOnce
-                      ? '払い済み（予想から外しています）'
-                      : e.monthly
-                          ? '毎月${e.date.day}日${e.next != null ? '・次回 ${DateFormat('M/d').format(e.next!)}' : ''}'
-                          : DateFormat('yyyy年M月d日').format(e.date),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('¥${yenNum(e.amount)}',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold, color: e.paidOnce ? Colors.grey : Colors.deepOrange)),
-                    if (e.paidOnce)
-                      IconButton(
-                        tooltip: '払い済みを取り消す',
-                        icon: const Icon(Icons.undo, color: Colors.grey),
-                        onPressed: () => vm.unmarkPaid(e),
-                      )
-                    else if (e.next != null)
-                      IconButton(
-                        tooltip: '払い済みにする',
-                        icon: const Icon(Icons.check_circle_outline, color: Colors.green),
-                        onPressed: () async {
-                          final next = e.next!;
-                          final choice = await _confirmPaid(context, e, next);
-                          if (choice == null) return;
-                          // ⚠️ 確認の画面で見せた額・日付のまま渡す（開いている間に変わっていたら、取引の中で断る）
-                          if (vm.pay(e, next, subtract: choice) || !context.mounted) return;
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(const SnackBar(content: Text(PlannedExpensesViewModel.changed)));
-                        },
-                      ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline, color: Colors.grey),
-                      onPressed: () => vm.remove(e),
-                    ),
-                  ],
-                ),
-                onTap: () => _edit(context, e),
-              ),
-        ],
+    return SheetBody(
+      title: '予定支出',
+      caption: '車検・旅行・家電の買い替えなど、決まった日に出ていくお金。予定日の月の残高から引かれます。',
+      trailing: TextButton.icon(
+        icon: const Icon(Icons.add),
+        label: const Text('追加'),
+        onPressed: () => _edit(context, null),
       ),
+      children: [
+        if (s.lines.isEmpty)
+          const EmptyState(icon: Icons.event_busy_outlined, message: 'まだありません')
+        else
+          for (final e in s.lines)
+            ItemRow(
+              leading: IconBadge(e.monthly ? Icons.event_repeat : Icons.event_outlined),
+              title: e.title,
+              muted: e.paidOnce,
+              tags: [if (e.paidOnce) const Tag('払い済み')],
+              caption: e.paidOnce
+                  ? '見込みから外しています'
+                  : e.monthly
+                      ? '毎月${e.date.day}日${e.next != null ? '・次回 ${DateFormat('M/d').format(e.next!)}' : ''}'
+                      : DateFormat('yyyy年M月d日').format(e.date),
+              trailing: MoneyText(e.amount, color: e.paidOnce ? AppColors.subtle : null),
+              onTap: () => _edit(context, e),
+              action: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (e.paidOnce)
+                    IconButton(
+                      tooltip: '払い済みを取り消す',
+                      icon: const Icon(Icons.undo, color: AppColors.subtle),
+                      onPressed: () => vm.unmarkPaid(e),
+                    )
+                  else if (e.next != null)
+                    IconButton(
+                      tooltip: '払い済みにする',
+                      icon: const Icon(Icons.check_circle_outline, color: AppColors.income),
+                      onPressed: () async {
+                        final next = e.next!;
+                        final choice = await _confirmPaid(context, e, next);
+                        if (choice == null) return;
+                        // ⚠️ 確認の画面で見せた額・日付のまま渡す（開いている間に変わっていたら、取引の中で断る）
+                        if (vm.pay(e, next, subtract: choice) || !context.mounted) return;
+                        showNotice(context, PlannedExpensesViewModel.changed);
+                      },
+                    ),
+                  IconButton(
+                    tooltip: '${e.title}を削除',
+                    icon: const Icon(Icons.delete_outline, color: AppColors.subtle),
+                    onPressed: () => vm.remove(e),
+                  ),
+                ],
+              ),
+            ),
+      ],
     );
   }
 }
@@ -117,10 +95,9 @@ Future<bool?> _confirmPaid(BuildContext context, PlannedExpenseLine e, DateTime 
     builder: (context) => AlertDialog(
       title: const Text('払った'),
       content: Text(
-        '「${e.title}」（${DateFormat('M/d').format(date)}・¥${yenNum(e.amount)}）を払い済みにします。\n\n'
+        '「${e.title}」（${DateFormat('M/d').format(date)}・${yen(e.amount)}）を払い済みにします。\n\n'
         'いまの口座残高から引きますか？ 残高をすでに書き直していて、この支払いが入っているなら'
-        '「もう残高に入っている」を選んでください。どちらも予想からは外れます。',
-        style: const TextStyle(fontSize: 13),
+        '「もう残高に入っている」を選んでください。どちらも見込みからは外れます。',
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('やめる')),
@@ -183,9 +160,7 @@ class _PlannedExpenseDialogState extends ConsumerState<_PlannedExpenseDialog> {
     return AlertDialog(
       title: Text(widget.edit == null ? '予定支出を追加' : '予定支出を編集'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
             TextField(
               controller: _title,
@@ -194,12 +169,11 @@ class _PlannedExpenseDialogState extends ConsumerState<_PlannedExpenseDialog> {
             TextField(
               controller: _amount,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '金額(円)'),
+              decoration: yenInput('金額'),
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('支払予定日', style: TextStyle(fontSize: 14)),
-              trailing: Text(DateFormat('yyyy/M/d').format(_date)),
+            PickField(
+              label: '支払予定日',
+              value: DateFormat('yyyy/M/d').format(_date),
               onTap: () async {
                 final picked = await showDatePicker(
                   context: context,
@@ -212,8 +186,8 @@ class _PlannedExpenseDialogState extends ConsumerState<_PlannedExpenseDialog> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('毎月くり返す', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('毎月同じ日に出ていくとき', style: TextStyle(fontSize: 12, color: Colors.grey)),
+              title: const Text('毎月くり返す'),
+              subtitle: const Text('毎月同じ日に出ていくとき'),
               value: _monthly,
               onChanged: (v) => setState(() => _monthly = v),
             ),
@@ -223,7 +197,7 @@ class _PlannedExpenseDialogState extends ConsumerState<_PlannedExpenseDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(onPressed: _save, child: const Text('保存')),
+        FilledButton(onPressed: _save, child: const Text('保存')),
       ],
     );
   }

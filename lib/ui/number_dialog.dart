@@ -85,7 +85,7 @@ class _NumberDialogState extends State<_NumberDialog> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-          ElevatedButton(onPressed: _submit, child: Text(widget.action)),
+          FilledButton(onPressed: _submit, child: Text(widget.action)),
         ],
       );
 }

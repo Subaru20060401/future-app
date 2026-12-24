@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../app/undo.dart';
 
 @immutable
 class TrashRow {
@@ -57,8 +58,9 @@ class TrashViewModel extends Notifier<TrashViewState> {
   /// 支払い管理に戻す（墓石も外す）
   void restore(String id) => ref.read(cardRepositoryProvider).restorePayment(id);
 
-  /// 完全に削除する（墓石は残す）
-  void deleteForever(String id) => ref.read(cardRepositoryProvider).deleteFromTrash(id);
+  /// 完全に削除する（墓石は残す）。💡 「復元」の隣にあって押し間違えやすいので、すぐなら元に戻せるようにする
+  void deleteForever(String id) =>
+      ref.read(undoProvider.notifier).offer('明細を完全に削除しました', () => ref.read(cardRepositoryProvider).deleteFromTrash(id));
 
   /// ゴミ箱を空にする（墓石は残す）。⚠️ 元に戻せないので、画面で確認してから呼ぶ
   void emptyTrash() => ref.read(cardRepositoryProvider).emptyTrash();

@@ -1,13 +1,41 @@
+// 💡 やること（View）。ViewModel: todo_view_model.dart（絞り込みのラベルは画面だけの状態）
+//   済んでいないものを上に、済んだものは下にまとめる。締め切りを過ぎたもの・優先度が高いものは札の文字で示す。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../../../domain/models/calendar_items.dart';
 import '../../../../notification_service.dart';
 import '../../../../widgets/edit_check.dart';
 import '../../../../widgets/swipe_to_delete.dart';
+import '../../../components.dart';
+import '../../../form_parts.dart';
+import '../../../tokens.dart';
 import '../view_models/todo_view_model.dart';
 
-// やること。ViewModel: todo_view_model.dart（絞り込みのラベルは画面だけの状態）
+const List<String> _presetLabels = ['学校', '就活', 'イベント', 'バイト', 'プライベート'];
+const List<int> _reminderOptions = [0, 1, 3, 7]; // 何日前
+
+String _priorityLabel(Priority p) => switch (p) {
+      Priority.high => '高',
+      Priority.middle => '中',
+      Priority.low => '低',
+    };
+
+String _repeatLabel(RepeatType r) => switch (r) {
+      RepeatType.none => 'なし',
+      RepeatType.daily => '毎日',
+      RepeatType.weekly => '毎週',
+      RepeatType.monthly => '毎月',
+    };
+
+String _reminderLabel(int d) => switch (d) {
+      0 => '当日',
+      1 => '前日',
+      7 => '1週間前',
+      _ => '$d日前',
+    };
+
 class TodoScreen extends ConsumerStatefulWidget {
   const TodoScreen({super.key});
 
@@ -18,357 +46,249 @@ class TodoScreen extends ConsumerStatefulWidget {
 class _TodoScreenState extends ConsumerState<TodoScreen> {
   String _filterLabel = ''; // '' = すべて
 
-  // ラベルのプリセットと色
-  static const List<String> _presetLabels = ['学校', '就活', 'イベント', 'バイト', 'プライベート'];
-  static const List<int> _reminderOptions = [0, 1, 3, 7]; // 何日前
-
-  Color _labelColor(String label) {
-    switch (label) {
-      case '学校':
-        return Colors.indigo;
-      case '就活':
-        return Colors.teal;
-      case 'イベント':
-        return Colors.deepOrange;
-      case 'バイト':
-        return Colors.blue;
-      case 'プライベート':
-        return Colors.purple;
-      default:
-        return Colors.grey;
-    }
-  }
-
-  Color _priorityColor(Priority p) {
-    switch (p) {
-      case Priority.high:
-        return Colors.red;
-      case Priority.middle:
-        return Colors.orange;
-      case Priority.low:
-        return Colors.green;
-    }
-  }
-
-  String _priorityLabel(Priority p) {
-    switch (p) {
-      case Priority.high:
-        return '高';
-      case Priority.middle:
-        return '中';
-      case Priority.low:
-        return '低';
-    }
-  }
-
-  String _reminderLabel(int d) {
-    switch (d) {
-      case 0:
-        return '当日';
-      case 1:
-        return '前日';
-      case 7:
-        return '1週間前';
-      default:
-        return '$d日前';
-    }
-  }
-
-  void _showTodoDialog(BuildContext context, {TodoRow? existing}) {
-    // 💡 操作の窓口は待つ前に取る（ダイアログを待つ間に画面が閉じると、その後の ref は使えない）
-    final vm = ref.read(todoViewModelProvider.notifier);
-    final init = existing?.draft ?? vm.newDraft();
-    final check = EditCheck(ref, EditedRow.todo, existing?.id);
-    final titleCtrl = TextEditingController(text: init.title);
-    final descCtrl = TextEditingController(text: init.description);
-    final labelCtrl = TextEditingController(text: init.label);
-    DateTime deadline = init.deadline;
-    bool hasTime = init.hasTime;
-    Priority priority = init.priority;
-    RepeatType repeat = init.repeatType;
-    final reminders = {...init.reminderDaysBefore};
-
-    showDialog(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: Text(existing == null ? 'Todo追加' : 'Todo編集'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'タイトル')),
-                TextField(controller: descCtrl, decoration: const InputDecoration(labelText: '詳細')),
-                const SizedBox(height: 12),
-                // 締切（日付）
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('締切日'),
-                  trailing: Text(DateFormat('yyyy/M/d').format(deadline)),
-                  onTap: () async {
-                    final d = await showDatePicker(
-                      context: context,
-                      initialDate: deadline,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime(2035),
-                    );
-                    if (d != null) {
-                      setLocal(() => deadline = DateTime(d.year, d.month, d.day, deadline.hour, deadline.minute));
-                    }
-                  },
-                ),
-                // 締切（時刻・任意）
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('締切時刻'),
-                  subtitle: const Text('日時を指定して通知'),
-                  trailing: Text(hasTime ? TimeOfDay.fromDateTime(deadline).format(context) : '指定なし'),
-                  onTap: () async {
-                    final t = await showTimePicker(
-                      context: context,
-                      initialTime: hasTime ? TimeOfDay.fromDateTime(deadline) : const TimeOfDay(hour: 9, minute: 0),
-                    );
-                    if (t != null) {
-                      setLocal(() {
-                        deadline = DateTime(deadline.year, deadline.month, deadline.day, t.hour, t.minute);
-                        hasTime = true;
-                      });
-                    }
-                  },
-                ),
-                if (hasTime)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => setLocal(() => hasTime = false),
-                      child: const Text('時刻をクリア', style: TextStyle(fontSize: 12)),
-                    ),
-                  ),
-                const Divider(),
-                // 通知タイミング（何日前）
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('通知（何日前）', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                ),
-                Wrap(
-                  spacing: 6,
-                  children: _reminderOptions.map((d) {
-                    final on = reminders.contains(d);
-                    return FilterChip(
-                      label: Text(_reminderLabel(d)),
-                      selected: on,
-                      onSelected: (_) => setLocal(() {
-                        on ? reminders.remove(d) : reminders.add(d);
-                      }),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 8),
-                // ラベル
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('ラベル', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                ),
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    for (final l in _presetLabels)
-                      ChoiceChip(
-                        label: Text(l),
-                        selected: labelCtrl.text == l,
-                        selectedColor: _labelColor(l).withValues(alpha: 0.25),
-                        onSelected: (_) => setLocal(() => labelCtrl.text = labelCtrl.text == l ? '' : l),
-                      ),
-                  ],
-                ),
-                TextField(
-                  controller: labelCtrl,
-                  decoration: const InputDecoration(labelText: 'ラベル（自由入力も可）', isDense: true),
-                  onChanged: (_) => setLocal(() {}),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Text('優先度: '),
-                    DropdownButton<Priority>(
-                      value: priority,
-                      items: Priority.values
-                          .map((p) => DropdownMenuItem(value: p, child: Text(_priorityLabel(p))))
-                          .toList(),
-                      onChanged: (v) => setLocal(() => priority = v!),
-                    ),
-                    const Spacer(),
-                    const Text('繰り返し: '),
-                    DropdownButton<RepeatType>(
-                      value: repeat,
-                      items: const [
-                        DropdownMenuItem(value: RepeatType.none, child: Text('なし')),
-                        DropdownMenuItem(value: RepeatType.daily, child: Text('毎日')),
-                        DropdownMenuItem(value: RepeatType.weekly, child: Text('毎週')),
-                        DropdownMenuItem(value: RepeatType.monthly, child: Text('毎月')),
-                      ],
-                      onChanged: (v) => setLocal(() => repeat = v!),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-            ElevatedButton(
-              onPressed: () async {
-                if (titleCtrl.text.isEmpty || !await check.confirm(context) || !context.mounted) return;
-                // 通知を使うなら権限をリクエスト
-                // ⚠️ 端末の通知の窓口（Service）を画面から呼んでいる。Phase 6 で通知の Provider に寄せる
-                if (reminders.isNotEmpty) {
-                  await NotificationService.instance.requestPermission();
-                }
-                vm.save(
-                    existing,
-                    TodoDraft(
-                      title: titleCtrl.text,
-                      description: descCtrl.text,
-                      deadline: deadline,
-                      hasTime: hasTime,
-                      priority: priority,
-                      repeatType: repeat,
-                      label: labelCtrl.text,
-                      reminderDaysBefore: reminders,
-                    ));
-                if (context.mounted) Navigator.pop(context);
-              },
-              child: const Text('保存'),
-            )
-          ],
-        ),
-      ),
-    );
-  }
+  void _open([TodoRow? existing]) =>
+      showDialog<void>(context: context, builder: (_) => _TodoDialog(existing: existing));
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(todoViewModelProvider);
-    final vm = ref.read(todoViewModelProvider.notifier);
     final labels = state.labels; // 使われているラベル一覧
-    final todos = state.filtered(_filterLabel);
+    final filter = labels.contains(_filterLabel) ? _filterLabel : ''; // 絞り込んだラベルが無くなったら、すべてに戻す
+    final todos = state.filtered(filter);
+    final open = [for (final t in todos) if (!t.completed) t];
+    final done = [for (final t in todos) if (t.completed) t];
 
     return Scaffold(
       appBar: AppBar(title: const Text('やること')),
-      body: Column(
-        children: [
-          // ラベル絞り込み
-          if (labels.isNotEmpty)
-            SizedBox(
-              height: 46,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
+      body: todos.isEmpty
+          ? EmptyState(
+              icon: Icons.checklist,
+              message: 'やることはありません',
+              detail: '締め切りを付けておくと、前日と当日にお知らせします',
+              actionLabel: 'やることを追加',
+              onAction: _open,
+            )
+          : PageList(
+              bottom: 88, // ＋ ボタンで最後の行が隠れないように
+              children: [
+                // ラベル絞り込み
+                if (labels.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: const Text('すべて'),
-                      selected: _filterLabel.isEmpty,
-                      onSelected: (_) => setState(() => _filterLabel = ''),
+                    padding: const EdgeInsets.symmetric(horizontal: AppSpace.l),
+                    child: Wrap(
+                      spacing: AppSpace.s,
+                      children: [
+                        for (final l in ['', ...labels])
+                          ChoiceChip(
+                            label: Text(l.isEmpty ? 'すべて' : l),
+                            selected: filter == l,
+                            onSelected: (_) => setState(() => _filterLabel = l),
+                          ),
+                      ],
                     ),
                   ),
-                  ...labels.map((l) => Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text(l),
-                          selected: _filterLabel == l,
-                          selectedColor: _labelColor(l).withValues(alpha: 0.25),
-                          onSelected: (_) => setState(() => _filterLabel = l),
-                        ),
-                      )),
+                for (final t in open) _row(t),
+                if (open.isEmpty) const PageNote('残っているやることはありません'),
+                if (done.isNotEmpty) ...[
+                  GroupHeader('済んだもの（${done.length}件）'),
+                  for (final t in done) _row(t),
                 ],
-              ),
+              ],
             ),
-          Expanded(
-            child: todos.isEmpty
-                ? const Center(child: Text('やることはありません。右下の＋から追加できます', style: TextStyle(color: Colors.black54)))
-                : ListView.builder(
-                    itemCount: todos.length,
-                    itemBuilder: (context, i) {
-                      final t = todos[i];
-                      final dateText = t.hasTime
-                          ? DateFormat('M/d HH:mm').format(t.deadline)
-                          : DateFormat('M/d').format(t.deadline);
-                      return SwipeToDelete(
-                        itemKey: Key(t.id),
-                        onDelete: () => vm.remove(t),
-                        child: Card(
-                          child: ListTile(
-                            leading: Checkbox(
-                              value: t.completed,
-                              onChanged: (_) => vm.toggle(t.id),
-                            ),
-                            title: Row(
-                              children: [
-                                if (t.label.isNotEmpty) ...[
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: _labelColor(t.label).withValues(alpha: 0.18),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(t.label,
-                                        style: TextStyle(fontSize: 12, color: _labelColor(t.label), fontWeight: FontWeight.bold)),
-                                  ),
-                                  const SizedBox(width: 6),
-                                ],
-                                Expanded(
-                                  child: Text(
-                                    t.title,
-                                    style: TextStyle(
-                                      decoration: t.completed ? TextDecoration.lineThrough : null,
-                                      color: t.completed ? Colors.grey : null,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            subtitle: Row(
-                              children: [
-                                const Icon(Icons.schedule, size: 12, color: Colors.grey),
-                                const SizedBox(width: 3),
-                                Text(dateText, style: const TextStyle(fontSize: 12)),
-                                if (t.reminderDaysBefore.isNotEmpty) ...[
-                                  const SizedBox(width: 8),
-                                  const Icon(Icons.notifications_active, size: 12, color: Colors.grey),
-                                ],
-                                if (t.description.isNotEmpty) ...[
-                                  const SizedBox(width: 8),
-                                  Expanded(child: Text(t.description, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis)),
-                                ],
-                              ],
-                            ),
-                            trailing: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: _priorityColor(t.priority).withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(_priorityLabel(t.priority),
-                                  style: TextStyle(color: _priorityColor(t.priority), fontWeight: FontWeight.bold)),
-                            ),
-                            onTap: () => _showTodoDialog(context, existing: t),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
       floatingActionButton: FloatingActionButton(
         heroTag: 'todo_fab',
-        onPressed: () => _showTodoDialog(context),
-        backgroundColor: Colors.pink,
-        child: const Icon(Icons.add, color: Colors.white),
+        tooltip: '追加',
+        onPressed: _open,
+        child: const Icon(Icons.add),
       ),
     );
   }
+
+  Widget _row(TodoRow t) {
+    final vm = ref.read(todoViewModelProvider.notifier);
+    return SwipeToDelete(
+      itemKey: Key(t.id),
+      onDelete: () => vm.remove(t),
+      child: ItemCard(
+        leading: Semantics(
+          label: '${t.title} を済みにする',
+          child: Checkbox(value: t.completed, onChanged: (_) => vm.toggle(t.id)),
+        ),
+        title: t.title,
+        muted: t.completed,
+        tags: [
+          if (t.overdue) const Tag('期限切れ', color: AppColors.warning, background: AppColors.warningBg),
+          if (t.priority == Priority.high && !t.completed)
+            const Tag('優先 高', color: AppColors.caution, background: AppColors.cautionBg),
+          if (t.label.isNotEmpty) Tag(t.label, color: AppColors.brandDeep),
+        ],
+        caption: [
+          [
+            '${DateFormat(t.hasTime ? 'M/d HH:mm' : 'M/d').format(t.deadline)} まで',
+            if (t.repeatType != RepeatType.none) _repeatLabel(t.repeatType),
+            if (t.reminderDaysBefore.isNotEmpty) 'お知らせあり',
+          ].join(' ・ '),
+          if (t.description.isNotEmpty) t.description,
+        ].join('\n'),
+        onTap: () => _open(t),
+      ),
+    );
+  }
+}
+
+class _TodoDialog extends ConsumerStatefulWidget {
+  const _TodoDialog({this.existing});
+
+  final TodoRow? existing;
+
+  @override
+  ConsumerState<_TodoDialog> createState() => _TodoDialogState();
+}
+
+class _TodoDialogState extends ConsumerState<_TodoDialog> {
+  late final TodoDraft _initial = widget.existing?.draft ?? ref.read(todoViewModelProvider.notifier).newDraft();
+  late final _title = TextEditingController(text: _initial.title);
+  late final _description = TextEditingController(text: _initial.description);
+  late final _label = TextEditingController(text: _initial.label);
+  late DateTime _deadline = _initial.deadline;
+  late bool _hasTime = _initial.hasTime;
+  late Priority _priority = _initial.priority;
+  late RepeatType _repeat = _initial.repeatType;
+  late final Set<int> _reminders = {..._initial.reminderDaysBefore};
+  late final EditCheck _check;
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _check = EditCheck(ref, EditedRow.todo, widget.existing?.id);
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _description.dispose();
+    _label.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return; // ⚠️ 通知の許可を待つ間にもう一度押されても、2 件足さない
+    if (_title.text.trim().isEmpty) return setState(() => _error = 'タイトルを入力してください');
+    // 💡 操作の窓口は待つ前に取る（許可を待つ間に画面が閉じると、その後の ref は使えない）
+    final vm = ref.read(todoViewModelProvider.notifier);
+    if (!await _check.confirm(context) || !mounted) return;
+    _saving = true;
+    final draft = TodoDraft(
+      title: _title.text.trim(),
+      description: _description.text,
+      deadline: _deadline,
+      hasTime: _hasTime,
+      priority: _priority,
+      repeatType: _repeat,
+      label: _label.text,
+      reminderDaysBefore: _reminders,
+    );
+    // 通知を使うなら権限をリクエスト
+    if (_reminders.isNotEmpty) await NotificationService.instance.requestPermission();
+    vm.save(widget.existing, draft);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.existing == null ? 'やることを追加' : 'やることを編集'),
+        content: SingleChildScrollView(
+          child: FormColumn(
+            children: [
+              TextField(
+                controller: _title,
+                decoration: InputDecoration(labelText: 'タイトル', errorText: _error),
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+              ),
+              TextField(controller: _description, decoration: const InputDecoration(labelText: '詳細')),
+              PickField(
+                label: '締め切りの日',
+                value: DateFormat('yyyy/M/d').format(_deadline),
+                onTap: () async {
+                  final d = await showDatePicker(
+                    context: context,
+                    initialDate: _deadline,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2035),
+                  );
+                  if (d != null) {
+                    setState(() => _deadline = DateTime(d.year, d.month, d.day, _deadline.hour, _deadline.minute));
+                  }
+                },
+              ),
+              PickField(
+                label: '締め切りの時刻（任意）',
+                icon: Icons.schedule,
+                value: _hasTime ? TimeOfDay.fromDateTime(_deadline).format(context) : '指定なし',
+                onClear: _hasTime ? () => setState(() => _hasTime = false) : null,
+                onTap: () async {
+                  final t = await showTimePicker(
+                    context: context,
+                    initialTime: _hasTime ? TimeOfDay.fromDateTime(_deadline) : const TimeOfDay(hour: 9, minute: 0),
+                  );
+                  if (t != null) {
+                    setState(() {
+                      _deadline = DateTime(_deadline.year, _deadline.month, _deadline.day, t.hour, t.minute);
+                      _hasTime = true;
+                    });
+                  }
+                },
+              ),
+              const FieldLabel('お知らせ'),
+              Wrap(
+                spacing: AppSpace.s,
+                children: [
+                  for (final d in _reminderOptions)
+                    FilterChip(
+                      label: Text(_reminderLabel(d)),
+                      selected: _reminders.contains(d),
+                      onSelected: (on) => setState(() => on ? _reminders.add(d) : _reminders.remove(d)),
+                    ),
+                ],
+              ),
+              DropdownButtonFormField<Priority>(
+                initialValue: _priority,
+                decoration: const InputDecoration(labelText: '優先度'),
+                items: [for (final p in Priority.values) DropdownMenuItem(value: p, child: Text(_priorityLabel(p)))],
+                onChanged: (v) => setState(() => _priority = v!),
+              ),
+              DropdownButtonFormField<RepeatType>(
+                initialValue: _repeat,
+                decoration: const InputDecoration(labelText: 'くり返し'),
+                items: [for (final r in RepeatType.values) DropdownMenuItem(value: r, child: Text(_repeatLabel(r)))],
+                onChanged: (v) => setState(() => _repeat = v!),
+              ),
+              TextField(
+                controller: _label,
+                decoration: const InputDecoration(labelText: 'ラベル（任意）'),
+                onChanged: (_) => setState(() {}),
+              ),
+              Wrap(
+                spacing: AppSpace.s,
+                children: [
+                  for (final l in _presetLabels)
+                    ChoiceChip(
+                      label: Text(l),
+                      selected: _label.text == l,
+                      onSelected: (_) => setState(() => _label.text = _label.text == l ? '' : l),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
+          FilledButton(onPressed: _save, child: const Text('保存')),
+        ],
+      );
 }

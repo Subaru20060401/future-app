@@ -8,6 +8,9 @@ import '../../../tokens.dart';
 import '../../../../widgets/edit_check.dart';
 import '../view_models/workplace_edit_view_model.dart';
 import 'wage_period_edit_screen.dart';
+import '../../../notice.dart';
+import '../../../form_parts.dart';
+import '../../../../widgets/app_sheet.dart';
 
 // 勤務先の編集／新規。参考画像2準拠。ViewModel: workplace_edit_view_model.dart
 // 💡 入力中の値はこの画面の State に置く（最初の値・保存・削除・入力の検査は ViewModel）
@@ -97,57 +100,31 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
     return '$mo $_paydayDay日（土日祝は${_paydayAdjust.shortLabel}）';
   }
 
-  Future<void> _pickColor() async {
-    final v = await showDialog<int>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('表示色'),
-        children: workplaceColorOptions
-            .map((o) => SimpleDialogOption(
-                  onPressed: () => Navigator.pop(context, o.color.toARGB32()),
-                  child: Row(
-                    children: [
-                      Container(
-                          width: 20,
-                          height: 20,
-                          decoration:
-                              BoxDecoration(color: o.color, shape: BoxShape.circle)),
-                      const SizedBox(width: 12),
-                      Text(o.name),
-                    ],
-                  ),
-                ))
-            .toList(),
-      ),
-    );
-    if (v != null) setState(() => _colorValue = v);
-  }
+  // 一覧から 1 つ選ぶシート
+  Future<T?> _choose<T>(String title, Map<T, String> options, T current) => showAppSheet<T>(
+        context,
+        (context) => SheetBody(
+          title: title,
+          children: [
+            for (final o in options.entries)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(o.value),
+                selected: o.key == current,
+                trailing: o.key == current ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(context, o.key),
+              ),
+          ],
+        ),
+      );
 
   Future<void> _pickGenre() async {
-    final v = await showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('ジャンル'),
-        children: workplaceGenres
-            .map((g) => SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, g), child: Text(g)))
-            .toList(),
-      ),
-    );
+    final v = await _choose('ジャンル', {for (final g in workplaceGenres) g: g}, _genre);
     if (v != null) setState(() => _genre = v);
   }
 
   Future<void> _pickClosingDay() async {
-    final v = await showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => ListView(
-        children: [
-          ListTile(title: const Text('月末'), onTap: () => Navigator.pop(context, 31)),
-          for (var d = 1; d <= 28; d++)
-            ListTile(title: Text('$d日'), onTap: () => Navigator.pop(context, d)),
-        ],
-      ),
-    );
+    final v = await _choose('締日', {31: '月末', for (var d = 1; d <= 28; d++) d: '$d日'}, _closingDay);
     if (v != null) setState(() => _closingDay = v);
   }
 
@@ -161,13 +138,12 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
         builder: (context, setLocal) => AlertDialog(
           title: const Text('給料日'),
           content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: FormColumn(
               children: [
-                DropdownButton<int>(
-                  value: offset,
+                DropdownButtonFormField<int>(
+                  initialValue: offset,
                   isExpanded: true,
+                  decoration: const InputDecoration(labelText: '月（締日から見て）'),
                   items: const [
                     DropdownMenuItem(value: 0, child: Text('当月')),
                     DropdownMenuItem(value: 1, child: Text('翌月')),
@@ -175,36 +151,32 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
                   ],
                   onChanged: (v) => setLocal(() => offset = v ?? 1),
                 ),
-                DropdownButton<int>(
-                  value: day,
+                DropdownButtonFormField<int>(
+                  initialValue: day,
                   isExpanded: true,
+                  decoration: const InputDecoration(labelText: '日'),
                   items: [
                     for (var d = 1; d <= 31; d++)
                       DropdownMenuItem(value: d, child: Text('$d日')),
                   ],
                   onChanged: (v) => setLocal(() => day = v ?? 25),
                 ),
-                const SizedBox(height: 12),
-                const Text('給料日が土日祝のとき',
-                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+                const FieldLabel('給料日が土日祝のとき', caption: '例: 25日が土曜 → 前営業日=24日(金) / 翌営業日=27日(月)'),
                 RadioGroup<PaydayAdjust>(
                   groupValue: adjust,
                   onChanged: (v) => setLocal(() => adjust = v ?? PaydayAdjust.before),
                   child: Column(children: PaydayAdjust.values.map((a) => RadioListTile<PaydayAdjust>(
                       contentPadding: EdgeInsets.zero,
-                      dense: true,
                       value: a,
-                      title: Text(a.label, style: const TextStyle(fontSize: 14)),
+                      title: Text(a.label),
                     )).toList()),
                 ),
-                const Text('例: 25日が土曜 → 前営業日=24日(金) / 翌営業日=27日(月)',
-                    style: TextStyle(fontSize: 12, color: Colors.grey)),
               ],
             ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('キャンセル')),
-            ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('決定')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('決定')),
           ],
         ),
       ),
@@ -250,34 +222,18 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
     if (!await _check.confirm(context) || !mounted) return;
     final error = _vm.save(_draft);
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      showNotice(context, error);
       return;
     }
     Navigator.pop(context);
   }
 
-  Future<bool> _confirm({required String title, required Widget content, required String action, bool danger = false}) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(title),
-          content: SingleChildScrollView(child: content),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('キャンセル')),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(action, style: danger ? const TextStyle(color: AppColors.warning) : null),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-
-  void _notify(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  void _notify(String message) => showNotice(context, message);
 
   // 💡 退職済みにしても画面は閉じない（書きかけの入力を黙って捨てない）
   Future<void> _retire(WorkplaceEditState s) async {
-    final ok = await _confirm(
+    final ok = await confirmAction(
+      context,
       title: '「$_originalName」を退職済みにしますか？',
       action: '退職済みにする',
       content: Column(
@@ -286,7 +242,7 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
         children: [
           const Text('シフトの登録で選べなくなります。いつでも勤務中に戻せます。', style: AppText.body),
           const SizedBox(height: AppSpace.m),
-          const Text('そのまま残るもの', style: AppText.title),
+          const Text('そのまま残るもの', style: AppText.bodyBold),
           const Text('・過去のシフトと実給料\n・給料日の設定', style: AppText.body),
           if (s.unpaid.isEmpty)
             const Text('・まだ受け取っていない給料（今はありません）', style: AppText.body)
@@ -317,7 +273,8 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
       _notify(_vm.restore() ? '「$_originalName」を勤務中に戻しました' : '変更できませんでした。もう一度開いて確認してください');
 
   Future<void> _delete() async {
-    final ok = await _confirm(
+    final ok = await confirmAction(
+      context,
       title: '「$_originalName」を完全に削除しますか？',
       content: const Text('この勤務先の設定（給料日・時給）が消えます。元に戻せません。', style: AppText.body),
       action: '完全に削除',
@@ -331,183 +288,101 @@ class _WorkplaceEditScreenState extends ConsumerState<WorkplaceEditScreen> {
     }
   }
 
-  Widget _row(String label, Widget value, {VoidCallback? onTap, bool required = false}) {
-    return ListTile(
-      onTap: onTap,
-      title: Row(
-        children: [
-          Text(label, style: const TextStyle(color: Colors.black54)),
-          if (required) ...[
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                  color: Colors.red, borderRadius: BorderRadius.circular(4)),
-              child: const Text('必須',
-                  style: TextStyle(color: Colors.white, fontSize: 12)),
-            ),
-          ],
-        ],
-      ),
-      trailing: onTap != null
-          ? Row(mainAxisSize: MainAxisSize.min, children: [
-              value,
-              const Icon(Icons.chevron_right, color: Colors.grey)
-            ])
-          : value,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     // 💡 開いている間 ViewModel を保つ（autoDispose）。フォームの値はこの画面の State（最初の値は initState で 1 回だけ読む）
     final state = ref.watch(workplaceEditViewModelProvider(widget.workplaceId));
     final retiredOn = state.retiredOn;
-    final color = Color(_colorValue);
     return Scaffold(
       appBar: AppBar(
         title: Text(_isNew ? '勤務先の追加' : '$_originalNameの編集'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(12),
+      body: PageList(
         children: [
           if (retiredOn != null)
-            StatusBanner(
-              kind: BannerKind.info,
-              message: '退職済み（${_fmt(retiredOn)}）',
-              detail: 'シフトの登録では選べません。過去のシフトと、受け取っていない給料はそのまま残っています',
-              actionLabel: '勤務中に戻す',
-              onAction: _restore,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.m),
+              child: StatusBanner(
+                kind: BannerKind.info,
+                message: '退職済み（${_fmt(retiredOn)}）',
+                detail: 'シフトの登録では選べません。過去のシフトと、受け取っていない給料はそのまま残っています',
+                actionLabel: '勤務中に戻す',
+                onAction: _restore,
+              ),
             ),
+          FormCard(children: [
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(labelText: '勤務先名（必須）', hintText: '例: コンビニバイト'),
+            ),
+            ColorChoice(value: _colorValue, onChanged: (v) => setState(() => _colorValue = v)),
+          ]),
+          FormCard(
+            title: '締日と給料日',
+            caption: '見込みの給料が、いつ口座に入るかに使います',
+            children: [
+              PickField(label: '締日', value: _closingLabel, icon: Icons.expand_more, onTap: _pickClosingDay),
+              PickField(label: '給料日', value: _paydayLabel, icon: Icons.expand_more, onTap: _pickPayday),
+            ],
+          ),
           Card(
-            child: Column(
-              children: [
-                ListTile(
-                  title: Row(children: [
-                    const Text('勤務先', style: TextStyle(color: Colors.black54)),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                      decoration: BoxDecoration(
-                          color: Colors.red, borderRadius: BorderRadius.circular(4)),
-                      child: const Text('必須',
-                          style: TextStyle(color: Colors.white, fontSize: 12)),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpace.l, AppSpace.m, AppSpace.l, AppSpace.s),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(header: true, child: const Text('時給と手当', style: AppText.title)),
+                  const Text('時給などが変わったときは、変わった日から追加します。計算した額は、実際の給料と差が出ることがあります', style: AppText.caption),
+                  for (var i = 0; i < _periods.length; i++) ...[
+                    if (i > 0) const Divider(),
+                    ItemRow(
+                      title: '時給 ${yen(_periods[i].hourlyWage)}',
+                      caption: _periodLabel(i),
+                      action: const Icon(Icons.chevron_right, color: AppColors.subtle),
+                      onTap: () => _editPeriod(i),
                     ),
-                  ]),
-                  subtitle: TextField(
-                    controller: _nameCtrl,
-                    decoration: const InputDecoration(
-                        border: InputBorder.none, hintText: '例: コンビニバイト'),
-                  ),
-                ),
-                const Divider(height: 1),
-                _row(
-                  '表示色',
-                  Row(mainAxisSize: MainAxisSize.min, children: [
-                    Container(
-                        width: 16,
-                        height: 16,
-                        decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-                    const SizedBox(width: 8),
-                    Text(workplaceColorName(_colorValue)),
-                  ]),
-                  onTap: _pickColor,
-                ),
-              ],
-            ),
-          ),
-          Card(
-            child: Column(
-              children: [
-                _row('ジャンル', Text(_genre.isEmpty ? '未設定' : _genre), onTap: _pickGenre),
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('場所', style: TextStyle(color: Colors.black54)),
-                  subtitle: TextField(
-                    controller: _locationCtrl,
-                    decoration: const InputDecoration(
-                        border: InputBorder.none, hintText: '例: 東京都新宿区'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Card(
-            child: Column(
-              children: [
-                _row('締日', Text(_closingLabel), onTap: _pickClosingDay),
-                const Divider(height: 1),
-                _row('給料日', Text(_paydayLabel), onTap: _pickPayday),
-              ],
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(8, 12, 8, 4),
-            child: Text('給料情報  ※給料に変更があった場合にここから追加することができます。',
-                style: TextStyle(fontSize: 12, color: Colors.black54)),
-          ),
-          Card(
-            child: Column(
-              children: [
-                for (var i = 0; i < _periods.length; i++) ...[
-                  if (i > 0) const Divider(height: 1),
-                  ListTile(
-                    title: Text(_periodLabel(i), style: const TextStyle(fontSize: 13)),
-                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text('時給 ${_periods[i].hourlyWage}円'),
-                      const Icon(Icons.chevron_right, color: Colors.grey),
-                    ]),
-                    onTap: () => _editPeriod(i),
+                  ],
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: _addPeriod,
+                      icon: const Icon(Icons.add),
+                      label: const Text('変わった日から追加'),
+                    ),
                   ),
                 ],
-                const Divider(height: 1),
-                TextButton.icon(
-                  onPressed: _addPeriod,
-                  icon: const Icon(Icons.add, color: Colors.green),
-                  label: const Text('給料情報を追加', style: TextStyle(color: Colors.green)),
-                ),
+              ),
+            ),
+          ),
+          FormCard(title: 'その他（任意）', children: [
+            PickField(
+                label: 'ジャンル', value: _genre.isEmpty ? '未設定' : _genre, icon: Icons.expand_more, onTap: _pickGenre),
+            TextField(
+              controller: _locationCtrl,
+              decoration: const InputDecoration(labelText: '場所', hintText: '例: 東京都新宿区'),
+            ),
+          ]),
+          Padding(
+            padding: const EdgeInsets.all(AppSpace.m),
+            child: Column(
+              spacing: AppSpace.s,
+              children: [
+                WideButton('保存する', onPressed: _save),
+                if (state.exists && !_isNew) ...[
+                  if (retiredOn == null)
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(onPressed: () => _retire(state), child: const Text('退職済みにする')),
+                    ),
+                  TextButton(
+                    onPressed: state.canDelete ? _delete : null,
+                    style: TextButton.styleFrom(foregroundColor: AppColors.warning),
+                    child: const Text('完全に削除する'),
+                  ),
+                  if (!state.canDelete) PageNote('${state.usage}があるため、完全には削除できません'),
+                ],
               ],
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: Text('※給料計算で算出された金額は実際の給料金額と差が生じます。',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: Colors.grey)),
-          ),
-          SizedBox(
-            height: 52,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green, foregroundColor: Colors.white),
-              onPressed: _save,
-              child: const Text('保存する', style: TextStyle(fontSize: 16)),
-            ),
-          ),
-          if (state.exists && !_isNew) ...[
-            if (retiredOn == null) ...[
-              const SizedBox(height: AppSpace.s),
-              SizedBox(
-                height: 52,
-                child: OutlinedButton(onPressed: () => _retire(state), child: const Text('退職済みにする')),
-              ),
-            ],
-            const SizedBox(height: AppSpace.s),
-            SizedBox(
-              height: 52,
-              child: TextButton(
-                onPressed: state.canDelete ? _delete : null,
-                style: TextButton.styleFrom(foregroundColor: AppColors.warning),
-                child: const Text('完全に削除する'),
-              ),
-            ),
-            if (!state.canDelete)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(AppSpace.l, 0, AppSpace.l, AppSpace.l),
-                child: Text('${state.usage}があるため、完全には削除できません',
-                    textAlign: TextAlign.center, style: AppText.caption),
-              ),
-          ],
         ],
       ),
     );

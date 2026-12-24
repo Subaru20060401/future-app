@@ -4,7 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../card_styles.dart';
+import '../../../card_icon.dart';
 import '../../../../domain/rules/value_limits.dart' show parseIntInput, rateText;
 import '../../../../money_format.dart';
 import '../../../../widgets/edit_check.dart';
@@ -13,6 +13,7 @@ import '../../../tokens.dart';
 import '../view_models/installments_view_model.dart';
 import '../../../components.dart';
 import 'installment_plan_preview.dart';
+import '../../../form_parts.dart';
 
 class InstallmentsTab extends ConsumerWidget {
   const InstallmentsTab({super.key});
@@ -21,9 +22,14 @@ class InstallmentsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(installmentsViewModelProvider);
     if (s.lines.isEmpty) {
-      return const Center(child: Text('分割払いはありません', style: TextStyle(color: AppColors.subtle)));
+      return const EmptyState(
+        icon: Icons.calendar_view_month,
+        message: '分割払いはありません',
+        detail: '右下の＋から追加できます。カードの明細を開いて「分割払いへ変更」にすることもできます',
+      );
     }
-    return ListView(
+    return PageList(
+      bottom: 88, // ＋ ボタンで最後の行が隠れないように
       children: [
         for (final (index, i) in s.lines.indexed) _row(context, ref, index, i),
       ],
@@ -31,22 +37,26 @@ class InstallmentsTab extends ConsumerWidget {
   }
 
   Widget _row(BuildContext context, WidgetRef ref, int index, InstallmentLine i) {
-    final style = i.cardName.isNotEmpty ? cardStyleOf(i.cardName) : null;
     return SwipeToDelete(
       itemKey: ValueKey('inst_${index}_${i.id}'),
       onDelete: () => ref.read(installmentsViewModelProvider.notifier).remove(i),
-      child: Card(
-        child: ListTile(
-          leading: Icon(i.done ? Icons.check_circle : Icons.calendar_view_month,
-              color: i.done ? Colors.green : (style?.color ?? Colors.deepOrange)),
-          title: Text(i.name),
-          subtitle: Text('総額¥${yenNum(i.totalAmount)} / ${i.count}回 / ${i.done ? '完済' : '残${i.remaining}回'}'
-              '${i.interestRate > 0 ? '\n金利${rateText(i.interestRate)}% (手数料¥${yenNum(i.fee)})' : ''}'),
-          isThreeLine: i.interestRate > 0,
-          trailing: Text(i.done ? '完済' : '月¥${yenNum(i.monthly)}',
-              style: TextStyle(fontWeight: FontWeight.bold, color: i.done ? Colors.green : null)),
-          onTap: () => showDialog<void>(context: context, builder: (_) => _EditInstallmentDialog(line: i)),
-        ),
+      child: ItemCard(
+        leading: i.cardName.isEmpty
+            ? const IconBadge(Icons.calendar_view_month)
+            : SizedBox(width: 36, child: Center(child: CardIcon(i.cardName, size: 32))),
+        title: i.name,
+        muted: i.done,
+        tags: [
+          if (i.done) const Tag('完済', color: AppColors.income, background: AppColors.incomeBg),
+          if (i.cardName.isEmpty) const Tag('カード未設定', color: AppColors.caution, background: AppColors.cautionBg),
+        ],
+        caption: [
+          '総額 ${yen(i.totalAmount)} ・ ${i.count}回払い${i.done ? '' : '（残り${i.remaining}回）'}',
+          if (i.interestRate > 0) '金利 ${rateText(i.interestRate)}%（手数料 ${yen(i.fee)}）',
+        ].join('\n'),
+        trailing: i.done ? null : MoneyText(i.monthly),
+        trailingCaption: i.done ? null : '毎月',
+        onTap: () => showDialog<void>(context: context, builder: (_) => _EditInstallmentDialog(line: i)),
       ),
     );
   }
@@ -96,22 +106,19 @@ class _EditInstallmentDialogState extends ConsumerState<_EditInstallmentDialog> 
     final valid = problem == null && card != null;
     return AlertDialog(
       title: const Text('分割払いを編集'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+      content: SingleChildScrollView(
+          child: FormColumn(
         children: [
-          Text('${line.name}  元金¥${yenNum(line.totalAmount)}'),
-          const SizedBox(height: 8),
-          const Text('どのカードで組んだか（必須）', style: TextStyle(fontSize: 12, color: AppColors.subtle)),
-          DropdownButton<String>(
-            value: card,
+          FieldLabel(line.name, caption: '元金 ${yen(line.totalAmount)}'),
+          DropdownButtonFormField<String>(
+            initialValue: card,
             isExpanded: true,
+            decoration: const InputDecoration(labelText: 'どのカードで組んだか（必須）'),
             hint: const Text('カードを選ぶ'),
             items: [for (final c in s.cards) DropdownMenuItem(value: c, child: Text(c))],
             onChanged: (v) => setState(() => _card = v),
           ),
-          if (card == null) const Text('カードを選ぶまで保存できません', style: TextStyle(color: Colors.red, fontSize: 12)),
-          const SizedBox(height: 8),
+          if (card == null) const FormErrorLine('カードを選ぶまで保存できません'),
           TextField(
             controller: _count,
             keyboardType: TextInputType.number,
@@ -120,7 +127,7 @@ class _EditInstallmentDialogState extends ConsumerState<_EditInstallmentDialog> 
           ),
           _InterestFreeSwitch(value: _free, onChanged: (v) => setState(() => _free = v)),
           if (problem != null)
-            Text(problem, style: const TextStyle(color: Colors.red, fontSize: 12))
+            FormErrorLine(problem)
           else if (card != null)
             // 💡 選び直したカードで見込みを出す。保存も同じカードで計算する
             InstallmentPlanPreview(
@@ -130,10 +137,10 @@ class _EditInstallmentDialogState extends ConsumerState<_EditInstallmentDialog> 
                 interestFree: _free),
           if (_error != null) FormErrorLine(_error!),
         ],
-      ),
+      )),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(
+        FilledButton(
           onPressed: valid
               ? () async {
                   if (!await _check.confirm(context) || !context.mounted) return;
@@ -186,9 +193,7 @@ class _AddInstallmentDialogState extends ConsumerState<_AddInstallmentDialog> {
     return AlertDialog(
       title: const Text('分割払いを追加'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: FormColumn(
           children: [
             TextField(
                 controller: _name,
@@ -197,18 +202,21 @@ class _AddInstallmentDialogState extends ConsumerState<_AddInstallmentDialog> {
             TextField(
                 controller: _total,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '総額(円)'),
+                decoration: yenInput('総額'),
                 onChanged: (_) => clearError()),
             TextField(
                 controller: _count,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: '回数'),
                 onChanged: (_) => clearError()),
-            const SizedBox(height: 12),
-            const Text('どのカードで組んだか（必須）', style: TextStyle(fontSize: 12, color: AppColors.subtle)),
-            DropdownButton<String>(
-              value: card,
+            DropdownButtonFormField<String>(
+              initialValue: card,
               isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'どのカードで組んだか（必須）',
+                helperText: '選んだカードの引き落とし日に、この月額が含まれて落ちます',
+                helperMaxLines: 3,
+              ),
               hint: const Text('カードを選ぶ'),
               items: [for (final c in s.cards) DropdownMenuItem(value: c, child: Text(c))],
               onChanged: (v) => setState(() {
@@ -216,8 +224,6 @@ class _AddInstallmentDialogState extends ConsumerState<_AddInstallmentDialog> {
                 _cardPicked = true;
               }),
             ),
-            const Text('選んだカードの引き落とし日に、この月額が含まれて落ちます。',
-                style: TextStyle(fontSize: 12, color: AppColors.subtle)),
             _InterestFreeSwitch(value: _free, onChanged: (v) => setState(() => _free = v)),
             if (plan != null)
               InstallmentPlanPreview(
@@ -228,7 +234,7 @@ class _AddInstallmentDialogState extends ConsumerState<_AddInstallmentDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        ElevatedButton(
+        FilledButton(
           onPressed: card == null
               ? null
               : () {

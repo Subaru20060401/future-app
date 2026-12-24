@@ -201,7 +201,7 @@ void main() {
     await t.pumpWidget(hostApp(a, MaterialApp(
       home: Builder(
         builder: (context) => Scaffold(
-          body: ElevatedButton(
+          body: FilledButton(
             onPressed: () => showSalaryDialog(context,
                 (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payMonth: s.payday.payMonth, payDate: s.payDate, amount: s.amount)),
             child: const Text('開く'),

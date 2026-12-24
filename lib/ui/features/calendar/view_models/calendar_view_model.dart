@@ -179,6 +179,7 @@ class CalendarState {
   const CalendarState({
     required this.focusedDay,
     required this.selectedDay,
+    required this.isToday,
     required this.marks,
     required this.paydays,
     required this.planned,
@@ -189,6 +190,9 @@ class CalendarState {
 
   final DateTime focusedDay;
   final DateTime selectedDay;
+
+  /// 今日を選んで、今日の月を表示している（「今日へ戻る」を出さない）
+  final bool isToday;
 
   /// 表示している月の前後の日の印（キーは日のキー "yyyy-MM-dd"。印の無い日は入れない）
   final Map<String, List<DayMark>> marks;
@@ -210,6 +214,7 @@ class CalendarState {
       other is CalendarState &&
       other.focusedDay == focusedDay &&
       other.selectedDay == selectedDay &&
+      other.isToday == isToday &&
       mapEquals(other.marks.map((k, v) => MapEntry(k, v.join(','))), marks.map((k, v) => MapEntry(k, v.join(',')))) &&
       listEquals(other.paydays, paydays) &&
       listEquals(other.planned, planned) &&
@@ -221,6 +226,7 @@ class CalendarState {
   int get hashCode => Object.hash(
         focusedDay,
         selectedDay,
+        isToday,
         Object.hashAll(marks.keys),
         Object.hashAll(paydays),
         Object.hashAll(planned),
@@ -255,6 +261,9 @@ class CalendarViewModel extends Notifier<CalendarState> {
     _focused = _dayOf(focused ?? day);
     state = _stateOf(ref.read(householdCalcProvider));
   }
+
+  /// 今日を選び、今日の月に戻す
+  void selectToday() => select(ref.read(householdCalcProvider).now);
 
   /// 表示している月（ページ）を変えた。印をその前後の日で作り直す
   void focus(DateTime focused) {
@@ -294,6 +303,7 @@ class CalendarViewModel extends Notifier<CalendarState> {
     return CalendarState(
       focusedDay: focused,
       selectedDay: selected,
+      isToday: selected == _dayOf(calc.now) && focused.year == calc.now.year && focused.month == calc.now.month,
       marks: _marksAround(calc, focused),
       paydays: [
         for (final e in calc.income.paydaysOnDay(selected))

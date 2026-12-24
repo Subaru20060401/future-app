@@ -331,7 +331,7 @@ void main() {
 
       await t.tap(find.text('退職済みにする'));
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(TextButton, '退職済みにする'));
+      await t.tap(find.widgetWithText(FilledButton, '退職済みにする'));
       await t.pumpAndSettle();
       expect(app.workplaces.single.retiredOn, DateTime(2026, 12, 18));
       expect(find.text('退職済み（2026年12月18日）'), findsOneWidget);
@@ -358,7 +358,7 @@ void main() {
       await t.tap(find.text('完全に削除する'));
       await t.pumpAndSettle();
       app.shiftRepository.addShift(DateTime(2026, 12, 19), _shift(DateTime(2026, 12, 19), id: 'w'));
-      await t.tap(find.widgetWithText(TextButton, '完全に削除'));
+      await t.tap(find.widgetWithText(FilledButton, '完全に削除'));
       await t.pumpAndSettle();
       expect(find.text('関係するデータがあるため、削除していません'), findsOneWidget);
       expect(app.workplaces, hasLength(1));
@@ -367,7 +367,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('完全に削除する'));
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(TextButton, '完全に削除'));
+      await t.tap(find.widgetWithText(FilledButton, '完全に削除'));
       await t.pumpAndSettle();
       expect(app.workplaces, isEmpty);
       expect(find.byType(WorkplaceEditScreen), findsNothing); // 一覧に戻る
