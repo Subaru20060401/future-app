@@ -41,8 +41,8 @@ bool isMonthEndClosingDay(int closingDay) => closingDay >= 31;
 ///   月末締め … 利用月の翌月
 ///   C 日締め … C 日までの利用は翌月、C+1 日以降は翌々月
 DateTime payMonthOfUsage({required int closingDay, required DateTime usageDate}) {
-  final d = DateTime(usageDate.year, usageDate.month, usageDate.day);
-  if (isMonthEndClosingDay(closingDay)) return DateTime(d.year, d.month + 1);
-  final closing = clampedDay(d.year, d.month, closingDay);
-  return d.isAfter(closing) ? DateTime(d.year, d.month + 2) : DateTime(d.year, d.month + 1);
+  // 💡 明細の数だけ呼ばれる（日付を作る回数が、計算の速さをほぼ決める）
+  final year = usageDate.year, month = usageDate.month;
+  final isAfter = !isMonthEndClosingDay(closingDay) && usageDate.day > clampedDay(year, month, closingDay).day;
+  return DateTime(year, month + (isAfter ? 2 : 1));
 }

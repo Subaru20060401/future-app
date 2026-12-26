@@ -2,9 +2,8 @@
 //   家計データは Store の取引（transact）の中でだけ変える。保存するかどうかは以前と同じ（shift_repository_local.dart の冒頭）。
 //   💡 以前は 1 つの操作の中で別の保存するメソッドを呼んでいた（入金 → 実給料の記録、入金通知 → 入金、予定支出の取り消し →
 //     履歴の取り消し など）。ここでは中身を private の手順にして、1 回の取引・1 回の保存にした。
-import '../../domain/forecast/forecast_engine.dart';
+import '../../domain/household/balance_fold.dart';
 import '../../domain/household/commitment_changes.dart';
-import '../../domain/household/debit_ledger.dart';
 import '../../domain/household/household_calc.dart';
 import '../../domain/household/keys.dart';
 import '../../domain/income/paydays.dart';
@@ -15,6 +14,7 @@ import '../../domain/repositories/balance_repository.dart';
 import '../../domain/rules/bill_link.dart';
 import '../../domain/rules/billing_rules.dart';
 import '../../domain/rules/date_keys.dart';
+import '../../domain/rules/row_records.dart';
 import '../stores/household_store.dart';
 
 class BalanceRepositoryLocal implements BalanceRepository {
@@ -49,16 +49,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
 
   // 💡 残高を「増減で」動かす前に、それまでのデビット利用を残高から引いて、台帳に移す。いまの残高（effectiveBalance）は変わらない。
   //   ⚠️ 手入力の updateBalance では呼ばないこと（通帳の値には、もう入っている）
-  void _foldDebits(HouseholdState s) {
-    final forecast = _calc(s).forecast; // ⚠️ 残高を動かす前の値で判定する（呼ぶ側は畳み込んでから動かす）
-    s.currentBalance = forecast.effectiveBalance;
-    _putDebitLedger(s, forecast, forecast.debitsSinceEntered);
-  }
-
-  // 台帳のうち、残高を入力したあとの分を [debits] にそろえる（消した・直した利用の行は、いまの残高に戻したので残さない）
-  static void _putDebitLedger(HouseholdState s, ForecastEngine forecast, Iterable<Payment> debits) => s.foldedDebitKeys
-    ..removeWhere((k) => switch (debitLedgerEntryOf(k)) { final e? => forecast.afterSnapshot(e.date), null => false })
-    ..addAll(debitLedgerKeysOf(debits));
+  void _foldDebits(HouseholdState s) => foldDebits(s, _now());
 
   void _record(
     HouseholdState s, {
@@ -152,19 +143,26 @@ class BalanceRepositoryLocal implements BalanceRepository {
       .firstOrNull;
 
   // 残高から引いて処理済みにする。⚠️ いまの確認待ちにあること（_seenDraw）は呼ぶ側で確かめる
-  void _applyDraw(HouseholdState s, String id, int amount, String label) {
+  //   [covers]: 確認待ちに出ていた額（銀行の確定の残りなら、その残り）。本人が直した額（[amount]）と違っても、出ていた分は済んだことにする
+  void _applyDraw(HouseholdState s, String id, int amount, String label, {required int covers}) {
     if (amount != 0) {
       _foldDebits(s);
       s.currentBalance -= amount;
       _balanceMoved(s);
       _record(s, kind: BalanceEntryKind.draw, label: label, amount: amount, sourceKey: id);
     }
-    _markDrawHandled(s, id, amount: amount);
+    _markDrawHandled(s, id, amount: amount, covers: covers);
   }
 
   // 💡 予定支出は「払い済み」にもする（予定の一覧と予想から外れる。基準日が進まなくても二重に引かない）
   //   デビットで払う支払いは、どの利用か（引いた額）も残す。届いた明細をもう一度引かない（BillingRules._debitRows）
-  static void _markDrawHandled(HouseholdState s, String id, {int amount = 0}) {
+  //   銀行の確定の一部だけが済んでいて（見込みの方で処理した分など）、残りを処理するときは、どの処理が何円分かも残す。
+  //   ⚠️ 残さないと、先に処理した方を取り消しても、まだに戻らない（2026-12-26。R3）
+  void _markDrawHandled(HouseholdState s, String id, {int amount = 0, required int covers}) {
+    if (rowOfDrawId(s.view(), id) case final row?) {
+      final paid = _calc(s).bills.paymentsOf(row);
+      if (paid.isNotEmpty) s.rowPayments[bankDrawId(row)] = rowPaymentsText({...paid, id: covers});
+    }
     final due = BillingRules(s.view()).debitDueOf(id);
     if (due != null) {
       s.settledAt[id] = debitDueText((card: due.card, amount: amount == 0 ? due.amount : amount, date: due.date));
@@ -172,6 +170,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
     s.handledDrawIds.add(id);
     final planned = plannedKeyOfDrawId(id);
     if (planned != null) s.paidPlannedExpenseKeys.add(planned);
+    linkPlacedRows(s, _now());
   }
 
   static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
@@ -268,7 +267,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
         //   台帳にも書いておくのは、公開中の版のため（日付の始まりから数えるので、書かないと、その日のうちの利用をもう一度引く）。
         //   これから使う分は、前の残高から引いていても、いま入力した残高からはまだ引いていない（台帳から外す）
         final calc = _calc(s);
-        _putDebitLedger(s, calc.forecast, [
+        putDebitLedger(s, calc.forecast, [
           for (final p in s.payments)
             if (calc.billing.isDebitUse(p) && !p.paymentDate.isAfter(_now())) p,
         ]);
@@ -475,11 +474,11 @@ class BalanceRepositoryLocal implements BalanceRepository {
       _store.transact('引き落としを引く', (tx) {
         final now = _calc(tx.data).pending;
         final d = _seenDraw(now.pendingDraws, seen, amountToo: actual == null);
-        if (d == null || now.drawReflectionOf(d.date) != reflection) {
+        if (d == null || now.reflectionOf(d) != reflection) {
           tx.unchanged();
           return false;
         }
-        _applyDraw(tx.data, d.id, actual ?? d.amount, d.label);
+        _applyDraw(tx.data, d.id, actual ?? d.amount, d.label, covers: d.amount);
         return true;
       });
 
@@ -496,10 +495,10 @@ class BalanceRepositoryLocal implements BalanceRepository {
         final pending = now.pendingDraws;
         final targets = {
           for (final e in seen)
-            if (_seenDraw(pending, e) case final d? when now.drawReflectionOf(d.date) == reflection) d.id: d,
+            if (_seenDraw(pending, e) case final d? when now.reflectionOf(d) == reflection) d.id: d,
         }.values;
         for (final d in targets) {
-          _applyDraw(tx.data, d.id, d.amount, d.label);
+          _applyDraw(tx.data, d.id, d.amount, d.label, covers: d.amount);
         }
         if (targets.isEmpty) tx.unchanged();
         return (count: targets.length, amount: targets.fold<int>(0, (sum, d) => sum + d.amount));
@@ -512,11 +511,9 @@ class BalanceRepositoryLocal implements BalanceRepository {
         final pending = _calc(tx.data).pending.pendingDraws;
         final ids = {
           for (final e in seen)
-            if (_seenDraw(pending, e) != null) e.id,
+            if (_seenDraw(pending, e) case final d?) d.id: d.amount,
         };
-        for (final id in ids) {
-          _markDrawHandled(tx.data, id);
-        }
+        ids.forEach((id, amount) => _markDrawHandled(tx.data, id, covers: amount));
         if (ids.isEmpty) tx.unchanged();
         return ids.length;
       });
@@ -536,9 +533,9 @@ class BalanceRepositoryLocal implements BalanceRepository {
           return false;
         }
         if (subtract) {
-          _applyDraw(s, drawId, e.amount, '${e.title}（予定支出）');
+          _applyDraw(s, drawId, e.amount, '${e.title}（予定支出）', covers: e.amount);
         } else {
-          _markDrawHandled(s, drawId);
+          _markDrawHandled(s, drawId, covers: e.amount);
         }
         return true;
       });

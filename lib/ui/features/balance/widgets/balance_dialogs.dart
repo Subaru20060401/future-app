@@ -362,7 +362,7 @@ class _ManualDepositDialogState extends ConsumerState<_ManualDepositDialog> {
 BannerKind _bannerOf(DrawReflection r) => switch (r) {
       DrawReflection.maybeIncluded => BannerKind.info,
       DrawReflection.likelyNotIncluded => BannerKind.caution,
-      DrawReflection.unknown => BannerKind.caution,
+      DrawReflection.unknown || DrawReflection.maybeDrawn => BannerKind.caution,
     };
 
 // 💡 残高から引く前の最終確認。対象・金額・変更後の残高を必ず見せる。
@@ -410,9 +410,11 @@ Future<bool> confirmSubtract(
                 padding: const EdgeInsets.symmetric(vertical: 3)),
             const SizedBox(height: AppSpace.s),
             if (reflection != DrawReflection.likelyNotIncluded)
-              const StatusBanner(
+              StatusBanner(
                 kind: BannerKind.caution,
-                message: '入力した残高に含まれていると、二重に引くことになります',
+                message: reflection == DrawReflection.maybeDrawn
+                    ? '前に引いたものと同じ引き落としなら、二重に引くことになります'
+                    : '入力した残高に含まれていると、二重に引くことになります',
                 detail: '通帳やアプリの残高で、まだ引かれていないことを確かめてから引いてください',
               ),
           ],
@@ -432,10 +434,10 @@ Future<bool> confirmSubtract(
 //   どちらも BalanceRepository の取引の中で一度だけ反映する（処理済みなら何もしない）。
 Future<void> showDrawDialog(BuildContext context, PendingDraw draw) async {
   final actions = _actions(context);
-  final reflection = actions.reflectionOf(draw.date);
+  final reflection = actions.reflectionOf(draw);
   final result = await showDialog<({bool subtract, int amount})>(
     context: context,
-    builder: (_) => _DrawDialog(draw: draw, reflection: reflection, reflectionText: actions.reflectionText(reflection)),
+    builder: (_) => _DrawDialog(draw: draw, reflection: reflection, reflectionText: actions.reflectionTextOf(draw)),
   );
   if (result == null || !context.mounted) return;
   if (!result.subtract) {

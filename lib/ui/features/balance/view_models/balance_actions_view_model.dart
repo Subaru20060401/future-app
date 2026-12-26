@@ -11,7 +11,7 @@ import '../../../../app/providers.dart';
 import '../../../../app/undo.dart';
 import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/income/income.dart';
-import '../../../../domain/models/money.dart' show DepositNotice;
+import '../../../../domain/models/money.dart' show BalanceEntry, DepositNotice;
 import '../../../../domain/models/salary_receipt.dart';
 import '../../../../domain/pending/pending.dart' show StraySalary, UnresolvedSalary;
 import '../../../../domain/repositories/balance_repository.dart';
@@ -230,7 +230,8 @@ class StraySalaryQuestion {
 }
 
 /// 「入力した残高に含まれているか」の説明。⚠️ 「反映済み」とは言わない（前後関係からの推定）
-String drawReflectionTextOf(DrawReflection r, DateTime? enteredAt) {
+/// [earlier]: 前に引いた記録（DrawReflection.maybeDrawn のとき）
+String drawReflectionTextOf(DrawReflection r, DateTime? enteredAt, {BalanceEntry? earlier}) {
   final when = enteredAt == null ? '' : '${enteredAt.month}/${enteredAt.day} に入力した';
   return switch (r) {
     DrawReflection.maybeIncluded => '$when残高に、この引き落としが含まれている可能性があります。通帳やアプリの残高と比べてください',
@@ -238,6 +239,10 @@ String drawReflectionTextOf(DrawReflection r, DateTime? enteredAt) {
     DrawReflection.unknown => enteredAt == null
         ? '残高を入力した記録が無いため、残高に入っているか分かりません'
         : '残高を入力した日と同じ日の引き落としです。入力の前か後か分かりません',
+    DrawReflection.maybeDrawn => earlier == null
+        ? 'もう残高から引いた記録があります。同じ引き落としか確かめてください'
+        : '${monthDay(earlier.at)} に「${earlier.label}」${yen(earlier.amount)} を残高から引いた記録があります（そのときのお知らせは、もうありません）。'
+            '同じ引き落としなら「残高はそのまま」を選んでください',
   };
 }
 
@@ -296,8 +301,9 @@ final drawSheetProvider = Provider.autoDispose<DrawSheetState>((ref) {
     lines: [
       for (final d in calc.pending.pendingDraws)
         () {
-          final r = calc.pending.drawReflectionOf(d.date);
-          return PendingDrawLine(draw: d, reflection: r, reflectionText: drawReflectionTextOf(r, enteredAt));
+          final r = calc.pending.reflectionOf(d);
+          return PendingDrawLine(
+              draw: d, reflection: r, reflectionText: drawReflectionTextOf(r, enteredAt, earlier: calc.pending.earlierDrawFor(d)));
         }(),
     ],
   );
@@ -329,9 +335,10 @@ class BalanceActions {
   /// まだ確認待ちか（処理したら false）
   bool isPending(String drawId) => pendingDraws().any((d) => d.id == drawId);
 
-  DrawReflection reflectionOf(DateTime drawDate) => _calc.pending.drawReflectionOf(drawDate);
+  DrawReflection reflectionOf(PendingDraw d) => _calc.pending.reflectionOf(d);
 
-  String reflectionText(DrawReflection r) => drawReflectionTextOf(r, _calc.balanceEnteredAt);
+  String reflectionTextOf(PendingDraw d) =>
+      drawReflectionTextOf(reflectionOf(d), _calc.balanceEnteredAt, earlier: _calc.pending.earlierDrawFor(d));
 
   /// 引き落とし額の入力を読む。空なら [fallback]（見込みの額）。読めない・負・桁違いなら null
   /// 💡 以前は負の額を受け付け、「引く」と残高が増えた

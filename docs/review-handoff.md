@@ -311,7 +311,7 @@
 ### 7. 指摘の扱い
 これまでどおり、コードとテストで確かめてから採否を決め、理由を `docs/migration-progress.md` に書く。
 
-## 最終レビューの指摘の修正: F1〜F9（2026-12-24）— **確認してほしいところ**
+## 最終レビューの指摘の修正: F1〜F9（2026-12-24）— **再レビュー済み（指摘 R1〜R8 は下の「再レビューの指摘の修正」で直した）**
 
 `3b24d7f` への指摘 9 件を全部採用して直した。そのあと独立したレビューを 2 回行い、見つかったものも直した（18 件中 17 件を採用）。
 採否の表・共通の原因・Windows の失敗は `docs/migration-progress.md` の 10-6、設計は
@@ -343,7 +343,8 @@
 ### 3. 残っている限界（分かっていて直していないもの）
 - 中身と額が合わない確定は、締め日などを変えると新しい設定で数え直す。次の確定が来るまで、見込みが少なめに（安全な側に）出ることがある
 - 額から推定する所は、まれに外れる。外れたときは「まだ」として確認待ちに出る側に倒してある
-- クレジットの頃に引いた請求の行を、**デビットに直したあとで**取り消すと、残高は戻るが、その利用は引いたまま（もう一度は引かない）
+- クレジットの頃に引いた請求の行を、**デビットに直したあとで**取り消すと、残高は戻り、その利用はデビットの利用として数える（使った日が残高の
+  入力より後なら引く。前なら、残高に入っているとみなす）。2026-12-26 に変えた。以前は、引いたままになっていた
 - 三井住友の確定が来た月の Amazonマスターの分は、確定の額が三井住友の分だけと合っていても、入っているとみなす（公開中の版と同じ）
 - 1 件ずつの明細のカードを、処理したあとで手で直したときは、直したとおりに数える
 - 請求を処理した・確定が来たあとで、その請求の月に入った利用の明細は、別には聞かない（入っていたとみなす。締め日を直して入った月も）
@@ -353,3 +354,43 @@
 - 支出の内訳は、デビットの定期とその利用の明細を両方数える（公開中の版と同じ。残高・見込みは 1 回）
 - 公開中の版のまま使っている端末でカードの名前を変えると、支払い方の設定は付いて行かない。両方の端末を新しい版にすれば起きない
 - 公開中の版で起きた F4 の形のデータと、もう分割払いに変えた「記録のみ」の明細は、見分けられないので直していない
+
+## 再レビューの指摘の修正: R1〜R8（2026-12-26）— **確認してほしいところ**
+
+`5461c47` への指摘 8 件を全部採用して直した。採否の表・直す前とあとの値・似た箇所で見つけたものは `docs/migration-progress.md` の 10-7、
+設計は `docs/bill-and-debit-design.md` §9。GPT のテスト 58 件は `test/gpt_recheck_test.dart`・`gpt_methods_test.dart`・`gpt_migration_test.dart`
+（と `legacy_mock.json`）に、期待値を変えずに入れてある。直したあとに独立レビュー 2 回と乱数のテストで見つけたものは、設計の §9-9（V1〜V7 と 12 種類）と
+§9-10（9 件と 13 種類）。メールの消失と関係なく起きていたもの、公開中の版にもあるものを含む。
+
+### 1. とくに見てほしい所
+| 何 | コード | テスト |
+|---|---|---|
+| メールがなくなっても残す明細・なくなった明細の覚え書き・戻ったときの数え直し | `lib/domain/household/row_changes.dart` | `row_identity_test`・`mail_loss_invariant_test` |
+| メールがなくなっている間に、支払い方・カードの設定・名前・処理の状態を変えるとき（元に戻してから変え、もう一度なくす） | `row_changes.dart` の `withLostRows`・`_lostRows` | `lost_rows_test`・`mail_loss_invariant_test` の ⑨ |
+| 確定の額とぴったり合っていた請求の中身が増減しても、残りは払ったまま（メールがなくならなくても起きていた） | `commitment_changes.dart` の `keepCounted`・`row_changes.dart` の `changeContents`・`CardBills.isExplained` | `settled_marks_test` の最後の組（20 件） |
+| 確定 1 通の一部だけが済んでいるときに、中身・設定・確定が変わる（3 回目の独立レビューの 9 件） | `commitment_changes.dart` の `_keepPaidParts`・`_releaseGone`・`_keepAmazonOpen`、`CardBills.includesMoved` | `partly_paid_bills_test` |
+| デビットのカードを請求のあるカードに直したとき（引いてあった利用を、もう引いた請求に紛れさせない） | `bill_links.dart` の `_changeCardType`・`_keepAmazonOpen` | `partly_paid_bills_test` の最後の組・`far_forecast_invariant_test` |
+| 引き落とし日を直したとき、来ている確定が何月の請求か | `bill_links.dart` の `pinRowMonths` | 同じ |
+| なくなった明細を戻して変えている途中で、来ている確定の行き先を動かさない | `commitment_changes.dart` の `holdPlacedRows` | 同じ・`mail_loss_invariant_test` の ⑪ |
+| 同じ月に 2 件ある請求で、済んだ確定がどちらのものか | `commitment_changes.dart` の `linkPlacedRows`・`linkMonthRows` | `settled_marks_test`・`lost_rows_test` |
+| 三井住友の確定に、Amazonマスターの分が入っているか | `CardBills` の `_placeLateRows`・`_amazonNotInSmbc`・`isAccounted` | `settled_marks_test` |
+| 確定 1 通を、どの処理が何円分済ませたか（読む側） | `CardBills.paymentsOf`・`_settleLateRows`・`paidByEstimate` | `row_identity_test`・`gpt_recheck_test` の B・C |
+| 同（書く側・取り消し） | `balance_repository_local.dart` の `_markDrawHandled`・`commitment_changes.dart` の `reopenDraw` | 同じ |
+| 同じ取引かの判定（メールの ID が先） | `lib/domain/gmail/reconcile.dart` の `isOwn`・`order` | `row_identity_test` の R5・R6 |
+| クレジットの頃の請求で数えた利用（台帳に載せない） | `bill_links.dart` の `_placesInBills`・`_countInBills`、`BillingRules.isCountedInBill` | `row_identity_test` の R2・`debit_ledger_invariant_test` |
+| 以前の版のデータを請求とつなぐ条件（決まらなければ知らせるだけ） | `linkGoneDraws`・`lib/domain/pending/gone_draws.dart` | `row_identity_test` の最後の組・`gpt_migration_test`・`draw_reflection_test` |
+| 足した保存項目 3 つ（書き出しの形式 5） | `lib/domain/rules/row_records.dart`・`backup_format.dart` | `backup_import_test`・`domain/household_codec_test` |
+
+### 2. `5461c47` から、同じデータでも表示の金額が変わりうる所（意図した変更）
+- 引いた確定のメールがもう無いデータ: まだの候補がちょうど 1 つで額も合うなら、その請求を聞かなくなり、月末の見込みがその分だけ増える
+- 三井住友の請求が 2 件ある月・三井住友の分だけで確定とちょうど合う月に、Amazonマスターの支払いがあるデータ: その支払いを、別に聞くようになる
+  （確定に入っているとみなして、どこからも引いていなかった）
+- 残高を動かしていないとき、デビットの利用のメールを捨てても、いまの残高が戻らない（以前は戻っていた。間違いなら、明細を消せば戻る）
+- 三井住友の分だけを見込みで引いたあとで、Amazonマスターと合わせた確定が届いているデータ: 残りの額を聞くようになる（請求が 2 件ある月に消えていた）
+
+### 3. 決めてもらいたいこと
+カード会社の「請求予定」のメールは、いまは引き落とし日の利用としても数えていて、銀行の確定が届くまで、翌月の請求に足される（V7。公開中の版からある
+動き）。請求予定をどう使うかの仕様なので、今回は変えていない。
+
+### 4. 残っている限界
+`docs/bill-and-debit-design.md` §9-7 と、上の F1〜F9 の節の 3。

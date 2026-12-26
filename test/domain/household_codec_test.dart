@@ -86,6 +86,9 @@ HouseholdState fullState() {
   s.cardTypes['生活用'] = CardType.debit;
   s.chargeLinks['m:gmail#1'] = 'card:テストカード:2026-12#2';
   s.settledAt['sub:1:2026-12'] = '生活用|980|2026-12-15';
+  s.rowPayments['bank:gmail#4'] = '{"bank:gmail#4":3000,"card:テストカード:2026-12":1000}';
+  s.rowTraces['m:gmail#5'] = '{"beside":["p9"]}';
+  s.keptRows.add('m:gmail#1');
   s.bankBillMonths['bank|2026-11-27|5000'] = '2026-11';
   s.paymentNotes['gmail#1'] = 'メモ';
   s.amazonCardOverrides['amazon#1'] = 'テストカード';
@@ -152,7 +155,7 @@ void main() {
         .allMatches(classBody)
         .map((m) => m.group(1)!)
         .toList();
-    expect(fields.length, 55);
+    expect(fields.length, 58);
     final codec = File('lib/domain/household/household_codec.dart').readAsStringSync();
     String part(String from, String to) => codec.substring(codec.indexOf(from), codec.indexOf(to, codec.indexOf(from)));
     final parts = {

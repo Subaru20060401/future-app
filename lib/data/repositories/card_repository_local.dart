@@ -7,6 +7,8 @@ import '../../domain/household/commitment_changes.dart';
 import '../../domain/household/debit_ledger.dart';
 import '../../domain/household/household_calc.dart';
 import '../../domain/household/keys.dart';
+import '../../domain/household/row_changes.dart';
+import '../../domain/household/settled_marks.dart';
 import '../../domain/models/models.dart';
 import '../../domain/pending/draw_ids.dart';
 import '../../domain/repositories/card_repository.dart';
@@ -32,8 +34,9 @@ class CardRepositoryLocal implements CardRepository {
     String note = '',
   }) =>
       _store.transact('明細を追加', (tx) {
-        tx.data.payments.add(Payment(
-            id: _newId(), cardName: cardName, amount: amount, paymentDate: date, source: source, note: note.trim()));
+        final p = Payment(
+            id: _newId(), cardName: cardName, amount: amount, paymentDate: date, source: source, note: note.trim());
+        changeContents(tx.data, _store.clock(), () => tx.data.payments.add(p), adding: p);
       });
 
   @override
@@ -52,11 +55,10 @@ class CardRepositoryLocal implements CardRepository {
         if (idx < 0) return tx.unchanged();
         final p = s.payments[idx];
         s.trashedPayments.insert(0, p); // 新しい削除を先頭に
+        withLostRows(s, _store.clock(), () {}, removing: p);
         if (p.sourceId.isNotEmpty) s.deletedSourceIds.add(p.sourceId);
         s.deletedDupKeys.add(paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source));
-        final rules = BillingRules(s.view());
-        settleGoneRows(s, rules, [p], rules.isInHandledBill); // デビットの利用を消すと、残高に戻る
-        changeRows(s, _store.clock(), () => s.payments.removeAt(idx));
+        s.keptRows.remove(paymentRef(p));
       });
 
   // ゴミ箱から復元（墓石も解除し、再び更新対象に戻す）。
@@ -68,7 +70,8 @@ class CardRepositoryLocal implements CardRepository {
         final p = s.trashedPayments.removeAt(idx);
         s.deletedSourceIds.remove(p.sourceId);
         s.deletedDupKeys.remove(paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source));
-        s.payments.add(p);
+        changeContents(s, _store.clock(), () => s.payments.add(p), adding: p);
+        if (p.source != PaymentSource.manual) s.keptRows.add(paymentRef(p)); // 本人が戻したので、メールがなくても残す
         settleGoneInDebitLedger(s.foldedDebitKeys, gone: const [], left: s.payments); // 引いたままにしてある利用なら、もう一度は引かない
       });
 
@@ -126,7 +129,7 @@ class CardRepositoryLocal implements CardRepository {
   void setBankBillMonth(Payment p, DateTime? billMonth) => _store.transact('請求の月を選ぶ', (tx) {
         final s = tx.data;
         final key = BillingRules(s.view()).billRecordKey(p);
-        changeRows(s, _store.clock(), () {
+        changeContents(s, _store.clock(), () {
           if (billMonth == null) {
             s.bankBillMonths.remove(key);
           } else {
@@ -193,28 +196,14 @@ class CardRepositoryLocal implements CardRepository {
     renameInDebitLedger(s.foldedDebitKeys, from, target);
     for (final MapEntry(:key, :value) in s.settledAt.entries.toList()) {
       final due = parseDebitDue(value);
-      if (due == null) {
-        s.settledAt[key] = newId(value); // 請求で数えたもの
-      } else if (due.card == from) {
-        s.settledAt[key] = debitDueText((card: target, amount: due.amount, date: due.date));
-      }
+      if (due != null && due.card == from) s.settledAt[key] = debitDueText((card: target, amount: due.amount, date: due.date));
     }
     for (final k in [for (final k in s.bankBillMonths.keys) if (k.startsWith('$from|')) k]) {
       s.bankBillMonths['$target|${k.substring(from.length + 1)}'] = s.bankBillMonths.remove(k)!;
     }
     // 💡 処理済みの請求と、その取り消しに使う履歴の行。⚠️ 張り替えないと、引いた請求が新しい名前で
     //   もう一度確認待ちに出る（押すと二重に引く。2026-12-24）
-    final handled = {for (final id in s.handledDrawIds) newId(id)};
-    s.handledDrawIds
-      ..clear()
-      ..addAll(handled);
-    s.balanceHistory = [
-      for (final e in s.balanceHistory)
-        switch (e.sourceKey) {
-          final key? when newId(key) != key => e.withSourceKey(newId(key)),
-          _ => e,
-        },
-    ];
+    moveDrawIds(s, newId);
 
     // 自分の画像: まとめ先に画像が無ければ持って行く（まとめ先の画像があればそれを使う）
     final icon = s.cardIcons.remove(from);
@@ -355,7 +344,7 @@ class CardRepositoryLocal implements CardRepository {
           {DateTime? since, Map<String, DateTime>? mailReceivedAt}) =>
       _store.transact('Gmail の明細を作り直す', skipIfSame: true,
           (tx) => changeRows(tx.data, _store.clock(),
-              () => reconcileMailPayments(tx.data, items, newId: _newId, since: since, mailReceivedAt: mailReceivedAt)));
+              () => reconcileMailPayments(tx.data, items, newId: _newId, now: _store.clock(), since: since, mailReceivedAt: mailReceivedAt)));
 
   @override
   void markGmailSynced() => _store.transact('Gmail の初回取得済み', (tx) {

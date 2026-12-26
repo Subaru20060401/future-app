@@ -134,13 +134,14 @@ class BillingRules with HouseholdView {
         },
       };
 
-  bool hasLoanBankBill(Loan loan, DateTime payMonth) => _loanBankBills(loan, payMonth).isNotEmpty;
+  bool hasLoanBankBill(Loan loan, DateTime payMonth) => loanBankBills(loan, payMonth).isNotEmpty;
 
   /// 口座払いの頭金が入った確定が来ているか
   bool hasDownPaymentBankBill(Loan loan, DateTime payMonth) =>
-      _loanBankBills(loan, payMonth).any((p) => isDownPaymentBill(p, loan));
+      loanBankBills(loan, payMonth).any((p) => isDownPaymentBill(p, loan));
 
-  Iterable<Payment> _loanBankBills(Loan loan, DateTime payMonth) => payments.where((p) =>
+  /// ローン [loan] の請求元の、[payMonth] の確定
+  Iterable<Payment> loanBankBills(Loan loan, DateTime payMonth) => payments.where((p) =>
       p.source == PaymentSource.bank &&
       !p.infoOnly &&
       isBillOf(p, payMonth) &&
@@ -207,13 +208,37 @@ class BillingRules with HouseholdView {
   /// ⚠️ 銀行の確定は利用ではない。クレジットの頃の請求なので、請求の方で数える（両方で数えて、2 回引いていた。2026-12-24）
   bool isDebitUse(Payment p) => p.source != PaymentSource.bank && !p.infoOnly && isDebitCard(p.cardName);
 
+  /// 利用 [p] は、クレジットの頃の請求（処理済み・確定が来ている）で数えたか。デビットに直しても、残高からは引かない（請求の方で引く）。
+  /// ⚠️ 以前は「もう引いた利用」として台帳に載せていた。まだ引いていない確定のメールがなくなると、どこからも引かれなくなった（2026-12-26。R2）
+  bool isCountedInBill(Payment p) {
+    final ref = paymentRef(p), at = settledAt[ref];
+    return at != null && handledDrawIds.contains(ref) && (parseCardBillId(at) != null || bankRowId(at) != null);
+  }
+
   /// 利用 [p] の入っている請求は、処理済みか
-  bool isInHandledBill(Payment p) =>
-      !excludedFromDraw(p.cardName) &&
-      handledDrawIds.contains(cardBillId(p.cardName, billMonthOfUsage(p), linkOf(paymentRef(p), p.cardName)?.part ?? 1));
+  bool isInHandledBill(Payment p) => !excludedFromDraw(p.cardName) && handledDrawIds.contains(billIdOfUsage(p));
+
+  /// 利用 [p] が、記録してある行き先・設定から入る請求の ID
+  String billIdOfUsage(Payment p) => cardBillId(p.cardName, billMonthOfUsage(p), linkOf(paymentRef(p), p.cardName)?.part ?? 1);
 
   /// 確認待ちの ID [drawId] の支払いは、デビットの明細が届いて、もう口座から引かれているか
   bool isSpentByDebit(String drawId) => _debitRows.containsKey(drawId);
+
+  /// 支払い [key]（settledAt のキー）の額（いまの設定から。もう無ければ null）
+  int? amountOf(String key) {
+    final month = parseMonthKey(key.substring(key.lastIndexOf(':') + 1));
+    for (final s in subscriptions) {
+      if (month != null && key == subDrawId(s.id, month)) return s.amount;
+    }
+    for (final l in loans) {
+      if (key == downPaymentDrawId(l.id)) return l.downPayment;
+      if (month != null && key == loanDrawId(l.id, month)) return l.amountIn(DateTime(month.year, month.month - 1));
+    }
+    for (final i in installments) {
+      if (isRefOfInstallment(key, i.id)) return i.monthlyAmount;
+    }
+    return payments.where((p) => paymentRef(p) == key).firstOrNull?.amount;
+  }
 
   /// 明細 [p] は、確認待ちで処理した支払いのものか（もう残高に反映してある）
   bool isHandledAsDue(Payment p) => _handledRows.contains(p.id);
@@ -239,7 +264,7 @@ class BillingRules with HouseholdView {
   late final Map<String, Payment> _debitRows = () {
     final rows = [
       for (final p in payments)
-        if (isDebitUse(p)) p,
+        if (isDebitUse(p) && !isCountedInBill(p)) p,
     ]..sort((a, b) => a.paymentDate.compareTo(b.paymentDate));
     final out = <String, Payment>{};
     if (rows.isEmpty) return out;
@@ -283,7 +308,7 @@ class BillingRules with HouseholdView {
       for (final (:id, :due) in _debitDuesIn(m)) {
         // 記録があれば、上で対応させた（請求で数えたもの・明細がなくなったものは、どの明細とも対応させない）
         final at = handledDrawIds.contains(id) ? settledAt[id] : null;
-        final elsewhere = at != null && (at.isEmpty || isSettledByRow(at) || parseCardBillId(at) != null);
+        final elsewhere = at != null && (at.isEmpty || isSettledByRow(at) || parseCardBillId(at) != null || bankRowId(at) != null);
         if (!out.containsKey(id) && !elsewhere) match(id, due);
       }
     }

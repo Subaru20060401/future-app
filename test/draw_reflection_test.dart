@@ -194,5 +194,35 @@ void main() {
       expect(a.currentBalance, 90000);
       expect(a.pendingDraws, isNotEmpty);
     });
+
+    // 以前の版で引いた確定の明細が、もう無いデータ（GPT 再レビュー R4）。A 10,000 の請求に、10,200 を引いた記録（どの請求か決められない）
+    testWidgets('前に引いた記録があるとき: 記録の日・額を見せて、基本は「残高はそのまま」', (tester) async {
+      late HouseholdHarness a;
+      await tester.runAsync(() async {
+        a = await app();
+        a.updateBalance(100000);
+        now = DateTime(2026, 11, 28, 10);
+        a.store.transact('以前の版の記録', (tx) => tx.data
+          ..currentBalance = 89800
+          ..handledDrawIds.add('bank:gone')
+          ..balanceHistory = [
+            BalanceEntry(
+                id: 'h', kind: BalanceEntryKind.draw, label: 'A', amount: 10200, at: now, balanceAfter: 89800, sourceKey: 'bank:gone'),
+          ]);
+      });
+      final d = a.pendingDraws.single;
+      expect(d.amount, 10000);
+      await open(tester, a, d);
+      expect(find.textContaining('11/28 に「A」¥10,200 を残高から引いた記録があります'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '残高はそのまま（確認した）'), findsOneWidget);
+      await tester.tap(find.text('残高から引く…'));
+      await tester.pumpAndSettle();
+      expect(find.text('前に引いたものと同じ引き落としなら、二重に引くことになります'), findsOneWidget);
+      await tester.tap(find.text('やめる'));
+      await tester.pumpAndSettle();
+      expect((a.currentBalance, a.pendingDraws.length), (89800, 1));
+      final notice = a.session.calc.pending.homeNotices.firstWhere((n) => n.draw != null);
+      expect(notice.detail, contains('もう残高から引いた記録があります'));
+    });
   });
 }

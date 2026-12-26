@@ -116,24 +116,6 @@ bool markGoneInOldLedger(Set<String> ledger, Iterable<Payment> payments, {requir
   return gone.isNotEmpty;
 }
 
-/// [paid]（もう残高から引いてある利用）を、台帳に載せる（同じ内容のものが [paid] の件数だけあるように）
-void putInDebitLedger(Set<String> ledger, Iterable<Payment> paid) {
-  final count = <String, int>{};
-  for (final p in paid) {
-    final key = debitKeyOf(p);
-    count[key] = (count[key] ?? 0) + 1;
-    if (_countOf(ledger, key) < count[key]!) _add(ledger, key);
-  }
-}
-
-/// [paid] を、1 件ずつ台帳から外す（載っているものだけ）
-void takeFromDebitLedger(Set<String> ledger, Iterable<Payment> paid) {
-  for (final p in paid) {
-    final key = debitKeyOf(p), n = _countOf(ledger, key);
-    if (n > 0) ledger.remove(_numbered(key, n));
-  }
-}
-
 /// カード [card] の行のうち、いまの残高に足し戻しているもの（[counted]: その日時の行を数えるか）を消す。戻り値: 消した額の合計
 int clearCardInDebitLedger(Set<String> ledger, String card, bool Function(DateTime date) counted) {
   var sum = 0;

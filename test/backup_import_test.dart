@@ -63,7 +63,7 @@ void main() {
       expect(_export().keys.toSet(), {'version', 'exportedAt', ...backupKeys});
       expect(_export()['version'], kBackupVersion);
       // ⚠️ 項目を足したら kBackupVersion も上げる（上げないと、前の版が知らない項目を黙って捨てて上書きする）。両方そろえてここを直す
-      expect((kBackupVersion, backupKeys.length), (4, 55 - 2)); // 家計の 55 項目のうち、変更時刻とカレンダーの自動書き出しは入れない
+      expect((kBackupVersion, backupKeys.length), (5, 58 - 2)); // 家計の 58 項目のうち、変更時刻とカレンダーの自動書き出しは入れない
     });
 
     test('断る: JSON でない・途中で切れた・表でない・別のアプリの JSON', () {
@@ -103,14 +103,16 @@ void main() {
       }
     });
 
-    test('形式 2・3 は、そのあとに足した項目が無くても取り込める。その形式に必ずある項目が無ければ断る', () {
+    test('形式 2〜4 は、そのあとに足した項目が無くても取り込める。その形式に必ずある項目が無ければ断る', () {
       for (final (version, later, must) in [
-        (2, ['reserveAmount', 'cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt'], 'salaryReceipts'),
-        (3, ['cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt'], 'reserveAmount'),
+        (2, ['reserveAmount', 'cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt', 'rowPayments', 'rowTraces', 'keptRows'], 'salaryReceipts'),
+        (3, ['cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt', 'rowPayments', 'rowTraces', 'keptRows'], 'reserveAmount'),
+        (4, ['rowPayments', 'rowTraces', 'keptRows'], 'cardTypes'),
       ]) {
         final m = {..._export(), 'version': version}..removeWhere((k, _) => later.contains(k));
         final s = parseHouseholdBackup(jsonEncode(m)).toState(HouseholdState());
-        expect((s.cardTypes.length, s.chargeLinks.length, s.balanceStartedAt), (0, 0, null), reason: '形式 $version');
+        if (version < 4) expect((s.cardTypes.length, s.chargeLinks.length, s.balanceStartedAt), (0, 0, null), reason: '形式 $version');
+        expect((s.rowPayments.length, s.rowTraces.length, s.keptRows.length), (0, 0, 0), reason: '形式 $version');
         expect(_problemOf({...m}..remove(must)), BackupProblem.incomplete, reason: '形式 $version の $must');
       }
     });

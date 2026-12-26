@@ -465,12 +465,17 @@ void main() {
     expect(view(), '97320 [97320, 97320, 97320] ');
   });
 
-  test('7 まだ残高から引いていないデビットの定期は、明細のメールがなくなったら、もう一度聞く', () {
+  // ⚠️ 2026-12-26 に期待値を変えた。以前は「残高を動かす前なら、100,000 に戻してもう一度聞く」だった。使ったお金はもう口座から出ていて、
+  //   いまの残高にも出していたので、メールを捨てただけで残高が増えるのは誤り（間に ATM などがあれば、上のとおり引いたままだった）。
+  //   月末の見込みは、どちらでも同じ
+  test('7 残高を動かす前でも、デビットの定期の明細は、メールがなくなっても残る（残高は増えない・もう一度聞かない）', () {
     final mail = (debit, 980, DateTime(2026, 12, 15, 12), usage);
     once('動画', 980, debit, dec);
     mails([mail]);
     expect(view(), '99020 [99020, 99020, 99020] ');
     mails([]);
+    expect(view(), '99020 [99020, 99020, 99020] ');
+    a.removePayment(a.payments.single.id); // 使っていなかったなら、本人が消す
     expect(view(), '100000 [99020, 99020, 99020] 動画980@12/15');
   });
 
@@ -1239,5 +1244,154 @@ void main() {
     // カードの利用としては、12/30 に通っていた（1/4 の 5 日前。休みの前の日から数えれば 1 日）
     mails([(debit, 5000, DateTime(2026, 12, 29, 9), usage)]);
     expect(view(), '95000 [95000, 95000, 95000] ');
+  });
+
+  // 三井住友の確定 5,500 = 定期 1,500 ＋ Amazonマスター 4,000。そのあと三井住友に直した定期 3,000 は別の 1 件で、確定 3,000 が届いた。
+  // さらに、口座払いの定期 980 を Amazonマスターに直す → どの確定にも入っていないので、別に聞く。
+  // 残高 100,000 − (5,500 ＋ 3,000 ＋ 980) = 90,520
+  test('三井住友の請求が 2 件ある月に、Amazonマスターに直した支払いも、別に聞く', () {
+    a.setCardPaymentDay(olive, 26);
+    a.setCardPaymentDay(amazon, 26);
+    once('動画', 1500, olive, nov);
+    a.addPayment(cardName: amazon, amount: 4000, date: DateTime(2026, 11, 12));
+    once('音楽', 3000, 'B', nov);
+    once('新聞', 980, '', nov);
+    at(DateTime(2026, 12, 29, 10));
+    mails([(olive, 5500, DateTime(2026, 12, 28), bank)]);
+    method('音楽', olive);
+    mails([(olive, 5500, DateTime(2026, 12, 28), bank), (olive, 3000, DateTime(2026, 12, 28), bank)]);
+    expect(ends().first, 91500);
+    method('新聞', amazon);
+    expect(ends().first, 90520);
+    expect([for (final d in a.pendingDraws) d.amount]..sort(), [980, 3000, 5500]);
+  });
+
+  // 三井住友の確定 6,480 = 三井の分だけでちょうど合う（Amazonマスターの 3,000 は、いつもどおり入っているとみなす）。
+  // ローン 2,000 を Amazonマスターに直す → 確定には入っていないので、別に聞く。残高 100,000 − (6,480 ＋ 2,000) = 91,520
+  test('三井住友の分だけで確定とちょうど合う月に、Amazonマスターに直した支払いは、別に聞く', () {
+    a.setCardPaymentDay(olive, 26);
+    a.setCardPaymentDay(amazon, 26);
+    once('動画', 6480, olive, nov);
+    a.addPayment(cardName: amazon, amount: 3000, date: DateTime(2026, 11, 12));
+    once('音楽', 2000, '', nov);
+    at(DateTime(2026, 12, 29, 10));
+    mails([(olive, 6480, DateTime(2026, 12, 28), bank)]);
+    method('音楽', amazon);
+    expect(ends().first, 91520);
+    expect([for (final d in a.pendingDraws) d.amount]..sort(), [2000, 6480]);
+  });
+
+  // A の 12/10 は 3,000 と、あとから直した動画 980 の 2 件。動画の方を見込みで引いてから（残高 99,020）、その確定 980 が届いた。
+  // そのあと動画を口座払いに直しても、確定 980 はもう引いてある。待ちは 3,000 だけ
+  test('見込みで引いた 2 件目の確定が届いたあとで、中身を別の支払い方に直しても、その確定はもう引いてある', () {
+    a.setCardPaymentDay('A', 10);
+    a.setCardPaymentDay('B', 10);
+    a.addPayment(cardName: 'A', amount: 3000, date: DateTime(2026, 11, 5));
+    once('動画', 980, 'B', nov);
+    mails([('A', 3000, DateTime(2026, 12, 10), bank)]);
+    method('動画', 'A');
+    draw('A（予定）');
+    mails([('A', 3000, DateTime(2026, 12, 10), bank), ('A', 980, DateTime(2026, 12, 10), bank)]);
+    for (final to in ['', 'B', 'A']) {
+      method('動画', to);
+      expect(a.effectiveBalance, 99020, reason: to);
+      expect(ends().first, 96020, reason: to);
+      expect([for (final d in a.pendingDraws) d.amount], [3000], reason: to);
+    }
+  });
+
+  // A の 12/10 は 1,000 の利用と、あとから直した動画 1,500 の 2 件。確定 900（値引きされた利用）を引いた（残高 99,100）。待ちは動画の 1,500。
+  // そのあと利用の方を 3,000 に直しても（消して入れ直す）、引いた 900 は利用の方の請求のまま。動画はまだ
+  test('引いた確定が、あとで中身が変わったせいで、もう 1 件の確定とみなされない', () {
+    a.setCardPaymentDay('A', 10);
+    a.setCardPaymentDay('B', 10);
+    a.addPayment(cardName: 'A', amount: 1000, date: DateTime(2026, 11, 5));
+    once('動画', 1500, 'B', nov);
+    mails([('A', 1000, DateTime(2026, 12, 10), bank)]);
+    method('動画', 'A');
+    mails([]);
+    mails([('A', 900, DateTime(2026, 12, 10), bank)]);
+    final d = a.pendingDraws.singleWhere((d) => d.amount == 900);
+    expect(a.applyDraw(d.id, 900), isTrue);
+    expect([for (final d in a.pendingDraws) d.amount], [1500]);
+    a.addPayment(cardName: 'A', amount: 3000, date: DateTime(2026, 11, 6));
+    expect([for (final d in a.pendingDraws) d.amount], [1500]);
+    expect(a.effectiveBalance, 99100);
+    expect(ends().first, 97600);
+  });
+
+  // A（10 日払い）: 11/12 の利用 3,000 ＋定期 980 ＝ 3,980。12/10 の確定は 10,000（通知の来ない利用が 6,020 ある）。
+  // 中身の分からない確定なので、定期もこの 10,000 に入っているとみなす。デビットに直して戻しても、10,000 だけを聞く: 月末 90,000
+  test('額の合わない確定の月は、デビットに直して戻しても、定期を別に聞かない', () {
+    a.setCardPaymentDay('A', 10);
+    once('動画', 980, 'A', nov);
+    mails([('A', 3000, DateTime(2026, 11, 12), usage), ('A', 10000, DateTime(2026, 12, 10), bank)]);
+    expect(view(), '100000 [90000, 90000, 90000] A10000@12/10');
+    expect(a.cardRepository.setCardType('A', CardType.debit), isTrue);
+    expect(a.effectiveBalance, 100000);
+    expect(a.cardRepository.setCardType('A', CardType.credit), isTrue);
+    expect(view(), '100000 [90000, 90000, 90000] A10000@12/10');
+  });
+
+  // 三井OLIVE（28 日払い）1,500 を、見込みで引いた（98,500）。そのあと、Amazonマスター 21,000 と合わせた確定 22,500 が届いた → 残り 21,000 を聞く。
+  // 定期 980 を三井OLIVE に直すと、引いた請求には入っていないので、2 件目として聞く。確定の残り 21,000 は、そのまま。
+  // 月末 = 98,500 − 21,000 − 980 = 76,520
+  test('一部だけ引いてある三井住友の確定は、2 件目の請求ができても、残りが消えない', () {
+    at(DateTime(2026, 12, 29, 10));
+    a.addPayment(cardName: '三井OLIVE', amount: 1500, date: DateTime(2026, 11, 5));
+    a.addPayment(cardName: 'Amazonマスター', amount: 21000, date: DateTime(2026, 11, 6));
+    once('動画', 980, '', nov);
+    draw('三井OLIVE（予定）');
+    mails([('三井OLIVE', 22500, DateTime(2026, 12, 28), bank)]);
+    expect([for (final d in a.pendingDraws) d.amount]..sort(), [980, 21000]);
+    method('動画', '三井OLIVE');
+    expect([for (final d in a.pendingDraws) d.amount]..sort(), [980, 21000]);
+    expect(a.effectiveBalance, 98500);
+    expect(ends().first, 76520);
+  });
+
+  // A（10 日払い）: 11/12 の利用 3,000 ＋定期 980 ＝ 12/10 の確定 3,980。ぴったり合うので、どちらもこの確定で払う: 100,000 − 3,980 ＝ 96,020。
+  // そのあとで 11 月の中身が増減しても（確定の額は変わらない）、支払い方を直した定期 980 を、もう一度は聞かない
+  group('確定の額とぴったり合っていた請求の中身が、あとから増減しても、残りは払ったまま:', () {
+    final mail = [('A', 3000, DateTime(2026, 11, 12), usage), ('A', 3980, DateTime(2026, 12, 10), bank)];
+    String seen() => '残高 ${a.effectiveBalance} / 月末 ${a.thisMonthBalance} / 待ち ${[for (final d in a.pendingDraws) d.amount]}';
+    setUp(() {
+      a.setCardPaymentDay('A', 10);
+      a.setCardPaymentDay('B', 10);
+      once('動画', 980, 'A', nov);
+      mails(mail);
+      expect(seen(), '残高 100000 / 月末 96020 / 待ち [3980]');
+    });
+    Payment buy() => a.payments.singleWhere((p) => p.amount == 3000);
+    final changes = <String, void Function()>{
+      '手入力を足す': () => a.addPayment(cardName: 'A', amount: 500, date: DateTime(2026, 11, 20)),
+      '通知が遅れて届く': () => mails([...mail, ('A', 500, DateTime(2026, 11, 20), usage)]),
+      '通知がなくなる': () => mails([mail.last]),
+      '利用を消す': () => a.removePayment(buy().id),
+      '利用を分割にする': () => a.convertPaymentToInstallment(buy().id, 3),
+      '利用を分割にして、消す': () {
+        a.convertPaymentToInstallment(buy().id, 3);
+        a.removeInstallment(a.installments.single.id);
+      },
+      '定期を足す': () => once('音楽', 700, 'A', nov),
+      '分割を足す': () => a.addInstallment(name: '服', cardName: 'A', totalAmount: 3000, count: 3, startDate: DateTime(2026, 11, 3)),
+      'カード払いのローンを足す': () => a.addLoan(name: '車', principal: 5000, totalCount: 5, startMonth: nov, method: 'A'),
+    };
+    for (final MapEntry(key: name, value: change) in changes.entries) {
+      for (final to in ['', 'B']) {
+        test('$name → 定期を${to.isEmpty ? '口座振替' : to}に直す', () {
+          change();
+          expect(seen(), '残高 100000 / 月末 96020 / 待ち [3980]');
+          method('動画', to);
+          expect(seen(), '残高 100000 / 月末 96020 / 待ち [3980]');
+        });
+      }
+    }
+
+    test('払った利用を分割にしてから、分割のカードを直しても、初回をもう一度は聞かない', () {
+      a.convertPaymentToInstallment(buy().id, 3);
+      a.editInstallment(a.installments.single.id, count: 3, cardName: 'B');
+      expect(seen(), '残高 100000 / 月末 96020 / 待ち [3980]');
+    });
   });
 }

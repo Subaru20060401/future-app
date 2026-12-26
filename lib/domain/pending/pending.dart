@@ -10,12 +10,14 @@ import '../models/models.dart';
 import '../rules/billing_rules.dart';
 import '../rules/date_keys.dart';
 import 'draw_ids.dart';
+import 'gone_draws.dart';
 
 // 確認待ちの引き落としが、入力した残高に含まれているか（推定）
 enum DrawReflection {
   maybeIncluded, // 含まれている可能性がある（引落日が残高を入力した日より前）
   likelyNotIncluded, // まだ含まれていない見込み（引落日が残高を入力した日より後）
   unknown, // 判断できない（同じ日・残高を入力した記録が無い）
+  maybeDrawn, // 前に引いた記録があり、同じ引き落としかもしれない（gone_draws.dart）
 }
 
 /// 確認待ちの引き落とし（予想と同じ日付・金額の規則）
@@ -192,7 +194,7 @@ class PendingQueue with HouseholdView {
       if (p.source != PaymentSource.bank || p.infoOnly || !inWindow(p.paymentDate)) continue;
       final rest = forecast.unhandledBankAmountOf(p); // 見込みの方で処理していれば、もう出さない（予想と同じ判定）
       if (rest <= 0) continue;
-      out.add((id: bankDrawId(p), label: p.cardName, amount: rest, date: p.paymentDate));
+      out.add((id: nextBankDrawId(p, handledDrawIds), label: p.cardName, amount: rest, date: p.paymentDate)); // 一部を処理してあれば、残り
     }
 
     // ①' 確定が来ていないカードの請求は、設定した引き落とし日で知らせる（金額は見込み。ダイアログで直せる）。
@@ -275,7 +277,8 @@ class PendingQueue with HouseholdView {
       out.add(HomeNotice(
         kind: HomeNoticeKind.draw,
         title: '引き落としの確認：${d.label}',
-        detail: '${d.date.month}/${d.date.day} の引き落とし・${switch (drawReflectionOf(d.date)) {
+        detail: '${d.date.month}/${d.date.day} の引き落とし・${switch (reflectionOf(d)) {
+          DrawReflection.maybeDrawn => 'もう残高から引いた記録があります。同じものか確かめてください',
           DrawReflection.maybeIncluded => '入力した残高に含まれている可能性があります',
           DrawReflection.likelyNotIncluded => 'まだ残高に入っていない見込みです',
           DrawReflection.unknown => '残高に入っているか確かめてください',
@@ -306,7 +309,7 @@ class PendingQueue with HouseholdView {
         detail: '${monthDay(e.payday.date)} の給料日・${switch (drawReflectionOf(e.payday.date)) {
           DrawReflection.maybeIncluded => '入力した残高に含まれている可能性があります',
           DrawReflection.likelyNotIncluded => '受け取ったら金額を入れて反映します',
-          DrawReflection.unknown => '受け取ったか確かめてください',
+          DrawReflection.unknown || DrawReflection.maybeDrawn => '受け取ったか確かめてください',
         }}',
         date: e.payday.date,
         amount: e.amount,
@@ -381,6 +384,7 @@ class PendingQueue with HouseholdView {
   //   ・引落日が、残高を入力した日より前 → 含まれている可能性がある（基本は「残高はそのまま確認」）
   //   ・引落日が、残高を入力した日より後 → まだ含まれていない見込み
   //   ・同じ日・残高を入力した記録が無い → 判断できない（利用者に聞く）
+  /// 支払日 [drawDate] だけで見た判定（給料の入金にも使う）
   DrawReflection drawReflectionOf(DateTime drawDate) {
     final at = balanceEnteredAt;
     if (at == null) return DrawReflection.unknown;
@@ -390,4 +394,12 @@ class PendingQueue with HouseholdView {
     if (d.isAfter(b)) return DrawReflection.likelyNotIncluded;
     return DrawReflection.unknown;
   }
+
+  /// 確認待ちの [d] が、入力した残高に含まれているか・もう引いたかもしれないか
+  DrawReflection reflectionOf(PendingDraw d) => earlierDrawFor(d) != null ? DrawReflection.maybeDrawn : drawReflectionOf(d.date);
+
+  late final GoneDraws goneDraws = GoneDraws(data, billing: billing, bills: bills);
+
+  /// [d] を、もう引いたかもしれない記録（確定のメールがなくなる前に引いた、以前の版の記録など）
+  BalanceEntry? earlierDrawFor(PendingDraw d) => goneDraws.earlierDrawFor(d.id);
 }

@@ -111,6 +111,28 @@ class InstallmentSources {
   InstallmentSources(this._installments);
   final List<Installment> _installments;
 
+  // 💡 手入力の買い物を分割にしたとき、同じ日・同じ額のメールの明細がもうあれば、それは別の買い物（両方を数えていた）。
+  //   ⚠️ 控えないと、次の取り込みでその明細を分割のもとの買い物とみなして消す（2026-12-26。独立レビュー）
+  static const _kOther = 'other:';
+
+  /// 手入力の買い物 [p] を分割にするときの、もとの明細の控え（[payments]: いまの明細）
+  static List<String> sourcesOf(Payment p, List<Payment> payments) => p.sourceId.isNotEmpty
+      ? [p.sourceId]
+      : [
+          for (final o in payments)
+            if (o.sourceId.isNotEmpty && o.cardName == p.cardName && o.amount == p.amount && dayKey(o.paymentDate) == dayKey(p.paymentDate))
+              '$_kOther${o.sourceId}',
+        ];
+
+  /// 明細のメールの ID が [from] から [to] に変わった
+  static void rename(List<Installment> installments, String from, String to) {
+    for (var n = 0; n < installments.length; n++) {
+      final ids = installments[n].sourceIds;
+      if (!ids.contains('$_kOther$from')) continue;
+      installments[n] = installments[n].copyWith(sourceIds: [for (final id in ids) id == '$_kOther$from' ? '$_kOther$to' : id]);
+    }
+  }
+
   /// この明細が、分割払いにした買い物そのものか（まだもとの明細が分からない分割があれば、その分割のものとして記録する）
   bool takes(String card, int amount, DateTime date, {required String sourceId, required PaymentSource source}) {
     final sameContent = paymentDupKey(card, amount, date, source);
@@ -122,7 +144,8 @@ class InstallmentSources {
         i.totalAmount == amount &&
         i.startDate != null &&
         dayKey(i.startDate!) == dayKey(date) &&
-        !i.sourceIds.any((known) => isAmazonSourceId(known) == isAmazonSourceId(id)));
+        !i.sourceIds.contains('$_kOther$id') &&
+        !i.sourceIds.any((known) => !known.startsWith(_kOther) && isAmazonSourceId(known) == isAmazonSourceId(id)));
     if (at < 0) return false;
     final i = _installments[at];
     _installments[at] = i.copyWith(sourceIds: [...i.sourceIds, id]);

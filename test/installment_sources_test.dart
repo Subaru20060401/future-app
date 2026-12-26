@@ -3,7 +3,7 @@
 //   2 つあると、片方を分割にしただけで、もう片方まで開き直し・メールの取り込みで消えていた（30,000 円の支出が消える）。
 //   一方で、分割へ移した買い物の明細・同じ買い物の Amazon のメールは、これまでどおり復活させない（二重に数える）。
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/domain/gmail/reconcile.dart';
+import 'package:my_counter_app/domain/rules/card_type.dart';
 
 import 'support/household_harness.dart';
 import 'support/test_app.dart';

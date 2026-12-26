@@ -29,7 +29,9 @@ import 'newer_fields.dart';
 ///   4（2026-12-24）: カードの支払い方 cardTypes・請求の中身の行き先 chargeLinks・処理した、デビットで払う支払いの中身
 ///     settledAt・残高を最初に動かした時刻 balanceStartedAt
 ///     （docs/bill-and-debit-design.md）
-const int kBackupVersion = 4;
+///   5（2026-12-26）: 銀行の確定を済ませた処理と額 rowPayments・なくなった明細の覚え書き rowTraces・メールがなくなっても残す明細
+///     keptRows（同 §9）
+const int kBackupVersion = 5;
 
 enum BackupProblem {
   notJson, // JSON として読めない（途中で切れた・別のファイル）
@@ -75,9 +77,10 @@ class HouseholdBackup {
       map['reserveAmount'] = local.reserveAmount;
       changed = true;
     }
-    // カードの支払い方・請求の中身の行き先・処理したデビットの支払い（以前の版には、変える手段が無い）
-    for (final key in ['cardTypes', 'chargeLinks', 'settledAt']) {
-      if (map.containsKey(key) || (export[key] as Map).isEmpty) continue;
+    // カードの支払い方・請求の中身の行き先・済ませた支払いと明細の記録（以前の版には、変える手段が無い）
+    for (final key in ['cardTypes', 'chargeLinks', 'settledAt', 'rowPayments', 'rowTraces', 'keptRows']) {
+      final mine = export[key];
+      if (map.containsKey(key) || (mine is Map ? mine.isEmpty : (mine as List).isEmpty)) continue;
       map[key] = jsonDecode(jsonEncode(export[key]));
       changed = true;
     }
@@ -209,10 +212,11 @@ const List<List<String>> _laterKeys = [
   ['salaryReceipts'], // 2026-12-23（形式 2 から必ずある）
   ['reserveAmount'], // 2026-12-23（形式 3 から必ずある）
   ['cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt'], // 2026-12-24（形式 4 から必ずある）
+  ['rowPayments', 'rowTraces', 'keptRows'], // 2026-12-26（形式 5 から必ずある）
 ];
 
 // 形式の番号 → その形式に必ずある、いちばん新しい項目（形式 1 は、途中で項目が増えたので中身から決める）
-const Map<int, String> _newestKeyIn = {2: 'salaryReceipts', 3: 'reserveAmount', 4: 'cardTypes'};
+const Map<int, String> _newestKeyIn = {2: 'salaryReceipts', 3: 'reserveAmount', 4: 'cardTypes', 5: 'rowPayments'};
 
 List<String> _missingKeys(Map<String, dynamic> raw) {
   final has = _newestKeyIn[raw['version']];
@@ -512,6 +516,9 @@ final Map<String, _Check> _schema = {
   'cardTypes': _mapOf(_nameOf(CardType.values)),
   'chargeLinks': _mapOf(_string), // 読めない行き先は、無いものとして扱う（card_bills.dart）
   'settledAt': _mapOf(_string), // 読めないものは、無いものとして扱う（billing_rules.dart）
+  'rowPayments': _mapOf(_string), // 〃（row_records.dart）
+  'rowTraces': _mapOf(_string), // 〃
+  'keptRows': _listOf(_string),
   'specialCalendarIds': _mapOf(_string),
   'specialCalendarSigs': _mapOf(_string),
   'cardPaymentDays': _mapOf(_day),

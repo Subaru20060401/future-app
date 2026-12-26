@@ -1,6 +1,9 @@
 // 💡 性質のテスト: デビットの利用がある間に、ATM・入金・カードの改名・2 枚の統合・メールとの置き換え・削除・復元・取り消し・再起動を
 //   どの順にしても、いまの残高は「最後に入力した額 ＋ そのあとの出し入れ − そのあとのデビット」のまま。
 //   残高にいつ反映したかで 1 円でも変わったら、二重に引いたか、引き忘れている（2026-12-24。GPT 最終レビューの F1・F5・F6・F7）。
+//   💡 メールを捨てる・戻すでは、明細も残高も変わらない（使ったお金は、メールを捨てても戻らない）。
+//     2026-12-26 までは「残高を動かしたあとなら引いたまま・動かす前なら残高に戻る」で、同じ利用の扱いが、間に ATM があったかで変わっていた。
+//     手入力から置き換わったあとでメールを捨てると残高に戻り（再レビュー R1）、戻ってくると別の買い物が消えた（同 R6）
 @Timeout(Duration(minutes: 5)) // 乱数の家計をたくさん計算する。遅い端末（Windows で並列など）では既定の 30 秒に収まらない
 library;
 
@@ -24,7 +27,6 @@ class _Run {
   final mails = <_Mail>[];
   final log = <String>[];
   final gone = <_Mail>[]; // Gmail から捨てたメール
-  final reflected = <String>{}; // 残高を動かしたときに明細があったメール（もう残高から引いた）
 
   bool _counted(DateTime d) {
     final day = DateTime(d.year, d.month, d.day);
@@ -38,12 +40,11 @@ class _Run {
       if (!p.cardName.contains('デビット') || p.infoOnly) continue;
       if (_counted(p.paymentDate)) debits += p.amount;
     }
-    // 残高から引いたあとで捨てたメールの利用は、引いたまま
-    for (final m in gone) {
-      if (reflected.contains(m.sourceId) && _counted(m.date)) debits += m.amount;
-    }
     return entry + moved - debits;
   }
+
+  // 明細の中身（作り直しても変わらないはずのもの）
+  List<String> get rows => [for (final p in a.payments) '${p.id}|${p.cardName}|${p.amount}|${p.paymentDate}|${p.sourceId}|${p.infoOnly}']..sort();
 
   // 💡 変える前の名前は、使い回さない（同じ名前のメールは、前にまとめた先に入る決まり）
   int _names = 0;
@@ -56,14 +57,6 @@ class _Run {
     final today = DateTime(now.year, now.month, now.day);
     final card = cards.isEmpty ? newName() : (cards.toList()..sort())[r.nextInt(cards.length)];
     final amount = [500, 500, 1000, 3000][r.nextInt(4)]; // 同じ額が重なるように
-    // 残高を動かすと、いまある明細を引き直す（消した明細は、消したときに残高へ戻してある）
-    void reflect() {
-      final lost = {for (final m in gone) m.sourceId};
-      reflected
-        ..retainAll(lost)
-        ..addAll([for (final p in a.payments) p.sourceId]);
-    }
-
     switch (r.nextInt(14)) {
       case 0 || 1:
         a.addPayment(cardName: card, amount: amount, date: today, source: PaymentSource.manual);
@@ -78,18 +71,19 @@ class _Run {
           date: DateTime(day.year, day.month, day.day, r.nextInt(24), r.nextInt(3)),
           source: PaymentSource.usage, sourceId: 'mail-${mails.length + gone.length}', note: '',
         ));
-        final manuals = manual.length;
+        final before = [...a.payments];
         a.reconcilePayments(mails);
-        final left = a.payments.where((p) => p.source == PaymentSource.manual).length;
-        expect(manuals - left, lessThanOrEqualTo(1), reason: '$this: 1 通で消える手入力は 1 件まで');
+        final lost = [for (final p in before) if (!a.payments.any((x) => x.id == p.id)) p];
+        final added = [for (final p in a.payments) if (!before.any((x) => x.id == p.id)) p];
+        expect(lost.every((p) => p.source == PaymentSource.manual), isTrue, reason: '$this: 前からあるメールの明細は消えない');
+        expect((lost.length <= 1, added.length <= 1), (true, true), reason: '$this: 1 通で入れ替わるのは 1 件まで');
+        expect(lost.every((p) => added.single.amount == p.amount), isTrue, reason: '$this: 消えた手入力の代わりに、同じ額の明細が入る');
         log.add('メール ${mails.last.cardName} ${mails.last.amount}');
       case 4 || 5:
-        reflect();
         a.addWithdrawal(date: now, amount: 2000);
         moved -= 2000;
         log.add('ATM');
       case 6:
-        reflect();
         a.addDeposit(1500);
         moved += 1500;
         log.add('入金');
@@ -110,7 +104,6 @@ class _Run {
       case 10:
         final e = a.balanceHistory.firstOrNull;
         if (e == null) return;
-        reflect();
         a.undoBalanceEntry(e.id);
         moved -= e.kind == BalanceEntryKind.deposit ? e.amount : -e.amount;
         log.add('取り消し ${e.label}');
@@ -134,14 +127,18 @@ class _Run {
         final m = some[r.nextInt(some.length)];
         mails.remove(m);
         gone.add(m);
+        final before = rows;
         a.reconcilePayments(mails);
         log.add('メールを捨てる ${m.cardName} ${m.amount}');
+        expect(rows, before, reason: '$this');
       case 13:
         if (gone.isEmpty) return;
         final m = gone.removeAt(r.nextInt(gone.length));
         mails.add(m);
+        final before = rows;
         a.reconcilePayments(mails);
         log.add('メールを戻す ${m.cardName} ${m.amount}');
+        expect(rows, before, reason: '$this');
     }
   }
 

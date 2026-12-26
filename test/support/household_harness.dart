@@ -638,7 +638,7 @@ class HouseholdHarness extends ChangeNotifier {
   //   再起動後の再操作で二重に引かない）。判定は画面ではなく BalanceRepository の取引の中で行う。
   // 💡 画面と同じく、いま出ている確認待ち（[id]）を「見た内容」として渡す。見込みと違う [amount] は利用者が入力した額
   bool applyDraw(String id, int amount) => _balanceActions(
-      (a) => a.applyDraw(_seenDraw(id), amount, reflection: a.reflectionOf(_seenDraw(id).date)));
+      (a) => a.applyDraw(_seenDraw(id), amount, reflection: a.reflectionOf(_seenDraw(id))));
 
   // いま出ている確認待ち。出ていなければ、もう消えた 1 件（どの確認待ちとも一致しない）
   PendingDraw _seenDraw(String id) =>

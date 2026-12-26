@@ -159,10 +159,11 @@ class ForecastEngine with HouseholdView {
   // デビットを引き始める時刻（以前のデータには無い）
   DateTime? get _debitsSince => balanceEnteredAt ?? balanceStartedAt;
 
-  /// 残高を入力したあとのデビット（記録のみは、ほかのカードの明細で数えている。確認待ちで処理した支払いの明細は、もう反映してある）
+  /// 残高を入力したあとのデビット（記録のみは、ほかのカードの明細で数えている。確認待ちで処理した支払いの明細は、もう反映してある。
+  /// クレジットの頃の請求で数えた利用は、請求の方で引く）
   late final List<Payment> debitsSinceEntered = [
     for (final p in payments)
-      if (billing.isDebitUse(p) && afterSnapshot(p.paymentDate) && !billing.isHandledAsDue(p)) p,
+      if (billing.isDebitUse(p) && afterSnapshot(p.paymentDate) && !billing.isHandledAsDue(p) && !billing.isCountedInBill(p)) p,
   ];
 
   // #5 #6 残高を入力したあとのデビットのうち、currentBalance からまだ引いていない額（引いたあとに消した・直したものがあれば負にもなる）。
@@ -244,17 +245,7 @@ class ForecastEngine with HouseholdView {
   /// 銀行の確定 1 通のうち、まだ処理していない額（予想と確認待ちで同じものを見る）。
   /// ⚠️ 確定メールは、見込みの方で処理したあとに届くことがある。確定の ID だけを見ていて、届いたとたんに
   ///   「まだ残高に入っていない」ともう一度出ていた（押すと二重に引く。2026-12-24）
-  int unhandledBankAmountOf(Payment p) {
-    final rest = p.amount - bills.settledPartOf(p);
-    final loan = rest == p.amount ? billing.loanForBankBillingName(p.cardName) : null;
-    if (loan == null || !loan.isFromAccount) return rest;
-    // 口座払いのローンの請求。頭金と月々が 1 通で来ることもあるので、処理した方だけを外す
-    final month = billing.billMonthOf(p).month;
-    final down = billing.isDownPaymentBill(p, loan) ? loan.downPayment : 0;
-    final monthly = p.amount - down;
-    return (handledDrawIds.contains(downPaymentDrawId(loan.id)) ? 0 : down) +
-        (handledDrawIds.contains(loanDrawId(loan.id, month)) ? 0 : monthly);
-  }
+  int unhandledBankAmountOf(Payment p) => p.amount - bills.settledPartOf(p);
 
   // 💡 payMonth に口座から落ちる定期支払い（1件ずつ、その引き落とし日つき）。
   //   ・口座振替・手動払い … 定期の支払日（休みなら翌営業日）
@@ -426,7 +417,7 @@ class ForecastEngine with HouseholdView {
       ...handledDrawIds,
       ...billing.spentDrawIds,
       for (final p in payments)
-        if (p.source == PaymentSource.bank && handledDrawIds.contains(bankDrawId(p)))
+        if (p.source == PaymentSource.bank && handledDrawIds.contains(bankDrawId(p)) && unhandledBankAmountOf(p) <= 0)
           bills.idOfRow(p),
       for (final r in salaryReceipts)
         if (r is SettledReceipt) _salaryKey(r.workplaceId, r.payMonth),

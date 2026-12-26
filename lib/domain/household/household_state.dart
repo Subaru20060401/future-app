@@ -42,6 +42,9 @@ class HouseholdState {
   final Map<String, CardType> cardTypes = {}; // カード → 支払い方（名前から決まるものと違うときだけ）
   final Map<String, String> chargeLinks = {}; // 請求の中身（明細・分割の 1 回など）→ 入る請求の ID（設定から決まるものと違うときだけ）
   final Map<String, String> settledAt = {}; // 済んだ支払いの ID → どこで数えたか（bill_link.dart）
+  final Map<String, String> rowPayments = {}; // 銀行の確定 → どの処理が何円分を済ませたか（row_records.dart）
+  final Map<String, String> rowTraces = {}; // なくなった明細 → 戻ってきたときに要ること（row_records.dart）
+  final Set<String> keptRows = {}; // メールがなくなっても残す明細（paymentRef。row_changes.dart）
   final Map<String, String> paymentNotes = {}; // メール由来の明細の sourceId → 手書きの利用先メモ
   final Map<String, String> amazonCardOverrides = {}; // Amazon 明細の sourceId → 付け替え先のカード
   List<Payment> payments = [];
@@ -108,6 +111,9 @@ class HouseholdState {
     ..cardTypes.addAll(cardTypes)
     ..chargeLinks.addAll(chargeLinks)
     ..settledAt.addAll(settledAt)
+    ..rowPayments.addAll(rowPayments)
+    ..rowTraces.addAll(rowTraces)
+    ..keptRows.addAll(keptRows)
     ..paymentNotes.addAll(paymentNotes)
     ..amazonCardOverrides.addAll(amazonCardOverrides)
     ..payments = [...payments]
@@ -173,6 +179,9 @@ class HouseholdState {
         cardTypes: cardTypes,
         chargeLinks: chargeLinks,
         settledAt: settledAt,
+        rowPayments: rowPayments,
+        rowTraces: rowTraces,
+        keptRows: keptRows,
         plannedIncomes: plannedIncomes,
         receivedPlannedKeys: receivedPlannedKeys,
         salaryReceipts: salaryReceipts,

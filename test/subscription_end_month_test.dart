@@ -14,6 +14,7 @@ import 'package:my_counter_app/domain/household/household_state.dart';
 import 'package:my_counter_app/ui/features/payments/widgets/subscriptions_tab.dart';
 
 import 'support/household_harness.dart';
+import 'support/old_app.dart' show keysAddedAfterVersion1;
 import 'support/test_app.dart';
 
 void main() {
@@ -121,7 +122,7 @@ void main() {
 
     test('形式 2 のファイル（確保しておきたい金額が無い）は取り込める。形式 3 で無ければ「欠けている」', () {
       final m = file(state(sub())..reserveAmount = 30000, version: 2);
-      ['reserveAmount', 'cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt'].forEach(m.remove);
+      keysAddedAfterVersion1.where((k) => k != 'salaryReceipts').forEach(m.remove);
       expect(parseHouseholdBackup(jsonEncode(m)).toState(HouseholdState()..reserveAmount = 5).reserveAmount, 0);
       m.remove('salaryReceipts');
       expect(() => parseHouseholdBackup(jsonEncode(m)), throwsA(isA<BackupFormatException>()));

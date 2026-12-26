@@ -23,7 +23,7 @@ abstract interface class StoredValues {
 
 /// 読込で見つけたこと（読み終えてから保存するかを呼び出し側が決める）
 class HouseholdLoadReport {
-  const HouseholdLoadReport({required this.reassignedIds, required this.seededCards, this.restoredNewerFields = false, this.migratedLedger = false});
+  const HouseholdLoadReport({required this.reassignedIds, required this.seededCards, this.restoredNewerFields = false, this.migratedLedger = false, this.beforeRowRecords = false});
 
   /// 旧データの重複した明細の ID を振り直した（＝この端末での変更として保存する）
   final bool reassignedIds;
@@ -36,6 +36,9 @@ class HouseholdLoadReport {
 
   /// 公開中の版（形式 3 まで）が書いたデビットの台帳を、いまの読み方に直した
   final bool migratedLedger;
+
+  /// 引いた確定の明細を残していなかった版（形式 4 まで）が書いた。明細のなくなった引いた記録を、請求とつなぐ（linkGoneDraws）
+  final bool beforeRowRecords;
 }
 
 class HouseholdCodec {
@@ -69,6 +72,9 @@ class HouseholdCodec {
         'saved_card_types': jsonEncode({for (final e in s.cardTypes.entries) e.key: e.value.name}),
         'saved_charge_links': jsonEncode(s.chargeLinks),
         'saved_settled_at': jsonEncode(s.settledAt),
+        'saved_row_payments': jsonEncode(s.rowPayments),
+        'saved_row_traces': jsonEncode(s.rowTraces),
+        'saved_kept_rows': s.keptRows.toList(),
         'saved_special_calendar_ids': jsonEncode(s.specialCalendarIds),
         'saved_special_calendar_sigs': jsonEncode(s.specialCalendarSigs),
         'saved_actual_salaries': jsonEncode(s.actualSalaries),
@@ -342,6 +348,9 @@ class HouseholdCodec {
     s.cardTypes.addAll(_storedMap<String>(pv, 'saved_card_types').map((k, v) => MapEntry(k, CardType.values.byName(v))));
     s.chargeLinks.addAll(_storedMap<String>(pv, 'saved_charge_links'));
     s.settledAt.addAll(_storedMap<String>(pv, 'saved_settled_at'));
+    s.rowPayments.addAll(_storedMap<String>(pv, 'saved_row_payments'));
+    s.rowTraces.addAll(_storedMap<String>(pv, 'saved_row_traces'));
+    s.keptRows.addAll(pv.getStringList('saved_kept_rows') ?? const []);
     s.cardAliases.addAll(_storedMap<String>(pv, 'saved_card_aliases'));
     s.specialCalendarIds.addAll(_storedMap<String>(pv, 'saved_special_calendar_ids'));
     s.specialCalendarSigs.addAll(_storedMap<String>(pv, 'saved_special_calendar_sigs'));
@@ -357,6 +366,7 @@ class HouseholdCodec {
       reassignedIds: reassignedIds,
       seededCards: seededCards,
       restoredNewerFields: pv.restored,
+      beforeRowRecords: pv.getString('saved_row_payments') == null,
       migratedLedger: pv.getString('saved_settled_at') == null &&
           markGoneInOldLedger(s.foldedDebitKeys, s.payments, cardOf: (c) => s.cardAliases[c] ?? c),
     );
@@ -400,6 +410,9 @@ class HouseholdCodec {
         'cardTypes': {for (final e in s.cardTypes.entries) e.key: e.value.name},
         'chargeLinks': s.chargeLinks,
         'settledAt': s.settledAt,
+        'rowPayments': s.rowPayments,
+        'rowTraces': s.rowTraces,
+        'keptRows': s.keptRows.toList(),
         // 💡 カレンダーのイベントIDは同じGoogleアカウントで共通。別の端末で同じ給料日を
         //   二重に作らないよう、同期データにも入れる。
         'specialCalendarIds': s.specialCalendarIds,
@@ -492,6 +505,15 @@ class HouseholdCodec {
     s.settledAt
       ..clear()
       ..addAll({for (final e in (map['settledAt'] as Map? ?? const {}).entries) '${e.key}': e.value as String});
+    s.rowPayments
+      ..clear()
+      ..addAll({for (final e in (map['rowPayments'] as Map? ?? const {}).entries) '${e.key}': e.value as String});
+    s.rowTraces
+      ..clear()
+      ..addAll({for (final e in (map['rowTraces'] as Map? ?? const {}).entries) '${e.key}': e.value as String});
+    s.keptRows
+      ..clear()
+      ..addAll([for (final v in map['keptRows'] as List? ?? const []) v as String]);
     s.bankBillMonths.clear();
     (map['bankBillMonths'] as Map?)?.forEach((k, v) {
       if (v is String) s.bankBillMonths['$k'] = v;

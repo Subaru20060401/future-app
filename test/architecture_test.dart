@@ -261,21 +261,57 @@ void main() {
       final writesLinks = RegExp(r'chargeLinks(\s*\[[^\]]*\]\s*=[^=]|\s*\.\.|\.(addAll|remove|removeWhere|putIfAbsent|clear)\()');
       expect(using(writesLinks), {
         'lib/domain/household/bill_links.dart',
-        'lib/domain/household/commitment_changes.dart', // まだの支払いを、処理済みの請求と別の 1 件にする・見分け方が変わったら引き継ぐ
+        'lib/domain/household/commitment_changes.dart', // まだの支払いを、処理済みの請求と別の 1 件にする
+        'lib/domain/household/settled_marks.dart', // 見分け方が変わったら引き継ぐ
         for (final f in ['codec', 'state']) 'lib/domain/household/household_$f.dart',
       });
       final writesMarks = RegExp(r'settledAt(\s*\[[^\]]*\]\s*=[^=]|\s*\.\.|\.(addAll|remove|removeWhere|putIfAbsent|updateAll|clear)\()');
       expect(using(writesMarks), {
-        'lib/domain/household/commitment_changes.dart',
+        'lib/domain/household/settled_marks.dart',
+        'lib/domain/household/commitment_changes.dart', // デビットで払う支払いの、変える前の中身
         'lib/data/repositories/balance_repository_local.dart', // 確認待ちで処理した、デビットで払う支払いの中身
         'lib/data/repositories/card_repository_local.dart', // カードの名前の張り替え
         for (final f in ['codec', 'state']) 'lib/domain/household/household_$f.dart',
       });
       final writesLedger = RegExp(r'foldedDebitKeys(\s*\[[^\]]*\]\s*=[^=]|\s*\.\.|\.(add|addAll|remove|removeWhere|clear)\()');
       expect(using(writesLedger), {
-        'lib/data/repositories/balance_repository_local.dart',
+        'lib/domain/household/balance_fold.dart',
         for (final f in ['codec', 'state']) 'lib/domain/household/household_$f.dart',
       });
+      // 明細 1 件ずつの記録（確定を済ませた処理と額・なくなった明細の覚え書き・残す明細）
+      Pattern writes(String name) => RegExp('$name' r'(\s*\[[^\]]*\]\s*=[^=]|\s*\.\.|\.(add|addAll|remove|removeWhere|putIfAbsent|clear)\()');
+      final stores = {for (final f in ['codec', 'state']) 'lib/domain/household/household_$f.dart'};
+      expect(using(writes('rowPayments')), {
+        ...stores,
+        'lib/domain/household/settled_marks.dart',
+        'lib/domain/household/commitment_changes.dart', // 見込みで処理した分を、行き先を変える前に書く
+        'lib/domain/household/row_changes.dart', // 戻ってきた確定
+        'lib/data/repositories/balance_repository_local.dart', // 確定の残りを処理した
+      });
+      expect(using(writes('rowTraces')), {...stores, for (final f in ['settled_marks', 'row_changes']) 'lib/domain/household/$f.dart'});
+      expect(using(writes('keptRows')), {
+        ...stores,
+        'lib/domain/household/settled_marks.dart',
+        'lib/domain/gmail/reconcile.dart',
+        'lib/data/repositories/card_repository_local.dart', // 本人が消した・ゴミ箱から戻した
+      });
+    });
+
+    // 💡 請求の中身が増減すると、確定の額とぴったり合っていた請求が合わなくなり、もう払った分をもう一度聞く（2026-12-26）。
+    //   changeContents・changeRows の中で足せば、その前に「この確定で数えた」と残る
+    test('明細・定期・ローン・分割を足す・消すのは、changeContents・changeRows・changeCommitments の中だけ', () {
+      final change = RegExp(r'\b(payments|subscriptions|installments|loans)\.(add|addAll|insert|remove|removeAt|removeWhere|clear)\(');
+      var found = 0;
+      for (final f in dartFiles('lib/data/repositories')) {
+        final lines = codeOf(f).split('\n');
+        for (final (i, line) in lines.indexed) {
+          if (!change.hasMatch(line)) continue;
+          found++;
+          final near = lines.sublist(i < 4 ? 0 : i - 4, i + 1).join('\n');
+          expect(RegExp(r'\b(changeContents|changeRows|changeCommitments)\(').hasMatch(near), isTrue, reason: '${f.path}:${i + 1} $line');
+        }
+      }
+      expect(found, greaterThan(6));
     });
 
     test('AppState・provider パッケージを本番のコードに戻さない', () {

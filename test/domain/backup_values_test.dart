@@ -173,6 +173,9 @@ void main() {
     'cardTypes.*': ['debitcard', '', null, 1], // 知らない支払い方を黙って捨てると、デビットがクレジットに戻って二重に引く
     'chargeLinks.*': [1, null],
     'settledAt.*': [1, null],
+    'rowPayments.*': [1, null],
+    'rowTraces.*': [1, null],
+    'keptRows.0': [1, null],
     'balanceStartedAt': ['2026-02-30', 'なし', 20261220],
     'workplaces.0.closingDay': [0, 32],
     'workplaces.0.paydayDay': [0, 32],
@@ -221,6 +224,11 @@ void main() {
     'chargeLinks.*': ['card:カードA:2026-12', 'card:カードA:2026-12#2', '読めない行き先'], // 読めない行き先は、設定どおりの請求に入れる
     'settledAt': [<String, Object>{}],
     'settledAt.*': ['生活用|980|2026-12-15', '', '読めない中身'],
+    'rowPayments': [<String, Object>{}],
+    'rowPayments.*': ['{"bank:g#1":3000}', '', '読めない中身'], // 読めない記録は、無いものとして扱う
+    'rowTraces': [<String, Object>{}],
+    'rowTraces.*': ['{"separate":true}', '', '読めない中身'],
+    'keptRows': [<Object>[]],
     'balanceStartedAt': [null, ''],
     'workplaces.0.closingDay': [31],
     'workplaces.0.paydayDay': [31],

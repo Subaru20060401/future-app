@@ -33,6 +33,20 @@ String renameCardInDrawId(String drawId, String card, String to) {
 String bankDrawId(Payment p) =>
     'bank:${p.sourceId.isNotEmpty ? p.sourceId : paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source)}';
 
+/// 同じ確定の残りを、もう一度処理するときの ID（[handled]: 処理済みの ID）。ふだんは [bankDrawId]。もう一部を処理してあれば、+2・+3 …
+/// 💡 1 回の処理ごとに分ける。⚠️ 同じ ID だと、1 回を取り消したときに、ほかの回の分まで戻る（2026-12-26。R3）
+String nextBankDrawId(Payment p, Set<String> handled) {
+  final id = bankDrawId(p);
+  var n = 1;
+  while (handled.contains(n == 1 ? id : '$id+$n')) {
+    n++;
+  }
+  return n == 1 ? id : '$id+$n';
+}
+
+/// 確認待ちの ID [drawId] の、銀行の確定の ID（何回目かを除く）。銀行の確定でなければ null
+String? bankRowId(String drawId) => drawId.startsWith('bank:') ? drawId.replaceFirst(RegExp(r'\+\d+$'), '') : null;
+
 String subDrawId(String subId, DateTime payMonth) =>
     'sub:$subId:${monthKey(payMonth)}';
 

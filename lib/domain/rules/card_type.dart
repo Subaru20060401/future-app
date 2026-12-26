@@ -31,3 +31,6 @@ enum CardType {
     return credit;
   }
 }
+
+/// Amazon の明細を付け替えないときのカード（既定で Amazonマスター として計上する）
+const String kAmazonDefaultCard = 'Amazonマスター';

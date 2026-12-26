@@ -1,0 +1,145 @@
+// 💡 済んだ支払いの印（handledDrawIds・settledAt・rowPayments）の付け外し。印を変えるときは、必ずここを通す。
+//   ・handledDrawIds … もう済んだ支払い（確認待ちの ID・請求の中身）
+//   ・settledAt … それをどこで数えたか（値の意味は bill_link.dart）
+//   ・rowPayments … 銀行の確定 1 通を、どの処理が何円分済ませたか（row_records.dart）
+//   ⚠️ 1 つだけ変えると食い違う。処理を取り消したのに「何円分を済ませた」が残る・見分け方（メールの ID・カードの名前）だけが変わって
+//     印が外れる、など
+import '../models/models.dart';
+import '../pending/draw_ids.dart';
+import '../rules/bill_link.dart';
+import '../rules/billing_rules.dart';
+import '../rules/row_records.dart';
+import 'household_state.dart';
+import 'repair.dart' show InstallmentSources;
+
+/// [key] を済んだことにする。[at]: どこで数えたか
+void markSettled(HouseholdState s, String key, String at) {
+  s.handledDrawIds.add(key);
+  s.settledAt[key] = at;
+}
+
+/// [key] を、まだに戻す（確定に充てていた分も外す）
+void unmarkSettled(HouseholdState s, String key) {
+  s.handledDrawIds.remove(key);
+  s.settledAt.remove(key);
+  removePayer(s, key);
+}
+
+/// 済んだ支払い [from] の代わりになった [to] も、同じ所で済んでいる（まだなら何もしない）
+void inheritMark(HouseholdState s, String from, String to) {
+  if (!s.handledDrawIds.contains(from)) return;
+  final at = s.settledAt[from] ?? '';
+  unmarkSettled(s, from);
+  markSettled(s, to, at);
+}
+
+/// 確定に充てる処理 [key] は、請求・確定の処理ではなく、中身の支払いそのもの（定期など）を引いたものか
+bool isOwnPayer(String key) => parseCardBillId(key) == null && bankRowId(key) == null;
+
+/// 確定に充てていた処理 [key] を外す
+void removePayer(HouseholdState s, String key) {
+  for (final MapEntry(key: row, value: text) in s.rowPayments.entries.toList()) {
+    final paid = parseRowPayments(text);
+    if (paid == null || !paid.containsKey(key)) continue;
+    // この記録を知らない版（公開中）の端末で残りを引いてあれば、確定そのものの分も書く。⚠️ 書かずに外すと、全額を引いたことになる
+    if (s.handledDrawIds.contains(row) && !paid.containsKey(row)) {
+      final whole = rowOfDrawId(s.view(), row)?.amount;
+      if (whole != null) paid[row] = whole - paid.values.fold(0, (sum, v) => sum + v);
+    }
+    paid.remove(key);
+    paid.isEmpty ? s.rowPayments.remove(row) : s.rowPayments[row] = rowPaymentsText(paid);
+  }
+}
+
+/// [places]（請求・確定の ID）で数えた支払いの印を外す。戻り値: 外した印
+Set<String> releaseMarks(HouseholdState s, Set<String> places) {
+  final keys = {for (final e in s.settledAt.entries) if (places.contains(e.value)) e.key};
+  for (final key in keys) {
+    unmarkSettled(s, key);
+  }
+  // 請求の印を外したら、その請求で数えていた支払いも（消した確定で済ませていた請求など）
+  final bills = {for (final key in keys) if (parseCardBillId(key) != null) key};
+  return bills.isEmpty ? keys : {...keys, ...releaseMarks(s, bills)};
+}
+
+/// 明細の見分け方（paymentRef）が [from] から [to] に変わったとき（手入力がメールに置き換わったなど）、行き先・印・覚え書きを引き継ぐ
+void movePaymentRef(HouseholdState s, String from, String to) {
+  if (from == to) return;
+  final link = s.chargeLinks.remove(from);
+  if (link != null) s.chargeLinks.putIfAbsent(to, () => link);
+  if (s.handledDrawIds.contains(from)) markSettled(s, to, s.settledAt[from] ?? '');
+  unmarkSettled(s, from);
+  s.settledAt.updateAll((_, v) => v == from ? to : v);
+  if (s.keptRows.remove(from)) s.keptRows.add(to);
+  _moveInTraces(s, (key) => key == from ? to : key);
+}
+
+/// 確認待ちの ID・請求の ID を [newId] に変える（カードの名前を変えた・確定のメールの ID が変わった）。履歴の行も
+void moveDrawIds(HouseholdState s, String Function(String id) newId) {
+  final handled = {for (final id in s.handledDrawIds) newId(id)};
+  s.handledDrawIds
+    ..clear()
+    ..addAll(handled);
+  final marks = {for (final e in s.settledAt.entries) newId(e.key): parseDebitDue(e.value) == null ? newId(e.value) : e.value};
+  s.settledAt
+    ..clear()
+    ..addAll(marks);
+  final paid = <String, RowPayments>{};
+  for (final e in s.rowPayments.entries) {
+    final to = paid[newId(e.key)] ??= {};
+    for (final p in (parseRowPayments(e.value) ?? const <String, int>{}).entries) {
+      to[newId(p.key)] = (to[newId(p.key)] ?? 0) + p.value;
+    }
+  }
+  s.rowPayments
+    ..clear()
+    ..addAll({for (final e in paid.entries) e.key: rowPaymentsText(e.value)});
+  _moveInTraces(s, newId);
+  // 💡 取り消しに使う履歴の行。⚠️ 張り替えないと、取り消しても、まだに戻らない
+  s.balanceHistory = [
+    for (final e in s.balanceHistory)
+      switch (e.sourceKey) {
+        final key? when newId(key) != key => e.withSourceKey(newId(key)),
+        _ => e,
+      },
+  ];
+}
+
+void _moveInTraces(HouseholdState s, String Function(String id) newId) {
+  for (final MapEntry(:key, :value) in s.rowTraces.entries.toList()) {
+    final t = parseRowTrace(value);
+    if (t == null) continue;
+    s.rowTraces[key] = rowTraceText((
+      beside: t.beside,
+      separate: t.separate,
+      counted: {for (final e in t.counted.entries) newId(e.key): newId(e.value)},
+      bill: newId(t.bill),
+      total: t.total,
+      row: t.row,
+    ));
+  }
+}
+
+/// 同じ明細のメールの ID が変わったとき（送り直しのメールの方が残った・読み取り方が変わった）、[from] の記録を全部 [to] に引き継ぐ。
+/// [to] に前の記録（一度なくなったときの行き先・覚え書き）が残っていても、いまある明細 [from] の方が正しい
+/// （⚠️ 前の方を使うと、確定が、同じ月の別の 1 件のものになる。2026-12-26）
+void moveRowRecords(HouseholdState s, Payment from, Payment to) {
+  if (from.sourceId == to.sourceId) return;
+  if (to.sourceId.isNotEmpty) {
+    s.chargeLinks.remove(paymentRef(to));
+    s.rowTraces.remove(paymentRef(to));
+  }
+  movePaymentRef(s, paymentRef(from), paymentRef(to));
+  final was = bankDrawId(from), now = bankDrawId(to);
+  if (from.source == PaymentSource.bank) moveDrawIds(s, (id) => bankRowId(id) == was ? '$now${id.substring(was.length)}' : id);
+  void move(Map<String, String> map, String from, String to) {
+    final value = from.isEmpty || to.isEmpty ? null : map.remove(from);
+    if (value != null) map.putIfAbsent(to, () => value);
+  }
+
+  final rules = BillingRules(s.view());
+  move(s.bankBillMonths, rules.billRecordKey(from), rules.billRecordKey(to));
+  move(s.paymentNotes, from.sourceId, to.sourceId);
+  move(s.amazonCardOverrides, from.sourceId, to.sourceId);
+  InstallmentSources.rename(s.installments, from.sourceId, to.sourceId);
+}

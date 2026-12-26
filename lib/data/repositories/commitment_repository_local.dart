@@ -4,6 +4,8 @@ import '../../domain/household/bill_links.dart';
 import '../../domain/household/commitment_changes.dart';
 import '../../domain/household/keys.dart';
 import '../../domain/household/repair.dart' as repair;
+import '../../domain/household/row_changes.dart';
+import '../../domain/household/settled_marks.dart';
 import '../../domain/models/models.dart';
 import '../../domain/repositories/commitment_repository.dart';
 import '../../domain/rules/bill_link.dart';
@@ -43,15 +45,15 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
           tx.unchanged();
           return false;
         }
-        s.installments.add(newInstallment(
-          id: _newId(),
-          name: name,
-          cardName: cardName,
-          totalAmount: totalAmount,
-          count: count,
-          interestRate: interestRate,
-          start: start,
-        ));
+        changeContents(s, _store.clock(), () => s.installments.add(newInstallment(
+              id: _newId(),
+              name: name,
+              cardName: cardName,
+              totalAmount: totalAmount,
+              count: count,
+              interestRate: interestRate,
+              start: start,
+            )));
         return true;
       });
 
@@ -77,7 +79,7 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
   @override
   void removeInstallment(String id) =>
       _store.transact('分割払いを削除', (tx) {
-        tx.data.installments.removeWhere((e) => e.id == id);
+        changeCommitments(tx.data, _store.clock(), {id}, () => tx.data.installments.removeWhere((e) => e.id == id));
         forgetInstallmentLinks(tx.data, id);
       });
 
@@ -98,7 +100,7 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
         if (p.sourceId.isNotEmpty) s.convertedSourceIds.add(p.sourceId);
         // ⚠️ 同じ内容の分割があっても足す。明細が別にある＝別の買い物（以前は足さずに明細だけ外していて、
         //   同じ日に同じ額の買い物が 2 つあると 1 つ消えた。2026-12-24）
-        s.installments.add(newInstallment(
+        final inst = newInstallment(
           id: _newId(),
           name: '${p.cardName} (${dayKey(p.paymentDate)})',
           cardName: p.cardName,
@@ -106,9 +108,15 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
           count: count,
           interestRate: rate,
           start: p.paymentDate,
-        ).copyWith(sourceIds: [if (p.sourceId.isNotEmpty) p.sourceId]));
-        inheritLink(s, paymentRef(p), s.installments.last.id);
-        s.payments.removeAt(idx);
+        ).copyWith(sourceIds: repair.InstallmentSources.sourcesOf(p, s.payments));
+        withLostRows(s, _store.clock(), () {
+          changeRows(s, _store.clock(), () {
+            s.installments.add(inst);
+            inheritLink(s, paymentRef(p), inst.id);
+            s.payments.removeWhere((e) => e.id == p.id);
+          });
+          inheritMark(s, paymentRef(p), installmentPartRef(inst.id, 1)); // もう払った買い物なら、初回も済んでいる
+        });
       });
 
   // ───── 定期支払い ─────
@@ -123,8 +131,9 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
     DateTime? endMonth,
   }) =>
       _store.transact('定期支払いを追加', (tx) {
-        tx.data.subscriptions.add(Subscription(
-            id: _newId(), title: title, amount: amount, payDay: payDay, method: method, startMonth: startMonth, endMonth: endMonth));
+        final sub = Subscription(
+            id: _newId(), title: title, amount: amount, payDay: payDay, method: method, startMonth: startMonth, endMonth: endMonth);
+        changeContents(tx.data, _store.clock(), () => tx.data.subscriptions.add(sub));
       });
 
   @override
@@ -170,7 +179,7 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
   }) =>
       _store.transact('ローンを追加', (tx) {
         final s = tx.data;
-        s.loans.add(Loan(
+        final loan = Loan(
           id: _newId(),
           name: name.trim(),
           principal: principal,
@@ -184,7 +193,8 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
           downPayment: downPayment,
           downPaymentDate: downPaymentDate,
           downPaymentMethod: downPaymentMethod,
-        ));
+        );
+        changeContents(s, _store.clock(), () => s.loans.add(loan));
         _repairLoanBillingLinks(s);
       });
 

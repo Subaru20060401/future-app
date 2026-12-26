@@ -37,6 +37,9 @@ class HouseholdData {
     required Map<String, CardType> cardTypes,
     required Map<String, String> chargeLinks,
     required Map<String, String> settledAt,
+    required Map<String, String> rowPayments,
+    required Map<String, String> rowTraces,
+    required Set<String> keptRows,
     required List<PlannedIncome> plannedIncomes,
     required Set<String> receivedPlannedKeys,
     required List<SalaryReceipt> salaryReceipts,
@@ -88,6 +91,9 @@ class HouseholdData {
         cardTypes = UnmodifiableMapView(cardTypes),
         chargeLinks = UnmodifiableMapView(chargeLinks),
         settledAt = UnmodifiableMapView(settledAt),
+        rowPayments = UnmodifiableMapView(rowPayments),
+        rowTraces = UnmodifiableMapView(rowTraces),
+        keptRows = UnmodifiableSetView(keptRows),
         plannedIncomes = UnmodifiableListView(plannedIncomes),
         receivedPlannedKeys = UnmodifiableSetView(receivedPlannedKeys),
         salaryReceipts = UnmodifiableListView(salaryReceipts),
@@ -131,6 +137,9 @@ class HouseholdData {
   final Map<String, CardType> cardTypes; // カード → 支払い方（読むときは BillingRules.typeOf）
   final Map<String, String> chargeLinks; // 請求の中身 → 入る請求の ID（card_bills.dart）
   final Map<String, String> settledAt; // 済んだ支払いの ID → どこで数えたか（bill_link.dart）
+  final Map<String, String> rowPayments; // 銀行の確定 → どの処理が何円分を済ませたか（row_records.dart）
+  final Map<String, String> rowTraces; // なくなった明細 → 戻ってきたときに要ること（row_records.dart）
+  final Set<String> keptRows; // メールがなくなっても残す明細（paymentRef）
   final List<Payment> payments;
   final List<Payment> trashedPayments; // ゴミ箱（削除した明細。復元できる）
   final List<Installment> installments;
@@ -219,6 +228,9 @@ mixin HouseholdView {
   Map<String, CardType> get cardTypes => data.cardTypes;
   Map<String, String> get chargeLinks => data.chargeLinks;
   Map<String, String> get settledAt => data.settledAt;
+  Map<String, String> get rowPayments => data.rowPayments;
+  Map<String, String> get rowTraces => data.rowTraces;
+  Set<String> get keptRows => data.keptRows;
   List<Payment> get payments => data.payments;
   List<Payment> get trashedPayments => data.trashedPayments;
   List<Installment> get installments => data.installments;
