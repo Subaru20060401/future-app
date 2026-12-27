@@ -12,6 +12,8 @@ import 'package:my_counter_app/domain/household/settled_marks.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:my_counter_app/domain/rules/row_records.dart';
 
+import '../support/old_app.dart';
+
 void main() {
   final day = DateTime(2026, 12, 10);
 
@@ -23,7 +25,7 @@ void main() {
         final List l => [for (final e in l) sorted(e)],
         _ => v,
       };
-  String text(HouseholdState s) => jsonEncode(sorted(HouseholdCodec.toStorage(s.view())));
+  String text(HouseholdState s) => jsonEncode(sorted(withoutCopies(HouseholdCodec.toStorage(s.view()))));
   String renamed(String before, String from, String to) => jsonEncode(sorted(jsonDecode(before.replaceAll(from, to))));
 
   RowTrace trace(Map<String, String> counted, String bill) =>
@@ -50,7 +52,10 @@ void main() {
       'm:zz': rowTraceText(trace({'m:OLD': 'card:A:2026-12', 'sub:s3:2026-11': 'bank:OLD'}, 'card:A:2026-12')),
     });
     s.chargeLinks['m:OLD'] = 'card:B:2026-12';
+    s.chargeLinks['e:2026-12:m:OLD'] = 'card:B:2026-12\ncard:A:2026-12#2';
+    s.chargeLinks['n:m:OLD'] = 'card:B:2026-12#2\ncard:B:2026-12#3'; // この確定に入っていないと決めた、Amazonマスターの請求
     s.keptRows.addAll(['m:OLD', 'm:zz']);
+    s.unsureDraws.addAll({'bank:OLD+2': 'bank:OLD', 'card:A:2026-12': 'card:A:2026-12#2'});
     s.paymentNotes['OLD'] = 'メモ';
     s.amazonCardOverrides['OLD'] = 'B';
     s.bankBillMonths['OLD'] = '2026-12';
@@ -63,6 +68,16 @@ void main() {
     final row = Payment(id: 'p1', cardName: 'A', amount: 3000, paymentDate: day, source: PaymentSource.bank, sourceId: 'OLD');
     moveRowRecords(s, row, row.copyWith(sourceId: 'NEW'));
     expect(text(s), renamed(before, 'OLD', 'NEW'));
+  });
+
+  test('前になくなったときの記録が、新しい ID に残っていても、いまある明細の記録の方を使う', () {
+    final s = household();
+    s.chargeLinks
+      ..remove('n:m:OLD')
+      ..['n:m:NEW'] = 'card:B:2026-12#9';
+    final row = Payment(id: 'p1', cardName: 'A', amount: 3000, paymentDate: day, source: PaymentSource.bank, sourceId: 'OLD');
+    moveRowRecords(s, row, row.copyWith(sourceId: 'NEW'));
+    expect(s.chargeLinks.keys.where((k) => k.startsWith('n:')), isEmpty);
   });
 
   test('カードの名前を変えたら、確認待ちの ID を、残さず張り替える', () {

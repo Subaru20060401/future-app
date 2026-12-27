@@ -2,10 +2,12 @@
 //   何が違うかが分からないまま選ぶと、残したかった方を消してしまう。違うところだけを、種類ごとに 1 行で出す
 import 'dart:convert';
 
+import '../ids.dart';
 import 'backup_format.dart';
 import 'household_codec.dart';
 import 'household_data.dart';
 import 'household_state.dart';
+import 'older_records.dart';
 
 /// 種類ごとの違い
 class HouseholdDiffLine {
@@ -22,11 +24,16 @@ class HouseholdDiffLine {
 typedef HouseholdDiff = ({List<HouseholdDiffLine> lines, bool otherDiffers});
 
 /// この端末の [local] と、ドライブの中身 [remoteJson] の違い。ドライブの中身を読めなければ null（選ぶこと自体はできる）
-HouseholdDiff? diffWithBackup(HouseholdData local, String remoteJson) {
+HouseholdDiff? diffWithBackup(HouseholdData local, String remoteJson, {required DateTime now}) {
   try {
     final backup = parseHouseholdBackup(remoteJson);
-    // 💡 以前の版のアプリが捨てた項目は、取り込むときに戻る。違いには数えない
-    return diffHouseholds(local, (backup.withFieldsKeptFrom(local) ?? backup).toState(HouseholdState()).view());
+    // 💡 以前の版のアプリが捨てた項目・消した明細は、取り込むときに戻る。違いには数えない
+    final kept = keptRecordsFor(backup, local);
+    final remote = (kept == null ? backup : backup.withRecordsFrom(kept) ?? backup).toState(HouseholdState());
+    if (backup.version < kBackupVersion) {
+      settleOlderRecords(remote, now, kept: kept, lostLinks: backup.kept == null && !backup.hasLinks, newId: Ids.unique);
+    }
+    return diffHouseholds(local, remote.view());
   } on FormatException {
     return null;
   }

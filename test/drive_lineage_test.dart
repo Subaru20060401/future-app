@@ -678,8 +678,13 @@ void main() {
         ..retireWorkplace('w1', DateTime(2026, 11, 30));
       await a.s.store.drain();
       await a.syncOnce();
-      await a.s.importJson(_oldApp(drive.remote!).json);
+      final file = jsonDecode(_oldApp(drive.remote!).json) as Map<String, dynamic>;
+      await a.s.importJson(jsonEncode(asOnlyVersion(1, jsonDecode(jsonEncode(file)) as Map<String, dynamic>)));
       expect(a.s.store.state.workplaces.single.retiredOn, isNull);
+      // いまの版が書いたものを、以前の版が書き戻したファイルなら、そのファイルに入っている控えから戻す
+      a.s.shiftRepository.retireWorkplace('w1', DateTime(2026, 11, 25));
+      await a.s.importJson(jsonEncode(file));
+      expect(a.s.store.state.workplaces.single.retiredOn, DateTime(2026, 11, 30));
     });
 
     test('この端末にも変更があれば競合', () async {

@@ -6,6 +6,7 @@ import '../../domain/household/balance_fold.dart';
 import '../../domain/household/commitment_changes.dart';
 import '../../domain/household/household_calc.dart';
 import '../../domain/household/keys.dart';
+import '../../domain/household/settled_marks.dart' show reducePayer;
 import '../../domain/income/paydays.dart';
 import '../../domain/income/salary_records.dart';
 import '../../domain/models/models.dart';
@@ -201,7 +202,8 @@ class BalanceRepositoryLocal implements BalanceRepository {
     if (key != null && key.isNotEmpty) {
       final planned = plannedKeyOfDrawId(key);
       if (planned != null) s.paidPlannedExpenseKeys.remove(planned); // 予定支出は未払いに戻る
-      if (s.handledDrawIds.contains(key)) reopenDraw(s, _now(), key);
+      final others = s.balanceHistory.any((o) => o.sourceKey == key && o.kind == BalanceEntryKind.draw && !o.recordOnly); // まとめた、もう 1 枚
+      if (s.handledDrawIds.contains(key) && !(others && reducePayer(s, key, e.amount))) reopenDraw(s, _now(), key);
       s.handledDepositIds.remove(key);
       s.pendingDeposits.removeWhere((d) => d.sourceId == key);
       // PayPayの出金を受け取り済みにしていたら、未着に戻す（予想にまた入る）

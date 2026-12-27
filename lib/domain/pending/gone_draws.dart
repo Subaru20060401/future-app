@@ -54,14 +54,15 @@ class GoneDraws with HouseholdView {
   /// 記録にカードの名前が無い（以前の版の「引き落とし」）なら、どのカードでもありうる
   List<GoneDrawCandidate> candidatesOf(BalanceEntry entry) {
     final anyCard = entry.label.isEmpty || entry.label == kDefaultDrawLabel;
-    final card = billing.resolveCardName(entry.label), loan = billing.loanForBankBillingName(entry.label);
+    // 💡 名前を変えたあとで、前の名前をほかのカードに使っていることもある（どちらのカードか分からないので、両方を候補にする）
+    final cards = {entry.label, billing.resolveCardName(entry.label)}, loan = billing.loanForBankBillingName(entry.label);
     final last = DateTime(entry.at.year, entry.at.month, entry.at.day);
     bool near(DateTime d) => !d.isAfter(last) && daysApart(d, last) <= kReceiptWindowDays;
     final out = <GoneDrawCandidate>[];
     for (var back = 0; back <= 3; back++) {
       final month = DateTime(last.year, last.month - back);
       for (final b in bills.of(month)) {
-        if (b.total > 0 && near(b.date) && (anyCard || b.card == card)) {
+        if (b.total > 0 && near(b.date) && (anyCard || cards.contains(b.card))) {
           out.add((id: b.id, amount: b.total, date: b.date, open: !b.isConfirmed && !handledDrawIds.contains(b.id)));
         }
       }

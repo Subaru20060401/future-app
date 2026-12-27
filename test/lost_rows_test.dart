@@ -9,6 +9,7 @@ import 'package:my_counter_app/domain/pending/pending.dart';
 import 'package:my_counter_app/domain/rules/card_type.dart';
 
 import 'support/household_harness.dart';
+import 'support/old_app.dart';
 import 'support/test_app.dart';
 
 void main() {
@@ -73,10 +74,7 @@ void main() {
 
   /// 以前の版（形式 4）が書いたデータとして読み込む。[lost]: その版が消していた明細、[label]: 履歴の表示名
   Future<void> asFormat4({List<String> lost = const [], String? label}) async {
-    final map = jsonDecode(a.exportJson()) as Map<String, dynamic>..['version'] = 4;
-    for (final key in ['rowPayments', 'rowTraces', 'keptRows']) {
-      map.remove(key);
-    }
+    final map = asOnlyVersion(4, jsonDecode(a.exportJson()) as Map<String, dynamic>);
     (map['payments'] as List).removeWhere((p) => lost.contains((p as Map)['sourceId']));
     if (label != null) {
       for (final e in map['balanceHistory'] as List) {
@@ -824,10 +822,7 @@ void main() {
     await expectView(99020, 96020, [3000], '戻った');
     final here = a.store.copyState();
     pay(3000);
-    final map = jsonDecode(a.exportJson()) as Map<String, dynamic>..['version'] = 4;
-    for (final key in ['rowPayments', 'rowTraces', 'keptRows']) {
-      map.remove(key);
-    }
+    final map = asOnlyVersion(4, jsonDecode(a.exportJson()) as Map<String, dynamic>);
     a.store.replaceState(here);
     a.store.debugBumpRevision();
     await a.session.runWithDataLock('ドライブ', (lock) => a.session.importFromDrive(jsonEncode(map), lock: lock));

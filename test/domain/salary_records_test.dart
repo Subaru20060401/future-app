@@ -11,6 +11,8 @@ import 'package:my_counter_app/domain/income/paydays.dart';
 import 'package:my_counter_app/domain/income/salary_records.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 
+import '../support/old_app.dart';
+
 // 月末締め・翌月末払い・翌営業日（同じ月に 2 回入ることがある）
 final _monthEnd = Workplace(id: 'w', name: 'カフェ', closingDay: 31, paydayDay: 31, paydayMonthOffset: 1, paydayAdjust: PaydayAdjust.after);
 // 25 日払い・前営業日（月をまたがない）
@@ -213,7 +215,7 @@ void main() {
       ..currentBalance = 12345
       ..balanceUpdatedAt = DateTime(2027, 11, 3, 10)
       ..dataUpdatedAt = DateTime(2027, 12, 1);
-    String rest(HouseholdState s) => jsonEncode(HouseholdCodec.toStorage(s.view())
+    String rest(HouseholdState s) => jsonEncode(withoutCopies(HouseholdCodec.toStorage(s.view()))
       ..remove('saved_salary_receipts')
       ..remove('saved_paid_salary_keys'));
 

@@ -13,6 +13,7 @@ import '../models/models.dart';
 import '../pending/draw_ids.dart';
 import '../rules/bill_link.dart';
 import '../rules/billing_rules.dart';
+import '../rules/card_type.dart';
 import '../rules/date_keys.dart';
 import '../rules/row_records.dart';
 import 'household_calc.dart';
@@ -25,7 +26,7 @@ void changeCommitments(HouseholdState s, DateTime now, Set<String> ids, void Fun
     withLostRows(s, now, () => _changeCommitments(s, now, ids, change));
 
 void _changeCommitments(HouseholdState s, DateTime now, Set<String> ids, void Function() change) {
-  final before = PaymentUses(s, now, ids: ids);
+  final before = PaymentUses(s, now, ids: ids), hidden = {for (final id in ids) if (_isPrepaid(s, id)) id};
   for (final MapEntry(:key, value: use) in before.byKey.entries) {
     if (use.open) {
       unmarkSettled(s, key); // 印はあっても、数えた請求の確定がなくなったもの
@@ -48,7 +49,33 @@ void _changeCommitments(HouseholdState s, DateTime now, Set<String> ids, void Fu
     // 確定のメールがなくなったら、まだに戻す（row_changes.dart）
     markSettled(s, key, bill?.id ?? (row == null ? before.confirmedBy[key] ?? '' : paymentRef(row)));
   }
-  askSeparately(s, now, before, {for (final e in before.byKey.entries) if (e.value.open) e.key});
+  _noteLeft(s, before, after);
+  askSeparately(s, now, before, {
+    for (final e in before.byKey.entries) if (e.value.open) e.key,
+    // プリペイドで払っていた（請求に出していない）支払いも、引いた請求に紛れさせない（2026-12-27。乱数のテスト）
+    for (final e in after.byKey.entries)
+      if (hidden.contains(e.value.id) && !before.byKey.containsKey(e.key) && !s.handledDrawIds.contains(e.key)) e.key,
+  });
+}
+
+// 定期・ローン・分割 [id] は、プリペイドのカードで払っているか
+bool _isPrepaid(HouseholdState s, String id) => [
+      for (final x in s.subscriptions) if (x.id == id) x.method,
+      for (final l in s.loans) if (l.id == id) ...[l.method, l.downPaymentMethod],
+      for (final i in s.installments) if (i.id == id) i.cardName.trim(),
+    ].any((card) => BillingRules.typeIn(s.cardTypes, card) == CardType.prepaid);
+
+// まだのまま（中身の分からない）確定・分けておいた 1 件に入っていた支払いを、ほかの所に直した。またその請求に直したら、前と同じに入れる
+// （enteredRef）
+void _noteLeft(HouseholdState s, PaymentUses before, PaymentUses after) {
+  for (final MapEntry(:key, value: was) in before.byKey.entries) {
+    if (was.open && was.bill?.id != after.byKey[key]?.bill?.id) noteConfirmedPlace(s, was);
+  }
+}
+
+/// 支払い [was] が、中身の分からない確定・分けておいた 1 件に入っていたなら、その請求を書いておく（enteredRef）
+void noteConfirmedPlace(HouseholdState s, PaymentUse was) {
+  if (was.bill case final bill? when bill.isConfirmed || bill.part > 1) putEnteredPlace(s.chargeLinks, was.charge!.ref, bill.month, bill.id);
 }
 
 /// 明細 [p] のカードを直す（[change] の中で直す）。直した明細は、直したとおりに数える（まだの利用が、処理済みの請求に紛れて消えないようにする）
@@ -57,12 +84,14 @@ void changeUsageCard(HouseholdState s, DateTime now, Payment p, void Function() 
 
 void _changeUsageCard(HouseholdState s, DateTime now, Payment p, void Function() change) {
   final ref = paymentRef(p), before = PaymentUses(s, now, refs: {ref}), was = before.byKey[ref];
+  final fromPrepaid = BillingRules.typeIn(s.cardTypes, p.cardName) == CardType.prepaid; // 請求に出していないので、was は null
   _keepPaidParts(s, before.calc.bills, _confirmedBills(s, before.calc.bills));
   if (was?.bill case final bill?) linkMonthRows(s, before.calc.bills, bill.card, bill.month);
   if (was != null && was.bill != null && !was.open) pinConfirmed(s, before.calc.bills, was.bill!);
   unmarkSettled(s, ref);
   change();
-  if (was != null && was.open) askSeparately(s, now, before, {ref});
+  _noteLeft(s, before, PaymentUses(s, now, refs: {ref}));
+  if (was == null ? fromPrepaid : was.open) askSeparately(s, now, before, {ref});
 }
 
 /// 確認待ちの [id] の処理を取り消す（まだに戻す）。その請求・その確定で数えたことにしてある支払いも、まだに戻す
@@ -71,7 +100,17 @@ void reopenDraw(HouseholdState s, DateTime now, String id) => withLostRows(s, no
 void _reopenDraw(HouseholdState s, DateTime now, String id) {
   final before = PaymentUses(s, now), row = isOwnPayer(id) ? _cardRowPaidBy(s, before.rules, id) : null;
   final use = before.rules.debitRowOf(id); // デビットで払った、その利用の明細（もう届いている）
+  final charged = _chargedElsewhere(s, before, id);
   unmarkSettled(s, id);
+  if (charged != null) {
+    for (final key in charged.keys) {
+      markSettled(s, key, charged.at);
+    }
+    // 充てていたのがこの処理だけなら、確定の全部が、まだに戻る（⚠️ 書かないと、その確定の来ている請求を見込みで引いてあるとき、その分とみなして消える）
+    final to = before.calc.bills.idOfRow(charged.row);
+    if (!s.rowPayments.containsKey(charged.at) && s.handledDrawIds.contains(to)) putNoPayment(s, charged.at, to, const {});
+    return;
+  }
   // 払ったあとで支払い方を直していても、その利用で払ったことは変わらない（⚠️ いまの支払い方でも聞くと、利用と両方で引く。2026-12-26）。
   // 支払い方がそのままなら、額と日付から、また対応する（違う額で引いたのなら、別の利用）
   final rules = BillingRules(s.view());
@@ -89,7 +128,16 @@ void _reopenDraw(HouseholdState s, DateTime now, String id) {
   }
   // 確定がもう無ければ（本人が消した）、その確定で済ませたことにしてあった請求も
   final places = {id, ?bankRowId(id)}..removeAll(confirmedMarks(s, now).keys);
-  askSeparately(s, now, before, {id, ...releaseMarks(s, places), ...releaseMovedOut(s, now, id)});
+  final keys = {id, ...releaseMarks(s, places), ...releaseMovedOut(s, now, id)};
+  // 見込みで引いたあとで Amazonマスターに直して、三井住友の確定に入ったことになった請求（_noteDrawnAmazon）: 直したときにまだだったのと同じに、
+  // 額で決める。⚠️ 入っていることにしていて、5,700 円の確定に、まだに戻した 31,077 円が入って、引かれないまま消えた（2026-12-27）
+  final bill = parseCardBillId(id), isNew = bill != null && s.chargeLinks.remove(enteredRef(id, bill.month)) != null;
+  if (isNew) {
+    for (final b in HouseholdCalc(s.view(), now).bills.ofCard(bill.card, bill.month)) {
+      if (b.id == id && b.covered) keys.addAll([for (final c in b.contents) c.key]);
+    }
+  }
+  askSeparately(s, now, before, keys, newlyCovered: isNew ? id : null);
 }
 
 /// 請求 [billId] で数えたと記録してあって、もうほかの所に動かした支払いが、いまの確定に入っていなさそう（CardBills.includesMoved）なら、
@@ -101,8 +149,21 @@ Set<String> releaseMovedOut(HouseholdState s, DateTime now, String billId) {
   if (at == null || marks.isEmpty) return const {};
   final bills = HouseholdCalc(s.view(), now).bills;
   final bill = bills.ofCard(at.card, at.month).where((b) => b.id == billId).firstOrNull;
-  if (bill == null || bills.includesMoved(bill)) return const {};
+  if (bill == null) return const {};
   marks.removeAll({for (final c in bill.contents) c.key});
+  // 動かした支払いの一部だけで、確定の額とぴったり合うなら、それだけが入っている（⚠️ 全部か、1 つも入っていないかの、どちらかに決めていて、確定の
+  //   6,000 円をもう一度聞くか、入っていない 3,000 円が消えた。2026-12-27。乱数）
+  final part = bills.movedInto(bill, marks) ?? (bills.includesMoved(bill) ? {...marks} : const <String>{});
+  marks.removeAll(part);
+  // 三井住友の確定で数えることになった、Amazonマスターの請求の分は、その確定の方に残す（⚠️ 請求の中身が全部動くと、請求ごと見えなくなる。その分が
+  //   確定の「余り」に見えて、まだの 2,000 円が入って消えた。2026-12-27。乱数）
+  final rows = bill.rows.isEmpty ? bills.confirmationOf(bill)?.rows ?? const <Payment>[] : const <Payment>[];
+  final to = rows.where((p) => bills.settledPartOf(p) < p.amount).firstOrNull;
+  if (to != null) {
+    for (final key in part) {
+      markSettled(s, key, bankDrawId(to));
+    }
+  }
   for (final key in marks) {
     unmarkSettled(s, key);
   }
@@ -123,6 +184,26 @@ Payment? _cardRowPaidBy(HouseholdState s, BillingRules rules, String id) => s.pa
         (parseRowPayments(s.rowPayments[bankDrawId(p)])?.containsKey(id) ?? false) &&
         rules.loanForBankBillingName(p.cardName) == null)
     .firstOrNull;
+
+// 見込みで引いた請求 [id] を三井住友の確定に充ててあって、もうその組でない（支払い方を直した・別のカードにまとめた）とき、その確定と、充てた支払い。
+// 引いたのを取り消しても、その確定には入ったまま。⚠️ 見ないと、確定の 14,000 円と、その中の 4,000 円の両方を聞く（2026-12-27。独立レビュー）
+({Payment row, String at, Set<String> keys})? _chargedElsewhere(HouseholdState s, PaymentUses before, String id) {
+  final place = parseCardBillId(id);
+  if (place == null) return null;
+  final bill = before.calc.bills.ofCard(place.card, place.month).where((b) => b.id == id).firstOrNull;
+  for (final p in s.payments) {
+    if (p.source != PaymentSource.bank) continue;
+    final paid = parseRowPayments(s.rowPayments[bankDrawId(p)]), amount = paid?[id];
+    if (amount == null || bill != null && before.calc.bills.confirmationOf(bill) != null || p.cardName == place.card && place.part == 1) continue;
+    final keys = {
+      for (final c in bill?.contents ?? const <BillCharge>[]) c.key,
+      for (final e in s.settledAt.entries) if (e.value == id) e.key,
+    };
+    final sum = keys.fold(0, (sum, key) => sum + (before.rules.amountOf(key) ?? 0));
+    if (keys.isNotEmpty && (sum - amount).abs() <= confirmedMargin(sum)) return (row: p, at: bankDrawId(p), keys: keys);
+  }
+  return null;
+}
 
 /// 支払いを数えたと記録してある請求・確定のうち、確定が来ているもの（settledAt の値。処理済みの請求・確定を除く）→ その確定の明細
 Map<String, List<Payment>> confirmedMarks(HouseholdState s, DateTime now) {
@@ -158,13 +239,25 @@ void markUsageSettled(HouseholdState s, String card, List<Payment> paid) {
 void pinConfirmed(HouseholdState s, CardBills bills, CardBill bill) => _pinCounted(s, bills, countedInConfirmation(bills, bill));
 
 void _pinCounted(HouseholdState s, CardBills bills, Map<String, CardBill> counted) {
-  counted.forEach((key, at) => markSettled(s, key, at.id));
+  counted.forEach((key, at) {
+    final place = _countedPlace(bills, at, key), row = place == at.id ? null : at.rows.where((p) => bankDrawId(p) == place).firstOrNull;
+    // 見込みで引いた請求に来た確定に、何円分がその見込みの分かを書く（⚠️ 書かないと、残りのまだの分まで、見込みで引いたことになって消える）
+    if (row != null && !s.rowPayments.containsKey(place)) putNoPayment(s, place, at.id, bills.paymentsOf(row));
+    markSettled(s, key, place);
+  });
   // どの請求の確定かも残す（同じ月に 2 件あるとき、中身が動いたあとの額で決め直すと、ほかの 1 件の確定になって、そちらが消える）
   // （見込みで引いてある請求には書かない。書くと、あとから来たもう 1 通も、引いた分に入っていたことになる）
   for (final at in counted.values.toSet()) {
     if (!bills.isHandled(at)) _linkRows(s, bills, at);
   }
 }
+
+// 支払い [key] を、請求 [at] に来ている確定で数えたと書くときの場所。見込みで引いてある請求（中身は [key] ではない）なら、その確定の、まだの 1 通
+// （⚠️ 引いてある請求に書くと、確定がなくなっても済んだままになる。isOutsideDrawn。見込みで引いた分の 1 通に書くと、もう 1 通の 8,000 円が、
+//   引いた分に入っていたことになって消える。2026-12-27。乱数のテスト）
+String _countedPlace(CardBills bills, CardBill at, String key) => !bills.isHandled(at) || at.contents.any((c) => c.key == key)
+    ? at.id
+    : bankDrawId(at.rows.firstWhere((p) => bills.settledPartOf(p) < p.amount, orElse: () => at.rows.first));
 
 /// 明細・支払いを足す・消す・作り直す（[change]）。確定の額とぴったり合っていた請求が、それで合わなくなったら、合っていたうちの中身の
 /// 全部に、その確定で数えたことを残す。
@@ -174,10 +267,11 @@ T keepCounted<T>(HouseholdState s, DateTime now, T Function() change) {
   final bills = HouseholdCalc(s.view(), now).bills;
   final confirmed = _confirmedBills(s, bills);
   _keepPaidParts(s, bills, confirmed);
+  noteApart(s, bills);
   // 💡 見込みで引いてある請求も（取り消すと、確定の方で見る。そのときには、中身が増えていて、何の分だったか分からない）
   Map<String, CardBill> countedIn(CardBill b) => !bills.isHandled(b)
       ? countedInConfirmation(bills, b)
-      : {if (bills.isExplained(b)) for (final c in b.contents) c.key: b};
+      : {if (bills.countsAll(b)) for (final c in b.contents) c.key: b, ...countedInConfirmation(bills, b)};
   final known = [
     for (final b in confirmed)
       if (countedIn(b) case final counted when counted.isNotEmpty) (bill: b, counted: counted),
@@ -187,13 +281,18 @@ T keepCounted<T>(HouseholdState s, DateTime now, T Function() change) {
   final after = HouseholdCalc(s.view(), now).bills;
   for (final (:bill, :counted) in known) {
     final at = after.ofCard(bill.card, bill.month).where((b) => b.id == bill.id).firstOrNull;
-    if (at == null || after.isExplained(at)) continue;
+    if (at == null || after.countsAll(at)) continue;
     // 確定の方が変わった（なくなった・額が変わった）なら、何の分だったかは、もう言えない
     if (!bill.rows.every((p) => at.rows.any((r) => paymentRef(r) == paymentRef(p) && r.amount == p.amount))) continue;
+    // 2 件の合計として届いたとみていたのに、もう 1 件の確定が別に届いた（戻った）なら、合っていたのは、たまたま
+    final own = bills.ofCard(bill.card, bill.month), ownAfter = after.ofCard(bill.card, bill.month);
+    if (bills.isPaidTogether(own) && bill.amount != bill.estimate && _rowsOf(ownAfter) > _rowsOf(own)) continue;
     _pinCounted(s, bills, counted);
   }
   return result;
 }
+
+int _rowsOf(Iterable<CardBill> bills) => bills.fold(0, (n, b) => n + b.rows.length);
 
 // 確定の来ている請求。見込みも確認待ちも、1 年より前にはさかのぼらない
 List<CardBill> _confirmedBills(HouseholdState s, CardBills bills) {
@@ -226,15 +325,17 @@ void _keepPaidParts(HouseholdState s, CardBills bills, List<CardBill> confirmed)
   }
 }
 
-/// 請求 [bill] と同じ確定で数えている支払い（BillCharge.key → 確定のある請求）。額がぴったり合わなければ、分からないので空
+/// 請求 [bill] と同じ確定で数えている、まだの支払い（BillCharge.key → 確定のある請求）。額が合わなければ、分からないので空。
+/// 💡 三井住友の分だけを見込みで引いてあっても、確定の残りは Amazonマスターの分。⚠️ 引いてある請求に来た確定は見ないでいて、
+///   Amazonマスターの支払い方を直すと、確定の残り 4,000 円と、Amazonマスターの 4,000 円の両方を聞いた（2026-12-27。独立レビュー）
 Map<String, CardBill> countedInConfirmation(CardBills bills, CardBill bill) {
   final out = <String, CardBill>{};
-  if (!bills.isExplained(bill)) return out;
+  if (!bills.countsAll(bill)) return out;
   for (final b in bills.sharing(bill)) {
-    final at = bills.isHandled(b) || !bills.isExplained(b) ? null : bills.confirmationOf(b);
-    if (at == null || bills.isHandled(at)) continue;
+    final at = bills.isHandled(b) || !bills.countsAll(b) ? null : bills.confirmationOf(b);
+    if (at == null || bills.isHandled(at) && at.id == b.id) continue;
     for (final c in b.contents) {
-      out[c.key] = at;
+      if (!bills.isEntered(b, c)) out[c.key] = at;
     }
   }
   return out;
@@ -253,9 +354,24 @@ void linkMonthRows(HouseholdState s, CardBills bills, String card, DateTime mont
 /// ものと分かったもの・額が中身とぴったり合うもの。決まらないもの（1 件目としてあるだけのもの）は、次の確定が届いたら見直す。
 /// 確定が届いた・引いたときに呼ぶ。あとで中身が変わる（支払い方・金額を直す・買い物を足す）と、ほかの 1 件の確定とみなされて、もう引いた
 /// 分・確定の来ている分をもう一度聞く
-void linkPlacedRows(HouseholdState s, DateTime now) {
-  if (!s.chargeLinks.values.any((v) => (parseBillLink(v)?.part ?? 1) > 1)) return;
+/// [fresh]: いま届いた確定
+void linkPlacedRows(HouseholdState s, DateTime now, {Iterable<Payment> fresh = const []}) {
   final bills = HouseholdCalc(s.view(), now).bills;
+  // ほかの確定に入っていないので別に聞いていた Amazonマスターの請求は、いま届いた確定にも入りきらないなら、入っていない（⚠️ 見ないと、
+  //   もう 1 枚の三井住友の確定 10,000 円が届いただけで、別に聞いていた 7,000 円が消える。2026-12-27。独立レビュー）
+  final asked = {
+    for (final key in s.chargeLinks.keys)
+      if (rowOfApart(key) case final ref?) ...apartFrom(s.chargeLinks, ref),
+  };
+  noteApart(s, bills, split: {
+    if (asked.isNotEmpty)
+      for (final p in fresh)
+        for (final bill in bills.ofCard(p.cardName, bills.billing.billMonthOf(p).month))
+          if (bill.rows.any((r) => r.id == p.id))
+            for (final id in bills.overIn(bill))
+              if (asked.contains(id) && bills.of(bill.month).any((b) => b.id == id && b.coveredBy == bill.id)) id: true,
+  });
+  if (!placedLinks(s.chargeLinks).any((v) => (parseBillLink(v)?.part ?? 1) > 1)) return;
   for (final p in s.payments) {
     if (p.source != PaymentSource.bank || s.chargeLinks.containsKey(paymentRef(p))) continue;
     final month = bills.ofCard(p.cardName, bills.billing.billMonthOf(p).month);
@@ -263,6 +379,40 @@ void linkPlacedRows(HouseholdState s, DateTime now) {
     final bill = month.where((b) => b.rows.any((r) => r.id == p.id)).firstOrNull;
     if (bill == null || bill.part == 1 && bills.paymentsOf(p).isEmpty && !bills.isExplained(bill)) continue;
     _linkRows(s, bills, bill);
+  }
+}
+
+/// 三井住友の確定に入っていない Amazonマスターの請求を書いておく（apartRef）: 額から入っていないと言えるもの（CardBills.apartOf）と、
+/// 別の 1 件に分けたもの [split]（請求の ID → 入っていないと決めたか。引いた請求・新しく確定に入ったことになった請求と分けただけなら false で、
+/// いま入っていないことになっているときだけ書く。⚠️ 書かないと、別に聞いていた家賃 4,500 円が、ほかの支払いを直しただけで確定に紛れて消える。
+/// 2026-12-27。手計算）。中身を変える前と、分けた・確定が届いたあとに呼ぶ。[lost]: いまはなくなっている確定
+void noteApart(HouseholdState s, CardBills bills, {Map<String, bool> split = const {}, Iterable<Payment> lost = const []}) {
+  final rules = bills.billing, oldest = DateTime(bills.now.year, bills.now.month - 13);
+  final rows = [for (final p in s.payments.followedBy(lost)) if (p.source == PaymentSource.bank && !p.infoOnly && rules.typeOf(p.cardName) == CardType.smbc) p];
+  bool isIn(String id, String card, DateTime month) => bills.ofCard(card, month).any((b) => b.id == id && b.covered);
+  final amazon = {
+    for (final MapEntry(key: id, value: isSure) in split.entries)
+      if (parseCardBillId(id) case final at? when rules.typeOf(at.card) == CardType.amazon && (isSure || !isIn(id, at.card, at.month))) id: at.month,
+  };
+  for (final p in rows) {
+    final month = rules.billMonthOf(p).month;
+    if (month.isBefore(oldest)) continue; // 見込みも確認待ちも、1 年より前にはさかのぼらない
+    final smbc = bills.ofCard(p.cardName, month).where((b) => b.rows.any((r) => r.id == p.id)).firstOrNull;
+    final apart = {
+      for (final e in amazon.entries) if (e.value == month) e.key,
+      if (smbc != null) ...bills.apartOf(smbc),
+    };
+    apart.removeWhere((id) => id.contains('\n')); // 改行で区切るので、書けない（putEnteredPlace と同じ）
+    if (apart.isEmpty) continue;
+    s.chargeLinks[apartRef(paymentRef(p))] = {...apartFrom(s.chargeLinks, paymentRef(p)), ...apart}.join('\n');
+  }
+}
+
+/// 請求 [ids] について、「確定に入っていない」と書いたもの（noteApart）を消す
+void dropApart(HouseholdState s, Set<String> ids) {
+  for (final key in [...s.chargeLinks.keys.where((key) => rowOfApart(key) != null)]) {
+    final left = s.chargeLinks[key]!.split('\n').where((id) => !ids.contains(id));
+    left.isEmpty ? s.chargeLinks.remove(key) : s.chargeLinks[key] = left.join('\n');
   }
 }
 
@@ -275,7 +425,7 @@ void Function() holdPlacedRows(HouseholdState s, DateTime now) {
         for (final b in bills.ofCard(p.cardName, bills.billing.billMonthOf(p).month))
           '${b.id} ${[for (final r in b.rows) r.id]} ${[for (final c in b.contents) '${c.key}=${c.amount}']}',
       ].join('\n');
-  if (s.chargeLinks.values.any((v) => (parseBillLink(v)?.part ?? 1) > 1)) {
+  if (placedLinks(s.chargeLinks).any((v) => (parseBillLink(v)?.part ?? 1) > 1)) {
     final bills = HouseholdCalc(s.view(), now).bills;
     for (final p in s.payments) {
       final ref = paymentRef(p);
@@ -320,7 +470,10 @@ void _linkRows(HouseholdState s, CardBills bills, CardBill bill) {
 ///   決められなくなり、もう引いた分まで、もう一度引く（2026-12-26。R7）
 void keepRowPayments(HouseholdState s, CardBills bills, Payment row, String billId) {
   final id = bankDrawId(row), paid = bills.paymentsOf(row);
-  final isWhole = paid.keys.every((by) => by == billId || by == id) && bills.settledPartOf(row) == row.amount;
+  // 見込みで引いた請求だけで全額済みとみた。⚠️ まだの Amazonマスターの分があれば、残す（中身が減ると、それも入った確定に見えて、引いた分まで
+  //   もう一度聞く。2026-12-27。「直して戻す」のテスト）
+  bool isAlone() => !bills.of(bills.billing.billMonthOf(row).month).any((b) => b.coveredBy == billId && b.estimate > 0 && !bills.isHandled(b));
+  final isWhole = paid.keys.every((by) => by == billId || by == id) && bills.settledPartOf(row) == row.amount && (!paid.containsKey(billId) || isAlone());
   if (s.rowPayments.containsKey(id) || paid.isEmpty || isWhole) return;
   s.rowPayments[id] = rowPaymentsText(paid);
 }
@@ -345,10 +498,11 @@ void pinConfirmedBills(HouseholdState s, DateTime now, Set<String> cards) {
 //   ⚠️ 処理した請求は、引いた額が入れた中身とぴったり合うなら、もともと入っていた支払い（カードの間違いを直した）なので、そのまま入れる。
 //     確定が来ているだけの請求は、確定の額が何の分か分かっているとき（入っていないと言えるとき）だけ分ける。
 //     その確定がいまなくなっていても同じ（分けておかないと、戻ってきたときに、入っているとみなして消える）
-void askSeparately(HouseholdState s, DateTime now, PaymentUses before, Set<String> keys) {
+//   [newlyCovered]: 三井住友の確定に、新しく入ったことになった請求の ID
+void askSeparately(HouseholdState s, DateTime now, PaymentUses before, Set<String> keys, {String? newlyCovered}) {
   if (keys.isEmpty) return;
   final after = PaymentUses(s, now, keys: keys), bills = after.calc.bills;
-  final entered = <String, List<BillCharge>>{}, byId = <String, CardBill>{};
+  final entered = <String, List<BillCharge>>{}, byId = <String, CardBill>{}, apart = <String, bool>{};
   // なくなっている確定のうち、何の分か分かっていたもの
   final lost = {
     for (final MapEntry(key: ref, :value) in s.rowTraces.entries)
@@ -359,26 +513,70 @@ void askSeparately(HouseholdState s, DateTime now, PaymentUses before, Set<Strin
     return its.isNotEmpty && !its.any((t) => t.counted.containsKey(key)); // 2 通なくなっていれば、どちらにも入っていないものだけ
   }
 
+  // 同じ月に 2 件あるうちの、別の 1 件に入れてあったなら、そこへ戻す（来ている確定とは別にしておいた、まだの 1 件も）
+  bool isPutBack(CardBill bill, BillCharge c) {
+    final at = enteredPlaceOf(s.chargeLinks, c.ref, bill.month, bill.card);
+    if (at == null || at.part == bill.part || at.month != bill.month) return false;
+    final to = bills.ofCard(bill.card, bill.month).where((b) => b.part == at.part).firstOrNull;
+    if (s.handledDrawIds.contains(cardBillId(at.card, at.month, at.part))) return false;
+    if (to == null || !to.isConfirmed) {
+      if (at.part == 1 || !bill.isConfirmed && !bills.isHandled(bill)) return false;
+    } else if (!to.covered && bills.isAccounted(to.card, to.month, to.part) && bills.excludesOver(to, c.amount, const {})) {
+      return false;
+    }
+    // ⚠️ どの請求の確定かも、分けたときと同じに書く（設定を変えると、書いてあったものは消える。書かないと、額の近い 2 件目の確定とみなして、
+    //   もう引いた 1 件目をもう一度聞く。2026-12-27。独立レビュー）
+    linkMonthRows(s, before.calc.bills, bill.card, bill.month);
+    s.chargeLinks[c.ref] = billLinkText(at);
+    _linkRows(s, bills, bill);
+    if (to == null || !to.isConfirmed) apart[cardBillId(at.card, at.month, at.part)] = true;
+    return true;
+  }
+
+  // 前は請求の無かったカード（デビット・プリペイド）か。⚠️ 変える前の請求には、デビットの利用が見えないので、比べられない（26,500 円の確定
+  //   〔中身 23,000 円〕に、まだの家賃 24,000 円が入ったことになって、引かれないまま消えた。2026-12-27。独立レビュー）
+  bool hadNoBill(CardBill bill) => !BillingRules.typeIn(before.cardTypes, bill.card).hasBill;
+
   for (final MapEntry(:key, value: use) in after.byKey.entries) {
     final bill = use.bill, was = before.byKey[key]?.bill;
+    if (bill != null && was?.id != bill.id && isPutBack(bill, use.charge!)) continue;
     if (bill == null || !bills.isHandled(bill) && !bill.isConfirmed && !isLostFor(bill, key)) continue;
     // 前と同じ請求なら、そのまま（三井住友の確定に、新しく入ったことになった Amazonマスターの請求だけは見る）
-    if (was?.id == bill.id && (!bill.covered || was!.covered || bills.isHandled(bill))) continue;
+    if (was?.id == bill.id && bill.id != newlyCovered && (!bill.covered || was!.covered || bills.isHandled(bill))) continue;
     byId[bill.id] = bill;
     (entered[bill.id] ??= []).add(use.charge!);
   }
   for (final MapEntry(key: id, value: list) in entered.entries) {
     final bill = byId[id]!;
+    // 前にもこの確定に入れてあった（三井住友の確定の来た月の Amazonマスターの分は、額によらず入っているとみなす。docs §4）
+    final again = [
+      for (final c in list)
+        if (enteredPlaceOf(s.chargeLinks, c.ref, bill.month, bill.card) case final at? when cardBillId(at.card, at.month, at.part) == id) c,
+    ];
+    if (again.isNotEmpty && !bills.isHandled(bill) &&
+        (bill.covered || !before.calc.bills.isAccounted(bill.card, bill.month, bill.part) || bills.fitsIn(bill, again))) {
+      list.removeWhere(again.contains);
+      if (list.isEmpty) continue;
+    }
     if (bills.isHandled(bill)) {
       if (_wasPaidIn(s, bill)) continue;
     } else if (bill.isConfirmed) {
       final was = before.calc.bills;
       final same = was.ofCard(bill.card, bill.month).where((b) => b.part == bill.part).firstOrNull;
       // 新しく三井住友の確定に入ったことになった Amazonマスターの請求は、いまの三井住友の請求で見る
-      final isNew = bill.covered && same != null && !same.isConfirmed;
-      if (!(isNew ? bills : was).isAccounted(bill.card, bill.month, bill.part)) continue;
+      final isNew = hadNoBill(bill) || bill.covered && same != null && (!same.isConfirmed || id == newlyCovered), isIn = {for (final c in list) c.key};
+      final added = list.fold(0, (sum, c) => sum + c.amount);
+      // ⚠️ 前の中身からも除く（Amazonマスターから三井住友へ移した支払いは、前も同じ確定に入っている。2 回数えると、入りきらないように見える）
+      final isOut = isNew || same == null ? bills.excludes(bill, added, entering: {...isIn, ...before.debits}) : was.excludes(same, added, entering: isIn);
+      if (!(isNew ? bills : was).isAccounted(bill.card, bill.month, bill.part) && !isOut) {
+        for (final c in list) {
+          putEnteredPlace(s.chargeLinks, c.ref, bill.month, bill.id); // 入っているかもしれないので、聞かない（またほかの所へ直したら、まだのまま）
+        }
+        continue;
+      }
       // 確定の額が、入ってきた支払いも合わせてぴったりになった（別のカードに直して、戻した）なら、その確定に入っている
-      if (bills.isExplained(bill) && (same == null || !was.isExplained(same))) continue;
+      // （⚠️ 引いたのを取り消した Amazonマスターの分も。別の 1 件に分けると、確定の残り 4,000 円が、引かれないまま消える。2026-12-27）
+      if (bills.isExplained(bill) && (isNew || same == null || !was.isExplained(same))) continue;
       // 三井住友の確定に入っていない Amazonマスターの分は、額だけでは決まらないことがある。確定で数えた支払いの方を記録しておく
       if (bill.rows.isEmpty) was.sharing(bill).forEach((b) => pinConfirmed(s, was, b));
     }
@@ -396,7 +594,7 @@ void askSeparately(HouseholdState s, DateTime now, PaymentUses before, Set<Strin
     final month = bills.ofCard(bill.card, bill.month);
     var part = 2;
     bool isTaken(String id) =>
-        s.handledDrawIds.contains(id) || month.any((b) => b.id == id && b.rows.isNotEmpty) || lost.values.any((t) => t.bill == id);
+        s.handledDrawIds.contains(id) || month.any((b) => b.id == id && b.isConfirmed) || lost.values.any((t) => t.bill == id);
     while (isTaken(cardBillId(bill.card, bill.month, part))) {
       part++;
     }
@@ -404,7 +602,10 @@ void askSeparately(HouseholdState s, DateTime now, PaymentUses before, Set<Strin
       s.chargeLinks[c.ref] = billLinkText((card: bill.card, month: bill.month, part: part, date: null));
     }
     _linkRows(s, bills, bill);
+    // 引いた請求とは別にしただけのもの（来ている確定に入っているかは、まだ見ていない）は、額で決める
+    apart[cardBillId(bill.card, bill.month, part)] = !bills.isHandled(bill);
   }
+  noteApart(s, HouseholdCalc(s.view(), now).bills, split: apart, lost: [for (final t in lost.values) t.row!]);
 }
 
 // 引いた額が、いまの中身（移ってきた回も入れて）とぴったり合うか。
@@ -421,7 +622,12 @@ typedef PaymentUse = ({String id, CardBill? bill, BillCharge? charge, bool open}
 /// 印のある回（ほかの所で済んだもの）は、カードの請求には出てこない。
 class PaymentUses {
   /// [ids]・[refs]・[keys] で絞る（どれも無ければ全部）
-  PaymentUses(HouseholdState s, DateTime now, {this.ids, this.refs, this.keys}) : calc = HouseholdCalc(s.view(), now) {
+  PaymentUses(HouseholdState s, DateTime now, {this.ids, this.refs, this.keys})
+      : calc = HouseholdCalc(s.view(), now),
+        cardTypes = {...s.cardTypes} {
+    for (final p in s.payments) {
+      if (rules.isDebitUse(p) && !rules.isCountedInBill(p) && !rules.isHandledAsDue(p)) debits.add(paymentRef(p));
+    }
     final months = {
       for (var i = -13; i <= 3; i++) DateTime(now.year, now.month + i),
       for (final id in [...s.handledDrawIds, ...?keys])
@@ -437,7 +643,8 @@ class PaymentUses {
           final id = c.kind == ChargeKind.usage ? c.ref : _ownerOf(c);
           if (!_wants(c.key, id)) continue;
           final marked = s.handledDrawIds.contains(c.key) && b.isConfirmed; // この請求の確定で数えた
-          byKey[c.key] = (id: id, bill: b, charge: c, open: !marked && !calc.bills.isHandled(b) && !calc.bills.isExplained(b));
+          final open = calc.bills.isEntered(b, c) || !calc.bills.isPaid(b) && !calc.bills.counts(b, c.amount);
+          byKey[c.key] = (id: id, bill: b, charge: c, open: !marked && open);
         }
       }
       _addFromAccount(m);
@@ -448,6 +655,10 @@ class PaymentUses {
   final HouseholdCalc calc;
   final Map<String, PaymentUse> byKey = {};
   final Map<String, String> confirmedBy = {}; // ローンの請求元の確定で払っているもの → その確定（bankDrawId）
+
+  // 作ったときの、カードの支払い方の設定（⚠️ rules は、変えたあとの設定を見る。渡されるデータは、変えると中身も変わる）
+  final Map<String, CardType> cardTypes;
+  final Set<String> debits = {}; // 使った日に、残高から引いたデビットの利用
 
   BillingRules get rules => calc.billing;
 

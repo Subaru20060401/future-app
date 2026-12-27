@@ -32,12 +32,13 @@ String ymNoPad(DateTime d) => '${d.year}-${d.month}';
 const String amazonSourcePrefix = 'amazon#';
 bool isAmazonSourceId(String sourceId) => sourceId.startsWith(amazonSourcePrefix);
 
-// 💡 同じカード・同じ日・同じ金額の「本物の明細」（Amazon 由来でない）が既にあるか。
+// 💡 同じカード・同じ日・同じ金額の「本物の買い物の明細」（Amazon 由来でない）が既にあるか。
 //   あるならカード会社の通知が来たということなので、Amazon 明細の付け替えは二重になる（付け替えない・記録のみにする）。
 Payment? realChargeLike(Iterable<Payment> payments, String card, DateTime date, int amount, {String? exceptId}) {
   final day = dayKey(date);
   return payments.where((p) =>
       p.id != exceptId &&
+      p.source.isPurchase &&
       !isAmazonSourceId(p.sourceId) &&
       p.cardName == card &&
       p.amount == amount &&

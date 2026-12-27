@@ -46,6 +46,163 @@ void main() {
     expect(view(), was, reason: '別の端末でも同じ');
   }
 
+  // ⚠️ 前は「額が合わなければ、中身がどこまで入っているか分からない」として、引いた確定の中身も新しい設定で数え直していた。もう引いた利用を
+  //   もう一度聞く・まだの利用が、引いた確定に入って消える（2026-12-27。独立レビュー 3 回目）
+  group('引いた確定の額が、中身と合わない（通知の来ない利用・割引がある）', () {
+    test('一覧から外しても（締め日が月末に戻る）、まだの利用は、引いた確定に紛れない', () async {
+      a.setCardPaymentDay('A', 10);
+      a.setCardClosingDay('A', 15);
+      use('A', 9000, DateTime(2026, 11, 16)); // 1/12 の請求
+      use('A', 540, DateTime(2026, 11, 3)); // 12/10 の請求
+      mails([('A', 500, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      apply(500);
+      expect(view(), (99500, 99500, 90500, ''));
+      a.cardRepository.removeCard('A');
+      expect(view(), (99500, 99500, 90500, ''));
+      await restart();
+    });
+    for (final closing in [20, 15]) {
+      test('締め日を $closing 日に変えても、引いた利用を、もう一度聞かない', () async {
+        a.setCardPaymentDay('A', 10);
+        use('A', 9600, DateTime(2026, 11, 22));
+        use('A', 800, DateTime(2026, 11, 5));
+        mails([('A', 10359, DateTime(2026, 12, 10), PaymentSource.bank)]);
+        apply(10359);
+        a.setCardClosingDay('A', closing);
+        expect(view(), (89641, 89641, 89641, ''));
+        await restart();
+        undo(10359); // 取り消すと、確定の額で聞く。中身は、確定に入っている
+        expect(view(), (100000, 89641, 89641, '10359@12/10'));
+      });
+    }
+    for (final (amount, after) in [(7900, 53490), (38000, 62000)]) {
+      test('中身の無い確定 $amount を引いてから、締め日を月末に直した: 38,610 が${after == 62000 ? '入っていた' : '入っていたとは言えないので、1 月に聞く'}', () async {
+        a.setCardPaymentDay('A', 10);
+        a.setCardClosingDay('A', 15);
+        use('A', 38610, DateTime(2026, 11, 20)); // 15 日締めなら 1/12 の請求
+        mails([('A', amount, DateTime(2026, 12, 10), PaymentSource.bank)]);
+        apply(amount);
+        a.setCardClosingDay('A', 31); // 月末締めなら 12/10 の請求
+        expect(view(), (100000 - amount, 100000 - amount, after, ''));
+        await restart();
+      });
+    }
+    for (final (from, to) in [('B', 'A'), ('A', 'B')]) {
+      test('まだの B 7,800 と、中身の無い確定 5,000 を引いた A。$from を $to にまとめても、7,800 は聞く', () async {
+        a.setCardPaymentDay('A', 10);
+        a.setCardPaymentDay('B', 10);
+        use('B', 7800, DateTime(2026, 11, 7));
+        mails([('A', 5000, DateTime(2026, 12, 10), PaymentSource.bank)]);
+        apply(5000);
+        expect(view(), (95000, 87200, 87200, '7800@12/10'));
+        expect(a.renameOrMergeCard(from, to), isNull);
+        expect(view(), (95000, 87200, 87200, '7800@12/10'));
+        await restart();
+      });
+    }
+    test('引いていない確定なら、いまの設定で数え直す（締め日の間違いを直せる）', () async {
+      a.setCardPaymentDay('A', 10);
+      use('A', 9600, DateTime(2026, 11, 22));
+      use('A', 800, DateTime(2026, 11, 5));
+      mails([('A', 750, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      a.setCardClosingDay('A', 20);
+      expect(view(), (100000, 99250, 89650, '750@12/10'));
+      apply(750);
+      expect(view(), (99250, 99250, 89650, ''));
+    });
+  });
+
+  // ⚠️ 前は「確定の額と中身が 1 円でも違えば、何が入っているか分からない」として、動かした支払いをもう一度引く・まだの支払いが確定に
+  //   紛れて消えていた。分割の手数料は見積もりなので、少しずれるのがふつう（2026-12-27。独立レビュー 3 回目の乱数のテスト）
+  group('確定の額が、中身と少しだけ合わない', () {
+    String sub(String card, int amount) {
+      a.addSubscription(title: '動画', amount: amount, payDay: 20, method: card, startMonth: DateTime(2026, 11));
+      return a.subscriptions.single.id;
+    }
+
+    setUp(() {
+      a.setCardPaymentDay('A', 10);
+      a.setCardPaymentDay('B', 10);
+    });
+
+    test('確定 12,563 円（9,600 ＋ 定期 3,000。37 円の割引）に入っていた定期を、B に移しても、もう一度引かない', () async {
+      use('A', 9600, DateTime(2026, 11, 5));
+      final id = sub('A', 3000);
+      mails([('A', 12563, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      // 12/10 に 12,563、1/12 に 12 月分の 3,000
+      expect(view(), (100000, 87437, 84437, '12563@12/10'));
+      a.setSubscriptionMethod(id, 'B');
+      expect(view(), (100000, 87437, 84437, '12563@12/10'));
+      await restart();
+      apply(12563);
+      expect(view(), (87437, 87437, 84437, ''));
+    });
+    test('確定 18,644 円（9,402 ＋ 9,205 円の買い物）の A に、まだの B の定期 4,203 円を移しても、消えない', () async {
+      use('A', 9402, DateTime(2026, 11, 12));
+      use('A', 9205, DateTime(2026, 11, 2));
+      final id = sub('B', 4203);
+      mails([('A', 18644, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      // 12/10 に 18,644 と 4,203、1/12 に 12 月分の 4,203
+      expect(view(), (100000, 77153, 72950, '18644@12/10 4203@12/10'));
+      a.setSubscriptionMethod(id, 'A');
+      expect(view(), (100000, 77153, 72950, '18644@12/10 4203@12/10'));
+      await restart();
+    });
+    test('差が大きい確定（30,000 円のうち、分かるのは 20,000 円）に、間違えて移した定期 8,000 円を戻したら、まだのまま', () async {
+      use('A', 20000, DateTime(2026, 11, 5));
+      final id = sub('B', 8000);
+      mails([('A', 30000, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      expect(view(), (100000, 62000, 54000, '30000@12/10 8000@12/10'));
+      a.setSubscriptionMethod(id, 'A'); // 残りの 10,000 円に入っているかもしれないので、別には聞かない
+      expect(view(), (100000, 70000, 62000, '30000@12/10'));
+      a.setSubscriptionMethod(id, 'B');
+      expect(view(), (100000, 62000, 54000, '30000@12/10 8000@12/10'));
+      await restart();
+    });
+    test('引いた確定 12,000 円（中身は 9,600 ＋ 定期 3,000）の定期を、B に移しても、もう一度引かない', () async {
+      use('A', 9600, DateTime(2026, 11, 5));
+      final id = sub('A', 3000);
+      mails([('A', 12000, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      apply(12000);
+      expect(view(), (88000, 88000, 85000, ''));
+      a.setSubscriptionMethod(id, 'B');
+      expect(view(), (88000, 88000, 85000, ''));
+      await restart();
+    });
+    for (final closing in [15, 20]) {
+      test('確定 8,243 円（3,504 ＋ 分割 4,000 ＋ 定期 702＝8,206。37 円の手数料）の A を $closing 日締めに変えても、もう一度引かない', () async {
+        use('A', 3504, DateTime(2026, 11, 22));
+        a.addInstallment(name: '机', totalAmount: 12000, count: 3, cardName: 'A', startDate: DateTime(2026, 11, 5));
+        sub('A', 702);
+        mails([('A', 8243, DateTime(2026, 12, 10), PaymentSource.bank)]);
+        final before = view(), end = a.forecastMonths(count: 5).last.end;
+        expect((before.$1, before.$2, before.$4), (100000, 91757, '8243@12/10'));
+        a.setCardClosingDay('A', closing);
+        expect((view(), a.forecastMonths(count: 5).last.end), (before, end));
+        await restart();
+      });
+    }
+    test('確定 461 円（502 円の定期。41 円の割引）の定期を B に移しても、もう一度引かない', () async {
+      final id = sub('A', 502);
+      mails([('A', 461, DateTime(2026, 12, 10), PaymentSource.bank)]);
+      // 12/10 に 461、1/12 に 12 月分の 502
+      expect(view(), (100000, 99539, 99037, '461@12/10'));
+      a.setSubscriptionMethod(id, 'B');
+      expect(view(), (100000, 99539, 99037, '461@12/10'));
+      await restart();
+    });
+    for (final (from, to) in [('B', 'A'), ('A', 'B')]) {
+      test('まだの B 7,800 円と、中身の無い確定 5,000 円の A。$from を $to にまとめても、7,800 円は消えない', () async {
+        use('B', 7800, DateTime(2026, 11, 7));
+        mails([('A', 5000, DateTime(2026, 12, 10), PaymentSource.bank)]);
+        expect(view(), (100000, 87200, 87200, '7800@12/10 5000@12/10'));
+        expect(a.renameOrMergeCard(from, to), isNull);
+        expect(view(), (100000, 87200, 87200, '7800@12/10 5000@12/10'));
+        await restart();
+      });
+    }
+  });
+
   group('締め日を変える', () {
     test('処理した請求は動かない。取り消せば同じ額で戻り、もう一度引ける', () async {
       a.setCardPaymentDay('A', 10);
@@ -180,6 +337,32 @@ void main() {
 
         // まだの月は、ふつうの 1 件
         expect(a.cardPaymentSummaryOnDay(DateTime(2027, 1, 12)).single, (cardName: to, amount: 3000, isConfirmed: false));
+      });
+    }
+
+    // ⚠️ 確定の額に近づくだけで「入っている」とみなしていて、A のまだの 3,000 が、B の 10,000 の確定に紛れて消えた（2026-12-27。乱数のテスト）
+    for (final (from, to) in [('A', 'B'), ('B', 'A')]) {
+      test('B の確定 10,000（分かっている中身は 6,000）が来ているとき、$from を $to に。名前も変える: A の 3,000 は別に引く', () async {
+        a.setCardPaymentDay('A', 10);
+        a.setCardPaymentDay('B', 10);
+        use('A', 3000, DateTime(2026, 11, 20));
+        use('B', 6000, DateTime(2026, 11, 21));
+        mails([('B', 10000, DateTime(2026, 12, 10), PaymentSource.bank)]);
+        expect(view(), (100000, 87000, 87000, '10000@12/10 3000@12/10'));
+        expect(a.renameOrMergeCard(from, to), isNull);
+        expect(view(), (100000, 87000, 87000, '10000@12/10 3000@12/10'));
+        // ⚠️ 名前だけを変えても、分けておいた請求を計算し直していた
+        expect(a.renameOrMergeCard(to, '生活用'), isNull);
+        expect(view(), (100000, 87000, 87000, '10000@12/10 3000@12/10'));
+        await restart();
+        apply(10000);
+        expect(a.renameOrMergeCard('生活用', '家族用'), isNull);
+        expect(view(), (90000, 87000, 87000, '3000@12/10'));
+        apply(3000);
+        expect(view(), (87000, 87000, 87000, ''));
+        undo(3000);
+        expect(view(), (90000, 87000, 87000, '3000@12/10'));
+        await restart();
       });
     }
 

@@ -222,7 +222,7 @@ void main() {
       await tester.pumpAndSettle();
       expect((a.currentBalance, a.pendingDraws.length), (89800, 1));
       final notice = a.session.calc.pending.homeNotices.firstWhere((n) => n.draw != null);
-      expect(notice.detail, contains('もう残高から引いた記録があります'));
+      expect(notice.detail, contains('前に処理した記録があります'));
     });
   });
 }

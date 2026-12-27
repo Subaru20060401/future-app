@@ -164,7 +164,10 @@ class BillingRules with HouseholdView {
 
   // ────── #5 #6 デビット即時引き落とし ──────
   /// カードの支払い方。⚠️ カードの名前の文字を見ない（必ずこれを使う。card_type.dart）
-  CardType typeOf(String card) => cardTypes[card] ?? CardType.ofName(card);
+  CardType typeOf(String card) => typeIn(cardTypes, card);
+
+  /// 設定 [types] での [card] の支払い方（無ければ、名前から決まる既定）
+  static CardType typeIn(Map<String, CardType> types, String card) => types[card] ?? CardType.ofName(card);
 
   bool isDebitCard(String card) => typeOf(card) == CardType.debit;
 

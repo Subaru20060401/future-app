@@ -1,7 +1,7 @@
 # テスト方針 — 2026-12-18（設計レビュー第 1 回を反映）、2026-12-24 に実装後の置き場所へ更新
 
 ## 1. 状態
-**今（2026-12-26）**: 約 2,750 件。UTC と `TZ=Asia/Tokyo` の両方で全件を流す。下の「弱いところ」は全部埋めた
+**今（2026-12-28）**: 3,618 件。UTC と `TZ=Asia/Tokyo` の両方で全件を流す。下の「弱いところ」は全部埋めた
 （時計の固定は `architecture_test` で検査、自動同期は `sync_coordinator_test`、複数タブは `tabs_test`、日付の変わり目は
 `forecast_month_turn_test`、性能は `test/perf/`（計測のときだけ）と `docs/perf/`、PR の CI は `pr-check.yml`）。
 
@@ -96,8 +96,9 @@
 - 上書きされた版が消えていた（偽で消す）ときに、黙って成功にしない
 - 判定に時刻と端末名を使わない（同じ時刻・同じ端末名でも版の ID で区別できる）
 
-### 6.3 旧バージョンとの混在（A7）— `test/domain/newer_fields_test.dart`・`test/backup_import_test.dart`・`test/salary_migration_test.dart`
-- 古い版が保存した状態を読むと、控え（`saved_newer_fields`）から、失われた終了月などを戻す
+### 6.3 旧バージョンとの混在（A7）— `test/older_records_test.dart`・`test/domain/kept_records_test.dart`・`test/domain/newer_fields_test.dart`・`test/gpt4/`・`test/backup_import_test.dart`・`test/salary_migration_test.dart`
+- 古い版が保存した状態を読むと、控え（`kept_records.dart`）から、失われた終了月・処理の記録・明細などを戻す
+- 古い版でカードの名前を変えた・まとめたデータで、引いた請求をもう一度引かず、まだの請求を消さない。決まらなければ聞く
 - 古い版のデータをドライブから取り込むときは確認を経る。確認までドライブへの自動保存は止まる
 - 古い形式のバックアップ（2026-11 以前・メールから予定のデータ入り）を読める。メールから予定のデータは読み書き・書き出しの対象外で、
   保存先からは消さない（Q5）

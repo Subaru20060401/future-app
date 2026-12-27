@@ -86,6 +86,7 @@ final List<_Part> _parts = [
   _map((s) => s.rowPayments),
   _map((s) => s.rowTraces),
   _set((s) => s.keptRows),
+  _map((s) => s.unsureDraws),
   _map((s) => s.paymentNotes),
   _map((s) => s.amazonCardOverrides),
   _rows((s) => s.payments, (p) => p.id, (p) => p.toJson()),

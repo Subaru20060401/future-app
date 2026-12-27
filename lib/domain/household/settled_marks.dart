@@ -36,11 +36,22 @@ void inheritMark(HouseholdState s, String from, String to) {
 /// 確定に充てる処理 [key] は、請求・確定の処理ではなく、中身の支払いそのもの（定期など）を引いたものか
 bool isOwnPayer(String key) => parseCardBillId(key) == null && bankRowId(key) == null;
 
-/// 確定に充てていた処理 [key] を外す
-void removePayer(HouseholdState s, String key) {
+/// 済んでいる請求 [bill] は、確定 [row] の一部を引いたものではない、と書く（[paid]: いま分かっている、充てた処理と額）
+void putNoPayment(HouseholdState s, String row, String bill, Map<String, int> paid) =>
+    s.rowPayments[row] = rowPaymentsText({bill: 0, ...paid});
+
+/// 何円分を済ませたかを書いてある確定 [row] に、処理 [key] の [amount] 円も書く（書いていない確定は、中身から決まるので、何もしない）
+void addPayer(HouseholdState s, String row, String key, int amount) {
+  final paid = parseRowPayments(s.rowPayments[row]);
+  if (paid != null && amount > 0) s.rowPayments[row] = rowPaymentsText({...paid, key: amount});
+}
+
+/// 確定（[row] があれば、その 1 通だけ）に充てていた処理 [key] を外す
+void removePayer(HouseholdState s, String key, {String? row}) {
+  final only = row;
   for (final MapEntry(key: row, value: text) in s.rowPayments.entries.toList()) {
     final paid = parseRowPayments(text);
-    if (paid == null || !paid.containsKey(key)) continue;
+    if (only != null && row != only || paid == null || !paid.containsKey(key)) continue;
     // この記録を知らない版（公開中）の端末で残りを引いてあれば、確定そのものの分も書く。⚠️ 書かずに外すと、全額を引いたことになる
     if (s.handledDrawIds.contains(row) && !paid.containsKey(row)) {
       final whole = rowOfDrawId(s.view(), row)?.amount;
@@ -49,6 +60,18 @@ void removePayer(HouseholdState s, String key) {
     paid.remove(key);
     paid.isEmpty ? s.rowPayments.remove(row) : s.rowPayments[row] = rowPaymentsText(paid);
   }
+}
+
+/// 引いた請求を 2 枚まとめた請求 [key] の、片方の [amount] 円だけを取り消す（確定に充てた額を減らす。残りは、引いたまま）。
+/// 充てた額が分からなければ、何もせずに false。⚠️ 全部を取り消すと、もう 1 枚の方で引いた分まで、もう一度聞く（2026-12-27。乱数のテスト）
+bool reducePayer(HouseholdState s, String key, int amount) {
+  for (final MapEntry(key: row, value: text) in s.rowPayments.entries.toList()) {
+    final paid = parseRowPayments(text), all = paid?[key] ?? 0;
+    if (paid == null || amount <= 0 || all <= amount) continue;
+    s.rowPayments[row] = rowPaymentsText({...paid, key: all - amount});
+    return true;
+  }
+  return false;
 }
 
 /// [places]（請求・確定の ID）で数えた支払いの印を外す。戻り値: 外した印
@@ -62,11 +85,21 @@ Set<String> releaseMarks(HouseholdState s, Set<String> places) {
   return bills.isEmpty ? keys : {...keys, ...releaseMarks(s, bills)};
 }
 
+/// 支払い [from] の「どの請求に入れてあったか」（enteredRef）を、[to] の記録にする
+void moveEnteredRef(HouseholdState s, String from, String to) {
+  for (final key in [for (final key in s.chargeLinks.keys) if (refOfEntered(key) == from) key]) {
+    final at = s.chargeLinks.remove(key)!;
+    s.chargeLinks['${key.substring(0, key.length - from.length)}$to'] = at;
+  }
+}
+
 /// 明細の見分け方（paymentRef）が [from] から [to] に変わったとき（手入力がメールに置き換わったなど）、行き先・印・覚え書きを引き継ぐ
 void movePaymentRef(HouseholdState s, String from, String to) {
   if (from == to) return;
   final link = s.chargeLinks.remove(from);
   if (link != null) s.chargeLinks.putIfAbsent(to, () => link);
+  if (s.chargeLinks.remove(apartRef(from)) case final apart?) s.chargeLinks[apartRef(to)] = apart;
+  moveEnteredRef(s, from, to);
   if (s.handledDrawIds.contains(from)) markSettled(s, to, s.settledAt[from] ?? '');
   unmarkSettled(s, from);
   s.settledAt.updateAll((_, v) => v == from ? to : v);
@@ -95,6 +128,10 @@ void moveDrawIds(HouseholdState s, String Function(String id) newId) {
     ..clear()
     ..addAll({for (final e in paid.entries) e.key: rowPaymentsText(e.value)});
   _moveInTraces(s, newId);
+  final unsure = {for (final e in s.unsureDraws.entries) newId(e.key): newId(e.value)};
+  s.unsureDraws
+    ..clear()
+    ..addAll(unsure);
   // 💡 取り消しに使う履歴の行。⚠️ 張り替えないと、取り消しても、まだに戻らない
   s.balanceHistory = [
     for (final e in s.balanceHistory)
@@ -126,7 +163,9 @@ void _moveInTraces(HouseholdState s, String Function(String id) newId) {
 void moveRowRecords(HouseholdState s, Payment from, Payment to) {
   if (from.sourceId == to.sourceId) return;
   if (to.sourceId.isNotEmpty) {
-    s.chargeLinks.remove(paymentRef(to));
+    s.chargeLinks
+      ..remove(paymentRef(to))
+      ..remove(apartRef(paymentRef(to)));
     s.rowTraces.remove(paymentRef(to));
   }
   movePaymentRef(s, paymentRef(from), paymentRef(to));

@@ -5,10 +5,8 @@ import '../../domain/household/commitment_changes.dart';
 import '../../domain/household/keys.dart';
 import '../../domain/household/repair.dart' as repair;
 import '../../domain/household/row_changes.dart';
-import '../../domain/household/settled_marks.dart';
 import '../../domain/models/models.dart';
 import '../../domain/repositories/commitment_repository.dart';
-import '../../domain/rules/bill_link.dart';
 import '../../domain/rules/billing_rules.dart';
 import '../../domain/rules/date_keys.dart';
 import '../../domain/rules/installment_rules.dart';
@@ -109,14 +107,7 @@ class CommitmentRepositoryLocal implements CommitmentRepository {
           interestRate: rate,
           start: p.paymentDate,
         ).copyWith(sourceIds: repair.InstallmentSources.sourcesOf(p, s.payments));
-        withLostRows(s, _store.clock(), () {
-          changeRows(s, _store.clock(), () {
-            s.installments.add(inst);
-            inheritLink(s, paymentRef(p), inst.id);
-            s.payments.removeWhere((e) => e.id == p.id);
-          });
-          inheritMark(s, paymentRef(p), installmentPartRef(inst.id, 1)); // もう払った買い物なら、初回も済んでいる
-        });
+        convertRow(s, _store.clock(), p, inst);
       });
 
   // ───── 定期支払い ─────

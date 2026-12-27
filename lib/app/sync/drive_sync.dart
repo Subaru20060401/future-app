@@ -22,6 +22,7 @@ import '../../data/services/content_hash.dart';
 import '../../data/services/google/drive_backup_file.dart';
 import '../../data/stores/household_store.dart' show DataLock, TabTakenOverException;
 import '../../domain/household/backup_format.dart';
+import '../../domain/household/kept_records.dart' show withoutKeptRecords;
 import '../../domain/sync/drive_lineage.dart';
 import '../../gmail_service.dart';
 import 'sync_results.dart';
@@ -291,7 +292,7 @@ class DriveSync {
   /// ドライブの中身のハッシュ。読めなければ null
   static String? _hashOf(DriveSnapshot remote) {
     try {
-      return '${HouseholdSession.kContentHashPrefix}${contentHashOf(jsonDecode(remote.json) as Map<String, dynamic>)}';
+      return '${HouseholdSession.kContentHashPrefix}${contentHashOf(withoutKeptRecords(jsonDecode(remote.json) as Map<String, dynamic>))}';
     } catch (_) {
       return null;
     }

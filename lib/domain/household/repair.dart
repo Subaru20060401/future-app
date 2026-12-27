@@ -120,7 +120,7 @@ class InstallmentSources {
       ? [p.sourceId]
       : [
           for (final o in payments)
-            if (o.sourceId.isNotEmpty && o.cardName == p.cardName && o.amount == p.amount && dayKey(o.paymentDate) == dayKey(p.paymentDate))
+            if (o.source.isPurchase && o.sourceId.isNotEmpty && o.cardName == p.cardName && o.amount == p.amount && dayKey(o.paymentDate) == dayKey(p.paymentDate))
               '$_kOther${o.sourceId}',
         ];
 
@@ -133,12 +133,15 @@ class InstallmentSources {
     }
   }
 
-  /// この明細が、分割払いにした買い物そのものか（まだもとの明細が分からない分割があれば、その分割のものとして記録する）
-  bool takes(String card, int amount, DateTime date, {required String sourceId, required PaymentSource source}) {
+  /// この明細が、分割払いにした買い物そのものか（まだもとの明細が分からない分割があれば、その分割のものとして記録する）。
+  /// ⚠️ 内容（カード・額・日）だけで決めるのは、買い物の明細だけ。引落確定・請求予定は、その分割とたまたま同じ額・同じ日の請求
+  ///   （2026-12-26 まで消していて、確定の来た請求が見込みに戻った）。[converted]: 本人が分割にした明細と分かっている
+  bool takes(String card, int amount, DateTime date, {required String sourceId, required PaymentSource source, bool converted = false}) {
     final sameContent = paymentDupKey(card, amount, date, source);
     final id = sourceId.isNotEmpty ? sourceId : sameContent;
     // 💡 メールの ID が無い以前の明細は「カード・額・時刻」で控えてある。同じメールが ID つきで届いても、その買い物
     if (_installments.any((i) => i.sourceIds.contains(id) || i.sourceIds.contains(sameContent))) return true;
+    if (!source.isPurchase && !converted) return false;
     final at = _installments.indexWhere((i) =>
         i.cardName == card &&
         i.totalAmount == amount &&

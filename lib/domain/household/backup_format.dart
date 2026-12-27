@@ -14,24 +14,15 @@ import 'dart:convert';
 
 import '../income/salary_records.dart' show explainsLegacyKey;
 import '../models/models.dart';
-import '../rules/card_type.dart';
 import '../rules/date_keys.dart';
-import 'debit_ledger.dart';
+import 'backup_version.dart';
 import 'household_codec.dart';
 import 'household_data.dart';
 import 'household_state.dart';
+import 'kept_records.dart';
 import 'newer_fields.dart';
 
-/// 書き出しの形式の番号。⚠️ 項目を足す・意味を変えるときは上げる（古い版が、知らない項目を捨てて上書きしないように断れる）
-///   2（2026-12-23）: 給料の受け取りの記録 salaryReceipts（paidSalaryKeys は、以前の版のための写しになった）・
-///     勤務先の退職済みの日 workplaces[].retiredOn
-///   3（2026-12-23）: 定期支払いの終了月 subscriptions[].endMonth・確保しておきたい金額 reserveAmount
-///   4（2026-12-24）: カードの支払い方 cardTypes・請求の中身の行き先 chargeLinks・処理した、デビットで払う支払いの中身
-///     settledAt・残高を最初に動かした時刻 balanceStartedAt
-///     （docs/bill-and-debit-design.md）
-///   5（2026-12-26）: 銀行の確定を済ませた処理と額 rowPayments・なくなった明細の覚え書き rowTraces・メールがなくなっても残す明細
-///     keptRows（同 §9）
-const int kBackupVersion = 5;
+export 'backup_version.dart';
 
 enum BackupProblem {
   notJson, // JSON として読めない（途中で切れた・別のファイル）
@@ -60,45 +51,47 @@ class HouseholdBackup {
   /// 書いた版の形式の番号
   int get version => _map['version'] as int;
 
-  /// 以前の版のアプリが書いた中身に、その版が捨てる項目を [local]（この端末のいまの中身）から戻したもの。
-  /// 戻すものが無ければ null。⚠️ ドライブの同期でだけ使う（本人が選んだファイルの復元には使わない。ファイルの中身どおりにする）
-  HouseholdBackup? withFieldsKeptFrom(HouseholdData local) {
+  /// 以前の版のアプリが書いた中身に、この版が書いたときの控えが入っていれば、それ（以前の版は、中を見ないでそのまま写す）
+  late final KeptRecords? kept =
+      version >= kBackupVersion ? null : KeptRecords.parse((_map['paymentNotes'] as Map?)?[kKeptRecordsNote] as String?);
+
+  /// 請求の中身の行き先の記録があるか（形式 4 から必ずある。2 件目の請求の中身は、これが無いと分からない）
+  bool get hasLinks => _map.containsKey('chargeLinks');
+
+  /// 以前の版のアプリが書いた中身に、その版が捨てる項目を [kept] から戻したもの。戻すものが無ければ null。
+  /// ⚠️ ファイルに入っていた控えか、ドライブの同期なら、この端末のいまの中身の控え（KeptRecords.of）を渡す。本人が選んだファイルの復元には、
+  ///   この端末の中身を使わない（ファイルの中身どおりにする）
+  HouseholdBackup? withRecordsFrom(KeptRecords kept) {
     if (version >= kBackupVersion) return null;
     // 💡 行を書き換えるので、写しを作ってから戻す
-    final map = jsonDecode(jsonEncode(_map)) as Map<String, dynamic>;
-    final export = HouseholdCodec.toExport(local);
-    final kept = rowFieldsUnknownTo(version, export);
+    final map = jsonDecode(jsonEncode(_map)) as Map<String, dynamic>, items = kept.items, fields = rowFieldsAddedAfter(version, kept.fields);
     var changed = false;
-    for (final list in kept.keys) {
-      if (restoreRowFields(list, map[list] as List? ?? const [], kept)) changed = true;
+    for (final list in fields.keys) {
+      if (restoreRowFields(list, map[list] as List? ?? const [], fields)) changed = true;
     }
-    // 確保しておきたい金額（以前の版には、見る・変える画面が無い）
-    if (!map.containsKey('reserveAmount') && local.reserveAmount != 0) {
-      map['reserveAmount'] = local.reserveAmount;
-      changed = true;
-    }
-    // カードの支払い方・請求の中身の行き先・済ませた支払いと明細の記録（以前の版には、変える手段が無い）
-    for (final key in ['cardTypes', 'chargeLinks', 'settledAt', 'rowPayments', 'rowTraces', 'keptRows']) {
-      final mine = export[key];
-      if (map.containsKey(key) || (mine is Map ? mine.isEmpty : (mine as List).isEmpty)) continue;
-      map[key] = jsonDecode(jsonEncode(export[key]));
+    // カードの支払い方・請求の中身の行き先・済ませた支払いと明細の記録・確保しておきたい金額（以前の版には、変える手段が無い）
+    for (final MapEntry(:key, :value) in items.entries) {
+      if (map.containsKey(key) || const {'salaryReceipts', 'balanceStartedAt'}.contains(key)) continue;
+      if (value == null || value == 0 || value is Map && value.isEmpty || value is List && value.isEmpty) continue;
+      map[key] = jsonDecode(jsonEncode(value));
       changed = true;
     }
     // 一度も入力していない残高（以前の版で入力していれば、もう当てはまらない）
-    if (local.balanceStartedAt != null && !map.containsKey('balanceStartedAt') && !_isDate(map['balanceEnteredAt'])) {
-      map['balanceStartedAt'] = export['balanceStartedAt'];
+    if (items['balanceStartedAt'] case final String started when !map.containsKey('balanceStartedAt') && !_isDate(map['balanceEnteredAt'])) {
+      map['balanceStartedAt'] = started;
       changed = true;
     }
     // 給料の受け取りの記録は、写し（paidSalaryKeys）が残っているものだけ戻す。
     // 💡 写しが消えたもの（以前の版で取り消した）・写しにしか無いもの（以前の版で受け取った）は、migrateSalaryRecords が扱う
-    // ⚠️ 同じ月に 2 回入る勤務先で、この端末が片方しか知らないときも戻さない。もう片方は別の端末が受け取ったのかもしれず、
+    // ⚠️ 同じ月に 2 回入る勤務先で、控えが片方しか知らないときも戻さない。もう片方は別の端末が受け取ったのかもしれず、
     //   戻すと「説明が付いた」ことになって未受け取りに見える（もう一度受け取ると二重に足される）。戻さなければ、本人に聞く
     if (!map.containsKey('salaryReceipts')) {
       final keys = {...map['paidSalaryKeys'] as List? ?? const []};
       final workplaces = {for (final w in map['workplaces'] as List? ?? const []) w['id']: Workplace.fromJson(w)};
+      final known = [for (final r in items['salaryReceipts'] as List? ?? const []) SalaryReceipt.fromJson(r as Map<String, dynamic>)];
       final receipts = [
-        for (final r in local.salaryReceipts)
-          if (keys.contains(r.legacyKey) && explainsLegacyKey(local.salaryReceipts, r.legacyKey, workplaces)) r.toJson(),
+        for (final r in known)
+          if (keys.contains(r.legacyKey) && explainsLegacyKey(known, r.legacyKey, workplaces)) r.toJson(),
       ];
       if (receipts.isNotEmpty) {
         map['salaryReceipts'] = receipts;
@@ -117,7 +110,6 @@ class HouseholdBackup {
     } catch (_) {
       throw const BackupFormatException(BackupProblem.broken, 'バックアップの中身を読めません');
     }
-    if (version < 4) markGoneInOldLedger(next.foldedDebitKeys, next.payments, cardOf: (c) => next.cardAliases[c] ?? c);
     return next;
   }
 }
@@ -213,10 +205,11 @@ const List<List<String>> _laterKeys = [
   ['reserveAmount'], // 2026-12-23（形式 3 から必ずある）
   ['cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt'], // 2026-12-24（形式 4 から必ずある）
   ['rowPayments', 'rowTraces', 'keptRows'], // 2026-12-26（形式 5 から必ずある）
+  ['unsureDraws'], // 2026-12-26（形式 6 から必ずある）
 ];
 
 // 形式の番号 → その形式に必ずある、いちばん新しい項目（形式 1 は、途中で項目が増えたので中身から決める）
-const Map<int, String> _newestKeyIn = {2: 'salaryReceipts', 3: 'reserveAmount', 4: 'cardTypes', 5: 'rowPayments'};
+const Map<int, String> _newestKeyIn = {2: 'salaryReceipts', 3: 'reserveAmount', 4: 'cardTypes', 5: 'rowPayments', 6: 'unsureDraws'};
 
 List<String> _missingKeys(Map<String, dynamic> raw) {
   final has = _newestKeyIn[raw['version']];
@@ -285,12 +278,12 @@ _Check _listOf(_Check item) => (v) {
       return null;
     };
 
-_Check _mapOf(_Check item, {bool Function(String key)? key}) => (v) {
+_Check _mapOf(_Check item, {bool Function(String key)? key, bool Function(String key, String text)? record}) => (v) {
       if (v is! Map<String, dynamic>) return '';
       var i = 0;
       for (final e in v.entries) {
         if (key != null && !key(e.key)) return '[$i] の日付'; // ⚠️ キー（カード名など）は出さない
-        final at = item(e.value);
+        final at = item(e.value) ?? (record == null || record(e.key, e.value as String) ? null : '');
         if (at != null) return '[$i]$at';
         i++;
       }
@@ -513,11 +506,8 @@ final Map<String, _Check> _schema = {
   'amazonCardOverrides': _mapOf(_string),
   'cardAliases': _mapOf(_string),
   'bankBillMonths': _mapOf(_month),
-  'cardTypes': _mapOf(_nameOf(CardType.values)),
-  'chargeLinks': _mapOf(_string), // 読めない行き先は、無いものとして扱う（card_bills.dart）
-  'settledAt': _mapOf(_string), // 読めないものは、無いものとして扱う（billing_rules.dart）
-  'rowPayments': _mapOf(_string), // 〃（row_records.dart）
-  'rowTraces': _mapOf(_string), // 〃
+  // 文字で持っている記録は、中の形まで確かめる（kept_records.dart）
+  for (final MapEntry(:key, value: ok) in kRecordFormats.entries) key: _mapOf(_string, record: ok),
   'keptRows': _listOf(_string),
   'specialCalendarIds': _mapOf(_string),
   'specialCalendarSigs': _mapOf(_string),

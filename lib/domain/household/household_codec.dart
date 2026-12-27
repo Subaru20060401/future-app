@@ -8,9 +8,9 @@ import 'dart:convert';
 
 import '../models/models.dart';
 import '../rules/card_type.dart';
-import 'debit_ledger.dart';
 import 'household_data.dart';
 import 'household_state.dart';
+import 'kept_records.dart';
 import 'newer_fields.dart';
 
 /// 端末の保存の読み取り口（lib/data/stores の PersistedReader が実装する）
@@ -23,7 +23,7 @@ abstract interface class StoredValues {
 
 /// 読込で見つけたこと（読み終えてから保存するかを呼び出し側が決める）
 class HouseholdLoadReport {
-  const HouseholdLoadReport({required this.reassignedIds, required this.seededCards, this.restoredNewerFields = false, this.migratedLedger = false, this.beforeRowRecords = false});
+  const HouseholdLoadReport({required this.reassignedIds, required this.seededCards, this.older});
 
   /// 旧データの重複した明細の ID を振り直した（＝この端末での変更として保存する）
   final bool reassignedIds;
@@ -31,14 +31,8 @@ class HouseholdLoadReport {
   /// 初回起動なので既定のカードを書き込んだ（変更時刻を変えずに保存する）
   final bool seededCards;
 
-  /// 以前の版のアプリが保存し直して消えていた項目を、控えから戻した（変更時刻を変えずに保存する）
-  final bool restoredNewerFields;
-
-  /// 公開中の版（形式 3 まで）が書いたデビットの台帳を、いまの読み方に直した
-  final bool migratedLedger;
-
-  /// 引いた確定の明細を残していなかった版（形式 4 まで）が書いた。明細のなくなった引いた記録を、請求とつなぐ（linkGoneDraws）
-  final bool beforeRowRecords;
+  /// 以前の版のアプリが保存した。[KeptRecords] の控えと照らして、いまの版の記録とそろえる（older_records.dart。変更時刻を変えずに保存する）
+  final OlderSave? older;
 }
 
 class HouseholdCodec {
@@ -62,10 +56,22 @@ class HouseholdCodec {
   /// 💡 変更時刻は、あれば必ず書く（この端末での変更でない保存でも、いまの値をそのまま書く。新しくするのは Store の取引だけ）。
   ///   ⚠️ 以前は「変更の保存」のときだけ書いていた。保存に失敗した後のやり直しで変更時刻だけが端末に残らず、再起動すると
   ///     その変更が「同期済み」に見えた（GPT 第 2 回レビュー。別の端末の内容で黙って置き換わるおそれ）
-  static Map<String, Object> toStorage(HouseholdData s) => {
-        if (s.dataUpdatedAt != null) 'saved_data_updated_at': s.dataUpdatedAt!.toIso8601String(),
+  static Map<String, Object> toStorage(HouseholdData s) {
+    final values = _values(s);
+    return {
+      if (s.dataUpdatedAt != null) 'saved_data_updated_at': s.dataUpdatedAt!.toIso8601String(),
+      ...values,
+      kWrittenByKey: writerMarkOf(values),
+    };
+  }
+
+  static Map<String, Object> _values(HouseholdData s) {
+    // 💡 以前の版が捨てる記録の控え（kept_records.dart）。2 か所に同じものを書く: 以前の版は、知らないキー（kKeptRecordsKey）には触らないが、
+    //   書き出しには入れない。メモの中に入れたものは、書き出しにも入れるが、更新の前から開いていたタブが保存すると消える
+    final kept = KeptRecords.of(s, toExport(s)).toText();
+    return {
         'saved_shifts': jsonEncode(s.shifts),
-        'saved_payment_notes': jsonEncode(s.paymentNotes),
+        'saved_payment_notes': jsonEncode({...s.paymentNotes, kKeptRecordsNote: kept}),
         'saved_amazon_overrides': jsonEncode(s.amazonCardOverrides),
         'saved_card_aliases': jsonEncode(s.cardAliases),
         'saved_bank_bill_months': jsonEncode(s.bankBillMonths),
@@ -75,6 +81,7 @@ class HouseholdCodec {
         'saved_row_payments': jsonEncode(s.rowPayments),
         'saved_row_traces': jsonEncode(s.rowTraces),
         'saved_kept_rows': s.keptRows.toList(),
+        'saved_unsure_draws': jsonEncode(s.unsureDraws),
         'saved_special_calendar_ids': jsonEncode(s.specialCalendarIds),
         'saved_special_calendar_sigs': jsonEncode(s.specialCalendarSigs),
         'saved_actual_salaries': jsonEncode(s.actualSalaries),
@@ -122,21 +129,30 @@ class HouseholdCodec {
         'saved_card_payment_days': jsonEncode(s.cardPaymentDays),
         'saved_card_closing_days': jsonEncode(s.cardClosingDays),
         'saved_card_icons': jsonEncode(s.cardIcons),
-        // 💡 以前の版のアプリが捨てる項目の控え（以前の版はこのキーを知らないので、保存し直しても残る）
-        kNewerFieldsKey: jsonEncode(rowFieldsUnknownTo(1, {
-          for (final list in _rowsOf.keys) list: _rowsOf[list]!(s),
-        })),
-      };
+        kKeptRecordsKey: kept,
+    };
+  }
 
-  static const String kNewerFieldsKey = 'saved_newer_fields';
+  static const String kKeptRecordsKey = 'saved_kept_records';
 
-  // 控えの対象の一覧（kRowFieldsAddedIn にある名前）と、端末の保存のキー
-  static final Map<String, List<Map<String, dynamic>> Function(HouseholdData)> _rowsOf = {
-    'workplaces': (s) => [for (final w in s.workplaces) w.toJson()],
-    'balanceHistory': (s) => [for (final e in s.balanceHistory) e.toJson()],
-    'subscriptions': (s) => [for (final e in s.subscriptions) e.toJson()],
-    'installments': (s) => [for (final e in s.installments) e.toJson()],
+  /// どの版が書いたか（ほかの値の全部から作る印。kept_records.dart）
+  static const String kWrittenByKey = 'saved_written_by';
+
+  // あとの版で足した項目の、端末の保存のキー（kItemsAddedIn の全部。kept_records_test で確かめる）
+  static const Map<String, String> _itemKeys = {
+    'saved_salary_receipts': 'salaryReceipts',
+    'saved_reserve_amount': 'reserveAmount',
+    'saved_card_types': 'cardTypes',
+    'saved_charge_links': 'chargeLinks',
+    'saved_settled_at': 'settledAt',
+    'saved_balance_started_at': 'balanceStartedAt',
+    'saved_row_payments': 'rowPayments',
+    'saved_row_traces': 'rowTraces',
+    'saved_kept_rows': 'keptRows',
+    'saved_unsure_draws': 'unsureDraws',
   };
+
+  // 行の項目を控える一覧（kRowFieldsAddedIn にある名前）の、端末の保存のキー
   static const Map<String, String> _rowKeys = {
     'saved_workplaces': 'workplaces',
     'saved_balance_history': 'balanceHistory',
@@ -181,7 +197,7 @@ class HouseholdCodec {
   /// 💡 以前の版のアプリが保存し直して消えた項目は、控えから戻して読む。この版の保存は、行と控えを必ず一緒に書くので、
   ///   食い違うのは以前の版が書いたときだけ（いつも確かめてよい）
   static HouseholdLoadReport readStorage(HouseholdState s, StoredValues stored, {required String Function() newId}) {
-    final pv = _WithKeptFields(stored);
+    final pv = _WithKept(stored);
     var reassignedIds = false;
     var seededCards = false;
 
@@ -345,17 +361,18 @@ class HouseholdCodec {
         ..addAll(_storedMap<int>(pv, 'saved_card_payment_days'));
     }
     s.bankBillMonths.addAll(_storedMap<String>(pv, 'saved_bank_bill_months'));
-    s.cardTypes.addAll(_storedMap<String>(pv, 'saved_card_types').map((k, v) => MapEntry(k, CardType.values.byName(v))));
-    s.chargeLinks.addAll(_storedMap<String>(pv, 'saved_charge_links'));
-    s.settledAt.addAll(_storedMap<String>(pv, 'saved_settled_at'));
-    s.rowPayments.addAll(_storedMap<String>(pv, 'saved_row_payments'));
-    s.rowTraces.addAll(_storedMap<String>(pv, 'saved_row_traces'));
+    s.cardTypes.addAll(_storedRecords(pv, 'saved_card_types').map((k, v) => MapEntry(k, CardType.values.byName(v))));
+    s.chargeLinks.addAll(_storedRecords(pv, 'saved_charge_links'));
+    s.settledAt.addAll(_storedRecords(pv, 'saved_settled_at'));
+    s.rowPayments.addAll(_storedRecords(pv, 'saved_row_payments'));
+    s.rowTraces.addAll(_storedRecords(pv, 'saved_row_traces'));
     s.keptRows.addAll(pv.getStringList('saved_kept_rows') ?? const []);
+    s.unsureDraws.addAll(_storedRecords(pv, 'saved_unsure_draws'));
     s.cardAliases.addAll(_storedMap<String>(pv, 'saved_card_aliases'));
     s.specialCalendarIds.addAll(_storedMap<String>(pv, 'saved_special_calendar_ids'));
     s.specialCalendarSigs.addAll(_storedMap<String>(pv, 'saved_special_calendar_sigs'));
     s.amazonCardOverrides.addAll(_storedMap<String>(pv, 'saved_amazon_overrides'));
-    s.paymentNotes.addAll(_storedMap<String>(pv, 'saved_payment_notes'));
+    s.paymentNotes.addAll(_storedMap<String>(pv, 'saved_payment_notes')..remove(kKeptRecordsNote));
     s.cardIcons.addAll(_storedMap<String>(pv, 'saved_card_icons')..removeWhere((_, v) => v.isEmpty));
     s.cardClosingDays.addAll(_storedMap<int>(pv, 'saved_card_closing_days'));
 
@@ -365,10 +382,7 @@ class HouseholdCodec {
     return HouseholdLoadReport(
       reassignedIds: reassignedIds,
       seededCards: seededCards,
-      restoredNewerFields: pv.restored,
-      beforeRowRecords: pv.getString('saved_row_payments') == null,
-      migratedLedger: pv.getString('saved_settled_at') == null &&
-          markGoneInOldLedger(s.foldedDebitKeys, s.payments, cardOf: (c) => s.cardAliases[c] ?? c),
+      older: pv.isOlder ? (kept: pv.kept, lostLinks: pv.getString('saved_charge_links') == null) : null,
     );
   }
 
@@ -384,6 +398,12 @@ class HouseholdCodec {
       for (final e in (jsonDecode(str) as Map<String, dynamic>).entries)
         e.key: e.value is T ? e.value as T : throw FormatException('$key の値の型が違います'),
     };
+  }
+
+  /// 文字で持っている記録（中の形まで確かめる。kRecordFormats）
+  static Map<String, String> _storedRecords(StoredValues pv, String key) {
+    final values = _storedMap<String>(pv, key), ok = kRecordFormats[_itemKeys[key]]!;
+    return values.entries.every((e) => ok(e.key, e.value)) ? values : throw FormatException('$key の値の形が違います');
   }
 
   /// 日付（無い・空の文字は null）
@@ -413,6 +433,7 @@ class HouseholdCodec {
         'rowPayments': s.rowPayments,
         'rowTraces': s.rowTraces,
         'keptRows': s.keptRows.toList(),
+        'unsureDraws': s.unsureDraws,
         // 💡 カレンダーのイベントIDは同じGoogleアカウントで共通。別の端末で同じ給料日を
         //   二重に作らないよう、同期データにも入れる。
         'specialCalendarIds': s.specialCalendarIds,
@@ -482,7 +503,7 @@ class HouseholdCodec {
     s.balanceEnteredAt = (beaStr != null && beaStr.isNotEmpty) ? DateTime.tryParse(beaStr) : null;
     s.paymentNotes.clear();
     (map['paymentNotes'] as Map?)?.forEach((k, v) {
-      if (v is String) s.paymentNotes['$k'] = v;
+      if (v is String && k != kKeptRecordsNote) s.paymentNotes['$k'] = v;
     });
     s.amazonCardOverrides.clear();
     (map['amazonCardOverrides'] as Map?)?.forEach((k, v) {
@@ -514,6 +535,9 @@ class HouseholdCodec {
     s.keptRows
       ..clear()
       ..addAll([for (final v in map['keptRows'] as List? ?? const []) v as String]);
+    s.unsureDraws
+      ..clear()
+      ..addAll({for (final e in (map['unsureDraws'] as Map? ?? const {}).entries) '${e.key}': e.value as String});
     s.bankBillMonths.clear();
     (map['bankBillMonths'] as Map?)?.forEach((k, v) {
       if (v is String) s.bankBillMonths['$k'] = v;
@@ -655,35 +679,51 @@ class _OneValue implements StoredValues {
 }
 
 /// 端末の保存に、控えの項目を戻して読む（値は書き換えない）
-class _WithKeptFields implements StoredValues {
-  _WithKeptFields(this._pv);
+class _WithKept implements StoredValues {
+  _WithKept(this._pv);
   final StoredValues _pv;
-  bool restored = false;
 
-  late final RowFields _kept = () {
-    final raw = _pv.getString(HouseholdCodec.kNewerFieldsKey);
+  /// 以前の版のアプリが保存したか
+  late final bool isOlder = !isWrittenByThis(_pv.getString(HouseholdCodec.kWrittenByKey), {
+    for (final MapEntry(:key, :value) in HouseholdCodec._values(HouseholdState().view()).entries)
+      key: ?switch (value) {
+        String() => _pv.getString(key),
+        int() => _pv.getInt(key),
+        bool() => _pv.getBool(key),
+        _ => _pv.getStringList(key),
+      },
+  });
+
+  // 以前の版が取り込んだファイルに入っていた控え。💡 端末のキーに残っているものは、その前にこの端末で使っていた中身の控えなので、
+  // 使わない（取り込んだときに、端末の中身は全部入れ替わっている）
+  late final KeptRecords? _carried = () {
     try {
-      return readRowFields(raw == null ? null : jsonDecode(raw));
+      return isOlder ? KeptRecords.parse((jsonDecode(_pv.getString('saved_payment_notes') ?? '{}') as Map)[kKeptRecordsNote] as String?) : null;
     } catch (_) {
-      return const <String, Map<String, Map<String, Object?>>>{};
+      return null; // 読めない値は、その項目を読むときに例外になる
     }
   }();
 
+  /// 控え（無ければ null）
+  late final KeptRecords? kept = _carried ?? (isOlder ? KeptRecords.parse(_pv.getString(HouseholdCodec.kKeptRecordsKey)) : null);
+
+  // 控えから読む項目の値（控えを使わない・その項目でないなら null）
+  Object? _item(String key) => _carried?.items[HouseholdCodec._itemKeys[key]];
+
   @override
   String? getString(String key) {
+    if (_item(key) case final item?) return item is String ? item : jsonEncode(item);
     final text = _pv.getString(key);
     final list = HouseholdCodec._rowKeys[key];
-    if (text == null || list == null || _kept[list] == null) return text;
+    if (text == null || list == null || kept?.fields[list] == null) return text;
     final rows = jsonDecode(text) as List;
-    if (!restoreRowFields(list, rows, _kept)) return text;
-    restored = true;
-    return jsonEncode(rows);
+    return restoreRowFields(list, rows, kept!.fields) ? jsonEncode(rows) : text;
   }
 
   @override
-  int? getInt(String key) => _pv.getInt(key);
+  int? getInt(String key) => _item(key) as int? ?? _pv.getInt(key);
   @override
   bool? getBool(String key) => _pv.getBool(key);
   @override
-  List<String>? getStringList(String key) => _pv.getStringList(key);
+  List<String>? getStringList(String key) => (_item(key) as List?)?.cast<String>() ?? _pv.getStringList(key);
 }

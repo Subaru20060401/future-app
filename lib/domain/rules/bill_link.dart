@@ -33,18 +33,82 @@ String installmentRef(String id) => 'i:$id';
 /// 分割の 1 回（[count]＝何回目か。開始日の無い以前のデータは利用月）
 String installmentPartRef(String id, Object count) => 'i:$id:$count';
 
+/// [ref] が分割の 1 回なら、その分割の全部の回（違えば null）
+String? wholeInstallmentRef(String ref) => ref.startsWith('i:') ? ref.substring(0, ref.lastIndexOf(':')) : null;
+
 /// カード払いのローンの 1 回
-String loanPartRef(String id, int count) => 'l:$id:$count';
+String loanPartRef(String id, int count) => '${loanRef(id)}:$count';
+
+/// カード払いのローンの全部の回
+String loanRef(String id) => 'l:$id';
 
 /// カード払いの頭金
 String downPaymentRef(String loanId) => 'd:$loanId';
 
 /// その分割・そのローンのものか
 bool isRefOfInstallment(String ref, String id) => ref == installmentRef(id) || ref.startsWith('${installmentRef(id)}:');
-bool isRefOfLoan(String ref, String id) => ref == downPaymentRef(id) || ref.startsWith('l:$id:');
+bool isRefOfLoan(String ref, String id) => ref == downPaymentRef(id) || ref.startsWith('${loanRef(id)}:');
 
 /// カード払いの定期の 1 か月（[useMonth]＝利用月）
-String subscriptionRef(String id, DateTime useMonth) => 's:$id:${monthKey(useMonth)}';
+String subscriptionRef(String id, DateTime useMonth) => '${subscriptionAllRef(id)}:${monthKey(useMonth)}';
+
+/// カード払いの定期の全部の月
+String subscriptionAllRef(String id) => 's:$id';
+
+/// まだの支払い [ref] を、[month] の請求では、どの 1 件に入れてあったか（値＝その請求。カードごとに 1 つずつ、改行で区切る。支払いを直した・
+/// 締め日を変えたとき）:
+///   ・来ている確定に「入っているかもしれない」と入れてある … 入っていると分かったわけではないので、ほかの所へ直したら、まだのまま
+///     （⚠️ 書いておかないと、間違えて直して戻しただけで、済んだことになって、引かれないまま消える。2026-12-27。独立レビュー）
+///   ・いまはほかの所にある … 戻したら、前と同じ所に入れる（中身の分からない確定に入れてあったもの・確定とは別の 1 件に分けてあったもの）
+String enteredRef(String ref, DateTime month) => 'e:${monthKey(month)}:$ref';
+
+/// [enteredRef] の記録なら、その支払い（違えば null）
+String? refOfEntered(String key) => key.startsWith('e:') ? key.substring(_enteredHead) : null;
+DateTime monthOfEntered(String key) => readMonthKey(key.substring(2, _enteredHead - 1))!;
+final int _enteredHead = enteredRef('', DateTime(2000)).length;
+
+/// 三井住友の確定 [row]（paymentRef）には入っていない（別に引く）と決めた、Amazonマスターの請求（値＝請求の ID。改行で区切る）。
+/// 💡 1 通の確定に、Amazonマスターの分がどこまで入っているかは書かれていないので、額で決める。⚠️ 決めたことを書かずに、ほかの操作のたびに
+///   額で決め直すと、別に引くことにした、まだの 2,100 円が、もう 1 枚の三井住友の確定（余り 3,500 円）に入って、引かれないまま消える
+///   （2026-12-27。独立レビュー）
+String apartRef(String row) => 'n:$row';
+
+/// [apartRef] の記録なら、その確定（違えば null）
+String? rowOfApart(String key) => key.startsWith('n:') ? key.substring(2) : null;
+
+/// 確定 [row] には入っていないと書いてある請求の ID
+Set<String> apartFrom(Map<String, String> links, String row) => switch (links[apartRef(row)]) { final text? => {...text.split('\n')}, _ => const {} };
+
+/// [enteredRef]・[apartRef] の記録か（いまの行き先ではない）
+bool isPlaceNote(String key) => refOfEntered(key) != null || rowOfApart(key) != null;
+
+/// 記録（chargeLinks の 1 件）として読めるか。⚠️ 読めない行き先を「無い」とみなすと、引いた利用を、次の請求でもう一度引く
+bool isBillLinkRecord(String key, String text) {
+  bool isList() => text.split('\n').every((at) => parseBillLink(at) != null);
+  if (rowOfApart(key) case final row?) return row.isNotEmpty && isList();
+  if (!key.startsWith('e:')) return parseBillLink(text) != null;
+  return key.length > _enteredHead && key[_enteredHead - 1] == ':' && parseMonthKey(key.substring(2, _enteredHead - 1)) != null && isList();
+}
+
+/// 記録 [links]（chargeLinks）のうち、いまの行き先（[isPlaceNote] を除く）
+Iterable<String> placedLinks(Map<String, String> links) => [for (final e in links.entries) if (!isPlaceNote(e.key)) e.value];
+
+/// カード [card] の [month] の請求では、支払い [ref] をどの 1 件に入れてあったか（[enteredRef]。無ければ null）
+BillLink? enteredPlaceOf(Map<String, String> links, String ref, DateTime month, String card) => [
+      for (final text in (links[enteredRef(ref, month)] ?? '').split('\n'))
+        if (parseBillLink(text) case final at? when at.card == card) at,
+    ].firstOrNull;
+
+/// [enteredPlaceOf] を [billId] にする（同じカードの前の記録は消す）
+void putEnteredPlace(Map<String, String> links, String ref, DateTime month, String billId) {
+  final key = enteredRef(ref, month), card = parseCardBillId(billId)?.card;
+  if (card == null || card.contains('\n')) return; // 改行で区切るので、書けない（名前の欄は 1 行だが、読めない記録は作らない）
+  links[key] = [
+    billId,
+    for (final text in (links[key] ?? '').split('\n'))
+      if (parseBillLink(text) case final at? when at.card != card) text,
+  ].join('\n');
+}
 
 // ── 済んだ支払いを、どこで数えたか（settledAt。キーは handledDrawIds と同じ） ──
 // 💡 確認待ちの ID だけでは「済んだ」しか分からない。支払い方・カードを変えたあとも正しく数えるために、どこで数えたかを残す:

@@ -88,7 +88,7 @@ String _receipts(HouseholdSession s) => [
         },
     ].join('・');
 // 給料の記録のほかの全項目
-String _rest(HouseholdState s) => jsonEncode(HouseholdCodec.toStorage(s.view())
+String _rest(HouseholdState s) => jsonEncode(withoutCopies(HouseholdCodec.toStorage(s.view()))
   ..remove('saved_salary_receipts')
   ..remove('saved_paid_salary_keys'));
 SeenPayday _pay(HouseholdSession s, int month, int day) => paydayOn(s.calc, 'w', DateTime(2027, month, day));
@@ -103,7 +103,7 @@ void main() {
       final disk = await useCountingStore(_oldDisk(old));
       final s = await _boot();
       expect(_receipts(s), '11/1 別の月');
-      expect(jsonEncode(HouseholdCodec.toStorage(s.store.state)..removeWhere((k, _) => k.contains('salary_receipts') || k.contains('paid_salary'))), _rest(old));
+      expect(jsonEncode(withoutCopies(HouseholdCodec.toStorage(s.store.state))..removeWhere((k, _) => k.contains('salary_receipts') || k.contains('paid_salary'))), _rest(old));
       expect(s.store.state.dataUpdatedAt, _lastEdit, reason: '移しただけでは、この端末での変更に数えない');
       expect(s.store.state.paidSalaryKeys, {'w|2027-11'}, reason: '公開中の版で開いても、受け取り済みのまま');
       // 11/30 の給料が、予想に戻る（以前は 11/1 を受け取ると消えていた）。額は、別の月に入った実給料を確かめるまで 5,000 のまま

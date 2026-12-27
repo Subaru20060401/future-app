@@ -37,10 +37,10 @@ void main() {
       (w as Map).remove('retiredOn');
     }
     m['currentBalance'] = 5;
-    final d = diffWithBackup(a.view(), jsonEncode(m))!;
+    final d = diffWithBackup(a.view(), jsonEncode(m), now: DateTime(2026, 12, 24))!;
     expect([for (final l in d.lines) (l.label, l.b)], [('口座の残高', 5)]);
-    expect(diffWithBackup(a.view(), 'null'), isNull);
-    expect(diffWithBackup(a.view(), '{'), isNull);
+    expect(diffWithBackup(a.view(), 'null', now: DateTime(2026, 12, 24)), isNull);
+    expect(diffWithBackup(a.view(), '{', now: DateTime(2026, 12, 24)), isNull);
   });
 
   test('1 行にまとめていない違いは、あることだけ知らせる', () {

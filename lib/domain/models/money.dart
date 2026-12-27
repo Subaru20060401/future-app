@@ -12,7 +12,17 @@ import '../rules/value_limits.dart';
 const Object _keep = Object();
 
 // 支払いの出所: 手動 / 利用通知 / カード請求予定 / 銀行引落確定
-enum PaymentSource { manual, usage, billing, bank }
+enum PaymentSource {
+  manual,
+  usage,
+  billing,
+  bank;
+
+  /// 1 件の買い物の明細か。請求予定・引落確定は、ひと月分の請求そのもので、買い物ではない。
+  /// ⚠️ 「同じカード・同じ日・同じ額なら同じ買い物」と照合するときは、必ずこれで絞る。引き落とし日に、請求と同じ額の買い物をすることがある
+  ///   （2026-12-26 まで絞っておらず、手入力の買い物が消え、Amazon の注文が「記録のみ」になっていた。GPT 第 4 回レビュー B・C）
+  bool get isPurchase => this == manual || this == usage;
+}
 
 // ───────────────────────── カード支払い ─────────────────────────
 class Payment {

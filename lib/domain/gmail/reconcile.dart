@@ -29,7 +29,7 @@ typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSourc
 
 /// [s] の自動明細を [rawItems] で作り直す。自動明細の (追加, 削除) の件数を返す（キーの差で数える）。
 /// [since]: 既存の明細を消す範囲（受信日時の無い旧データは明細の日付で判定）。[mailReceivedAt]: 確認できたメールの ID → 受信日時。
-/// [newId]: 新しく作る明細の ID の採番。
+/// [newId]: 新しく作る明細の ID の採番。[isResolved]: [rawItems] のカードは、もう自分が付けた名前（いまの明細から作り直すとき）
 ({int added, int removed}) reconcileMailPayments(
   HouseholdState s,
   Iterable<MailPayment> rawItems, {
@@ -37,6 +37,7 @@ typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSourc
   required DateTime now,
   DateTime? since,
   Map<String, DateTime>? mailReceivedAt,
+  bool isResolved = false,
 }) {
   final before = HouseholdCalc(s.view(), now)..billing.spentDrawIds; // 作り直す前の判定
   // 💡 カード名のまとめ・請求の月の判定は、いまの家計データの見え方で行う（明細の増減には左右されない）
@@ -46,10 +47,12 @@ typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSourc
   String mailId(String sourceId) => isAmazonSourceId(sourceId) ? sourceId : sourceId.split('#').first;
   bool isAmazonPayment(Payment p) => isAmazonSourceId(p.sourceId);
 
-  // 💡 銀行表記などの別名を、自分が付けたカード名に寄せてから照合する
+  // 💡 銀行表記などの別名を、自分が付けたカード名に寄せてから照合する。
+  //   ⚠️ 明細（payments）のカードは、もう自分が付けた名前なので、別名を引かない。前の名前をほかのカードにもう一度使っていると（B を C に変えて、
+  //     A を B に変えた）、B の明細を C のものとみなして、B の手入力が次の取り込みで消えた（2026-12-26。独立レビュー）
   final items = rawItems
       .map((it) => (
-            cardName: billing.resolveCardName(it.cardName),
+            cardName: isResolved ? it.cardName : billing.resolveCardName(it.cardName),
             amount: it.amount,
             date: it.date,
             source: it.source,
@@ -74,7 +77,7 @@ typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSourc
   }
 
   String contentKey(MailPayment it) => paymentDupKey(it.cardName, it.amount, it.date, it.source);
-  String rowKey(Payment p) => paymentDupKey(billing.resolveCardName(p.cardName), p.amount, p.paymentDate, p.source);
+  String rowKey(Payment p) => paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source);
   final kept = Set<Payment>.identity()..addAll([for (final p in payments) if (isMailGone(p) && keepsWithoutMail(before, p)) p]);
   s.keptRows.addAll(kept.map(paymentRef));
   bool replace(Payment p) =>
@@ -89,7 +92,7 @@ typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSourc
       '$card|${ymNoPad(billing.billMonthOfLabel(card, date, key: sourceId.isEmpty ? null : sourceId).month)}';
   final bankKeys = <String>{
     for (final p in retained.where((p) => p.source == PaymentSource.bank))
-      '${billing.resolveCardName(p.cardName)}|${ymNoPad(billing.billMonthOf(p).month)}',
+      '${p.cardName}|${ymNoPad(billing.billMonthOf(p).month)}',
   };
   for (final it in items.where((e) => e.source == PaymentSource.bank)) {
     bankKeys.add(billKeyOf(it.cardName, it.date, it.sourceId));
@@ -120,7 +123,7 @@ typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSourc
   final sources = repair.InstallmentSources(s.installments);
   for (final it in items.where(isConverted)) {
     sources.takes(s.amazonCardOverrides[it.sourceId] ?? it.cardName, it.amount, it.date,
-        sourceId: it.sourceId, source: it.source);
+        sourceId: it.sourceId, source: it.source, converted: true);
   }
   // 前に取り込んだことがある（なくなったあとも、行き先・メモなどの記録が残っている）
   bool isRemembered(MailPayment it) {
@@ -164,7 +167,7 @@ typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSourc
     for (final p in payments)
       if (replace(p) ||
           (p.source == PaymentSource.billing &&
-              bankKeys.contains(billKeyOf(billing.resolveCardName(p.cardName), p.paymentDate, p.sourceId))))
+              bankKeys.contains(billKeyOf(p.cardName, p.paymentDate, p.sourceId))))
         p,
   ];
   // 入れ替わる前の明細（同じメール、無ければ同じ内容）。⚠️ 1 件につき 1 回だけ使う（同じ ID の明細を 2 つ作らない）
@@ -197,25 +200,30 @@ typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSourc
   //   重複しないよう手動の方を削除し、正式の明細に置き換える（メール受信が遅いカード対策）。
   //   ⚠️ 消すのは、メールで分かった買い物が増えた件数だけ。以前は同じ内容の手動を全部、更新のたびに消していて、同じ日に同じ額の
   //     買い物が 2 件あると 1 件消え、もう取り込んであるメールと同じ内容を手で足しても、次の更新で消えた（2026-12-24。F1）
+  //   ⚠️ 数えるのは利用のメールだけ。引落確定・請求予定は買い物ではない（引き落とし日にした、請求と同じ額の買い物が消えていた。
+  //     2026-12-26。GPT 第 4 回レビュー B）
   String dayAmountKey(String card, int amount, DateTime d) => '$card|${dayKey(d)}|$amount';
   final known = _MailPurchases(), found = _MailPurchases();
   for (final p in payments) {
-    if (p.source != PaymentSource.manual) {
-      known.add(dayAmountKey(billing.resolveCardName(p.cardName), p.amount, p.paymentDate), p.sourceId);
+    if (p.source == PaymentSource.usage) {
+      known.add(dayAmountKey(p.cardName, p.amount, p.paymentDate), p.sourceId);
     }
   }
-  for (final p in retained) {
-    found.add(dayAmountKey(billing.resolveCardName(p.cardName), p.amount, p.paymentDate), p.sourceId);
+  for (final p in retained.where((p) => p.source == PaymentSource.usage)) {
+    found.add(dayAmountKey(p.cardName, p.amount, p.paymentDate), p.sourceId);
   }
-  for (final it in desired) {
+  for (final it in desired.where((it) => it.source == PaymentSource.usage)) {
     found.add(dayAmountKey(s.amazonCardOverrides[it.sourceId] ?? it.cardName, it.amount, it.date), it.sourceId);
   }
   payments.removeWhere((p) {
     if (p.source != PaymentSource.manual) return false;
     final key = dayAmountKey(p.cardName, p.amount, p.paymentDate);
     if (found.count(key) <= known.count(key)) return false;
-    // ⚠️ 前にもこの手入力と一緒にあったメールが戻ってきたのなら、別の買い物（2026-12-26。R6）
-    final mail = known.addNext(key, found, isOther: (id) => parseRowTrace(s.rowTraces[mailRef(id)])?.beside.contains(p.id) ?? false);
+    // ⚠️ 前にもこの手入力と一緒にあったメールが戻ってきたのなら、別の買い物（2026-12-26。R6）。どちらも残高から引いてあるときも
+    //   （以前の版でなくなった明細には、覚え書きが無い。置き換えると、使ったお金が残高に戻る）
+    final mail = known.addNext(key, found, isOther: (id) =>
+        (parseRowTrace(s.rowTraces[mailRef(id)])?.beside.contains(p.id) ?? false) ||
+        s.foldedDebitKeys.contains(debitKeyOf(p)) && desired.any((it) => it.sourceId == id && isGoneInDebitLedger(s.foldedDebitKeys, contentKey(it))));
     if (mail == null) return false;
     // 処理済みの請求に入っていた手動の行き先は、置き換わった明細が引き継ぐ（次の請求でもう一度引かない）。
     // 💡 本人が入れた買い物なので、メールがなくなっても残す
@@ -301,7 +309,7 @@ typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSourc
 // 💡 Amazon の注文を「記録のみ」にしたのは、カード会社の通知で数えていたから。その通知がなくなったら、注文の方で数える
 void _countOrdersAgain(HouseholdState s, List<Payment> lost, {required String defaultCard}) {
   for (final p in lost) {
-    if (p.source == PaymentSource.bank || p.infoOnly || isAmazonSourceId(p.sourceId)) continue;
+    if (!p.source.isPurchase || p.infoOnly || isAmazonSourceId(p.sourceId)) continue;
     if (realChargeLike(s.payments, p.cardName, p.paymentDate, p.amount) != null) continue;
     final i = s.payments.indexWhere((o) =>
         o.infoOnly && isAmazonSourceId(o.sourceId) && o.amount == p.amount && dayKey(o.paymentDate) == dayKey(p.paymentDate));

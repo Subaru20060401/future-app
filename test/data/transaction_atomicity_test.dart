@@ -11,6 +11,7 @@ import 'package:my_counter_app/data/stores/household_store.dart';
 import 'package:my_counter_app/domain/household/household_codec.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../support/old_app.dart';
 import '../support/stored_values.dart';
 
 final _now = DateTime(2026, 12, 23, 10);
@@ -65,7 +66,7 @@ void main() {
     s.balanceRepository.updateWalletCash(s.store.state.walletCash + 1);
     await s.store.drain();
     Map<String, dynamic> without(String json) =>
-        (jsonDecode(json) as Map<String, dynamic>)..remove('saved_wallet_cash')..remove('saved_data_updated_at');
+        withoutCopies((jsonDecode(json) as Map).cast<String, Object>())..removeWhere((k, _) => {'saved_wallet_cash', 'saved_data_updated_at'}.contains(k));
     expect(without(contents(await boot())), without(before), reason: '$name: 次の保存のあと再起動');
   }
 

@@ -15,6 +15,7 @@ import '../rules/card_type.dart';
 import '../rules/date_keys.dart';
 import '../rules/row_records.dart';
 import 'balance_fold.dart';
+import 'bill_links.dart' show inheritLink;
 import 'commitment_changes.dart';
 import 'debit_ledger.dart';
 import 'household_calc.dart';
@@ -39,11 +40,11 @@ bool keepsWithoutMail(HouseholdCalc calc, Payment p) {
 /// 明細を作り直す・消す・戻す・確定が何月の請求かを変える（[change]）。
 /// 支払いを数えた請求に確定がなくなったら（メールがなくなった・ほかの月の請求だったなど）、その支払いを、まだに戻す。確定が戻ったら、その逆
 T changeRows<T>(HouseholdState s, DateTime now, T Function() change) {
-  final counted = confirmedMarks(s, now);
+  final counted = confirmedMarks(s, now), rows = {for (final p in s.payments) if (p.source == PaymentSource.bank) p.id};
   final result = keepCounted(s, now, change);
   if (counted.isNotEmpty) _releaseGone(s, now, counted);
   _returnRows(s, now);
-  linkPlacedRows(s, now);
+  linkPlacedRows(s, now, fresh: [for (final p in s.payments) if (p.source == PaymentSource.bank && !rows.contains(p.id)) p]);
   return result;
 }
 
@@ -188,13 +189,23 @@ Map<String, RowTrace> _lostRows(HouseholdState s, DateTime now, Payment? adding)
     });
 }
 
-// [o] は、なくなった明細 [t] の代わりか
+// [o] は、なくなった明細 [t] の代わりか（手入力が代わりになるのは、利用だけ。引落確定の代わりにはならない）
 bool _standsFor(Payment o, RowTrace t) {
   final row = t.row!;
   if (row.source == PaymentSource.manual || !_sameDayAmount(o, row)) return false;
-  if (o.source == PaymentSource.manual) return !t.beside.contains(o.id);
+  if (o.source == PaymentSource.manual) return row.source.isPurchase && !t.beside.contains(o.id);
   return !t.separate && o.source == row.source && o.paymentDate == row.paymentDate;
 }
+
+/// 買い物の明細 [p] を、分割払い [i] にする
+void convertRow(HouseholdState s, DateTime now, Payment p, Installment i) => withLostRows(s, now, () {
+      changeRows(s, now, () {
+        s.installments.add(i);
+        inheritLink(s, paymentRef(p), i.id);
+        s.payments.removeWhere((e) => e.id == p.id);
+      });
+      inheritMark(s, paymentRef(p), installmentPartRef(i.id, 1)); // もう払った買い物なら、初回も済んでいる
+    });
 
 /// 明細 [rows] をなくす（本人が消した・withLostRows）
 void dropRows(HouseholdState s, DateTime now, List<Payment> rows) {
@@ -208,6 +219,14 @@ void dropRows(HouseholdState s, DateTime now, List<Payment> rows) {
     settleGoneRows(s, before.billing, rows, before.billing.isInHandledBill); // デビットの利用を消すと、残高に戻る
     s.payments.removeWhere((p) => ids.contains(p.id));
   });
+}
+
+/// 利用の明細 [p] を外して取り込み直すあいだ、いま並んでいる、同じカード・日・額の手入力を、別の買い物として残す（[rows]: いまの明細）
+void keepManualsBeside(HouseholdState s, Payment p, List<Payment> rows) {
+  final beside = [for (final o in rows) if (o.source == PaymentSource.manual && _sameDayAmount(o, p)) o.id];
+  if (p.source != PaymentSource.usage || beside.isEmpty) return;
+  s.rowTraces.putIfAbsent(
+      paymentRef(p), () => rowTraceText((beside: beside, separate: false, counted: const {}, bill: '', total: 0, row: null)));
 }
 
 /// なくなる明細 [lost]（メールがなくなった・本人が消した）について、戻ってきたときに要ることを覚える。⚠️ なくす前に呼ぶ（[before]: いまの計算）
@@ -226,7 +245,7 @@ void rememberLostRows(HouseholdState s, HouseholdCalc before, List<Payment> lost
     final trace = (
       beside: [
         for (final o in s.payments)
-          if (isMail && o.source == PaymentSource.manual && _sameDayAmount(o, p)) o.id,
+          if (p.source == PaymentSource.usage && o.source == PaymentSource.manual && _sameDayAmount(o, p)) o.id,
       ],
       separate: isMail && (s.deletedDupKeys.contains(key) || s.convertedPaymentKeys.contains(key) || _hasTwin(s, p)),
       counted: bill != null
@@ -418,6 +437,13 @@ void _splitPayments(HouseholdState s, List<Payment> rows, Map<String, int> paid)
   final splits = {for (final p in rows) p: <String, int>{bankDrawId(p): ?rest.remove(bankDrawId(p))}};
   int left(Payment p) => p.amount - splits[p]!.values.fold(0, (sum, v) => sum + v);
   for (final MapEntry(key: by, value: amount) in rest.entries) {
+    if (amount == 0) {
+      // 見込みで引いてあるけれど、この確定には入っていない、という記録（putNoPayment）。⚠️ 消すと、確定の全額が済んだことになる
+      for (final p in rows) {
+        if (parseRowPayments(s.rowPayments[bankDrawId(p)])?.containsKey(by) ?? false) splits[p]![by] = 0;
+      }
+      continue;
+    }
     final same = [for (final p in rows) if (left(p) == amount) p];
     var more = amount;
     for (final p in same.isEmpty ? rows : [same.first]) {

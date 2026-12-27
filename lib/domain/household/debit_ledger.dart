@@ -63,6 +63,9 @@ String _unnumbered(String key) {
   return hash > k.lastIndexOf('|') ? k.substring(0, hash) : k;
 }
 
+/// 内容が [key] の利用を、もう引いたあとで、明細がなくなっているか（以前の版のデータ）
+bool isGoneInDebitLedger(Set<String> ledger, String key) => ledger.any((k) => k.endsWith(_kGone) && _unnumbered(k) == key);
+
 /// メールの取り込みで明細が入れ替わったあとに呼ぶ。なくなった利用 [gone] の行に印を付け、また出てきたものの印を外す
 /// （[left]: いまある明細の全部）。戻り値: [gone] のうち、もう残高から引いてあった利用
 Set<Payment> settleGoneInDebitLedger(Set<String> ledger, {required Iterable<Payment> gone, required Iterable<Payment> left}) {
@@ -87,33 +90,58 @@ Set<Payment> settleGoneInDebitLedger(Set<String> ledger, {required Iterable<Paym
   return deducted;
 }
 
-/// 公開中の版（形式 3 まで）の台帳を読むとき: もう明細の無い行に、なくなった印を付ける。直したら true。
+/// 公開中の版（形式 3 まで）の台帳を読むとき: 行の名前をいまのカードの名前にそろえ、もう明細の無い行に、なくなった印を付ける。
 /// 💡 公開中の版の台帳は「引いた」という印だけなので、メールがなくなっても・消しても、残高は引いたまま。いまの読み方（引いた額として
 ///   足し戻す）のままだと、新しい版で開いただけで残高が増える（2026-12-24。独立レビュー）
 /// ⚠️ 同じ買い物が別の内容の明細に替わったもの（手入力 → メール・時刻の読み直し・カードの名前の変更）は、いまある明細で引いているので、
 ///   そのまま残す
-bool markGoneInOldLedger(Set<String> ledger, Iterable<Payment> payments, {required String Function(String card) cardOf}) {
-  final uses = [for (final p in payments) if (p.source != PaymentSource.bank) p];
-  final own = {for (final p in uses) debitKeyOf(p)}, taken = Set<Payment>.identity();
-  final gone = <String>[];
-  for (final key in ledger) {
-    final row = key.endsWith(_kGone) ? null : _parse(key);
-    if (row == null || row.source == PaymentSource.bank || own.contains(_unnumbered(key))) continue;
-    bool replaces(Payment p) {
-      if (taken.contains(p) || p.cardName != cardOf(row.card) || p.amount != row.amount) return false;
-      if (ledger.contains(debitKeyOf(p))) return false; // 台帳に自分の行があるなら、別に引いてある
-      if (p.paymentDate == row.date && p.source == row.source) return true; // 名前を変えた
-      return dayKey(p.paymentDate) == dayKey(row.date) && p.source != PaymentSource.manual;
+/// ⚠️ 公開中の版は、名前を変えても台帳の行の名前を変えない。前の名前のまま残すと、その名前を別のカードに使ったあとで、どちらのカードの
+///   行か分からなくなり、開くだけで残高が減る（2026-12-27。乱数のテスト）
+/// [namesOf]: 行のカードの、いまの名前（分からなければ何通りか。確かなものから）。
+/// [except]: いまの版が書いたときから、明細の無かった行（引いた額として読む。kept_records.dart の控えがあるとき）
+/// [isBilled]: 以前の版で、請求の方で引いた利用か。その行は消す（以前の版が 2 回引いた残高は、そのまま）
+void settleOldLedger(Set<String> ledger, Iterable<Payment> payments,
+    {required List<String> Function(String card) namesOf, required bool Function(Payment p) isBilled, Set<String> except = const {}}) {
+  final owners = _ownersOf(ledger, payments, namesOf);
+  for (final key in ledger.toList()) {
+    final row = _parse(key), isGone = key.endsWith(_kGone);
+    if (row == null) continue;
+    if (owners[key] case final p? when isBilled(p)) {
+      ledger.remove(key);
+      continue;
     }
-
-    final now = uses.where(replaces).firstOrNull;
-    now == null ? gone.add(key) : taken.add(now);
-  }
-  for (final key in gone) {
+    final card = owners[key]?.cardName ?? namesOf(row.card).first, name = '$card|${_unnumbered(key).substring(row.card.length + 1)}';
+    final isNowGone = isGone || (row.source != PaymentSource.bank && !owners.containsKey(key) && !except.contains(key));
+    if (card == row.card && isGone == isNowGone) continue;
     ledger.remove(key);
-    _addGone(ledger, _unnumbered(key));
+    isNowGone ? _addGone(ledger, name) : _add(ledger, name);
   }
-  return gone.isNotEmpty;
+}
+
+/// 台帳の行のうち、いまある明細 [payments] で引いたとは言えないもの
+Set<String> unexplainedInLedger(Set<String> ledger, Iterable<Payment> payments, {required List<String> Function(String card) namesOf}) {
+  final owners = _ownersOf(ledger, payments, namesOf);
+  return {for (final key in ledger) if (debitLedgerEntryOf(key) != null && !owners.containsKey(key)) key};
+}
+
+// 台帳の 1 行ずつが、いまあるどの明細のものか（1 対 1。同じ内容の買い物が 2 件なら、行も 2 つ）
+Map<String, Payment> _ownersOf(Set<String> ledger, Iterable<Payment> payments, List<String> Function(String card) namesOf) {
+  final left = [...payments], owners = <String, Payment>{};
+  void match(bool Function(({String card, int amount, DateTime date, PaymentSource? source}) row, Payment p) isSame) {
+    for (final key in ledger) {
+      final row = key.endsWith(_kGone) || owners.containsKey(key) ? null : _parse(key);
+      if (row == null) continue;
+      final i = left.indexWhere((p) => p.amount == row.amount && (p.source == PaymentSource.bank) == (row.source == PaymentSource.bank) && isSame(row, p));
+      if (i >= 0) owners[key] = left.removeAt(i);
+    }
+  }
+
+  bool isSameUse(({String card, int amount, DateTime date, PaymentSource? source}) row, Payment p) => p.paymentDate == row.date && p.source == row.source;
+  match((row, p) => p.cardName == row.card && isSameUse(row, p));
+  match((row, p) => namesOf(row.card).contains(p.cardName) && isSameUse(row, p)); // 名前を変えた
+  match((row, p) => // 手入力 → メール・時刻の読み直し
+      namesOf(row.card).contains(p.cardName) && dayKey(p.paymentDate) == dayKey(row.date) && p.source != PaymentSource.manual);
+  return owners;
 }
 
 /// カード [card] の行のうち、いまの残高に足し戻しているもの（[counted]: その日時の行を数えるか）を消す。戻り値: 消した額の合計

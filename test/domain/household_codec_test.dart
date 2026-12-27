@@ -12,6 +12,8 @@ import 'package:my_counter_app/domain/household/household_codec.dart';
 import 'package:my_counter_app/domain/household/household_state.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 
+import '../support/old_app.dart';
+
 /// 端末の保存の代わり（保存した値の型のまま読む）
 class MapValues implements StoredValues {
   MapValues(this.values);
@@ -85,10 +87,12 @@ HouseholdState fullState() {
   s.cardAliases['ギンコウヒョウキ'] = 'テストカード';
   s.cardTypes['生活用'] = CardType.debit;
   s.chargeLinks['m:gmail#1'] = 'card:テストカード:2026-12#2';
+  s.chargeLinks['e:2026-12:m:gmail#1'] = 'card:生活用:2026-12\ncard:テストカード:2026-12#2'; // enteredRef（カードごとに 1 つずつ）
   s.settledAt['sub:1:2026-12'] = '生活用|980|2026-12-15';
   s.rowPayments['bank:gmail#4'] = '{"bank:gmail#4":3000,"card:テストカード:2026-12":1000}';
   s.rowTraces['m:gmail#5'] = '{"beside":["p9"]}';
   s.keptRows.add('m:gmail#1');
+  s.unsureDraws['card:テストカード:2026-11'] = 'card:テストカード:2026-11#2';
   s.bankBillMonths['bank|2026-11-27|5000'] = '2026-11';
   s.paymentNotes['gmail#1'] = 'メモ';
   s.amazonCardOverrides['amazon#1'] = 'テストカード';
@@ -130,7 +134,7 @@ void main() {
     // 💡 変更時刻とカレンダーの自動書き出しは、書き出しに入れない（以前と同じ。端末ごとに決める）
     expect(back.dataUpdatedAt, isNull);
     expect(back.calendarAutoSync, isFalse);
-    Map<String, Object> shared(HouseholdState s) => HouseholdCodec.toStorage(s.view())
+    Map<String, Object> shared(HouseholdState s) => withoutCopies(HouseholdCodec.toStorage(s.view()))
       ..remove('saved_calendar_autosync')
       ..remove('saved_data_updated_at');
     expect(shared(back), shared(fullState()));
@@ -155,7 +159,7 @@ void main() {
         .allMatches(classBody)
         .map((m) => m.group(1)!)
         .toList();
-    expect(fields.length, 58);
+    expect(fields.length, 59);
     final codec = File('lib/domain/household/household_codec.dart').readAsStringSync();
     String part(String from, String to) => codec.substring(codec.indexOf(from), codec.indexOf(to, codec.indexOf(from)));
     final parts = {

@@ -6,6 +6,8 @@
 //     処理したあとで分かった利用など、処理の状態を別に持つもの
 //   ・中身が何月の請求に入るかは、カードの設定（締め日）から決まる。処理済みなどで動かしてはいけないものだけ、行き先を記録している（bill_link.dart）
 //   ・銀行の確定が来ていれば、確定の額が正本（見込みの中身は足さない）
+import 'dart:math';
+
 import '../household/debit_ledger.dart';
 import '../household/household_data.dart';
 import '../models/models.dart';
@@ -47,7 +49,7 @@ class CardBill {
     this.charges = const [],
     this.subscriptions = const [],
     this.rows = const [],
-    this.covered = false,
+    this.coveredBy,
   });
 
   final String card;
@@ -58,9 +60,10 @@ class CardBill {
   final List<BillCharge> charges; // 見込みの中身（カード払いの定期を除く）
   final List<BillCharge> subscriptions; // カード払いの定期（予想では 1 件ずつ別の行にする）
   final List<Payment> rows; // 銀行の引落確定
-  final bool covered; // 額が、ほかの請求の確定に入っている
+  final String? coveredBy; // 額が、ほかの請求の確定に入っているなら、その請求の ID
 
   String get id => cardBillId(card, month, part);
+  bool get covered => coveredBy != null;
   bool get isConfirmed => rows.isNotEmpty || covered;
 
   /// 落ちる額（カード払いの定期は、確定に入っているときだけ含む）
@@ -89,19 +92,38 @@ class CardBill {
         charges: [for (final c in charges) if (!keys.contains(c.key)) c],
         subscriptions: [for (final c in subscriptions) if (!keys.contains(c.key)) c],
         rows: rows,
-        covered: covered,
+        coveredBy: coveredBy,
       );
 
   /// 確定の額に、中身に無い [extra] も入っていそうか（中身が分からない確定なら、入っている）。
-  /// ⚠️ 入れると差が半分より小さくなるときだけ。少し近づくだけで入れると、別に引かれる支払いが、引かれないまま消える
-  bool mayInclude(int extra) => rows.isNotEmpty && (!hasContents || (amount - estimate - extra).abs() * 2 < (amount - estimate).abs());
+  /// ⚠️ 入れると差が半分より小さくなって、確定の額をはみ出さないときだけ。少し近づくだけで入れると、別に引かれる支払いが、引かれないまま消える
+  /// [paid]: もう引いた確定。中身が分からなくても、額で入っていたと言えるときだけ（⚠️ 7,900 円の確定を引いたあとで締め日を変えると、そこに入った
+  /// まだの 38,610 円が、引かれないまま消えた。2026-12-27。乱数のテスト）
+  bool mayInclude(int extra, {bool paid = false}) =>
+      rows.isNotEmpty &&
+      !_isOver(amount - estimate, estimate, extra) &&
+      (!hasContents && !paid || (amount - estimate - extra).abs() * 2 < (amount - estimate).abs());
+
+  /// 確定の額が、中身に [extra] を足した額とほぼ同じか（足す前より近い）。使っているカードどうしをまとめるときは、こちらで見る
+  /// （⚠️ 確定は、ふつう 1 枚ごとに届く。近づくだけで入れると、もう 1 枚のまだの 2,698 円が、7,040 円の確定に紛れて、引かれないまま消えた。
+  /// 2026-12-27。乱数のテスト）
+  bool isNearly(int extra) => mayInclude(extra, paid: true) && (amount - estimate - extra).abs() <= confirmedMargin(estimate + extra);
 
   static int _sum(List<BillCharge> list) => list.fold(0, (s, c) => s + c.amount);
   static int _positive(int v) => v > 0 ? v : 0; // 返金の方が多い月は、引き落とし無し
 }
 
+/// 見込みの中身 [estimate] 円の確定で、額がどこまで違っていてよいか。💡 分割の手数料・ローンの端数・割引で、数円〜数百円はずれる
+int confirmedMargin(int estimate) => min(1000, max(100, estimate ~/ 20));
+
+// 中身 [estimate] 円の確定（差は [gap] 円）に、もう [extra] 円は入りきらないか。⚠️ 17,900 円の確定（分かっている中身は 11,000 円）に、まだの
+//   20,000 円を移すと、入っているかもしれないとみなして、引かれないまま消えた（2026-12-27。独立レビュー）
+bool _isOver(int gap, int estimate, int extra) => extra - gap > confirmedMargin(estimate + extra);
+
 class CardBills with HouseholdView {
-  CardBills(this.data, this.now, this.billing, this.expense) : _countedAt = _countedPlaces(data, billing);
+  CardBills(this.data, this.now, this.billing, this.expense)
+      : _countedAt = _countedPlaces(data, billing),
+        _enteredAt = {for (final e in data.chargeLinks.entries) if (refOfEntered(e.key) != null) e.key: e.value};
 
   @override
   final HouseholdData data;
@@ -112,6 +134,8 @@ class CardBills with HouseholdView {
   final Map<String, List<CardBill>> _memo = {};
   final Map<String, RowPayments> _settledRows = {}; // 確定の行（bankDrawId）→ 見込みの方で処理した分（請求の ID → 額）
   final Map<String, String> _billOfRow = {}; // 確定の行（bankDrawId）→ 請求の ID
+  final Map<String, Set<String>> _apart = {}; // 三井住友の、確定の来ている請求の ID → その確定に入っていない Amazonマスターの請求の ID
+  final Map<String, Set<String>> _over = {}; // 同じく → それだけでも入りきらないもの（overIn）
 
   /// [month] の請求の全部（設定したカードの順、そのあとに、設定していないカードなど）
   List<CardBill> of(DateTime month) => _memo[monthKey(month)] ??= _build(DateTime(month.year, month.month));
@@ -134,9 +158,13 @@ class CardBills with HouseholdView {
     final month = of(b.month), own = month.where((x) => x.card == b.card), type = billing.typeOf(b.card);
     if (b.rows.isNotEmpty && b.amount == b.estimate + _countedOutside([b])) return true;
     if (type == CardType.smbc && _includesAmazon(b)) return true;
-    if (type == CardType.amazon && b.rows.isEmpty) return month.any((x) => _isSmbcRow(x) && _includesAmazon(x));
-    return own.length > 1 && own.fold(0, (s, x) => s + x.amount) == _estimateOf(own) + _countedOutside(own); // 2 件の合計として届いた
+    if (type == CardType.amazon && b.rows.isEmpty) return month.any((x) => x.id == b.coveredBy && _isSmbcRow(x) && _includesAmazon(x));
+    return isPaidTogether(own);
   }
+
+  /// 同じカードの同じ月の請求 [own] が、2 件の合計として届いた確定と、ぴったり合うか
+  bool isPaidTogether(Iterable<CardBill> own) =>
+      own.length > 1 && own.fold(0, (s, x) => s + x.amount) == _estimateOf(own) + _countedOutside(own);
 
   static int _estimateOf(Iterable<CardBill> bills) => bills.fold(0, (s, x) => s + x.estimate);
 
@@ -147,8 +175,95 @@ class CardBills with HouseholdView {
     return smbc.amount == _estimateOf(all) + _countedOutside(all);
   }
 
+  // [smbc] と、その確定に入っているかもしれない請求（Amazonマスターの分・2 件の合計として届いた、もう 1 件）。
+  // ⚠️ 三井住友が 2 枚のとき、どちらの確定に入っているかは、額だけでは決まらないことがある。もう 1 枚の方に入っていることにした分も足して、合う方で
+  //   見る（足さないと、余りが広く見えて、まだの家賃 5,706 円が入って消える。2026-12-27。乱数のテスト）
   List<CardBill> _withAmazon(CardBill smbc) =>
-      [smbc, ...of(smbc.month).where((x) => billing.typeOf(x.card) == CardType.amazon && x.covered)];
+      [smbc, ...of(smbc.month).where((x) => x.coveredBy == smbc.id || x.covered && billing.typeOf(x.card) == CardType.amazon)];
+
+  /// 確定の来ている請求 [b] を、その確定に入っているほかの請求（Amazonマスターの分など）・数えたと記録してあって、もうほかの所にある支払いと
+  /// 合わせて、1 件として見る（[b] の中身だけの方が額に近ければ、[b] だけで）。
+  /// ⚠️ [b] の中身だけで見ると、Amazonマスターの 4,100 円が入っている分まで「余り」に見えて、まだの 5,700 円が入って消える（2026-12-27。独立レビュー）
+  CardBill wholeOf(CardBill b) {
+    if (b.rows.isEmpty) return b;
+    CardBill view(List<CardBill> group) => CardBill(card: b.card, month: b.month, date: b.date, rows: b.rows, charges: [
+          for (final x in group) ...x.contents,
+          if (_countedOutside(group) case final moved when moved != 0) BillCharge('', ChargeKind.usage, moved, () => ('', '')),
+        ]);
+    int gap(CardBill x) => (x.amount - x.estimate).abs();
+    final own = view([b]), whole = view(_withAmazon(b));
+    return gap(whole) < gap(own) ? whole : own;
+  }
+
+  // 請求 [b] の額が入っている確定の額と、その中身（数えたと記録してあって、もうほかの所にある支払いも足す）の差のうち、いちばん近いもの。
+  // [has]: その数え方に [b] の中身も入っているか（三井住友の分だけで合うなら、Amazonマスターの分は入っていない）。[contents]: 中身の合計。
+  // [isIn] の中身だけを数える
+  ({int gap, bool has, int contents})? _gapOf(CardBill b, bool Function(CardBill b, BillCharge c) isIn) {
+    final at = confirmationOf(b);
+    if (at == null) return null;
+    ({int gap, bool has, int contents})? best;
+    for (final g in [
+      [at],
+      // 2 件の合計として届いた 1 通（⚠️ 別に分けてある 1 件は足さない。2 通の余り・別に引く支払いまで足すと、入りきるかを間違えて、まだの
+      //   支払いが消える）
+      [for (final x in ofCard(at.card, at.month)) if (x.id == at.id || x.covered) x],
+      if (billing.typeOf(at.card) == CardType.smbc) _withAmazon(at),
+    ]) {
+      final out = [for (final x in g) for (final c in x.contents) if (!isIn(x, c)) c.amount].fold(0, (s, v) => s + v);
+      final rowsOf = {for (final x in g) x.id: x.rows}, beside = _paidBeside(rowsOf, const {});
+      var contents = _estimateOf(g) + _countedOutside(g) + _amountIn(beside) - out, gap = g.fold(0, (s, x) => s + x.amount) - contents;
+      final moved = _nearer(gap, _drawnAndMoved(rowsOf, {for (final x in g) for (final c in x.contents) c.key}, beside));
+      contents += moved;
+      gap -= moved;
+      if (best == null || gap.abs() < best.gap.abs()) best = (gap: gap, has: g.any((x) => x.id == b.id), contents: contents);
+    }
+    return best;
+  }
+
+  /// 請求 [b] の中身 [c] は、まだのまま、来ている確定に入れたものか（入っていると分かったわけではない。enteredRef）
+  bool isEntered(CardBill b, BillCharge c) =>
+      b.isConfirmed && _isSame(enteredPlaceOf(_enteredAt, c.ref, b.month, b.card), b) && !isHandled(b) && !isExplained(b);
+
+  static bool _isSame(BillLink? at, CardBill b) => at != null && cardBillId(at.card, at.month, at.part) == b.id;
+
+  bool _isKnownIn(CardBill b, BillCharge c) => !isEntered(b, c);
+
+  /// 請求 [b] の中身の 1 つ（[amount] 円）は、来ている確定で数えたと言えるか（中身の合計と確定の額の差が、その 5% まで・1,000 円まで）。
+  /// 💡 分割の手数料・ローンの端数は見積もりなので、確定の額と数円〜数百円ずれるのがふつう。⚠️ ぴったり合うときだけにしていて、8,300 円の
+  ///   回が入った 17,205 円の確定（見込みは 17,505 円）から、その分割を別のカードに直すと、もう一度引いていた（2026-12-27。独立レビュー）。
+  /// ⚠️ 差が大きいのに数えたことにすると、間違えて移して戻しただけの、まだの支払いが、引かれないまま消える
+  bool counts(CardBill b, int amount) {
+    if (countsAll(b)) return true;
+    final at = _gapOf(b, _isKnownIn);
+    return at != null && at.has && at.gap.abs() <= 1000 && at.gap.abs() * 20 <= amount;
+  }
+
+  /// 請求 [b] の中身の全部（isEntered のものを除く）を、来ている確定で数えたと言えるか。差が、中身の合計の 5% まで・1,000 円まで（か 100 円
+  /// まで）で、どの 1 つを除いても、差が倍より大きくなる（除いた方が合いそうなものがあれば、それは入っていないのかもしれない）
+  bool countsAll(CardBill b) {
+    if (isExplained(b)) return true;
+    final at = _gapOf(b, _isKnownIn), known = [for (final c in b.contents) if (_isKnownIn(b, c)) c];
+    // 三井住友と Amazonマスターの 1 通なら、2 枚の中身の合計で見る（⚠️ その 1 枚の中身だけで見ると、もう払った分をもう一度聞く。2026-12-27）
+    if (at == null || !at.has || known.isEmpty || at.gap.abs() > confirmedMargin(at.contents)) return false;
+    return known.every((c) => at.gap.abs() * 2 < (at.gap + c.amount).abs());
+  }
+
+  /// 来ている確定に、新しく入ってきた支払い（[amount] 円）は入っていないと言えるか（足すと、確定の額との差が倍より大きくなる・確定の額を
+  /// はみ出す）。中身が 1 つも分からない確定なら、はみ出すときだけ。[entering]: もう中身に入っている、その支払い（BillCharge.key）
+  bool excludes(CardBill b, int amount, {Set<String> entering = const {}}) {
+    final at = _gapOf(b, (_, c) => !entering.contains(c.key));
+    return at != null && (_isOver(at.gap, at.contents, amount) || at.contents != 0 && at.gap.abs() * 2 < (at.gap - amount).abs());
+  }
+
+  /// 請求 [b] に新しく入ってきた支払い（[amount] 円。[entering]＝BillCharge.key）は、確定の額に入りきらないか
+  bool excludesOver(CardBill b, int amount, Set<String> entering) {
+    final at = _gapOf(b, (_, c) => !entering.contains(c.key));
+    return at != null && _isOver(at.gap, at.contents, amount);
+  }
+
+  /// 請求 [b] に戻ってきた支払い [entering] は、確定の額に入りきるか
+  bool fitsIn(CardBill b, List<BillCharge> entering) =>
+      b.isConfirmed && !excludesOver(b, entering.fold(0, (s, c) => s + c.amount), {for (final c in entering) c.key});
 
   /// 請求 [b] の確定に、「この請求で数えた」と記録してあって、もうほかの所にある支払いも入っていそうか（入れると、差が半分より小さくなる）。
   /// 残っている中身は、その全部か、この確定で数えたと記録してあるものだけ（ほかは、あとから増えた）の、合う方
@@ -164,8 +279,14 @@ class CardBills with HouseholdView {
     for (final g in groups) {
       final keys = {for (final x in g) ..._countedKeys(x.id, x.rows)};
       final counted = [for (final x in g) for (final c in x.contents) if (keys.contains(c.key)) c.amount].fold(0, (s, v) => s + v);
-      final confirmed = g.fold(0, (s, x) => s + x.rows.fold(0, (s, p) => s + p.amount)), moved = _countedOutside(g);
-      for (final contents in [_estimateOf(g), counted]) {
+      final confirmed = g.fold(0, (s, x) => s + x.rows.fold(0, (s, p) => s + p.amount));
+      // 請求ではなく、その確定の 1 通で数えたと書いてあるもの（_pinCounted）は、入っていると分かっている（もう引いた確定でも）。
+      // ⚠️ 動かした支払いと一緒に比べると、Amazonマスターの分 61,816 円だけの確定に、返した動画 14,604 円も入ったことになって消える（2026-12-27。乱数）
+      final inside = {for (final x in g) for (final c in x.contents) c.key}, rows = [for (final x in g) ...x.rows];
+      final sure = {for (final p in rows) ...?_countedAt[bankDrawId(p)]}..removeAll(inside);
+      final outside = {for (final x in g) ..._countedKeys(x.id, x.rows)}..removeAll({...inside, ...sure});
+      final int known = _sumOf(sure), moved = _sumOf(outside);
+      for (final contents in [_estimateOf(g) + known, counted + known]) {
         final gap = confirmed - contents;
         if (without == null || gap.abs() < without) without = gap.abs();
         if (including == null || (gap - moved).abs() < including) including = (gap - moved).abs();
@@ -174,14 +295,67 @@ class CardBills with HouseholdView {
     return including! * 2 < without!;
   }
 
+  /// 請求 [b] から動かした支払い [moved] のうち、来ている確定に入っているもの。残っている中身と合わせて、確定の額とぴったり合う組が 1 つだけあるとき
+  /// （無い・いくつもある・多すぎるなら null）
+  Set<String>? movedInto(CardBill b, Set<String> moved) {
+    final at = confirmationOf(b);
+    if (at == null || moved.isEmpty || moved.length > 8) return null;
+    final g = billing.typeOf(at.card) == CardType.smbc ? _withAmazon(at) : [at], inside = {for (final x in g) for (final c in x.contents) c.key};
+    final known = {for (final x in g) ..._countedKeys(x.id, x.rows)}..removeAll({...inside, ...moved});
+    final rest = g.fold(0, (s, x) => s + x.rows.fold(0, (s, p) => s + p.amount)) - _estimateOf(g) - _sumOf(known);
+    final keys = [...moved], fits = <Set<String>>[];
+    for (var bits = 1; bits < 1 << keys.length; bits++) {
+      final part = {for (var i = 0; i < keys.length; i++) if (bits & 1 << i != 0) keys[i]};
+      if (_sumOf(part) == rest) fits.add(part);
+    }
+    return fits.length == 1 ? fits.single : null;
+  }
+
   // 請求 [bills] の確定で数えたと記録してある支払いのうち、[bills] の中身に無いもの（別のカード・口座振替に直した）の合計
   int _countedOutside(Iterable<CardBill> bills) => _countedBeside(
       {for (final b in bills) b.id: b.rows}, {for (final b in bills) for (final c in b.contents) c.key});
 
   int _countedBeside(Map<String, List<Payment>> rowsById, Set<String> contents) {
-    final keys = {for (final MapEntry(key: id, value: rows) in rowsById.entries) ..._countedKeys(id, rows)}..removeAll(contents);
-    return keys.fold(0, (sum, key) => sum + (billing.amountOf(key) ?? 0));
+    return _sumOf({for (final MapEntry(key: id, value: rows) in rowsById.entries) ..._countedKeys(id, rows)}..removeAll(contents));
   }
+
+  int _sumOf(Iterable<String> keys) => keys.fold(0, (sum, key) => sum + (billing.amountOf(key) ?? 0));
+
+  // 請求（ID → 確定の行 [rowsById]）か、その確定で引いてあって、そのあとで別のカード・口座振替に直した支払い（[contents] に無いもの）の合計。
+  // 💡 直す前に届いていた確定には入っているが、直したあとで届いた確定には入っていない。どちらかは書かれていないので、差 [gap] が小さくなる
+  //   ときだけ、確定に入っているとみなす（_nearer）。⚠️ 見ないと、引いた動画 3,000 円の分が「確定の余り」に見えて、まだの 2,000 円が入って
+  //   消える（2026-12-27。独立レビュー）
+  int _drawnAndMoved(Map<String, List<Payment>> rowsById, Set<String> contents, Map<String, int> beside) {
+    final places = {
+      for (final MapEntry(key: id, value: rows) in rowsById.entries) ...[
+        id,
+        for (final p in rows) ...?parseRowPayments(rowPayments[bankDrawId(p)])?.keys, // その確定に充てた、もう中身の無い請求も
+      ],
+    }..removeWhere((at) => bankRowId(at) != null || beside.containsKey(at)); // 確定の 1 通で数えたもの・ほかの請求の分は、入っていると分かっている
+    return settledAt.entries
+        .where((e) => places.contains(e.value) && handledDrawIds.contains(e.value) && handledDrawIds.contains(e.key) && !contents.contains(e.key))
+        .fold(0, (sum, e) => sum + (billing.amountOf(e.key) ?? 0));
+  }
+
+  // 確定の行 [rowsById] に充てたと書いてある（rowPayments）、もうその組でない請求（Amazonマスターを別のカードにまとめた・支払い方を直した）→ 充てた額。
+  // その分は、確定に入っていると分かっている。[others]: 入っているかを、これから決める請求。
+  // ⚠️ 見ないと、全部引いた 7,000 円の確定の、別のカードにまとめた 4,000 円が「余り」に見えて、まだの 2,000 円が入って消える（2026-12-27。乱数）
+  Map<String, int> _paidBeside(Map<String, List<Payment>> rowsById, Set<String> others) {
+    final out = <String, int>{};
+    for (final rows in rowsById.values) {
+      for (final p in rows) {
+        parseRowPayments(rowPayments[bankDrawId(p)])?.forEach((by, amount) {
+          if (parseCardBillId(by) == null || rowsById.containsKey(by) || others.contains(by) || !handledDrawIds.contains(by)) return;
+          out[by] = (out[by] ?? 0) + amount;
+        });
+      }
+    }
+    return out;
+  }
+
+  static int _amountIn(Map<String, int> paid) => paid.values.fold(0, (s, v) => s + v);
+
+  static int _nearer(int gap, int moved) => (gap - moved).abs() < gap.abs() ? moved : 0;
 
   /// 請求 [b] で引いた・確定で数えたと記録してある支払いのうち、もう中身に無いものの合計
   int movedOutOf(CardBill b) => isHandled(b) ? _movedOutOf(b.id, {for (final c in b.contents) c.key}) : _countedOutside([b]);
@@ -191,18 +365,20 @@ class CardBills with HouseholdView {
   /// 請求 [b] の額が入っている確定のある請求（ふつうは自分。Amazonマスターなら三井住友・2 件の合計として届いた確定なら、その 1 件）
   CardBill? confirmationOf(CardBill b) {
     if (b.rows.isNotEmpty || !b.covered) return b.isConfirmed ? b : null;
-    final all = of(b.month), smbc = all.where(_isSmbcRow);
-    return all.where((o) => o.card == b.card && o.rows.isNotEmpty).firstOrNull ?? smbc.where(_includesAmazon).firstOrNull ?? smbc.firstOrNull;
+    return of(b.month).where((o) => o.id == b.coveredBy).firstOrNull;
   }
 
   /// [card] の [month] の [part] 件目に来ている確定の額が、何の分か分かっているか（新しく入ってきた支払いは、その確定に入っていないと言える）。
-  /// 中身とぴったり合うか、中身の 1 つずつに「この確定で数えた」と記録してある（そのあとで一部を別のカードに直した請求）。
+  /// 中身とぴったり合うか、この確定で数えた支払いを全部記録してある（そのあとで一部を別のカードに直した請求。_isRecorded）。
   /// 💡 三井住友の確定には Amazonマスターの分も入っているので、2 枚で 1 通として見る（Amazonマスターの請求がまだ無い月も）
   bool isAccounted(String card, DateTime month, int part) {
     final all = of(month), type = billing.typeOf(card), smbc = [for (final b in all) if (_isSmbcRow(b)) b];
     bool known(CardBill b) {
       final at = confirmationOf(b);
-      return isExplained(b) || at != null && _isCountedAt(at.id, at.rows);
+      if (isExplained(b)) return true;
+      if (at == null) return false;
+      final group = billing.typeOf(at.card) == CardType.smbc ? _withAmazon(at) : [at];
+      return _isRecorded(_countedKeys(at.id, at.rows), at.rows, [for (final x in group) for (final c in x.contents) c.key]);
     }
 
     bool byAmazon() => all.any((b) => billing.typeOf(b.card) == CardType.amazon && b.covered && known(b));
@@ -217,12 +393,14 @@ class CardBills with HouseholdView {
   // ⚠️ デビットに直したカードの利用が確定（bank:…）を指すのは、入っているとみなしているだけ（bill_links.dart の _placesInBills）。
   //   中身が分かっているとは言えない（2026-12-26。クレジットに戻すと、確定に入っている定期を別に聞いていた）
   final Map<String, Set<String>> _countedAt;
+  final Map<String, String> _enteredAt; // まだのまま、確定に入れた支払い（enteredRef）→ その請求
 
   static Map<String, Set<String>> _countedPlaces(HouseholdData data, BillingRules billing) {
     final handled = data.handledDrawIds, unsure = {for (final p in data.payments) if (billing.isDebitUse(p)) paymentRef(p)};
     final out = <String, Set<String>>{};
     for (final MapEntry(key: key, value: at) in data.settledAt.entries) {
-      if (!handled.contains(key) || handled.contains(at) || bankRowId(at) != null && unsure.contains(key)) continue;
+      final isRow = bankRowId(at) != null; // その確定の 1 通で数えた、と書いてあるもの（_pinCounted）は、確定を引いたあとも、入っていると分かっている
+      if (!handled.contains(key) || handled.contains(at) && !isRow || isRow && unsure.contains(key)) continue;
       (out[at] ??= {}).add(key);
     }
     return out;
@@ -230,7 +408,23 @@ class CardBills with HouseholdView {
 
   // 請求 [id] か、その確定 [rows] の 1 通で数えた支払い（BillCharge.key）
   Set<String> _countedKeys(String id, Iterable<Payment> rows) => {...?_countedAt[id], for (final p in rows) ...?_countedAt[bankDrawId(p)]};
-  bool _isCountedAt(String id, Iterable<Payment> rows) => _countedKeys(id, rows).isNotEmpty;
+
+  // 確定 [rows]（いまの中身は [contents]）で数えた支払い [counted] を、全部記録してあるか: いまの中身のどれにも記録がある・記録した支払いの
+  // 合計が、確定の額（何通かあれば、全部か、そのうちの 1 通）とほぼ同じ。
+  // ⚠️ 1 つでも記録があれば全部、とみなしていて、引いた確定の家賃だけを別のカードに直すと、記録の無い Amazonマスターの 9,000 円は
+  //   「入っていなかった」になり、もう一度引いた（2026-12-27。独立レビュー）
+  bool _isRecorded(Set<String> counted, Iterable<Payment> rows, Iterable<String> contents) {
+    if (counted.isEmpty) return false;
+    if (contents.isNotEmpty && contents.every(counted.contains)) return true;
+    var sum = 0;
+    for (final key in counted) {
+      final amount = billing.amountOf(key);
+      if (amount == null) return true; // もう無い（ゴミ箱に入れた）支払い。合計では確かめられないので、記録のとおり
+      sum += amount;
+    }
+    bool isWhole(int amount) => (amount - sum).abs() <= confirmedMargin(sum);
+    return isWhole(rows.fold(0, (s, p) => s + p.amount)) || rows.any((p) => isWhole(p.amount));
+  }
 
   /// [card] の [month] の [part] 件目に来ている確定の明細（Amazonマスターなら、入っている三井住友の確定）。来ていなければ null
   List<Payment>? confirmingRowsOf(String card, DateTime month, int part) {
@@ -411,12 +605,22 @@ class CardBills with HouseholdView {
     // 💡 Amazonマスターは三井住友の発行で、引き落としは三井住友の請求に含まれる。三井住友の確定があれば、別に数えない
     final smbcConfirmed = rows.any((p) => billing.typeOf(p.cardName) == CardType.smbc);
     // ⚠️ 先に、確定をそれぞれの請求に割り当てる（三井住友の 2 件目の確定まで、Amazonマスターの分も入った 1 件目のものとみなさない）
-    final coveredOf = {for (final MapEntry(key: card, value: parts) in drafts.entries) card: _placeLateRows(parts)};
-    final notInSmbc = smbcConfirmed ? _amazonNotInSmbc(month, drafts, coveredOf) : const <(String, int)>{};
+    final coveredOf = {
+      for (final MapEntry(key: card, value: parts) in drafts.entries)
+        card: _placeLateRows(
+          parts,
+          amazon: smbcConfirmed && billing.typeOf(card) == CardType.smbc ? _amazonFor(month, drafts, parts[1]?.late ?? const []) : const {0},
+          // 請求の方に付けた印は、行き先の書いてある確定があれば、その確定で数えたもの
+          counted: _countedBeside({if (parts[1] case final d?) d.rows.length > d.late.length ? '' : cardBillId(card, month, 1): d.late}, {
+            for (final all in drafts.values)
+              for (final d in all.values) ...d.keys,
+          }),
+        ),
+    };
+    final inSmbc = smbcConfirmed ? _amazonInSmbc(month, drafts, coveredOf) : const <(String, int), String>{};
     final out = <CardBill>[];
     for (final card in {...cardPaymentDays.keys.where(drafts.containsKey), ...drafts.keys}) {
       final parts = drafts[card]!;
-      final inSmbc = smbcConfirmed && billing.typeOf(card) == CardType.amazon && parts.values.every((d) => d.rows.isEmpty);
       final covered = coveredOf[card]!;
       if (covered.isNotEmpty) {
         _settleLateRows(parts[1]!.late, {
@@ -438,7 +642,7 @@ class CardBills with HouseholdView {
           charges: d.charges,
           subscriptions: d.subscriptions,
           rows: d.rows,
-          covered: inSmbc && !notInSmbc.contains((card, part)) || covered.containsKey(part),
+          coveredBy: covered.containsKey(part) ? cardBillId(card, month, 1) : inSmbc[(card, part)],
         ));
       }
     }
@@ -470,9 +674,13 @@ class CardBills with HouseholdView {
   //   1 件目だけの額・ほかの 1 件だけの額・全部を合わせた額の、いちばん近いもの（1 件目でないと言えるのは、差が半分より小さくなるとき。
   //   はっきりしない確定を、処理済みの 1 件のものとみなすと、引かれないまま消える）。
   //   ・ほかの 1 件の額なら、その請求の確定にする
-  //   ・全部を合わせた額なら、確定に入っている請求（2 件目以降）を返す
+  //   ・合わせた額なら、確定に入っている請求（2 件目以降）を返す。全部とは限らない（⚠️ 全部かどうかだけで見ると、あとから足した本 2,000 円が、
+  //     もう引いた 20,000 円といっしょに、入っていることになって消える。2026-12-27。乱数のテスト）
   //   ⚠️ 分けたときにもう来ていた確定は、どの請求のものかが分かっているので、見直さない（行き先が書いてある。bill_links.dart）
-  static Map<int, _Draft> _placeLateRows(Map<int, _Draft> parts) {
+  //   [amazon]: その確定に入っているはずの Amazonマスターの額（三井住友だけ）。入れて見た方が近ければ、入れて比べる（⚠️ 見ないと、確定 13,000 円
+  //     〔三井 10,000 ＋ Amazon 3,000〕を、三井の 2 件 14,000 円の確定とみなして、別に聞いていた 4,000 円が消える。2026-12-27。手計算）
+  //   [counted]: その確定で数えたと書いてある、もうどの請求の中身でもない支払い（別のカードに直したなど）
+  static Map<int, _Draft> _placeLateRows(Map<int, _Draft> parts, {required Set<int> amazon, required int counted}) {
     final first = parts[1];
     if (first == null || first.late.isEmpty) return const {};
     final others = {for (final e in parts.entries) if (e.key > 1 && e.value.rows.isEmpty) e.key: e.value};
@@ -490,15 +698,23 @@ class CardBills with HouseholdView {
       if (_isEmptied(parts)) return const {};
     }
     if (others.isEmpty) return const {};
-    final confirmed = first.late.fold(0, (s, p) => s + p.amount), base = first.lateEstimate;
-    var gap = (confirmed - base).abs();
+    final confirmed = first.late.fold(0, (s, p) => s + p.amount) - counted, base = first.lateEstimate;
+    int gapOf(int contents) => [for (final beside in amazon) (confirmed - contents - beside).abs()].reduce(min);
+    var gap = gapOf(base);
     _Draft? only;
     for (final d in others.values) {
-      final g = (confirmed - d.estimate).abs();
+      final g = gapOf(d.estimate);
       if (g < gap) (gap, only) = (g, d);
     }
-    final all = (confirmed - others.values.fold(base, (s, d) => s + d.estimate)).abs(), first1 = (confirmed - base).abs();
-    if (all < gap && all * 2 < first1) return others;
+    final first1 = gapOf(base);
+    // Amazonマスターの分も入れて見た方が近ければ、入れて比べる
+    final amounts = {for (final e in others.entries) ('', e.key): e.value.estimate};
+    final all = [
+      for (final beside in amazon) _notIn(confirmed - base - beside, base + beside, amounts),
+    ].reduce((a, b) => b.gap < a.gap ? b : a);
+    if (all.gap < gap && all.gap * 2 < first1 && all.left.length < others.length) {
+      return {for (final e in others.entries) if (!all.left.contains(('', e.key))) e.key: e.value};
+    }
     if (only != null && gap * 2 < first1) {
       only.rows.addAll(first.late);
       first.rows.removeWhere(first.late.contains);
@@ -506,6 +722,22 @@ class CardBills with HouseholdView {
       _isEmptied(parts);
     }
     return const {};
+  }
+
+  // 三井住友の確定 [rows] に入っているかもしれない、Amazonマスターの額（0 円も）: 1 件目だけ・2 件目以降も（どちらも、入っていないと書いてあるもの
+  // は除く。2 件目以降を見ないと、ほかのカードの確定に入っていないので別にしてあった 6,000 円の分だけ合わず、1,500 円を 2 回聞く）
+  Set<int> _amazonFor(DateTime month, Map<String, Map<int, _Draft>> drafts, List<Payment> rows) {
+    final estimates = {
+      for (final MapEntry(key: card, value: parts) in drafts.entries)
+        if (billing.typeOf(card) == CardType.amazon)
+          for (final MapEntry(key: part, value: d) in parts.entries)
+            if (d.rows.isEmpty && (parts[1]?.rows ?? const []).isEmpty && !_isApart(rows, cardBillId(card, month, part))) (card, part): d.estimate,
+    };
+    return {
+      0,
+      estimates.entries.fold(0, (s, e) => e.key.$2 == 1 ? s + e.value : s),
+      estimates.values.fold(0, (s, v) => s + v),
+    };
   }
 
   // 1 件目に何も残っていなければ、外す
@@ -516,72 +748,202 @@ class CardBills with HouseholdView {
     return true;
   }
 
-  // 💡 三井住友の確定に入っていない、Amazonマスターの 2 件目以降の請求（カードと番号）。確定が来たあとで、別のカードの利用を
-  //   Amazonマスターに直した・まとめたときなど。額で決める: その請求を除いた方が、差が半分より小さくなるなら、入っていない。
-  //   確定で数えた支払いを記録してある月なら、額ではなく、その記録で決める
-  Set<(String, int)> _amazonNotInSmbc(DateTime month, Map<String, Map<int, _Draft>> drafts, Map<String, Map<int, _Draft>> coveredOf) {
-    var rest = 0, recorded = false;
-    final sure = <int>[], others = <(String, int), int>{};
-    for (final MapEntry(key: card, value: parts) in drafts.entries) {
-      final type = billing.typeOf(card);
-      if (type != CardType.smbc && type != CardType.amazon) continue;
-      for (final MapEntry(key: part, value: d) in parts.entries) {
-        if (type == CardType.smbc && d.rows.isNotEmpty) {
-          recorded = recorded || _isCountedAt(cardBillId(card, month, part), d.rows);
-          rest += d.rows.fold(0, (s, p) => s + p.amount) - d.estimate;
-        } else if (type == CardType.smbc && coveredOf[card]!.containsKey(part)) {
-          rest -= d.estimate;
-        } else if (type == CardType.amazon && d.rows.isEmpty) {
-          part == 1 ? sure.add(d.estimate) : others[(card, part)] = d.estimate;
+  // 💡 三井住友の確定に入っている、Amazonマスターの請求（カードと番号）→ その確定の来ている請求の ID。
+  //   ・1 件目は、いつも入っている（Amazonマスターは三井住友の発行で、請求は 1 通にまとまる）
+  //   ・2 件目以降（確定が来たあとで、別のカードの利用を Amazonマスターに直した・まとめたときなど）は、額で決める: その請求を除いた方が、
+  //     差が半分より小さくなるなら、入っていない。確定で数えた支払いを記録してある月なら、額ではなく、その記録で決める
+  //   ・入っていないと書いてあるもの（apartRef）は、その確定には入らない。1 件目も
+  //   ⚠️ 三井住友が 2 枚あって確定が 2 通なら、どちらか 1 通に決める（Amazonマスターの分は、1 枚の請求にまとまる）。余りを足す・両方に
+  //     入れると、どちらにも入りきらない、まだの 6,007 円が消える（2026-12-27）
+  Map<(String, int), String> _amazonInSmbc(DateTime month, Map<String, Map<int, _Draft>> drafts, Map<String, Map<int, _Draft>> coveredOf) {
+    final amazon = {
+      for (final MapEntry(key: card, value: parts) in drafts.entries)
+        if (billing.typeOf(card) == CardType.amazon)
+          for (final MapEntry(key: part, value: d) in parts.entries)
+            if (d.rows.isEmpty) (card, part): d, // 確定の来ている別のカードをまとめた 2 件目は、その確定で引く
+    };
+    if (amazon.isEmpty) return const {};
+    final smbc = [
+      for (final MapEntry(key: card, value: parts) in drafts.entries)
+        if (billing.typeOf(card) == CardType.smbc)
+          for (final MapEntry(key: part, value: d) in parts.entries)
+            if (d.rows.isNotEmpty) (id: cardBillId(card, month, part), rows: d.rows, own: [d, if (part == 1) ...coveredOf[card]!.values]),
+    ];
+    String idOf((String, int) key) => cardBillId(key.$1, month, key.$2);
+    bool hasOwnRows((String, int) key) => drafts[key.$1]![1]?.rows.isNotEmpty ?? false;
+    final outOf = {for (final at in smbc) at.id: <String>{}}; // 確定の来ている請求 → その確定に、1 つだけでも入りきらないもの
+    final maybeIn = <String, String>{}, out = <(String, int), String>{}; // maybeIn: 入っていないとは言えないもの → その確定
+    // 合う方の 1 通に、全部入れる。その 1 通には入っていないと書いてあるものがあれば、残りの確定で、同じように決める（⚠️ 間違えて直した別のカードの
+    //   分が 1 通目に合うと、2 通目に入っていた 4,000 円が、どの確定にも入っていないことになった。2026-12-27。独立レビュー）
+    for (var rest = amazon; rest.isNotEmpty;) {
+      ({String id, int better, int gap, Set<(String, int)> inside, Set<(String, int)> maybe, Map<(String, int), _Draft> its})? best;
+      for (final at in smbc) {
+        var its = {for (final e in rest.entries) if (!_isApart(at.rows, idOf(e.key))) e.key: e.value};
+        if (its.isEmpty) continue;
+        var found = _amazonIn(month, at.id, at.rows, at.own, its);
+        // そのカードの確定が別に来ているなら、額がぴったり合うときだけ入れる（⚠️ 余りのある確定に、まだの 3,001 円が入って消える。
+        //   2026-12-27。「直して戻す」のテスト）
+        if (found.gap != 0 && its.keys.any(hasOwnRows)) {
+          its = {for (final e in its.entries) if (!hasOwnRows(e.key)) e.key: e.value};
+          if (its.isEmpty) continue;
+          found = _amazonIn(month, at.id, at.rows, at.own, its);
+        }
+        outOf[at.id]!.addAll(found.over.map(idOf));
+        if (best == null || found.better < best.better || found.better == best.better && found.gap < best.gap) {
+          best = (id: at.id, better: found.better, gap: found.gap, inside: found.inside, maybe: found.maybe, its: its);
         }
       }
+      if (best == null) break; // どの確定にも入っていないと、書いてある
+      for (final key in best.maybe) {
+        maybeIn[idOf(key)] = best.id;
+      }
+      for (final key in best.inside) {
+        out[key] = best.id;
+      }
+      rest = {for (final e in rest.entries) if (!best.its.containsKey(e.key)) e.key: e.value};
     }
-    if (recorded) return others.keys.toSet(); // 確定で数えたものは、もうここには無い（_isSettledElsewhere）
-    rest -= sure.fold(0, (s, v) => s + v);
-    if (others.isEmpty || others.length > 6) return const {};
-    final keys = [...others.keys], all = (rest - others.values.fold(0, (s, v) => s + v)).abs();
-    var gap = all, best = const <(String, int)>{};
+    _over.addAll(outOf);
+    if (maybeIn.isEmpty) return const {};
+    // 別に引くことにしたものは、どの確定にも入っていない。もう 1 通の方に入りきるものは、入りきらない方には入っていない（1 件目が、どちらにも
+    // 入りきらないなら、分からない）
+    final open = {for (final key in amazon.keys) if (!maybeIn.containsKey(idOf(key))) idOf(key)};
+    outOf.forEach((id, over) => _apart[id] = {
+          ...open,
+          for (final x in over) if (maybeIn[x] case final at? when !outOf[at]!.contains(x)) x,
+        });
+    return out;
+  }
+
+  /// 三井住友の、確定の来ている請求 [smbc] に入っていないと、額から言える Amazonマスターの請求の ID
+  Set<String> apartOf(CardBill smbc) {
+    of(smbc.month);
+    return _apart[smbc.id] ?? const {};
+  }
+
+  /// 三井住友の、確定の来ている請求 [smbc] に、それだけでも入りきらない Amazonマスターの請求の ID
+  Set<String> overIn(CardBill smbc) {
+    of(smbc.month);
+    return _over[smbc.id] ?? const {};
+  }
+
+  // 請求 [billId] は、確定 [rows] のどれにも入っていないと書いてあるか（apartRef。引いた分を、もう 1 通の方に充ててあるときも同じ。⚠️ 見ないと、
+  // 2 通の両方から 4,700 円を外して、確定の 4,700 円が引かれないまま消える。2026-12-27。乱数のテスト）
+  bool _isApart(List<Payment> rows, String billId) =>
+      rows.every((p) => apartFrom(chargeLinks, paymentRef(p)).contains(billId)) ||
+      handledDrawIds.contains(billId) && _paidInRow.containsKey(billId) && !rows.any((p) => _paidInRow[billId]!.contains(bankDrawId(p)));
+
+  // 引いた請求の ID → その分を充てた確定（rowPayments。いまある確定だけ）
+  late final Map<String, Set<String>> _paidInRow = () {
+    final rows = {for (final p in payments) if (p.source == PaymentSource.bank) bankDrawId(p)}, out = <String, Set<String>>{};
+    for (final MapEntry(:key, :value) in rowPayments.entries) {
+      if (!rows.contains(key)) continue;
+      for (final by in parseRowPayments(value)?.keys ?? const <String>[]) {
+        (out[by] ??= {}).add(key);
+      }
+    }
+    return out;
+  }();
+
+  // 三井住友の請求 [id]（確定は [rows]・中身は [own]）に、Amazonマスターの請求 [amazon] のうち、入っているもの。
+  // better: 入れると差がどれだけ変わるか（小さいほど合う）。over: それだけでも、入りきらないもの。maybe: 入っていないとは言えないもの
+  ({int better, int gap, Set<(String, int)> inside, Set<(String, int)> maybe, Set<(String, int)> over}) _amazonIn(
+      DateTime month, String id, List<Payment> rows, List<_Draft> own, Map<(String, int), _Draft> amazon) {
+    // 1 件目と、0 円（返金の方が多い）のもの
+    final sure = {for (final e in amazon.entries) if (e.key.$2 == 1 || e.value.estimate <= 0) e.key: e.value};
+    final others = {for (final e in amazon.entries) if (!sure.containsKey(e.key)) e.key: e.value.estimate};
+    final confirmed = rows.fold(0, (s, p) => s + p.amount);
+    final rowsOf = {id: rows, for (final (card, part) in sure.keys) if (part == 1) cardBillId(card, month, 1): const <Payment>[]};
+    final beside = _paidBeside(rowsOf, {for (final (card, part) in amazon.keys) cardBillId(card, month, part)});
+    ({int amount, int moved, Set<String> keys}) contentsOf(List<_Draft> group) {
+      final keys = {for (final d in group) ...d.keys};
+      return (
+        amount: group.fold(_countedBeside(rowsOf, keys) + _amountIn(beside), (s, d) => s + d.estimate),
+        moved: _drawnAndMoved(rowsOf, keys, beside),
+        keys: keys,
+      );
+    }
+
+    final contents = contentsOf([...own, ...sure.values]), base = contentsOf(own);
+    final alone = base.amount + _nearer(confirmed - base.amount, base.moved), was = (confirmed - alone).abs();
+    final isKnown = _isRecorded({for (final e in rowsOf.entries) ..._countedKeys(e.key, e.value)}, rows, contents.keys);
+    // 引いたあとで動かした支払い（_drawnAndMoved）は、入れた方が合うときだけ、確定に入っているとみなす
+    ({int gap, Set<(String, int)> left}) without(int maybe) {
+      ({int gap, Set<(String, int)> left}) at(int inside) => others.isEmpty || isKnown
+          ? (gap: (confirmed - inside - maybe).abs(), left: {...others.keys})
+          : _notIn(confirmed - inside, inside, others);
+      final found = at(contents.amount - maybe);
+      if (contents.moved == 0) return found;
+      final moved = at(contents.amount + contents.moved - maybe);
+      return moved.gap <= found.gap ? moved : found;
+    }
+
+    // 入っているかもしれないだけの、ほかの支払い（enteredRef）に押し出されただけなら、入っていないとは言えない
+    final found = without(0), entered = {
+      for (final MapEntry(key: (card, part), value: d) in {...sure, (parseCardBillId(id)!.card, parseCardBillId(id)!.part): own.first}.entries)
+        for (final c in [...d.charges, ...d.subscriptions])
+          if (enteredPlaceOf(_enteredAt, c.ref, month, card)?.part == part) c.key: c.amount,
+    };
+    final int maybe = entered.values.fold(0, (s, v) => s + v);
+    final left = maybe == 0 ? found.left : found.left.intersection(without(maybe).left);
+    return (
+      better: found.gap - was,
+      gap: found.gap,
+      inside: {...sure.keys, ...others.keys.where((key) => !found.left.contains(key))},
+      maybe: {...sure.keys, ...others.keys.where((key) => !left.contains(key))},
+      over: {for (final e in amazon.entries) if (_isOver(confirmed - alone, alone, e.value.estimate)) e.key},
+    );
+  }
+
+  // あと [rest] 円入る確定（中身は [contents] 円）に、[others]（請求 → 額。どれも 0 円より多い）のうち、入っていないもの（left）と、そのときの差（gap）
+  static ({int gap, Set<(String, int)> left}) _notIn(int rest, int contents, Map<(String, int), int> others) {
+    final keys = [...others.keys], total = others.values.fold(0, (s, v) => s + v), all = (rest - total).abs();
+    // ⚠️ 1 件目だけで確定に余りが無いなら、入っていない（2026-12-27 まで、まだの請求が「入っている」になって消えた。総当たりのテスト）
+    if (rest <= 0) return (gap: rest.abs(), left: keys.toSet());
+    if (others.length > 6) return (gap: all, left: const {});
+    ({int gap, Set<(String, int)> left})? best;
     for (var out = 1; out < 1 << keys.length; out++) {
       final left = {for (var i = 0; i < keys.length; i++) if (out & 1 << i != 0) keys[i]};
-      final g = (rest - others.entries.fold(0, (s, e) => left.contains(e.key) ? s : s + e.value)).abs();
-      if (g < gap) (gap, best) = (g, left);
+      final int inside = others.entries.fold(0, (s, e) => left.contains(e.key) ? s : s + e.value);
+      final gap = (rest - inside).abs();
+      if (_isOver(rest, contents, inside)) continue;
+      if (best == null || gap < best.gap) best = (gap: gap, left: left);
     }
-    return gap * 2 < all ? best : const {};
+    // ⚠️ 入りきらない（確定の額をはみ出す）ものは、入っていない。除いた方が差が大きくなっても同じ（9,000 円の確定に、まだの家賃 11,000 円が
+    //   「入っている」になって、引かれないまま消えた。2026-12-27。独立レビュー）
+    return best != null && (_isOver(rest, contents, total) || best.gap * 2 < all) ? best : (gap: all, left: const {});
   }
 
   // 💡 三井住友とAmazonマスターの見込みを別々に処理したあとで、2 つを合わせた確定が届いたとき、処理した方の分だけ外す
   //   ⚠️ 以前は三井住友の印だけを見ていて、Amazonマスターだけ処理してあると全額をもう一度引き、三井住友だけ処理してあると
   //     Amazonマスターの分が引かれないまま消えた（2026-12-24）
   void _settleWithAmazon(DateTime month, Map<String, Map<int, _Draft>> drafts, List<CardBill> out) {
-    final amazon = {for (final b in out) if (b.covered && billing.typeOf(b.card) == CardType.amazon) b.id: b.estimate}
-      ..removeWhere((_, amount) => amount <= 0);
-    if (amazon.isEmpty) return;
-    final total = amazon.values.fold(0, (s, v) => s + v);
     final contents = {
       for (final parts in drafts.values)
         for (final d in parts.values) ...d.keys,
     };
-    // 三井住友のカードが 2 枚以上あれば、合わせた額にいちばん近いもの
-    ({String card, List<Payment> rows, int own, int gap})? best;
     for (final MapEntry(key: card, value: parts) in drafts.entries) {
-      final d = parts[1];
-      if (billing.typeOf(card) != CardType.smbc || d == null) continue;
-      // どの請求のものか書いてある確定も同じ（⚠️ 見ないと、三井住友の分だけ引いてあるときに、全額済みとみなして、残りが消える）
-      final isLinked = d.late.isEmpty, rows = isLinked ? d.rows : d.late;
-      if (rows.isEmpty || !isLinked && parts.length > 1) continue;
-      // この確定で数えたと記録してある支払いも足す（⚠️ 足さないと、あとから Amazonマスターにまとめた別の請求で引いた分を、この確定から外す）
-      final own = (isLinked ? d.estimate : d.lateEstimate) + _countedBeside({cardBillId(card, month, 1): rows}, contents);
-      final confirmed = rows.fold(0, (s, p) => s + p.amount), alone = (confirmed - own).abs(), gap = (confirmed - own - total).abs();
-      if (gap < alone && (best == null || gap < best.gap)) best = (card: card, rows: rows, own: own, gap: gap);
+      if (billing.typeOf(card) != CardType.smbc) continue;
+      for (final MapEntry(key: part, value: d) in parts.entries) {
+        final id = cardBillId(card, month, part);
+        final amazon = {for (final b in out) if (b.coveredBy == id && b.card != card && b.estimate > 0) b.id: b.estimate};
+        if (amazon.isEmpty) continue;
+        final total = amazon.values.fold(0, (s, v) => s + v);
+        // どの請求のものか書いてある確定も同じ（⚠️ 見ないと、三井住友の分だけ引いてあるときに、全額済みとみなして、残りが消える）
+        final isLinked = d.late.isEmpty, rows = isLinked ? d.rows : d.late;
+        if (rows.isEmpty) continue;
+        // 同じ確定に入っている、三井住友の 2 件目以降（_placeLateRows）
+        final beside = {if (!isLinked) for (final b in out) if (b.coveredBy == id && b.card == card) b.id: b.estimate};
+        // この確定で数えたと記録してある支払いも足す（⚠️ 足さないと、あとから Amazonマスターにまとめた別の請求で引いた分を、この確定から外す）
+        var own = beside.values.fold((isLinked ? d.estimate : d.lateEstimate) + _countedBeside({id: rows}, contents), (s, v) => s + v);
+        final confirmed = rows.fold(0, (s, p) => s + p.amount);
+        if ((confirmed - own - total).abs() >= (confirmed - own).abs()) continue;
+        if (own <= 0) own = confirmed - total; // 通知の来ないカード。Amazonマスターの残りの全部
+        for (final p in rows) {
+          if (!handledDrawIds.contains(bankDrawId(p))) _settledRows.remove(bankDrawId(p));
+        }
+        _settleLateRows(rows, {id: beside.values.fold(own, (s, v) => s - v), ...beside, ...amazon}, contents);
+      }
     }
-    if (best == null) return;
-    final id = cardDrawId(best.card, month);
-    var own = best.own;
-    if (own <= 0) own = best.rows.fold(0, (s, p) => s + p.amount) - total; // 通知の来ないカード。Amazonマスターの残りの全部
-    for (final p in best.rows) {
-      if (!handledDrawIds.contains(bankDrawId(p))) _settledRows.remove(bankDrawId(p));
-    }
-    _settleLateRows(best.rows, {id: own, ...amazon}, contents);
   }
 
   // あとから届いた確定 [late] が、請求 [amounts]（ID → 見込みの額）を合わせたものなら、処理済みの分だけ、確定の行から外す

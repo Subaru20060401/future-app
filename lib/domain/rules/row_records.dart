@@ -4,7 +4,8 @@
 //   ・rowPayments … 銀行の確定 1 通を、どの処理が何円分済ませたか（[RowPayments]。キーは bankDrawId）
 //   ・rowTraces … なくなった明細が戻ってきたときに要ること（[RowTrace]。キーは paymentRef）
 //   ・keptRows … メールがなくなっても残す明細（キーは paymentRef。残す理由は row_changes.dart の keepsWithoutMail）
-//   ⚠️ どれも文字で保存する（読めないものは、無いものとして扱う）
+//   ⚠️ どれも文字で保存する。読めないものは、取り込み・起動のときに断る（kRecordFormats。無いものとして扱うと、一部だけ引いた確定が、
+//     全額済んだことになる）
 import 'dart:convert';
 
 import '../household/household_data.dart';

@@ -8,6 +8,7 @@ import 'package:my_counter_app/domain/pending/pending.dart';
 import 'package:my_counter_app/domain/rules/card_type.dart';
 
 import 'support/household_harness.dart';
+import 'support/old_app.dart';
 import 'support/test_app.dart';
 
 void main() {
@@ -726,12 +727,7 @@ void main() {
       buy('B', 3000, nov(13));
       bank('b1', 'A', bankAmount);
       pay(bankAmount);
-      final json = jsonDecode(a.exportJson()) as Map<String, dynamic>;
-      json['version'] = 4;
-      for (final key in ['rowPayments', 'rowTraces', 'keptRows']) {
-        expect(json.containsKey(key), isTrue);
-        json.remove(key);
-      }
+      final json = asOnlyVersion(4, jsonDecode(a.exportJson()) as Map<String, dynamic>);
       final gone = (json['payments'] as List).firstWhere((p) => p['sourceId'] == 'b1');
       (json['payments'] as List).remove(gone);
       if (trash) (json['trashedPayments'] as List).add(gone);
@@ -742,10 +738,7 @@ void main() {
 
     // いまの家計データを、以前の版が書いた形にして、確定 b1 の明細を抜く（以前の版は、メールがなくなると消していた）
     Map<String, dynamic> asOld() {
-      final json = jsonDecode(a.exportJson()) as Map<String, dynamic>..['version'] = 4;
-      for (final key in ['rowPayments', 'rowTraces', 'keptRows']) {
-        json.remove(key);
-      }
+      final json = asOnlyVersion(4, jsonDecode(a.exportJson()) as Map<String, dynamic>);
       final gone = (json['payments'] as List).firstWhere((p) => p['sourceId'] == 'b1') as Map<String, dynamic>;
       (json['payments'] as List).remove(gone);
       removed = gone;

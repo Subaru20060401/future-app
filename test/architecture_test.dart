@@ -263,14 +263,19 @@ void main() {
         'lib/domain/household/bill_links.dart',
         'lib/domain/household/commitment_changes.dart', // まだの支払いを、処理済みの請求と別の 1 件にする
         'lib/domain/household/settled_marks.dart', // 見分け方が変わったら引き継ぐ
+        'lib/domain/household/older_card_names.dart', // 以前の版が、名前だけを変えた請求をつなぐ（控えが無いとき）
+        'lib/domain/household/older_card_marks.dart', // 以前の版が処理した請求の印（控えがあるとき）
         for (final f in ['codec', 'state']) 'lib/domain/household/household_$f.dart',
       });
       final writesMarks = RegExp(r'settledAt(\s*\[[^\]]*\]\s*=[^=]|\s*\.\.|\.(addAll|remove|removeWhere|putIfAbsent|updateAll|clear)\()');
       expect(using(writesMarks), {
         'lib/domain/household/settled_marks.dart',
         'lib/domain/household/commitment_changes.dart', // デビットで払う支払いの、変える前の中身
+        'lib/domain/household/older_records.dart', // 以前の版が取り消した記録をそろえる
+        'lib/domain/household/older_card_names.dart', // 以前の版が名前を変えた記録をそろえる
+        'lib/domain/household/older_card_marks.dart', // 写しだけ（以前の版で見えていた請求を作る）
         'lib/data/repositories/balance_repository_local.dart', // 確認待ちで処理した、デビットで払う支払いの中身
-        'lib/data/repositories/card_repository_local.dart', // カードの名前の張り替え
+        'lib/domain/household/card_rename.dart', // カードの名前の張り替え
         for (final f in ['codec', 'state']) 'lib/domain/household/household_$f.dart',
       });
       final writesLedger = RegExp(r'foldedDebitKeys(\s*\[[^\]]*\]\s*=[^=]|\s*\.\.|\.(add|addAll|remove|removeWhere|clear)\()');
@@ -286,6 +291,7 @@ void main() {
         'lib/domain/household/settled_marks.dart',
         'lib/domain/household/commitment_changes.dart', // 見込みで処理した分を、行き先を変える前に書く
         'lib/domain/household/row_changes.dart', // 戻ってきた確定
+        'lib/domain/household/older_records.dart', // 以前の版が捨てた、確定の一部だけを引いた記録
         'lib/data/repositories/balance_repository_local.dart', // 確定の残りを処理した
       });
       expect(using(writes('rowTraces')), {...stores, for (final f in ['settled_marks', 'row_changes']) 'lib/domain/household/$f.dart'});
@@ -462,7 +468,7 @@ void main() {
     final codec = File(codecPath).readAsStringSync();
     final start = codec.indexOf('static Map<String, Object> toStorage(');
     expect(start, isNot(-1));
-    final end = codec.indexOf('      };', start);
+    final end = codec.indexOf('      };', codec.indexOf('static Map<String, Object> _values(', start));
     final keys = RegExp(r"'(saved_[a-z0-9_]+)'\s*:")
         .allMatches(codec.substring(start, end))
         .map((m) => m.group(1)!)

@@ -8,6 +8,7 @@ import 'package:my_counter_app/domain/rules/card_type.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/household_harness.dart';
+import 'support/old_app.dart';
 import 'support/test_app.dart';
 
 typedef _Mail = (String card, int amount, DateTime date, PaymentSource source);
@@ -300,9 +301,8 @@ void main() {
     final date = DateTime(2026, 12, 15, 12);
     // 公開中の版の形で取り込む（[ledger]: 台帳の行。[balance]: currentBalance。[renamed]: デビットのカードの新しい名前）
     Future<void> old(List<String> ledger, int balance, {String? renamed}) async {
-      final m = jsonDecode(a.exportJson()) as Map<String, dynamic>;
+      final m = toVersion1(asOnlyVersion(1, jsonDecode(a.exportJson()) as Map<String, dynamic>));
       m
-        ..['version'] = 1
         ..['currentBalance'] = balance
         ..['foldedDebitKeys'] = ledger;
       if (renamed != null) m['cardAliases'] = {debit: renamed};

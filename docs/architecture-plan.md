@@ -562,9 +562,12 @@ UseCase が data の Repository を使うと「domain は domain 以外を見な
   以前の版にはその項目を変える手段が無いので、同じ ID の行が残っていれば、控えの値が正しい（推測ではない）。行が無ければ以前の版で消したので戻さない。
   選ばせると、2 分ごとの確認のたびに、答えの決まっている質問をすることになる
   - 端末の保存: 後から足した項目の控えを `saved_newer_fields` に、保存のたびに一緒に書く。以前の版はこのキーを知らないので残る
+    （2026-12-26 に、明細・台帳も入れた 1 つの控え `saved_kept_records` と、書いた版の印 `saved_written_by` に変えた。書き出し・ドライブにも入れる。
+    `docs/bill-and-debit-design.md` §10）
   - ドライブ: 形式の番号が古い中身を取り込むとき、この端末の行から戻す。戻したら「この端末に変更がある」ことにして、ドライブへ書き直す
   - 本人がファイルから復元したときは戻さない（ファイルの中身どおりにする）
   - 以前の版の書き込みは、形式の番号（`version`）と、行に項目が無いことで分かるので、`saved_writer_schema` は作らない
+    （⚠️ 2026-12-26 に取り消した。端末の保存では、以前の版が残したキーのせいで見分けられなかった。GPT 第 4 回レビュー D）
 - 残るリスク: 古い版の端末アプリ（iOS）がドライブに保存し、新しい版の端末がその前に取り込まずに上書きした場合は、競合として選ばせる（S3）
 
 ### A8. 自動同期と編集中の入力 — **採用**
@@ -600,7 +603,7 @@ UseCase が data の Repository を使うと「domain は domain 以外を見な
 |---|---|---|
 | `lib/domain/use_cases/` に UseCase の層（§1） | 作らなかった。複数の Repository・外部をまたぐ手順は `HouseholdSession`・`CalendarExport`・`DriveSync`・`calendarLinkedActionsProvider`（どれも `lib/app`） | 該当する手順が少なく、層を足すと転送だけのクラスになる（公式ガイドも「必要なところだけ」） |
 | 複数タブ: 編集の権利を一定時間ごとに延長する（§15 S2） | 端末の保存に付けた印だけで決める（`tab_coordinator.dart`） | 延長のタイマーが要らず、タブが落ちても権利が残らない。Web Locks が無くても書く直前の確認で守れる |
-| 以前の版との混在: `saved_writer_schema`・`local_schema_ext`・`saved_schema_version`（§8・§15 A7） | 新しい版だけが書く項目の控え `saved_newer_fields` と、書き出しの形式の番号 `kBackupVersion` | 失われるのは「以前の版が知らない項目」だけなので、その控えがあれば足りる |
+| 以前の版との混在: `saved_writer_schema`・`local_schema_ext`・`saved_schema_version`（§8・§15 A7） | 控え `saved_kept_records`（書き出しにも入れる）・書いた版の印 `saved_written_by`・書き出しの形式の番号 `kBackupVersion` | 最初は「以前の版が知らない項目」の控えだけにしたが、以前の版は明細も消し、名前を変えても処理の印を直さないので、明細・台帳の写しも要る（`bill-and-debit-design.md` §10） |
 | 元に戻す: 操作ごとに逆の操作を定義する（§9.4） | 操作の前後の差を逆向きに当てる（`household_change.dart`） | 逆の操作の書き忘れ・項目の漏れが起きない。あとで変わった項目があれば断る |
 | 自由に使える金額・最低残高: 日付順（§9.2） | 同じ日は出金を先に数える | 銀行の処理順は分からないので、慎重な側（§15 A5 の決定） |
 | 画面へのデータ: ViewModel ごとに計算 | `householdCalcProvider` を共有し、1 つの計算の中では月ごとの行を覚える | 同じ月の行を何度も作り直していた（Phase 9 の計測） |

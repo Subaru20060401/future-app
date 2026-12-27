@@ -44,6 +44,18 @@ RowFields rowFieldsUnknownTo(int olderThan, Map<String, Object?> export) {
   return out;
 }
 
+/// 控え [kept] のうち、形式 [version] の版が知らない項目だけ（知っている版が書いた「無い」は、本人が消したもの）
+RowFields rowFieldsAddedAfter(int version, RowFields kept) {
+  bool isAfter(String list, String field) => kRowFieldsAddedIn.entries.any((e) => e.key > version && (e.value[list]?.contains(field) ?? false));
+  return {
+    for (final MapEntry(key: list, value: rows) in kept.entries)
+      list: {
+        for (final MapEntry(key: id, value: fields) in rows.entries)
+          id: {for (final e in fields.entries) if (isAfter(list, e.key)) e.key: e.value},
+      },
+  };
+}
+
 /// 一覧 [list] の行 [rows]（JSON の形）に、控えの項目を戻す。何か戻したら true。⚠️ 行の中身を書き換える
 bool restoreRowFields(String list, List<dynamic> rows, RowFields kept) {
   final fields = kept[list];

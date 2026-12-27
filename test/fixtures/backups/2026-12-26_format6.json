@@ -1,0 +1,251 @@
+{
+  "version": 6,
+  "exportedAt": "2026-12-29T10:00:00.000",
+  "shifts": {},
+  "workplaces": [
+    {
+      "id": "w1",
+      "name": "カフェ",
+      "colorValue": 4282557941,
+      "genre": "",
+      "location": "",
+      "closingDay": 31,
+      "paydayMonthOffset": 1,
+      "paydayDay": 25,
+      "paydayAdjust": 0,
+      "wagePeriods": [],
+      "retiredOn": "2026-11-30"
+    }
+  ],
+  "actualSalaries": {},
+  "actualSalariesByWp": {},
+  "balanceUpdatedAt": "2026-12-29T10:00:00.000",
+  "balanceEnteredAt": "2026-12-01T09:00:00.000",
+  "balanceStartedAt": null,
+  "paymentNotes": {
+    "pocket-maid:kept-records": "{\"version\":6,\"items\":{\"salaryReceipts\":[],\"reserveAmount\":30000,\"cardTypes\":{\"生活用\":\"debit\"},\"chargeLinks\":{\"p:1798318470838642-1\":\"card:A:2026-12\"},\"settledAt\":{\"sub:1798318470834811-0:2026-11\":\"card:A:2026-12\"},\"balanceStartedAt\":null,\"rowPayments\":{\"bank:k1\":\"{\\\"card:Amazonマスター:2026-12\\\":10000,\\\"bank:k1\\\":30000}\"},\"rowTraces\":{\"m:u1\":\"{\\\"beside\\\":[\\\"1798318471003349-10\\\"],\\\"row\\\":{\\\"id\\\":\\\"1798318470975218-8\\\",\\\"cardName\\\":\\\"A\\\",\\\"amount\\\":700,\\\"paymentDate\\\":\\\"2026-12-06T14:00:00.000\\\",\\\"paid\\\":false,\\\"source\\\":1,\\\"sourceId\\\":\\\"u1\\\",\\\"mailReceivedAt\\\":\\\"2026-12-06T14:00:00.000\\\",\\\"note\\\":\\\"\\\",\\\"infoOnly\\\":false}}\"},\"keptRows\":[\"m:d1\"],\"unsureDraws\":{}},\"fields\":{\"workplaces\":{\"w1\":{\"retiredOn\":\"2026-11-30\"}},\"subscriptions\":{\"1798318470834811-0\":{\"endMonth\":\"2027-03\"}}},\"rowsFrom\":\"2026-08-01T00:00:00.000\",\"rows\":[{\"id\":\"1798318470838642-1\",\"cardName\":\"A\",\"amount\":12000,\"paymentDate\":\"2026-11-05T00:00:00.000\",\"paid\":false,\"source\":0,\"sourceId\":\"\",\"note\":\"\",\"infoOnly\":false},{\"id\":\"1798318470841005-2\",\"cardName\":\"C\",\"amount\":5000,\"paymentDate\":\"2026-11-06T00:00:00.000\",\"paid\":false,\"source\":0,\"sourceId\":\"\",\"note\":\"\",\"infoOnly\":false},{\"id\":\"1798318470842792-3\",\"cardName\":\"三井OLIVE\",\"amount\":30000,\"paymentDate\":\"2026-11-07T00:00:00.000\",\"paid\":false,\"source\":0,\"sourceId\":\"\",\"note\":\"\",\"infoOnly\":false},{\"id\":\"1798318470844200-4\",\"cardName\":\"Amazonマスター\",\"amount\":10000,\"paymentDate\":\"2026-11-08T00:00:00.000\",\"paid\":false,\"source\":0,\"sourceId\":\"\",\"note\":\"\",\"infoOnly\":false},{\"id\":\"1798318470975182-6\",\"cardName\":\"三井OLIVE\",\"amount\":40000,\"paymentDate\":\"2026-12-10T00:00:00.000\",\"paid\":false,\"source\":3,\"sourceId\":\"k1\",\"mailReceivedAt\":\"2026-12-10T00:00:00.000\",\"note\":\"\",\"infoOnly\":false},{\"id\":\"1798318470975212-7\",\"cardName\":\"三菱UFJデビット\",\"amount\":3000,\"paymentDate\":\"2026-12-05T14:00:00.000\",\"paid\":false,\"source\":1,\"sourceId\":\"d1\",\"mailReceivedAt\":\"2026-12-05T14:00:00.000\",\"note\":\"\",\"infoOnly\":false},{\"id\":\"1798318471003349-10\",\"cardName\":\"A\",\"amount\":700,\"paymentDate\":\"2026-12-06T00:00:00.000\",\"paid\":false,\"source\":0,\"sourceId\":\"\",\"note\":\"\",\"infoOnly\":false},{\"id\":\"1798318471131060-13\",\"cardName\":\"D\",\"amount\":2000,\"paymentDate\":\"2026-11-09T00:00:00.000\",\"paid\":false,\"source\":0,\"sourceId\":\"\",\"note\":\"\",\"infoOnly\":false}],\"cards\":{\"s:1798318470834811-0\":\"C\"},\"ledger\":[\"三菱UFJデビット|3000|2026-12-05T14:00:00.000|1\"],\"aliases\":{\"B\":\"C\"},\"paymentDays\":{\"A\":10,\"三井OLIVE\":10,\"Amazonマスター\":10,\"C\":10,\"D\":10,\"生活用\":10},\"closingDays\":{\"C\":15,\"A\":3},\"handled\":[\"card:Amazonマスター:2026-12\",\"card:C:2026-12\",\"card:A:2026-12\"]}"
+  },
+  "amazonCardOverrides": {},
+  "cardAliases": {
+    "B": "C"
+  },
+  "bankBillMonths": {},
+  "cardTypes": {
+    "生活用": "debit"
+  },
+  "chargeLinks": {
+    "p:1798318470838642-1": "card:A:2026-12"
+  },
+  "settledAt": {
+    "sub:1798318470834811-0:2026-11": "card:A:2026-12"
+  },
+  "rowPayments": {
+    "bank:k1": "{\"card:Amazonマスター:2026-12\":10000,\"bank:k1\":30000}"
+  },
+  "rowTraces": {
+    "m:u1": "{\"beside\":[\"1798318471003349-10\"],\"row\":{\"id\":\"1798318470975218-8\",\"cardName\":\"A\",\"amount\":700,\"paymentDate\":\"2026-12-06T14:00:00.000\",\"paid\":false,\"source\":1,\"sourceId\":\"u1\",\"mailReceivedAt\":\"2026-12-06T14:00:00.000\",\"note\":\"\",\"infoOnly\":false}}"
+  },
+  "keptRows": [
+    "m:d1"
+  ],
+  "unsureDraws": {},
+  "specialCalendarIds": {},
+  "specialCalendarSigs": {},
+  "cardPaymentDays": {
+    "A": 10,
+    "三井OLIVE": 10,
+    "Amazonマスター": 10,
+    "C": 10,
+    "D": 10,
+    "生活用": 10
+  },
+  "cardClosingDays": {
+    "C": 15,
+    "A": 3
+  },
+  "cardIcons": {},
+  "events": {},
+  "todos": {},
+  "payments": [
+    {
+      "id": "1798318470838642-1",
+      "cardName": "A",
+      "amount": 12000,
+      "paymentDate": "2026-11-05T00:00:00.000",
+      "paid": false,
+      "source": 0,
+      "sourceId": "",
+      "note": "",
+      "infoOnly": false
+    },
+    {
+      "id": "1798318470841005-2",
+      "cardName": "C",
+      "amount": 5000,
+      "paymentDate": "2026-11-06T00:00:00.000",
+      "paid": false,
+      "source": 0,
+      "sourceId": "",
+      "note": "",
+      "infoOnly": false
+    },
+    {
+      "id": "1798318470842792-3",
+      "cardName": "三井OLIVE",
+      "amount": 30000,
+      "paymentDate": "2026-11-07T00:00:00.000",
+      "paid": false,
+      "source": 0,
+      "sourceId": "",
+      "note": "",
+      "infoOnly": false
+    },
+    {
+      "id": "1798318470844200-4",
+      "cardName": "Amazonマスター",
+      "amount": 10000,
+      "paymentDate": "2026-11-08T00:00:00.000",
+      "paid": false,
+      "source": 0,
+      "sourceId": "",
+      "note": "",
+      "infoOnly": false
+    },
+    {
+      "id": "1798318470975182-6",
+      "cardName": "三井OLIVE",
+      "amount": 40000,
+      "paymentDate": "2026-12-10T00:00:00.000",
+      "paid": false,
+      "source": 3,
+      "sourceId": "k1",
+      "mailReceivedAt": "2026-12-10T00:00:00.000",
+      "note": "",
+      "infoOnly": false
+    },
+    {
+      "id": "1798318470975212-7",
+      "cardName": "三菱UFJデビット",
+      "amount": 3000,
+      "paymentDate": "2026-12-05T14:00:00.000",
+      "paid": false,
+      "source": 1,
+      "sourceId": "d1",
+      "mailReceivedAt": "2026-12-05T14:00:00.000",
+      "note": "",
+      "infoOnly": false
+    },
+    {
+      "id": "1798318471003349-10",
+      "cardName": "A",
+      "amount": 700,
+      "paymentDate": "2026-12-06T00:00:00.000",
+      "paid": false,
+      "source": 0,
+      "sourceId": "",
+      "note": "",
+      "infoOnly": false
+    },
+    {
+      "id": "1798318471131060-13",
+      "cardName": "D",
+      "amount": 2000,
+      "paymentDate": "2026-11-09T00:00:00.000",
+      "paid": false,
+      "source": 0,
+      "sourceId": "",
+      "note": "",
+      "infoOnly": false
+    }
+  ],
+  "installments": [],
+  "subscriptions": [
+    {
+      "id": "1798318470834811-0",
+      "title": "動画",
+      "amount": 1000,
+      "payDay": 5,
+      "method": "C",
+      "startMonth": "2026-11",
+      "endMonth": "2027-03"
+    }
+  ],
+  "loans": [],
+  "plannedExpenses": [],
+  "paidPlannedExpenseKeys": [],
+  "withdrawals": [],
+  "currentBalance": 139000,
+  "walletCash": 0,
+  "pendingDeposits": [],
+  "paypayTransfers": [],
+  "receivedTransfers": {},
+  "handledDepositIds": [],
+  "handledDrawIds": [
+    "card:Amazonマスター:2026-12",
+    "bank:k1",
+    "card:C:2026-12",
+    "card:A:2026-12",
+    "sub:1798318470834811-0:2026-11"
+  ],
+  "balanceHistory": [
+    {
+      "id": "1798318471104653-12",
+      "kind": 1,
+      "label": "A（予定）",
+      "amount": 13000,
+      "at": "2026-12-29T10:00:00.000",
+      "balanceAfter": 139000,
+      "workplaceId": null,
+      "sourceKey": "card:A:2026-12"
+    },
+    {
+      "id": "1798318471034228-11",
+      "kind": 1,
+      "label": "B（予定）",
+      "amount": 5000,
+      "at": "2026-12-29T10:00:00.000",
+      "balanceAfter": 152000,
+      "workplaceId": null,
+      "sourceKey": "card:C:2026-12"
+    },
+    {
+      "id": "1798318470998786-9",
+      "kind": 1,
+      "label": "三井OLIVE",
+      "amount": 30000,
+      "at": "2026-12-29T10:00:00.000",
+      "balanceAfter": 157000,
+      "workplaceId": null,
+      "sourceKey": "bank:k1"
+    },
+    {
+      "id": "1798318470938728-5",
+      "kind": 1,
+      "label": "Amazonマスター（予定）",
+      "amount": 10000,
+      "at": "2026-12-29T10:00:00.000",
+      "balanceAfter": 190000,
+      "workplaceId": null,
+      "sourceKey": "card:Amazonマスター:2026-12"
+    }
+  ],
+  "paidSalaryKeys": [],
+  "plannedIncomes": [],
+  "receivedPlannedKeys": [],
+  "salaryPaidThroughMonth": "2026-08-01T00:00:00.000",
+  "cardInterestRates": {},
+  "convertedPaymentKeys": [],
+  "foldedDebitKeys": [
+    "三菱UFJデビット|3000|2026-12-05T14:00:00.000|1"
+  ],
+  "convertedSourceIds": [],
+  "trashedPayments": [],
+  "deletedSourceIds": [],
+  "deletedDupKeys": [],
+  "gmailFirstSyncDone": false,
+  "goalAmount": 0,
+  "goalDate": null,
+  "budgets": {},
+  "salaryReceipts": [],
+  "reserveAmount": 30000
+}

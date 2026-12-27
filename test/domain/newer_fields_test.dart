@@ -7,6 +7,7 @@ import 'package:my_counter_app/app/household_session.dart';
 import 'package:my_counter_app/domain/household/backup_format.dart';
 import 'package:my_counter_app/domain/household/household_codec.dart';
 import 'package:my_counter_app/domain/household/household_state.dart';
+import 'package:my_counter_app/domain/household/kept_records.dart';
 import 'package:my_counter_app/domain/household/newer_fields.dart';
 import 'package:my_counter_app/domain/income/paydays.dart';
 import 'package:my_counter_app/domain/income/salary_records.dart';
@@ -175,8 +176,9 @@ void main() {
 
     test('控えが壊れていても、家計データは読める', () async {
       final (browser, _) = await saved();
-      for (final broken in ['{', '[]', '{"workplaces":3}']) {
-        browser.storage.data['flutter.${HouseholdCodec.kNewerFieldsKey}'] = broken;
+      for (final broken in ['{', '[]', '{"rows":3}']) {
+        browser.storage.data['flutter.${HouseholdCodec.kKeptRecordsKey}'] = broken;
+        browser.storage.data['flutter.saved_payment_notes'] = jsonEncode({kKeptRecordsNote: broken});
         expect((await browser.open(() => at)).store.state.currentBalance, 1000);
       }
     });
@@ -184,6 +186,8 @@ void main() {
 
   group('ドライブ: 以前の版のアプリが書いた中身', () {
     HouseholdBackup from(Map<String, dynamic> m) => parseHouseholdBackup(jsonEncode(m));
+    // この端末のいまの中身の控え（ドライブの同期で使う）
+    KeptRecords keptOf(HouseholdState s) => KeptRecords.of(s.view(), HouseholdCodec.toExport(s.view()));
 
     test('この端末にある項目を戻す。以前の版で変えた値・消した行・足した行はそのまま', () {
       final local = _state();
@@ -192,7 +196,7 @@ void main() {
       (m['workplaces'] as List).add({...(m['workplaces'] as List)[1] as Map, 'id': 'w3', 'name': '新しい店'});
       (m['balanceHistory'] as List).removeAt(1); // 以前の版で取り消した
       final before = jsonEncode(m);
-      final filled = from(m).withFieldsKeptFrom(local.view())!;
+      final filled = from(m).withRecordsFrom(keptOf(local))!;
       expect(jsonEncode(m), before);
       final s = filled.toState(HouseholdState());
       expect([for (final w in s.workplaces) (w.name, w.retiredOn)], [('カフェ（改名）', DateTime(2026, 11, 30)), ('書店', null), ('新しい店', null)]);
@@ -209,12 +213,12 @@ void main() {
         ]);
       final m = _asOldApp(HouseholdCodec.toExport(local.view()));
       (m['subscriptions'] as List)[1]['startMonth'] = '2026-12'; // 以前の版で開始し直した
-      final s = from(m).withFieldsKeptFrom(local.view())!.toState(HouseholdState());
+      final s = from(m).withRecordsFrom(keptOf(local))!.toState(HouseholdState());
       expect([for (final x in s.subscriptions) (x.startMonth, x.endMonth)],
           [(DateTime(2026, 4), DateTime(2026, 11)), (DateTime(2026, 12), null)]);
       expect(s.reserveAmount, 30000);
       final cleared = {...m, 'version': 3, 'reserveAmount': 0, 'salaryReceipts': const []};
-      expect(from(cleared).withFieldsKeptFrom(local.view()), isNull);
+      expect(from(cleared).withRecordsFrom(keptOf(local)), isNull);
     });
 
     // ⚠️ 戻さないと、名前を変えたデビットが次の同期でクレジットになって、もう引いた利用をもう一度引く（2026-12-24）
@@ -227,7 +231,7 @@ void main() {
         ..rowTraces.addAll({'m:g#2': '{"separate":true}'})
         ..keptRows.addAll({'m:g#3'});
       final m = _asOldApp(HouseholdCodec.toExport(local.view()));
-      final s = from(m).withFieldsKeptFrom(local.view())!.toState(HouseholdState());
+      final s = from(m).withRecordsFrom(keptOf(local))!.toState(HouseholdState());
       expect(s.cardTypes, {'生活用': CardType.debit});
       expect(s.chargeLinks, {'p:1': 'card:A:2026-12'});
       expect(s.settledAt, {'sub:1:2026-12': '生活用|980|2026-12-15'});
@@ -235,7 +239,7 @@ void main() {
       expect(s.rowTraces, {'m:g#2': '{"separate":true}'});
       expect(s.keptRows, {'m:g#3'});
       final now = {...HouseholdCodec.toExport(_state().view()), 'version': kBackupVersion, 'exportedAt': m['exportedAt']};
-      expect(from(jsonDecode(jsonEncode(now)) as Map<String, dynamic>).withFieldsKeptFrom(local.view()), isNull);
+      expect(from(jsonDecode(jsonEncode(now)) as Map<String, dynamic>).withRecordsFrom(keptOf(local)), isNull);
     });
 
     test('「残高を一度も入力していない」は、以前の版で入力していなければ戻す', () {
@@ -244,11 +248,11 @@ void main() {
         ..balanceStartedAt = started
         ..balanceUpdatedAt = started;
       final m = _asOldApp(HouseholdCodec.toExport(local.view()));
-      final s = from(m).withFieldsKeptFrom(local.view())!.toState(HouseholdState());
+      final s = from(m).withRecordsFrom(keptOf(local))!.toState(HouseholdState());
       expect((s.balanceStartedAt, s.view().balanceUpdatedAt), (started, started));
 
       final entered = {...m, 'balanceEnteredAt': '2026-12-22T10:00:00.000', 'balanceUpdatedAt': '2026-12-22T10:00:00.000'};
-      final e = (from(entered).withFieldsKeptFrom(local.view()) ?? from(entered)).toState(HouseholdState());
+      final e = (from(entered).withRecordsFrom(keptOf(local)) ?? from(entered)).toState(HouseholdState());
       expect((e.balanceStartedAt, e.balanceEnteredAt), (null, DateTime(2026, 12, 22, 10)));
     });
 
@@ -260,7 +264,7 @@ void main() {
       local.paidSalaryKeys.addAll([for (final r in local.salaryReceipts) r.legacyKey]);
       final m = _asOldApp(HouseholdCodec.toExport(local.view()));
       m['paidSalaryKeys'] = [local.salaryReceipts[0].legacyKey, 'w2|2026-12']; // 12 月を取り消し、別の勤務先を受け取った
-      final s = from(m).withFieldsKeptFrom(local.view())!.toState(HouseholdState());
+      final s = from(m).withRecordsFrom(keptOf(local))!.toState(HouseholdState());
       expect([for (final r in s.salaryReceipts) r.legacyKey], [local.salaryReceipts[0].legacyKey]);
       expect(s.paidSalaryKeys, {local.salaryReceipts[0].legacyKey, 'w2|2026-12'}); // 残りは読んだ後の移行が扱う
     });
@@ -284,7 +288,7 @@ void main() {
         final file = jsonDecode(jsonEncode(HouseholdCodec.toExport(received(inFile).view()))) as Map<String, dynamic>
           ..addAll({'exportedAt': DateTime(2027, 4, 2).toIso8601String()});
         final parsed = parseHouseholdBackup(jsonEncode(toVersion1(file)));
-        final s = (parsed.withFieldsKeptFrom(received(known).view()) ?? parsed).toState(HouseholdState());
+        final s = (parsed.withRecordsFrom(keptOf(received(known))) ?? parsed).toState(HouseholdState());
         migrateSalaryRecords(s, writtenBy: parsed.exportedAt);
         return [for (final p in days) s.salaryReceipts.any((r) => r.covers('w1', p.payMonth, p.date))];
       }
@@ -298,8 +302,8 @@ void main() {
       final local = _state();
       final same = jsonDecode(jsonEncode({'version': kBackupVersion, 'exportedAt': '2026-12-24T10:00:00.000', ...HouseholdCodec.toExport(local.view())}));
       ((same as Map<String, dynamic>)['workplaces'] as List)[0].remove('retiredOn'); // この版で勤務中に戻した
-      expect(from(same).withFieldsKeptFrom(local.view()), isNull);
-      expect(from(_asOldApp(HouseholdCodec.toExport(local.view()))).withFieldsKeptFrom(HouseholdState().view()), isNull);
+      expect(from(same).withRecordsFrom(keptOf(local)), isNull);
+      expect(from(_asOldApp(HouseholdCodec.toExport(local.view()))).withRecordsFrom(keptOf(HouseholdState())), isNull);
     });
   });
 }

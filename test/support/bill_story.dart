@@ -1,6 +1,7 @@
 // 💡 請求・確定・処理の順番を、短い言葉で並べるための部品（手計算のテスト用。計算・判定は書かない）。
 //   残高 100,000 を 11/1 に書いた人の、12/29 の画面。カード A・B は 10 日払い
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/domain/rules/card_type.dart';
 
 import 'household_harness.dart';
 import 'test_app.dart';
@@ -62,8 +63,20 @@ class BillStory {
       a.addSubscription(title: title, amount: amount, payDay: 5, method: method, startMonth: nov(1), endMonth: nov(1));
   void method(String title, String to) => a.setSubscriptionMethod(a.subscriptions.singleWhere((s) => s.title == title).id, to);
 
+  void type(String card, CardType to) => a.cardRepository.setCardType(card, to);
+
   void pay(int amount) => expect(a.applyDraw(a.pendingDraws.firstWhere((d) => d.amount == amount).id, amount), isTrue);
   void undo(int amount) => a.undoBalanceEntry(a.balanceHistory.firstWhere((e) => e.amount == amount).id);
+
+  /// 1 年先の月末の見込み（払うものを全部引いたあと）
+  int get far => a.forecastMonths(count: 14).last.end;
+
+  /// 1 年先の月末と、書き出して読み直したあとも同じこと
+  Future<void> expectFar(int want, String at) async {
+    expect(far, want, reason: at);
+    await a.importJson(a.exportJson());
+    expect(far, want, reason: '$at（読み直したあと）');
+  }
 
   List<int> ends(int months) => [for (final m in a.forecastMonths(count: months)) m.end];
 

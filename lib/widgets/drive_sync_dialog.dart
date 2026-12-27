@@ -125,7 +125,7 @@ Future<_Keep?> _askConflict(
   DriveSnapshot remote, {
   bool pullOnly = false,
 }) {
-  final diff = diffWithBackup(session.store.state, remote.json);
+  final diff = diffWithBackup(session.store.state, remote.json, now: session.clock());
   return showDialog<_Keep>(
     context: context,
     barrierDismissible: false,

@@ -171,10 +171,14 @@ void main() {
     'cardPaymentDays.*': [0, 32, -1, 99],
     'cardClosingDays.*': [0, 32, -5],
     'cardTypes.*': ['debitcard', '', null, 1], // 知らない支払い方を黙って捨てると、デビットがクレジットに戻って二重に引く
-    'chargeLinks.*': [1, null],
-    'settledAt.*': [1, null],
-    'rowPayments.*': [1, null],
-    'rowTraces.*': [1, null],
+    // 文字で持っている記録は、中の形まで見る。⚠️ 読めない記録を「無い」とみなすと、確定の一部だけを引いてあるのに、全額が済んだことに
+    //   なる（2026-12-26。GPT 第 4 回レビュー E。それまでは受け付けていた）。どの版も、読めない形は書いていない
+    'chargeLinks.*': [1, null, '', '読めない行き先', 'card:カードA'],
+    'chargeLinks.@': ['e:', 'e:2026-13:p:1', 'e:2026-12', 'e:2026-12:', 'e:202612:p:1xx'], // 前に入れてあった請求（enteredRef）のキー
+    'settledAt.*': [1, null, '読めない中身', 'card:カードA:2026-13', '生活用|x|2026-12-15'],
+    'rowPayments.*': [1, null, '', '{', '[]', '{"bank:g#1":"3000"}', '{"bank:g#1":1.5}'],
+    'rowTraces.*': [1, null, '', '{', '{"beside":1}'],
+    'unsureDraws.*': [1, null, ''],
     'keptRows.0': [1, null],
     'balanceStartedAt': ['2026-02-30', 'なし', 20261220],
     'workplaces.0.closingDay': [0, 32],
@@ -221,13 +225,15 @@ void main() {
     'cardTypes': [<String, Object>{}],
     'cardTypes.*': ['credit', 'debit', 'prepaid', 'smbc', 'amazon'],
     'chargeLinks': [<String, Object>{}],
-    'chargeLinks.*': ['card:カードA:2026-12', 'card:カードA:2026-12#2', '読めない行き先'], // 読めない行き先は、設定どおりの請求に入れる
+    'chargeLinks.*': ['card:カードA:2026-12', 'card:カードA:2026-12#2'],
+    'chargeLinks.@': ['e:2026-12:p:1', 'e:2026-12:s:1:2026-11'],
     'settledAt': [<String, Object>{}],
-    'settledAt.*': ['生活用|980|2026-12-15', '', '読めない中身'],
+    'settledAt.*': ['生活用|980|2026-12-15', '', 'm:g#1', 'p:x', 'bank:g#1', 'bank:カードA|2026-12-10|3000', 'card:カードA:2026-12#2'],
     'rowPayments': [<String, Object>{}],
-    'rowPayments.*': ['{"bank:g#1":3000}', '', '読めない中身'], // 読めない記録は、無いものとして扱う
+    'rowPayments.*': ['{"bank:g#1":3000}', '{}'],
     'rowTraces': [<String, Object>{}],
-    'rowTraces.*': ['{"separate":true}', '', '読めない中身'],
+    'rowTraces.*': ['{"separate":true}', '{}'],
+    'unsureDraws': [<String, Object>{}],
     'keptRows': [<Object>[]],
     'balanceStartedAt': [null, ''],
     'workplaces.0.closingDay': [31],

@@ -9,6 +9,7 @@ import '../income/income.dart';
 import '../models/models.dart';
 import '../rules/billing_rules.dart';
 import '../rules/date_keys.dart';
+import '../rules/row_records.dart' show rowOfDrawId;
 import 'draw_ids.dart';
 import 'gone_draws.dart';
 
@@ -278,7 +279,7 @@ class PendingQueue with HouseholdView {
         kind: HomeNoticeKind.draw,
         title: '引き落としの確認：${d.label}',
         detail: '${d.date.month}/${d.date.day} の引き落とし・${switch (reflectionOf(d)) {
-          DrawReflection.maybeDrawn => 'もう残高から引いた記録があります。同じものか確かめてください',
+          DrawReflection.maybeDrawn => '前に処理した記録があります。同じものか確かめてください',
           DrawReflection.maybeIncluded => '入力した残高に含まれている可能性があります',
           DrawReflection.likelyNotIncluded => 'まだ残高に入っていない見込みです',
           DrawReflection.unknown => '残高に入っているか確かめてください',
@@ -396,10 +397,21 @@ class PendingQueue with HouseholdView {
   }
 
   /// 確認待ちの [d] が、入力した残高に含まれているか・もう引いたかもしれないか
-  DrawReflection reflectionOf(PendingDraw d) => earlierDrawFor(d) != null ? DrawReflection.maybeDrawn : drawReflectionOf(d.date);
+  DrawReflection reflectionOf(PendingDraw d) =>
+      unsureDrawFor(d) != null || goneDraws.earlierDrawFor(d.id) != null ? DrawReflection.maybeDrawn : drawReflectionOf(d.date);
+
+  /// [d] が、以前の版で処理した分の残りで、もう引いた分に入っていたかもしれないなら、その、前に処理した確認待ちの ID（older_records.dart）
+  String? unsureDrawFor(PendingDraw d) {
+    if (unsureDraws.isEmpty) return null;
+    final row = rowOfDrawId(data, d.id), at = unsureDraws[row == null ? d.id : bills.idOfRow(row)];
+    return at != null && handledDrawIds.contains(at) ? at : null; // 前の方を取り消したら、もう当てはまらない
+  }
 
   late final GoneDraws goneDraws = GoneDraws(data, billing: billing, bills: bills);
 
-  /// [d] を、もう引いたかもしれない記録（確定のメールがなくなる前に引いた、以前の版の記録など）
-  BalanceEntry? earlierDrawFor(PendingDraw d) => goneDraws.earlierDrawFor(d.id);
+  /// [d] を、もう引いたかもしれない記録（確定のメールがなくなる前に引いた・名前を変える前のカードの請求で引いた、以前の版の記録）
+  BalanceEntry? earlierDrawFor(PendingDraw d) => switch (unsureDrawFor(d)) {
+        final id? => balanceHistory.where((e) => e.kind == BalanceEntryKind.draw && !e.recordOnly && e.sourceKey == id).firstOrNull,
+        _ => goneDraws.earlierDrawFor(d.id),
+      };
 }

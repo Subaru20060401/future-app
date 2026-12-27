@@ -83,6 +83,19 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - **入力の範囲は `lib/domain/rules/value_limits.dart` の 1 か所**（金額・年利・倍率・回数・休憩・日）。取り込みの範囲（`_schema`）は必ずこれより広い。
   画面は `readYenInput` などで読み、読めない値は **黙って 0・既定値にせず理由を出す**。率を欄に出すときは `rateText`（丸めない）。
   確認が漏れても、バックアップから戻せない値は Store の取引が断る（`unrestorableAt`）。境目は `test/input_round_trip_test.dart` に足す
+- **以前の版が書いたデータ**（公開中の版＝形式 1。更新の前・別の端末や古いタブが書き戻したもの）は、読込・取り込みで 1 回だけ
+  `settleOlderRecords`（`lib/domain/household/older_records.dart`）でそろえる。設計は `docs/bill-and-debit-design.md` §10。
+  どの版が書いたかは、形式の番号と、端末の保存の印（`saved_written_by`＝書いた値の全部から作る）で決める。⚠️ 新しいキーがあるかでは決めない（以前の版は
+  知らないキーを消さずに残す）。以前の版が捨てる記録は、控え（`kept_records.dart`）を `paymentNotes` の 1 件と `saved_kept_records` に入れてある
+  （中身の比較・画面には出さない）。残高・基準日・履歴の額は変えない・何度でも同じ・**決まらなければ済みにせず聞く**（`unsureDraws`）。
+  **控えがあるとき、以前の版で変えた名前・締め日・引落日・支払い方・分割は、変える前に戻して、いまの版の手順で変え直す**（`older_card_replay.dart` の
+  `RenamesSince.redo`）。⚠️ 食い違いを 1 つずつ継ぎ足して直さない（組み合わせで漏れる）。カードの設定・支払い方を変える操作を足したら、ここと
+  `older_card_names_invariant_test` にも足す。以前の版が付けた処理済みの印は、ありえた中身を全部挙げて、引いた額と合うものを選ぶ
+  （`older_card_marks.dart`。順番ごとの手計算は `older_card_sequence_test`）。控えが無いときは、引いた額と合う中身でつなぎ
+  （`older_card_names.dart` の `joinOlderNames`）、決まらなければ聞く
+  ⚠️ 以前の版は、カードの支払い方を **名前だけで** 決める（いまの版でデビットにしたカードを、請求として聞いて引く＝`_billedThere`）・デビットの台帳の行の
+  名前を変えない（`settleOldLedger` で明細と 1 対 1 につないでそろえる）。ここを直したら、中身が定期・ローンだけのカードとデビットも入れて確かめる
+  文字で持つ記録を足したら `kRecordFormats` に読めるかの確かめを、項目を足したら `kItemsAddedIn` を足す（読めない記録は「無い」とみなさずに断る）
 - 取り込みの入口は 2 つ。`importJson`（本人の復元・ファイル）は **この端末の変更**（変更時刻を新しくする）、`importFromDrive` は
   **同期済み**（時刻を付けない）。取り違えると、復元した中身が別の端末の内容で静かに上書きされるか、同期が終わらなくなる
 - 年月（`yyyy-MM`）の読み書きは `lib/domain/rules/date_keys.dart` の `monthKey`・`readMonthKey`（無い・null は null、不正は例外）だけ。
@@ -177,7 +190,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 - **カードの設定・名前を変えても、処理した請求の中身・月・処理の状態は変えない**。締め日・引落日・支払い方・一覧から外す・改名・まとめる操作は、必ず
   `lib/domain/household/bill_links.dart` の `changeCardSettings`・`changeCardType`・`mergeCardBills` を通す（前と後の請求を比べて、動かしては
   いけないものだけ `chargeLinks`＝中身→請求の行き先に書く）。まだの請求は新しい設定で計算し直す。同じ月に処理の状態の違う請求が
-  2 つあれば、2 件目の ID に `#2` を付ける。乱数の `card_settings_invariant_test` が落ちたら、二重か数え忘れ
+  2 つあれば、2 件目の ID に `#2` を付ける。乱数の `card_settings_invariant_test`・2 枚の状態の総当たりの `card_merge_matrix_test` が落ちたら、
+  二重か数え忘れ
 - **定期・ローン・分割の支払い方・日付・カードを変える、消す操作は、必ず `changeCommitments`（`commitment_changes.dart`）を通す**
   （通さないと、口座振替で引いた回がカードの請求にもう一度入る）。済んだ回は、その 1 回に印（`handledDrawIds`）を付け、
   **どこで数えたかを `settledAt` に残す**（値の意味は `bill_link.dart`）。印のある回は、どのカードの請求にも入らない。
@@ -203,13 +217,30 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   `linkMonthRows`）。書かないと、中身が変わったときに、額の近い方の確定とみなして、引いた分をもう一度聞く
 - **確定 1 通を何回かに分けて済ませたら、どの処理が何円分かを `rowPayments` に残す**（中身・設定を変える前にも。`partly_paid_bills_test`）（読むのは `CardBills.paymentsOf`）。「確定の ID が処理済み＝全額済み」と
   読まない（先に引いた分を取り消しても、まだに戻らなくなる）
+- **確定の額は、中身と数円〜数百円ずれるのがふつう**（割引・手数料・端数）。「この確定で数えたか」は `CardBills` の `countsAll`・`counts`・`excludes`・
+  `mayInclude`・`isNearly` だけで決める（基準の表は設計 §4。「ぴったり合うときだけ」にも「少し近づくなら」にもしない。どちらも金額が黙って間違った）。
+  もう引いた確定の中身は動かさず、まだの支払いも混ぜない。まとめる向き（A を B に・B を A に）で結果を変えない。
+  **名前だけを変えるときは請求を計算し直さない**（`isNewName`。計算し直すと、分けておいたまだの支払いが確定に入って消える）
+- **「確定に入っているかもしれないので、別には聞かない」と決めたら、どの請求に入れたかを書く**（`putEnteredPlace`＝`chargeLinks` の `e:年月:支払い`）。
+  入っていると分かったのとは違うので、ほかの所へ直したら「まだ」に戻り、同じ所へ戻したら同じように入る。⚠️ 書かないと、間違えて直して、すぐ
+  戻しただけで消える（2026-12-27）。確定の額に入りきらない支払いは入れない（`_isOver`）。2 通の余りは足さない。
+  `chargeLinks` の値を並べて見るときは `placedLinks`。**直して戻したら元どおり**が落ちたら（`round_trip_invariant_test`・手計算は
+  `put_back_test`・`put_back_combined_test`）、決めたことを書き留めずに推定している所がある
+  ⚠️ 「この確定で数えた」という記録が 1 つあるだけで、確定の中身が全部分かったとみなさない（`CardBills._isRecorded`）
+- **Amazonマスターの請求が三井住友のどの確定に入っているかは、`CardBills._amazonInSmbc` の 1 か所で決め、入っていないと決めたら書く**（`noteApart`＝`chargeLinks` の
+  `n:確定`）。書いたものは見直さない。読むのは `CardBill.coveredBy`・`confirmationOf`（「三井住友の 1 通目」を自分で選ばない）。確定の余りを見るときは
+  `wholeOf`（Amazonマスターの分も中身に入れる）。⚠️ 操作のたびに額で決め直すと、まだの支払いが確定に紛れて消える（2026-12-27。手計算は `amazon_in_smbc_test`）
+  片方だけ引いてある確定に「この確定で数えた」と書くときは、見込みで引いた額も書く（`_pinCounted`）。⚠️ 書かないと、残りが引かれないまま消える。確定に充てた額の記録
+  （`rowPayments`）は、支払い方を戻すたびに書き直さない（`amazon_drawn_test`）
+- **請求の通知（`billing`・`bank`）は買い物ではない**。カード・日・額が同じなら同じ買い物、という照合は `PaymentSource.isPurchase` で絞る
+  （絞らないと、引き落とし日にした同じ額の買い物・Amazon の注文・分割が黙って消える。`bill_is_not_purchase_test`）
 - **同じ取引かは、まずメールの ID で見る**（`reconcile.dart` の `isOwn`）。カード・額・日時の一致で見るのは初めてのメールだけ（2 枚をまとめると、
   別の確定が同じ内容になる）。どちらを残すかを、取得した順番で決めない
 - 以前の版のデータで、引いた確定がもう無いときは、まだの候補がちょうど 1 つで、いちばん近い引き落とし日のもので、額も合うときだけつなぐ
   （`linkGoneDraws`・`GoneDraws.matchOf`。額が同じだけでは決めない）。決まらなければ済みにせず、
   確認待ちで知らせる（`DrawReflection.maybeDrawn`。「まとめて引く」に入れない）
 - 「済んだか」を額から推定するときは、差が半分より小さくならなければ「まだ」に残す（黙って済みにすると気付けない）。
-  確定が来ただけの請求の中身を固定するのは、額がぴったり合うとき（`CardBills.isExplained`）だけ。三井住友の 1 通の確定には
+  確定が来ただけの請求の中身を固定するのは、額がほぼ合うとき（`CardBills.countsAll`）だけ。三井住友の 1 通の確定には
   Amazonマスターの分も入っているので、2 枚で 1 通として見る（`isAccounted`・`sharing`）
 - **カードの支払い方（クレジット・デビット・プリペイド・三井住友・Amazon）は `BillingRules.typeOf` で読む**。名前の文字
   （「デビット」など）で判定しない（名前は自由に変えられる。`CardType.ofName` は設定が無いときの既定だけ。`architecture_test`）

@@ -13,12 +13,13 @@ import 'package:my_counter_app/domain/household/household_state.dart';
 import 'package:my_counter_app/domain/models/models.dart';
 
 import '../support/household_harness.dart';
+import '../support/old_app.dart';
 import '../support/random_household.dart';
 import 'household_codec_test.dart' show fullState;
 
 /// 中身（保存する全項目）。変更時刻は戻さないので除く
 Map<String, Object> contents(HouseholdState s) =>
-    HouseholdCodec.toStorage(s.view())..remove('saved_data_updated_at');
+    withoutCopies(HouseholdCodec.toStorage(s.view()))..remove('saved_data_updated_at');
 
 final _d = DateTime(2026, 12, 10);
 Payment pay(String id, {int amount = 100}) => Payment(id: id, cardName: 'A', amount: amount, paymentDate: _d);
@@ -53,12 +54,11 @@ void main() {
 
   test('1 項目ずつ変えても、変えた後に別の値へ変わっていれば戻さない（全項目）', () {
     final full = fullState(), empty = HouseholdState();
-    // 後の版の項目の控えは、ほかの項目から作るもの
-    final keys = contents(full).keys.toList()..remove(HouseholdCodec.kNewerFieldsKey);
+    final keys = contents(full).keys.toList();
     for (final key in keys) {
       // その項目だけを空にする（保存の形で 1 項目だけ差し替えて読む）
       HouseholdState withOnly(Object? value) {
-        final values = {...HouseholdCodec.toStorage(full.view())};
+        final values = withoutCopies(HouseholdCodec.toStorage(full.view()));
         value == null ? values.remove(key) : values[key] = value;
         return HouseholdState()..let((s) => HouseholdCodec.readStorage(s, _Values(values), newId: () => 'x'));
       }
