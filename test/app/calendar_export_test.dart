@@ -77,6 +77,15 @@ void main() {
     items.setCalendarAutoSync(true);
   });
 
+  // 始めた書き出しが [count] 件を記録し終えるまで待つ（決まった時間だけ待つと、混んでいるときに間に合わない）。
+  // 余分に作っていないかも見えるように、そのあとで少し待つ
+  Future<void> exported(int count) async {
+    for (var i = 0; i < 500 && store.state.specialCalendarIds.length < count; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    await settle();
+  }
+
   test('勤務先を足すと給料日の予定を書き出し、ID を記録する（HouseholdHarness なしで動く）', () async {
     final w = Workplace(id: 'w1', name: 'カフェ', paydayDay: 25, paydayMonthOffset: 1, paydayAdjust: PaydayAdjust.none);
     store.debugMutableState.shifts['2026-10-05'] = [
@@ -85,7 +94,7 @@ void main() {
     export.addWorkplace(w); // 給料日の書き出しを始める（待たない。以前と同じ）
     // 💡 走っている間にもう一度頼んでも、すぐ戻る（終わってからもう一度だけ回す）。書き出しが終わるまで待つ
     await export.syncPaydays();
-    await settle();
+    await exported(1);
     expect(hook.calls, ['special:💰 給料日（カフェ）:11/25']);
     expect(store.state.specialCalendarIds['payday_w1_202610'], 'ev0');
   });
@@ -98,7 +107,7 @@ void main() {
     [7, 8, 9].forEach(shift); // 7 月分は 9/25（済み）、8 月分は 10/23、9 月分は 11/25
     export.addWorkplace(Workplace(id: 'w1', name: 'カフェ', paydayDay: 25, paydayMonthOffset: 2, paydayAdjust: PaydayAdjust.before));
     await export.syncPaydays();
-    await settle();
+    await exported(2);
     expect(hook.calls, unorderedEquals(['special:💰 給料日（カフェ）:11/25', 'special:💰 給料日（カフェ）:10/23']));
     expect(store.state.specialCalendarIds.keys, unorderedEquals(['payday_w1_202609', 'payday_w1_202608']), reason: 'キーは勤務月のまま');
     hook.calls.clear();
