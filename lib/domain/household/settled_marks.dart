@@ -8,6 +8,7 @@ import '../models/models.dart';
 import '../pending/draw_ids.dart';
 import '../rules/bill_link.dart';
 import '../rules/billing_rules.dart';
+import '../rules/difference_records.dart';
 import '../rules/row_records.dart';
 import 'household_state.dart';
 import 'repair.dart' show InstallmentSources;
@@ -22,6 +23,7 @@ void markSettled(HouseholdState s, String key, String at) {
 void unmarkSettled(HouseholdState s, String key) {
   s.handledDrawIds.remove(key);
   s.settledAt.remove(key);
+  if (s.billDifferences[key] == mixedBill) s.billDifferences.remove(key);
   removePayer(s, key);
 }
 
@@ -86,6 +88,13 @@ void removePayer(HouseholdState s, String key, {String? row}) {
     }
     paid.remove(key);
     putPayments(s, row, paid);
+    // 確定との差額の記録も（充てたものが無くなれば、ふつうの確定に戻る）
+    final note = parseDifferenceNote(s.billDifferences[row]);
+    if (note == null) continue;
+    paid.isEmpty
+        ? s.billDifferences.remove(row)
+        : s.billDifferences[row] = differenceNoteText(
+            (drawnAt: note.drawnAt, included: {...note.included}..remove(key), returned: note.returned, kept: note.kept));
   }
 }
 
@@ -136,6 +145,7 @@ void movePaymentRef(HouseholdState s, String from, String to) {
 
 /// 確認待ちの ID・請求の ID を [newId] に変える（カードの名前を変えた・確定のメールの ID が変わった）。履歴の行も
 void moveDrawIds(HouseholdState s, String Function(String id) newId) {
+  _moveDifferences(s, newId);
   final handled = {for (final id in s.handledDrawIds) newId(id)};
   s.handledDrawIds
     ..clear()
@@ -169,6 +179,33 @@ void moveDrawIds(HouseholdState s, String Function(String id) newId) {
         _ => e,
       },
   ];
+}
+
+// 確定との差額の記録（difference_records.dart）の ID も変える。引いた請求と「残高に入っている」と確かめた請求が 1 つになるなら、それも書く
+void _moveDifferences(HouseholdState s, String Function(String id) newId) {
+  final drawn = {for (final e in s.balanceHistory) if (e.kind == BalanceEntryKind.draw && !e.recordOnly) e.sourceKey}, states = <String, Set<bool>>{};
+  for (final id in s.handledDrawIds) {
+    if (parseCardBillId(id) != null) (states[newId(id)] ??= {}).add(drawn.contains(id));
+  }
+  final moved = <String, String>{};
+  s.billDifferences.forEach((key, text) {
+    final note = parseDifferenceNote(text);
+    moved[newId(key)] = note == null
+        ? text
+        : differenceNoteText((
+            drawnAt: note.drawnAt,
+            included: {for (final id in note.included) newId(id)},
+            returned: {
+              for (final MapEntry(key: entry, value: back) in note.returned.entries)
+                entry: {for (final id in {for (final by in back.keys) newId(by)}) id: [for (final e in back.entries) if (newId(e.key) == id) e.value].fold(0, (a, b) => a + b)},
+            },
+            kept: note.kept,
+          ));
+  });
+  s.billDifferences
+    ..clear()
+    ..addAll(moved)
+    ..addAll({for (final e in states.entries) if (e.value.length > 1 && parseCardBillId(e.key) != null) e.key: mixedBill});
 }
 
 void _moveInTraces(HouseholdState s, String Function(String id) newId) {

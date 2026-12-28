@@ -8,7 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/models/money.dart' show DepositNotice;
 import '../../../../domain/models/salary_receipt.dart';
-import '../../../../domain/pending/pending.dart' show HomeNotice, HomeNoticeKind;
+import '../../../../domain/pending/pending.dart' show HomeNotice, HomeNoticeKind, kSmallDifference;
+import '../../../../domain/rules/date_keys.dart' show monthDay;
+import '../../../../money_format.dart';
 
 export '../../../../domain/pending/pending.dart' show HomeNoticeKind;
 
@@ -52,6 +54,7 @@ class HomeNoticeRow {
     required this.title,
     required this.detail,
     required this.amount,
+    this.isOutgoing = false,
     this.draw,
     this.deposit,
     this.salary,
@@ -64,6 +67,9 @@ class HomeNoticeRow {
   final String title;
   final String detail;
   final int? amount;
+
+  /// 口座から出ていく額か（入金・戻す額なら false）
+  final bool isOutgoing;
 
   // 操作に使う値（種類に応じてどれか 1 つ）
   // 💡 引き落とし・給料はダイアログ（balance_dialogs の PendingDraw・SalaryDue）と同じ形のレコード（形が同じなら同じ型）
@@ -81,6 +87,7 @@ class HomeNoticeRow {
       other.title == title &&
       other.detail == detail &&
       other.amount == amount &&
+      other.isOutgoing == isOutgoing &&
       other.draw == draw &&
       other.deposit?.sourceId == deposit?.sourceId &&
       other.deposit?.date == deposit?.date &&
@@ -91,7 +98,7 @@ class HomeNoticeRow {
 
   @override
   int get hashCode =>
-      Object.hash(kind, title, detail, amount, draw, deposit?.sourceId, deposit?.date, salary, salaryRecord, straySalary, bankBill);
+      Object.hash(kind, title, detail, amount, isOutgoing, draw, deposit?.sourceId, deposit?.date, salary, salaryRecord, straySalary, bankBill);
 }
 
 @immutable
@@ -112,9 +119,24 @@ class HomeNoticesState {
 ///   付けると、狭い画面では前置きだけで一行が埋まり、肝心の名前が折り返す）
 String _subjectOf(HomeNotice n) => switch (n.kind) {
       HomeNoticeKind.draw => n.draw!.label,
+      HomeNoticeKind.difference || HomeNoticeKind.unsureDifference => switch (n.differences) {
+          [final d] => d.draw?.label ?? d.overpaid!.label,
+          final all => all.first.draw != null ? '確定との差額（${all.length}件）' : '多く引いた分（${all.length}件）',
+        },
       HomeNoticeKind.salary => '${n.salary!.payday.workplace.name} の給料',
       HomeNoticeKind.plannedIncome => '${n.planned!.income.title.isEmpty ? '入金' : n.planned!.income.title}（予定の入金）',
       _ => n.title,
+    };
+
+// 確定との差額の、下の一行（式。金額の書き方は画面の側で決める）
+String? _differenceDetailOf(HomeNotice n) => switch (n.differences) {
+      [] => null,
+      [final d] => '${monthDay(d.date)} の引き落とし・${differenceFormulaOf(d)}。${switch (d) {
+          _ when d.overpaid != null => '残高に戻すか確かめてください',
+          _ when d.isUnsure => '残高に入っているか確かめてください',
+          _ => 'まだ残高に入っていない見込みです',
+        }}',
+      _ => '${yen(kSmallDifference)} 未満のものをまとめています',
     };
 
 final homeNoticesProvider = Provider.autoDispose<HomeNoticesState>((ref) {
@@ -124,8 +146,9 @@ final homeNoticesProvider = Provider.autoDispose<HomeNoticesState>((ref) {
       HomeNoticeRow(
         kind: n.kind,
         title: _subjectOf(n),
-        detail: n.detail,
+        detail: _differenceDetailOf(n) ?? n.detail,
         amount: n.amount,
+        isOutgoing: n.draw != null || n.differences.any((d) => d.draw != null),
         draw: n.draw,
         deposit: n.deposit,
         salary: n.salary == null

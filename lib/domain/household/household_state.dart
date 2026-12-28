@@ -46,6 +46,7 @@ class HouseholdState {
   final Map<String, String> rowTraces = {}; // なくなった明細 → 戻ってきたときに要ること（row_records.dart）
   final Set<String> keptRows = {}; // メールがなくなっても残す明細（paymentRef。row_changes.dart）
   final Map<String, String> unsureDraws = {}; // 前に引いた分か決められない確認待ちの ID → その、前に処理した ID（older_records.dart）
+  final Map<String, String> billDifferences = {}; // 見込みで引いた請求に届いた確定との差額の記録（difference_records.dart）
   final Map<String, String> paymentNotes = {}; // メール由来の明細の sourceId → 手書きの利用先メモ
   final Map<String, String> amazonCardOverrides = {}; // Amazon 明細の sourceId → 付け替え先のカード
   List<Payment> payments = [];
@@ -116,6 +117,7 @@ class HouseholdState {
     ..rowTraces.addAll(rowTraces)
     ..keptRows.addAll(keptRows)
     ..unsureDraws.addAll(unsureDraws)
+    ..billDifferences.addAll(billDifferences)
     ..paymentNotes.addAll(paymentNotes)
     ..amazonCardOverrides.addAll(amazonCardOverrides)
     ..payments = [...payments]
@@ -185,6 +187,7 @@ class HouseholdState {
         rowTraces: rowTraces,
         keptRows: keptRows,
         unsureDraws: unsureDraws,
+        billDifferences: billDifferences,
         plannedIncomes: plannedIncomes,
         receivedPlannedKeys: receivedPlannedKeys,
         salaryReceipts: salaryReceipts,

@@ -1,6 +1,7 @@
 // 💡 確認待ち（日付が過ぎた支払い・入金）。処理したかどうか（handledDrawIds など）で消える。予想のゲートでは消さない。
 import 'dart:math';
 
+import '../expense/bill_differences.dart';
 import '../expense/card_bills.dart';
 import '../expense/expense.dart';
 import '../forecast/forecast_engine.dart';
@@ -24,8 +25,37 @@ enum DrawReflection {
 /// 確認待ちの引き落とし（予想と同じ日付・金額の規則）
 typedef PendingDraw = ({String id, String label, int amount, DateTime date});
 
+/// 確定より多く引いている額（[rowId]: 確定の ID。[isUnsure]: いまの残高が、多く引いたままか分からない）
+typedef OverpaidDraw = ({String rowId, String label, int amount, DateTime date, bool isUnsure});
+
+/// 確定との差額 1 件（docs/bill-difference-proposal.md）。[draw]: まだ引いていない差額なら、確認待ちの引き落とし（[pendingDraws] にもある）。
+/// [overpaid]: 多く引いているなら、その額。[confirmed]: 確定の額。[paid]: もう処理した額。[drawn]: そのうち、残高から引いた額。
+/// [kept]: 多く引いているが「そのまま」でよいと答えた額。[isUnsure]: 残高に入っているか分からない（見込みに入れていない）
+typedef BillDifference = ({
+  PendingDraw? draw,
+  OverpaidDraw? overpaid,
+  String card,
+  DateTime date,
+  int confirmed,
+  int paid,
+  int drawn,
+  int kept,
+  bool isUnsure,
+});
+
+/// これより小さい差額は、1 件ずつ並べずにまとめて見せる（円）
+const int kSmallDifference = 500;
+
+extension BillDifferenceAmount on BillDifference {
+  /// 差額（引く分も、多く引いた分も、正の数）
+  int get amount => draw?.amount ?? overpaid!.amount;
+  bool get isSmall => amount < kSmallDifference;
+}
+
 enum HomeNoticeKind {
   draw, // 引き落としの反映待ち
+  difference, // 確定との差額（小さいものをまとめたもの。見込みには入れてある）
+  unsureDifference, // 確定との差額のうち、見込みに入れていないもの（残高に入っているか分からない・多く引いた）
   deposit, // 入金の反映待ち（メールに金額が無いので入力が要る）
   plannedIncome, // 予定入金の受け取り確認
   salary, // 給料の入金確認（給料日が過ぎて、まだ受け取っていない）
@@ -37,8 +67,8 @@ enum HomeNoticeKind {
 
   /// 答えるまで見込みの金額が正しくならないかもしれないもの（ホームの並びで確認待ちを隠していても知らせる）
   bool get changesForecast => switch (this) {
-        salaryRecord || straySalary || unlinkedShifts || installmentWithoutCard || bankBillMonthUnknown => true,
-        draw || deposit || plannedIncome || salary => false,
+        salaryRecord || straySalary || unlinkedShifts || installmentWithoutCard || bankBillMonthUnknown || unsureDifference => true,
+        draw || difference || deposit || plannedIncome || salary => false,
       };
 }
 
@@ -53,6 +83,7 @@ class HomeNotice {
   final int? amount;
   // 操作に使う元データ（種類に応じてどれか1つ）
   final PendingDraw? draw;
+  final List<BillDifference> differences; // 確定との差額（1 件か、小さいもののまとめ）
   final DepositNotice? deposit;
   final ({PlannedIncome income, DateTime date})? planned;
   final ({Payday payday, int amount})? salary;
@@ -67,6 +98,7 @@ class HomeNotice {
     this.date,
     this.amount,
     this.draw,
+    this.differences = const [],
     this.deposit,
     this.planned,
     this.salary,
@@ -84,7 +116,7 @@ typedef StraySalary = ({SettledReceipt receipt, Workplace workplace, bool canMov
 
 class PendingQueue with HouseholdView {
   PendingQueue(this.data, this.now,
-      {required this.billing, required this.income, required this.expense, required this.bills, required this.forecast});
+      {required this.billing, required this.income, required this.expense, required this.bills, required this.differences, required this.forecast});
 
   @override
   final HouseholdData data;
@@ -93,6 +125,7 @@ class PendingQueue with HouseholdView {
   final IncomeCalc income;
   final ExpenseCalc expense;
   final CardBills bills;
+  final BillDifferences differences;
   final ForecastEngine forecast;
 
   /// 確認待ちに出すいちばん古い日。直近 62 日（kReceiptWindowDays）と、残高を入力した日の次の日の、早い方。
@@ -195,7 +228,8 @@ class PendingQueue with HouseholdView {
       if (p.source != PaymentSource.bank || p.infoOnly || !inWindow(p.paymentDate)) continue;
       final rest = forecast.unhandledBankAmountOf(p); // 見込みの方で処理していれば、もう出さない（予想と同じ判定）
       if (rest <= 0) continue;
-      out.add((id: nextBankDrawId(p, handledDrawIds), label: p.cardName, amount: rest, date: p.paymentDate)); // 一部を処理してあれば、残り
+      final label = differences.isDifference(p) ? '${p.cardName}$kDifferenceLabel' : p.cardName;
+      out.add((id: nextBankDrawId(p, handledDrawIds), label: label, amount: rest, date: p.paymentDate)); // 一部を処理してあれば、残り
     }
 
     // ①' 確定が来ていないカードの請求は、設定した引き落とし日で知らせる（金額は見込み。ダイアログで直せる）。
@@ -270,11 +304,45 @@ class PendingQueue with HouseholdView {
     return out;
   }
 
+  /// 確定より多く引いている額（銀行の確定 1 通ごと）。💡 返金・取り消し・見込みの多すぎのどれかは決められないので、見込みには入れずに聞く
+  late final List<OverpaidDraw> overpaidDraws = [
+    for (final p in payments)
+      if (p.source == PaymentSource.bank && !p.infoOnly && !p.paymentDate.isBefore(_oldest))
+        if (differences.overpaidOf(p) case final amount when amount > 0)
+          (rowId: bankDrawId(p), label: '${p.cardName}$kOverpaidLabel', amount: amount, date: p.paymentDate, isUnsure: differences.isOverpaidUnsure(p)),
+  ];
+
+  /// 確定との差額（引き落とし日の順）
+  late final List<BillDifference> billDifferenceList = _billDifferences();
+
+  List<BillDifference> _billDifferences() {
+    final byRow = {for (final d in overpaidDraws) d.rowId: d};
+    BillDifference of(Payment p, {PendingDraw? draw, OverpaidDraw? overpaid}) =>
+        (
+          draw: draw,
+          overpaid: overpaid,
+          card: p.cardName,
+          date: p.paymentDate,
+          confirmed: p.amount,
+          paid: differences.paidOf(p),
+          drawn: differences.drawnOf(p),
+          kept: differences.noteOf(p)!.kept,
+          isUnsure: overpaid?.isUnsure ?? differences.isUnsure(p),
+        );
+    return [
+      for (final d in pendingDraws)
+        if (rowOfDrawId(data, d.id) case final row? when differences.isDifference(row)) of(row, draw: d),
+      for (final p in payments)
+        if (byRow[bankDrawId(p)] case final over? when p.source == PaymentSource.bank) of(p, overpaid: over),
+    ]..sort((a, b) => a.date.compareTo(b.date));
+  }
+
   // 💡 ホームの「確認待ち」。重要な順（＝処理すべき順）に並べる。
   //   引き落としを入金より先に置く（足りなくなる側を先に確かめる）。
   List<HomeNotice> get homeNotices {
-    final out = <HomeNotice>[];
+    final out = <HomeNotice>[], asDifference = {for (final d in billDifferenceList) d.draw?.id};
     for (final d in pendingDraws) {
+      if (asDifference.contains(d.id)) continue; // 下でまとめて出す
       out.add(HomeNotice(
         kind: HomeNoticeKind.draw,
         title: '引き落としの確認：${d.label}',
@@ -289,6 +357,7 @@ class PendingQueue with HouseholdView {
         draw: d,
       ));
     }
+    out.addAll(_differenceNotices);
     for (final n in [...pendingDeposits]..sort((a, b) => a.date.compareTo(b.date))) {
       // 💡 PayPayの出金の着金と見られるなら、金額まで分かっているのでそう出す
       final t = income.transferForDeposit(n);
@@ -380,6 +449,32 @@ class PendingQueue with HouseholdView {
     return out;
   }
 
+  // 確定との差額。引くものと戻すものは分けて、小さいものは、それぞれ 1 行にまとめる（⚠️ 差し引きした 1 つの額にはしない）
+  List<HomeNotice> get _differenceNotices {
+    HomeNotice of(List<BillDifference> all) {
+      final due = all.first.draw != null, unsure = !due || all.any((d) => d.isUnsure);
+      return HomeNotice(
+        kind: unsure ? HomeNoticeKind.unsureDifference : all.length == 1 ? HomeNoticeKind.draw : HomeNoticeKind.difference,
+        title: '確定との差額の確認：${all.first.card}',
+        detail: '',
+        date: all.first.date,
+        amount: all.fold<int>(0, (s, d) => s + d.amount),
+        draw: all.length == 1 ? all.first.draw : null,
+        differences: all,
+      );
+    }
+
+    return [
+      for (final side in [
+        for (final due in [true, false]) [for (final d in billDifferenceList) if ((d.draw != null) == due) d],
+      ]) ...[
+        for (final d in side)
+          if (!d.isSmall) of([d]),
+        if ([for (final d in side) if (d.isSmall) d] case final small when small.isNotEmpty) of(small),
+      ],
+    ];
+  }
+
   // 💡 確認待ちの引き落としが、利用者が入力した残高に含まれているか（推定）。
   //   ⚠️ 前後関係だけで「反映済み」とは断定しない。表示も「可能性」「見込み」と言う。
   //   ・引落日が、残高を入力した日より前 → 含まれている可能性がある（基本は「残高はそのまま確認」）
@@ -398,7 +493,14 @@ class PendingQueue with HouseholdView {
 
   /// 確認待ちの [d] が、入力した残高に含まれているか・もう引いたかもしれないか
   DrawReflection reflectionOf(PendingDraw d) =>
-      unsureDrawFor(d) != null || goneDraws.earlierDrawFor(d.id) != null ? DrawReflection.maybeDrawn : drawReflectionOf(d.date);
+      unsureDrawFor(d) != null || goneDraws.earlierDrawFor(d.id) != null
+          ? DrawReflection.maybeDrawn
+          : isUnsureDifference(d)
+              ? DrawReflection.unknown
+              : drawReflectionOf(d.date);
+
+  /// [d] は、残高に入っているか分からない、確定との差額か（見込みには入れていない。まとめて処理するものにも入れない）
+  bool isUnsureDifference(PendingDraw d) => switch (rowOfDrawId(data, d.id)) { final row? => differences.isUnsure(row), _ => false };
 
   /// [d] が、以前の版で処理した分の残りで、もう引いた分に入っていたかもしれないなら、その、前に処理した確認待ちの ID（older_records.dart）
   String? unsureDrawFor(PendingDraw d) {

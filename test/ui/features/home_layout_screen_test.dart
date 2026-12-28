@@ -140,6 +140,7 @@ void main() {
 
     test('隠していても知らせるのは、答えるまで見込みが正しくならないかもしれないものだけ', () {
       expect({for (final k in HomeNoticeKind.values) if (k.changesForecast) k}, {
+        HomeNoticeKind.unsureDifference,
         HomeNoticeKind.salaryRecord,
         HomeNoticeKind.straySalary,
         HomeNoticeKind.unlinkedShifts,

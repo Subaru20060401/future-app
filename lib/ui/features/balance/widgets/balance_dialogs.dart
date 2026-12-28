@@ -437,7 +437,11 @@ Future<void> showDrawDialog(BuildContext context, PendingDraw draw) async {
   final reflection = actions.reflectionOf(draw);
   final result = await showDialog<({bool subtract, int amount})>(
     context: context,
-    builder: (_) => _DrawDialog(draw: draw, reflection: reflection, reflectionText: actions.reflectionTextOf(draw)),
+    builder: (_) => _DrawDialog(
+        draw: draw,
+        reflection: reflection,
+        reflectionText: actions.reflectionTextOf(draw),
+        formula: actions.differenceFormulaFor(draw)),
   );
   if (result == null || !context.mounted) return;
   if (!result.subtract) {
@@ -451,11 +455,12 @@ Future<void> showDrawDialog(BuildContext context, PendingDraw draw) async {
 }
 
 class _DrawDialog extends StatefulWidget {
-  const _DrawDialog({required this.draw, required this.reflection, required this.reflectionText});
+  const _DrawDialog({required this.draw, required this.reflection, required this.reflectionText, required this.formula});
 
   final PendingDraw draw;
   final DrawReflection reflection;
   final String reflectionText;
+  final String? formula; // 確定との差額なら、その式
 
   @override
   State<_DrawDialog> createState() => _DrawDialogState();
@@ -493,7 +498,7 @@ class _DrawDialogState extends State<_DrawDialog> {
         child: FormColumn(
           children: [
             FieldLabel('${DateFormat('M月d日').format(draw.date)}  ${draw.label}',
-                caption: draw.label.contains('（予定）') ? '見込みの金額です。実際の引き落とし額に直せます' : null),
+                caption: widget.formula ?? (draw.label.contains('（予定）') ? '見込みの金額です。実際の引き落とし額に直せます' : null)),
             TextField(
               controller: _amount,
               keyboardType: TextInputType.number,
@@ -520,11 +525,54 @@ class _DrawDialogState extends State<_DrawDialog> {
   }
 }
 
+// 💡 多く引いた分を残高に戻す前の確認。戻す額・戻した後の残高を必ず見せる。
+Future<void> _returnOverpaid(BuildContext context, DifferenceLine line) async {
+  final actions = _actions(context), seen = line.overpaid!, before = actions.effectiveBalance;
+  Widget row(String label, int amount, {bool signed = false, TextStyle style = AppText.body}) => AmountRow(
+      label: label, amount: amount, signed: signed, style: style, amountStyle: AppText.body, padding: const EdgeInsets.symmetric(vertical: 3));
+  final ok = await confirmAction(
+    context,
+    title: '残高に戻しますか？',
+    action: '戻す',
+    cancel: 'やめる',
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('${DateFormat('M/d').format(seen.date)}  ${seen.label}', style: AppText.bodyBold),
+        Text(line.formula, style: AppText.caption),
+        const Divider(height: AppSpace.xl),
+        row('いまの残高', before),
+        row('戻す金額', seen.amount, signed: true),
+        row('戻した後の残高', before + seen.amount, style: AppText.bodyBold),
+        if (seen.isUnsure) ...[
+          const SizedBox(height: AppSpace.s),
+          const StatusBanner(
+            kind: BannerKind.caution,
+            message: '入力し直した残高がもう合っていると、戻した分だけ多くなります',
+            detail: '通帳やアプリの残高と比べてから戻してください',
+          ),
+        ],
+      ],
+    ),
+  );
+  if (!ok || !context.mounted) return;
+  if (!actions.returnOverpaid(seen)) _toast(context, BalanceActions.drawChanged);
+}
+
 // 💡 引き落としの一覧＋手入力。確認待ちの引き落としを1件ずつ、またはまとめて処理する。
 //   ⚠️ 以前の「すべて引く」は、入力した残高に含まれている可能性があるものまで引いていた。
 //     まとめて引けるのは「まだ入っていない見込み」のものだけにした。
 Future<void> showDrawSheet(BuildContext context) async {
   await showAppSheet<void>(context, (_) => const _DrawSheet());
+}
+
+// まだ残高に入っていない見込みのもの [draws] を、確認してからまとめて引く
+Future<void> _applyAll(BuildContext context, List<PendingDraw> draws) async {
+  final ok = await confirmSubtract(context,
+      items: [for (final d in draws) (label: d.label, date: d.date, amount: d.amount)], reflection: DrawReflection.likelyNotIncluded);
+  if (!ok || !context.mounted) return;
+  if (_actions(context).applyNotIncluded(draws) case final missed?) _toast(context, missed);
 }
 
 class _DrawSheet extends ConsumerWidget {
@@ -539,69 +587,31 @@ class _DrawSheet extends ConsumerWidget {
       title: '口座から引き落とし',
       caption: 'いまの残高 ${yen(s.balance)}',
       children: [
-        if (s.lines.isEmpty)
+        if (s.isEmpty)
           const EmptyState(icon: Icons.task_alt, message: '確認待ちの引き落としはありません')
         else ...[
-          const Text('確認待ちの引き落とし', style: AppText.bodyBold),
-          for (final l in s.lines)
-            Container(
-              margin: const EdgeInsets.only(top: AppSpace.s),
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.m),
-              decoration:
-                  BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(AppRadius.m)),
-              child: Column(
-                children: [
-                  ItemRow(
-                    title: '${DateFormat('M/d').format(l.draw.date)}  ${l.draw.label}',
-                    caption: l.reflectionText,
-                    trailing: MoneyText(-l.draw.amount, signed: true),
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: () {
-                          if (!actions.skipDraw(l.draw)) _toast(context, BalanceActions.drawChanged);
-                        },
-                        child: const Text('残高はそのまま'),
-                      ),
-                      TextButton(
-                        onPressed: () async {
-                          final ok = await confirmSubtract(context,
-                              items: [(label: l.draw.label, date: l.draw.date, amount: l.draw.amount)],
-                              reflection: l.reflection);
-                          if (!ok || !context.mounted) return;
-                          if (!actions.applyDraw(l.draw, l.draw.amount, reflection: l.reflection)) {
-                            _toast(context, BalanceActions.drawChanged);
-                          }
-                        },
-                        child: const Text('残高から引く…'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+          if (s.lines.isNotEmpty) const Text('確認待ちの引き落とし', style: AppText.bodyBold),
+          for (final l in s.lines) _SheetCard(child: _DrawRow(draw: l.draw, reflection: l.reflection, caption: l.reflectionText)),
+          if (s.differences.isNotEmpty) ...[
+            if (s.lines.isNotEmpty) const SizedBox(height: AppSpace.l),
+            const FieldLabel('確定との差額', caption: '見込みで引いたあとに届いた、銀行の確定の額との差です'),
+            for (final d in s.largeDifferences) _SheetCard(child: _DifferenceRow(d)),
+            for (final small in s.smallDifferences) _SheetCard(child: _SmallDifferences(small)),
+          ],
           const SizedBox(height: AppSpace.m),
           if (notIncluded.isNotEmpty)
             WideButton(
               'まだ入っていない見込みの${notIncluded.length}件を引く（${yen(-s.notIncludedTotal)}）…',
-              onPressed: () async {
-                final ok = await confirmSubtract(context,
-                    items: [for (final d in notIncluded) (label: d.label, date: d.date, amount: d.amount)],
-                    reflection: DrawReflection.likelyNotIncluded);
-                if (!ok || !context.mounted) return;
-                if (actions.applyNotIncluded(notIncluded) case final missed?) _toast(context, missed);
-              },
+              onPressed: () => _applyAll(context, notIncluded),
             ),
-          Center(
+          if (s.skippable case final skippable when skippable.isNotEmpty) Center(
             child: TextButton(
               onPressed: () async {
                 final ok = await showDialog<bool>(
                   context: context,
                   builder: (c) => AlertDialog(
                     title: const Text('すべて確認済みにしますか？'),
-                    content: Text('${s.lines.length}件を、残高を変えずに確認済みにします。'),
+                    content: Text('${skippable.length}件を、残高を変えずに確認済みにします。'),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('やめる')),
                       FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('確認済みにする')),
@@ -609,7 +619,7 @@ class _DrawSheet extends ConsumerWidget {
                   ),
                 );
                 if (ok != true || !context.mounted) return;
-                if (actions.skipAll([for (final l in s.lines) l.draw]) case final missed?) _toast(context, missed);
+                if (actions.skipAll(skippable) case final missed?) _toast(context, missed);
               },
               child: const Text('すべて確認済みにする（残高はそのまま）'),
             ),
@@ -623,6 +633,140 @@ class _DrawSheet extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _SheetCard extends StatelessWidget {
+  const _SheetCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(top: AppSpace.s),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.m),
+        decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(AppRadius.m)),
+        child: child,
+      );
+}
+
+/// 確認待ちの引き落とし 1 件と、その操作
+class _DrawRow extends StatelessWidget {
+  const _DrawRow({required this.draw, required this.reflection, required this.caption});
+
+  final PendingDraw draw;
+  final DrawReflection reflection;
+  final String caption;
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = _actions(context);
+    return _RowWithActions(
+      title: '${DateFormat('M/d').format(draw.date)}  ${draw.label}',
+      caption: caption,
+      amount: -draw.amount,
+      actions: [
+        TextButton(
+          onPressed: () {
+            if (!actions.skipDraw(draw)) _toast(context, BalanceActions.drawChanged);
+          },
+          child: const Text('残高はそのまま'),
+        ),
+        TextButton(
+          onPressed: () async {
+            final ok = await confirmSubtract(context,
+                items: [(label: draw.label, date: draw.date, amount: draw.amount)], reflection: reflection);
+            if (!ok || !context.mounted) return;
+            if (!actions.applyDraw(draw, draw.amount, reflection: reflection)) _toast(context, BalanceActions.drawChanged);
+          },
+          child: const Text('残高から引く…'),
+        ),
+      ],
+    );
+  }
+}
+
+/// 確定との差額 1 件（引く分か、多く引いた分）
+class _DifferenceRow extends StatelessWidget {
+  const _DifferenceRow(this.line);
+
+  final DifferenceLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    final caption = '${line.formula}\n${line.reflectionText}';
+    if (line.draw case final draw?) return _DrawRow(draw: draw, reflection: line.reflection, caption: caption);
+    final over = line.overpaid!;
+    return _RowWithActions(
+      title: '${DateFormat('M/d').format(over.date)}  ${over.label}',
+      caption: caption,
+      amount: over.amount,
+      actions: [
+        TextButton(
+          onPressed: () {
+            if (!_actions(context).keepOverpaid(over)) _toast(context, BalanceActions.drawChanged);
+          },
+          child: const Text('残高はそのまま'),
+        ),
+        TextButton(onPressed: () => _returnOverpaid(context, line), child: const Text('残高に戻す…')),
+      ],
+    );
+  }
+}
+
+/// 小さな差額をまとめた 1 行（まとめて処理するか、開いて 1 件ずつ）。⚠️ 残高に入っているか分からないもの・多く引いた分は、まとめて処理しない
+class _SmallDifferences extends StatelessWidget {
+  const _SmallDifferences(this.lines);
+
+  final List<DifferenceLine> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    if (lines.length == 1) return _DifferenceRow(lines.single);
+    final due = lines.first.draw != null, total = lines.fold<int>(0, (s, l) => s + l.amount);
+    final sure = [for (final l in lines) if (l.draw case final draw? when l.reflection == DrawReflection.likelyNotIncluded) draw];
+    return Column(
+      children: [
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          title: Text('${due ? '小さな差額' : '少し多く引いた分'}　${lines.length}件・合計 ${yen(total)}', style: AppText.bodyBold),
+          subtitle: Text('${yen(kSmallDifference)} 未満のものをまとめています', style: AppText.caption),
+          children: [for (final l in lines) _DifferenceRow(l)],
+        ),
+        if (sure.length > 1)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () {
+                  if (_actions(context).skipAll(sure) case final missed?) _toast(context, missed);
+                },
+                child: Text('${sure.length}件ともそのまま'),
+              ),
+              TextButton(onPressed: () => _applyAll(context, sure), child: Text('${sure.length}件を引く…')),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class _RowWithActions extends StatelessWidget {
+  const _RowWithActions({required this.title, required this.caption, required this.amount, required this.actions});
+
+  final String title;
+  final String caption;
+  final int amount;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        children: [
+          ItemRow(title: title, caption: caption, trailing: MoneyText(amount, signed: true)),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: actions),
+        ],
+      );
 }
 
 class _ManualSubtractRow extends ConsumerStatefulWidget {

@@ -461,10 +461,7 @@ class CardBills with HouseholdView {
     final id = bankDrawId(row);
     // 台帳にある確定は、デビットの利用として、もう残高から引いてある（公開中の版。debit_ledger.dart）
     if (foldedDebitKeys.contains(debitKeyOf(row))) return {id: row.amount};
-    final month = billing.billMonthOf(row).month;
-    // 確定が別の月の請求だと分かったら、前の月の請求に払った分は充てない
-    bool isValid(String by) => handledDrawIds.contains(by) && (parseCardBillId(by)?.month ?? month) == month;
-    final recorded = _chargedTo(row, {for (final e in _recordedOf(row).entries) if (isValid(e.key)) e.key: e.value});
+    final month = billing.billMonthOf(row).month, recorded = _chargedTo(row, recordedOf(row));
     if (handledDrawIds.contains(id) && !recorded.containsKey(id)) {
       // 全額を引いた。記録があるのに自分の分が無いのは、この記録を知らない版（公開中）の端末で、残りを引いたとき
       return {...recorded, id: row.amount - recorded.values.fold(0, (s, v) => s + v)};
@@ -482,6 +479,23 @@ class CardBills with HouseholdView {
       for (final (key, amount) in [(downPaymentDrawId(loan.id), down), (loanDrawId(loan.id, month), row.amount - down)])
         if (amount > 0 && isDrawn(key)) key: amount,
     };
+  }
+
+  /// 確定 [row] を済ませた処理と、そのとき済ませた額（記録のまま。もう処理済みでない・ほかの月の請求の処理は除く）
+  RowPayments recordedOf(Payment row) => {for (final e in _recordedOf(row).entries) if (_isPayerOf(row, e.key)) e.key: e.value};
+
+  // 確定が別の月の請求だと分かったら、前の月の請求に払った分は充てない
+  bool _isPayerOf(Payment row, String by) {
+    if (!handledDrawIds.contains(by)) return false;
+    final month = billing.billMonthOf(row).month;
+    return (parseCardBillId(by)?.month ?? month) == month;
+  }
+
+  /// 確定 [row] は、見込みで処理した請求のものなので、全額が済んだとみなしているだけか（どの処理が何円分かは、まだ書いていない）
+  bool isAssumedPaid(Payment row) {
+    if (foldedDebitKeys.contains(debitKeyOf(row)) || handledDrawIds.contains(bankDrawId(row)) || recordedOf(row).isNotEmpty) return false;
+    final paid = paymentsOf(row);
+    return paid.isNotEmpty && paid.keys.every((by) => parseCardBillId(by) != null) && _amountIn(paid) == row.amount;
   }
 
   /// 銀行の確定 [row] のうち、もう処理した額

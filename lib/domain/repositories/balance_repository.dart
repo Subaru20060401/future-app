@@ -12,9 +12,9 @@
 //     利用者が実際の額を入力できる操作では、その額を actual として見込みと分けて渡す
 //     （見込みが変わっていても、相手（ID・日付）が同じなら入力した額で受け取る・引く）。
 import '../models/models.dart';
-import '../pending/pending.dart' show DrawReflection, PendingDraw;
+import '../pending/pending.dart' show DrawReflection, OverpaidDraw, PendingDraw;
 
-export '../pending/pending.dart' show DrawReflection, PendingDraw;
+export '../pending/pending.dart' show DrawReflection, OverpaidDraw, PendingDraw;
 
 /// 画面が見せた給料日 1 つ（支払月＝どの給料か・入金日。lib/domain/income/paydays.dart）
 typedef SeenPayday = ({String workplaceId, DateTime payMonth, DateTime payDate});
@@ -31,6 +31,9 @@ enum UndoOutcome {
 
   /// その行がもう無い（取り消し済み）
   notFound,
+
+  /// 何もしていない。この引き落としで多く引いた分を、残高に戻してある（先に、戻した方の行を取り消してもらう）
+  returnedFirst,
 }
 
 abstract interface class BalanceRepository {
@@ -104,8 +107,14 @@ abstract interface class BalanceRepository {
   /// まとめて引く。1 件ずつ applyDraw と同じ条件で比べ、違うものは飛ばす。引いた件数と金額
   ({int count, int amount}) applyDraws(List<PendingDraw> seen, {required DrawReflection reflection});
 
-  /// まとめて処理済みにする（残高は変えない）。1 件ずつ skipDraw と同じ条件。処理した件数（0 なら保存しない）
+  /// まとめて処理済みにする（残高は変えない）。1 件ずつ skipDraw と同じ条件。ただし、残高に入っているか分からない差額は残す。処理した件数（0 なら保存しない）
   int skipDraws(List<PendingDraw> seen);
+
+  /// 確定より多く引いた分を、残高に戻す（入金の行として履歴に残す）。画面が見せたもの（[seen]）と違えば、何もせず false
+  bool returnOverpaid(OverpaidDraw seen);
+
+  /// 確定より多く引いているが、残高はそのままでよい（もう聞かない）。[seen] の条件は returnOverpaid と同じ
+  bool keepOverpaid(OverpaidDraw seen);
 
   /// 予定支出の [date] の回を払った（[amount]・[date] は画面が見せた額と日付）。[subtract] なら残高から引く
   /// （確認待ちと同じ ID。二重に引かない）。false なら、もう残高に入っているとして払い済みにだけする。

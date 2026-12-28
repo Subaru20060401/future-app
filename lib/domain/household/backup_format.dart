@@ -246,10 +246,11 @@ const List<List<String>> _laterKeys = [
   ['cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt'], // 2026-12-24（形式 4 から必ずある）
   ['rowPayments', 'rowTraces', 'keptRows'], // 2026-12-26（形式 5 から必ずある）
   ['unsureDraws'], // 2026-12-26（形式 6 から必ずある）
+  ['billDifferences'], // 2026-12-28（形式 7 から必ずある）
 ];
 
 // 形式の番号 → その形式に必ずある、いちばん新しい項目（形式 1 は、途中で項目が増えたので中身から決める）
-const Map<int, String> _newestKeyIn = {2: 'salaryReceipts', 3: 'reserveAmount', 4: 'cardTypes', 5: 'rowPayments', 6: 'unsureDraws'};
+const Map<int, String> _newestKeyIn = {2: 'salaryReceipts', 3: 'reserveAmount', 4: 'cardTypes', 5: 'rowPayments', 6: 'unsureDraws', 7: 'billDifferences'};
 
 List<String> _missingKeys(Map<String, dynamic> raw) {
   final has = _newestKeyIn[raw['version']];

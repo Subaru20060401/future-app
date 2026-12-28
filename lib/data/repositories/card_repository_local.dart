@@ -135,7 +135,7 @@ class CardRepositoryLocal implements CardRepository {
           } else {
             s.bankBillMonths[key] = monthKey(billMonth);
           }
-        });
+        }, placed: p);
       });
 
   @override

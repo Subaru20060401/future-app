@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../support/difference_household.dart';
 import '../support/household_harness.dart';
 import 'package:my_counter_app/app/data_transfer.dart';
 import 'package:my_counter_app/app/event_log.dart';
@@ -343,6 +344,8 @@ void main() {
     opened('goal', (c, ref) => showGoalDialog(c, ref.read(goalProvider)));
     opened('balance_edit', (c, _) => showAmountEditDialog(c, '口座の残高', 148250, (_) => null));
     opened('draws', (c, _) => showDrawSheet(c));
+    opened('draw_differences', (c, _) => showDrawSheet(c), data: differenceHousehold, then: (t) => t.tap(find.textContaining('小さな差額')));
+    opened('notices_differences', (c, _) => showAllNotices(c), data: differenceHousehold);
     opened('draw', (c, ref) => showDrawDialog(c, ref.read(householdCalcProvider).pending.pendingDraws.last));
     opened('deposit', (c, _) => showManualDepositDialog(c));
     opened('salary', (c, _) => showSalaryDialog(

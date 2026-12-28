@@ -656,7 +656,7 @@ class HouseholdHarness extends ChangeNotifier {
       );
 
   // 未反映の引き落としをまとめてスキップ（過去分の一括整理用）
-  void skipAllDraws() => _balanceRepo.skipDraws([for (final l in _drawSheet().lines) l.draw]);
+  void skipAllDraws() => _balanceRepo.skipDraws(_drawSheet().skippable);
 
   // 💡 どれをまとめて処理するかは本番の画面の状態（drawSheetProvider）が決める。ここに同じ判定を書かない（写しを試しても意味がない）。
   //   呼ぶたびに作って捨てる（「今」を分ごとに覚える Provider に、テストで進めた時計を毎回読ませる）

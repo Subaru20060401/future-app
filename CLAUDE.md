@@ -226,6 +226,12 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   ありえない記録（空・向きが逆・合計が確定の額を超える）は、取り込みの前に断る（`isPossiblePayments`。0 円は正しい）。済ませた額は、本人が引いた事実なので、
   確定の額が変わっても書き換えない（いまの確定に充てる分は `CardBills.paymentsOf` が読むときに決める。説明できない間だけ、済ませたときの確定の額を
   `was` に残す＝`keepPaidAmounts`。確定の額が変わる操作を足したら通す）
+- **見込みで引いたあとに届いた確定の差額**（`docs/bill-difference-proposal.md`）は、別の計算にしない。届いた確定に、引いた額を `rowPayments` で充て
+  （`difference_notes.dart` の `matchEstimates`。`changeRows` の中の 1 か所）、足りない分は「確定の残り」として、いまある仕組みで聞く。`billDifferences` に
+  額の写しを書かない（書くのは、引いた時刻・残高に入っていると確かめただけの処理・戻した行・「そのまま」の額）。守ること: 残高は本人が押すまで動かさない／
+  残高に入っているか分からない差額（`isUnsure`）は、**見込みにも一括処理にも入れない**／引くものと戻すものを相殺しない／充てるのは、確定が
+  初めて届いたときだけ（前からある確定に充て直すと、設定を直して戻す途中で、別の請求の分を取り込む）。聞くのは `differencesSince` 以後に
+  受け取った確定だけで、以前の版で届いていたものは `known`。`bill_difference_test`・`bill_difference_invariant_test`
 - **確定の額は、中身と数円〜数百円ずれるのがふつう**（割引・手数料・端数）。「この確定で数えたか」は `CardBills` の `countsAll`・`counts`・`excludes`・
   `mayInclude`・`isNearly` だけで決める（基準の表は設計 §4。「ぴったり合うときだけ」にも「少し近づくなら」にもしない。どちらも金額が黙って間違った）。
   もう引いた確定の中身は動かさず、まだの支払いも混ぜない。まとめる向き（A を B に・B を A に）で結果を変えない。
@@ -393,7 +399,7 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 
 `docs/handoff.md` にまとめてある。作業を始める前に読むこと。
 **2026-12 からの全面刷新（MVVM・自動同期・新機能）が進行中。作業を始める前に `docs/migration-progress.md` を読むこと。**
-調査 `docs/architecture-survey.md`・設計 `docs/architecture-plan.md`・請求とデビット `docs/bill-and-debit-design.md`・差額の確認の案（未実装）
+調査 `docs/architecture-survey.md`・設計 `docs/architecture-plan.md`・請求とデビット `docs/bill-and-debit-design.md`・確定との差額
 `docs/bill-difference-proposal.md`・デザイン `docs/design-system.md`・
 テスト方針 `docs/testing-strategy.md`・レビュー案内 `docs/review-handoff.md`。
 2026-11 の再構築の文書は `docs/archive/2026-11-refactor/` に移した（履歴として残す）。

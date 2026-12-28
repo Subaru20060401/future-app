@@ -1,5 +1,6 @@
 // 💡 家計データ（HouseholdData）と「今」から、計算のクラスを組み立てる入口。
 //   ViewModel（householdCalcProvider）はこれを通して計算を呼ぶ。中の計算は必要になったときに 1 回だけ作る。
+import '../expense/bill_differences.dart';
 import '../expense/card_bills.dart';
 import '../expense/expense.dart';
 import '../forecast/forecast_engine.dart';
@@ -21,10 +22,11 @@ class HouseholdCalc with HouseholdView {
   late final IncomeCalc income = IncomeCalc(data);
   late final ExpenseCalc expense = ExpenseCalc(data, now, billing);
   late final CardBills bills = CardBills(data, now, billing, expense);
+  late final BillDifferences differences = BillDifferences(data, bills);
   late final ForecastEngine forecast =
-      ForecastEngine(data, now, billing: billing, income: income, expense: expense, bills: bills);
+      ForecastEngine(data, now, billing: billing, income: income, expense: expense, bills: bills, differences: differences);
   late final PendingQueue pending =
-      PendingQueue(data, now, billing: billing, income: income, expense: expense, bills: bills, forecast: forecast);
+      PendingQueue(data, now, billing: billing, income: income, expense: expense, bills: bills, differences: differences, forecast: forecast);
 
   // ───── 年間集計（過去データの振り返り・年収計算用）─────
   // データが存在する年の一覧（新しい順）

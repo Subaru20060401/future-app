@@ -29,6 +29,7 @@ import 'package:my_counter_app/ui/features/shifts/view_models/shift_templates_vi
 import 'package:my_counter_app/ui/features/todo/view_models/todo_view_model.dart';
 import 'package:my_counter_app/ui/features/trash/view_models/trash_view_model.dart';
 
+import 'support/difference_household.dart';
 import 'support/household_harness.dart';
 import 'support/salary_targets.dart';
 import 'support/test_app.dart';
@@ -324,9 +325,29 @@ void main() {
     ),
   };
 
-  for (final MapEntry(key: name, value: op) in ops.entries) {
+  // 確定との差額（support/difference_household.dart の家計で）
+  final differenceOps = <String, _Op>{
+    '差額を引く': (
+      message: '「カードA（確定との差額）」¥4,000 を残高から引きました',
+      run: (c, _) => expect(_balance(c).applyDraw(_draw(c, 'カードA'), 4000, reflection: DrawReflection.likelyNotIncluded), isTrue),
+    ),
+    '差額は残高に入っている': (message: '「カードE（確定との差額）」を確認済みにしました（残高はそのまま）', run: (c, _) => expect(_balance(c).skipDraw(_draw(c, 'カードE')), isTrue)),
+    '多く引いた分を戻す': (
+      message: '「カードB（多く引いた分）」¥2,000 を残高に戻しました',
+      run: (c, _) => expect(_balance(c).returnOverpaid(_balance(c).overpaidDraws().single), isTrue),
+    ),
+    '多く引いた分はそのまま': (
+      message: '「カードB（多く引いた分）」¥2,000 をそのままにしました',
+      run: (c, _) => expect(_balance(c).keepOverpaid(_balance(c).overpaidDraws().single), isTrue),
+    ),
+  };
+
+  for (final (MapEntry(key: name, value: op), start, now) in [
+    for (final op in ops.entries) (op, _start, _now),
+    for (final op in differenceOps.entries) (op, differenceHousehold, kDifferenceNow),
+  ]) {
     test('$name: 元に戻すと、家計データも予想も操作の前と同じ', () async {
-      final a = await _start();
+      final a = await start();
       final c = containerFor(a);
       addTearDown(c.dispose);
       final before = _contents(a);
@@ -349,7 +370,7 @@ void main() {
 
       // 保存も戻っている（開き直しても操作の前の中身）
       await a.store.drain();
-      final reopened = await reloadApp(_now);
+      final reopened = await reloadApp(now);
       expect(_contents(reopened), before);
     });
   }

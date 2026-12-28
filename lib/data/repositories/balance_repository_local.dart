@@ -4,6 +4,7 @@
 //     履歴の取り消し など）。ここでは中身を private の手順にして、1 回の取引・1 回の保存にした。
 import '../../domain/household/balance_fold.dart';
 import '../../domain/household/commitment_changes.dart';
+import '../../domain/household/difference_notes.dart';
 import '../../domain/household/household_calc.dart';
 import '../../domain/household/keys.dart';
 import '../../domain/household/settled_marks.dart' show putPayments, reducePayer;
@@ -169,6 +170,9 @@ class BalanceRepositoryLocal implements BalanceRepository {
       s.settledAt[id] = debitDueText((card: due.card, amount: amount == 0 ? due.amount : amount, date: due.date));
     }
     s.handledDrawIds.add(id);
+    if (amount == 0) {
+      if (rowOfDrawId(s.view(), id) case final row?) noteIncluded(s, row, id);
+    }
     final planned = plannedKeyOfDrawId(id);
     if (planned != null) s.paidPlannedExpenseKeys.add(planned);
     linkPlacedRows(s, _now());
@@ -199,6 +203,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
         if (w.movedToWallet) s.walletCash -= w.amount;
       }
     }
+    undoReturned(s, e.id);
     if (key != null && key.isNotEmpty) {
       final planned = plannedKeyOfDrawId(key);
       if (planned != null) s.paidPlannedExpenseKeys.remove(planned); // 予定支出は未払いに戻る
@@ -359,6 +364,11 @@ class BalanceRepositoryLocal implements BalanceRepository {
           return UndoOutcome.notFound;
         }
         final e = s.balanceHistory[i];
+        // ⚠️ 多く引いた分を残高に戻してあるのに、引いた方だけを取り消すと、戻した分だけ残高が多くなる
+        if (!e.recordOnly && e.sourceKey != null && hasReturned(s, e.sourceKey!)) {
+          tx.unchanged();
+          return UndoOutcome.returnedFirst;
+        }
         final isSalary = !e.recordOnly && e.workplaceId != null;
         final released = _undoEntryAt(s, i);
         return isSalary && !released
@@ -487,7 +497,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
   // 引き落としを「確認した」にする（残高は変えない。同じものは二度と出さない）。
   // 💡 入力した残高に含まれている可能性があるときの基本の操作。
   @override
-  bool skipDraw(PendingDraw seen) => skipDraws([seen]) == 1;
+  bool skipDraw(PendingDraw seen) => _skipDraws([seen], unsureToo: true) == 1;
 
   @override
   ({int count, int amount}) applyDraws(List<PendingDraw> seen, {required DrawReflection reflection}) =>
@@ -509,15 +519,40 @@ class BalanceRepositoryLocal implements BalanceRepository {
   // 💡 過去分の一括整理用。1 件ずつの「確認した」と同じ手順（予定支出は払い済みにもする）。
   // ⚠️ 2026-12-18 まで処理済みの印だけを付けていて、予定支出が予想から外れなかった（repair.markHandledPlannedExpensesPaid で直す）
   @override
-  int skipDraws(List<PendingDraw> seen) => _store.transact('引き落としを確認', (tx) {
-        final pending = _calc(tx.data).pending.pendingDraws;
+  int skipDraws(List<PendingDraw> seen) => _skipDraws(seen, unsureToo: false);
+
+  // [unsureToo]: 残高に入っているか分からない差額も（⚠️ 1 件ずつ見て決めたときだけ。まとめて済みにしない）
+  int _skipDraws(List<PendingDraw> seen, {required bool unsureToo}) => _store.transact('引き落としを確認', (tx) {
+        final now = _calc(tx.data).pending, pending = now.pendingDraws;
         final ids = {
           for (final e in seen)
-            if (_seenDraw(pending, e) case final d?) d.id: d.amount,
+            if (_seenDraw(pending, e) case final d? when unsureToo || !now.isUnsureDifference(d)) d.id: d.amount,
         };
         ids.forEach((id, amount) => _markDrawHandled(tx.data, id, covers: amount));
         if (ids.isEmpty) tx.unchanged();
         return ids.length;
+      });
+
+  @override
+  bool returnOverpaid(OverpaidDraw seen) => _store.transact('多く引いた分を残高に戻す', (tx) {
+        final s = tx.data;
+        if (!_calc(s).pending.overpaidDraws.contains(seen)) {
+          tx.unchanged();
+          return false;
+        }
+        _foldDebits(s);
+        s.currentBalance += seen.amount;
+        _balanceMoved(s);
+        _record(s, kind: BalanceEntryKind.deposit, label: seen.label, amount: seen.amount);
+        noteReturned(s, seen.rowId, seen.amount, s.balanceHistory.first.id);
+        return true;
+      });
+
+  @override
+  bool keepOverpaid(OverpaidDraw seen) => _store.transact('多く引いた分を確認', (tx) {
+        final ok = _calc(tx.data).pending.overpaidDraws.contains(seen);
+        ok ? noteKept(tx.data, seen.rowId, seen.amount) : tx.unchanged();
+        return ok;
       });
 
   // 💡 確認待ちと同じ ID で処理するので、確認待ちにも二度と出ない（二重に引かない）。

@@ -141,6 +141,7 @@ class BalanceHistoryViewModel extends Notifier<BalanceHistoryState> {
       UndoOutcome.done => '取り消しました',
       UndoOutcome.doneSalaryStillMarked =>
         '残高を戻しました。どの月の給料だったか記録が無いので、給料は「受け取り済み」のままです。入れ直すときは「口座に入金」を使ってください',
+      UndoOutcome.returnedFirst => '取り消していません。この引き落としで多く引いた分を、残高に戻してあります。先に「多く引いた分」の行を取り消してください',
       UndoOutcome.notFound => 'この記録はもう取り消されています',
     };
   }

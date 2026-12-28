@@ -11,6 +11,7 @@ import '../models/models.dart';
 import '../pending/draw_ids.dart';
 import '../rules/bill_link.dart';
 import '../rules/card_type.dart';
+import '../rules/difference_records.dart';
 import '../rules/row_records.dart';
 import 'backup_version.dart';
 import 'household_data.dart';
@@ -29,6 +30,7 @@ const Map<String, int> kItemsAddedIn = {
   'rowTraces': 5,
   'keptRows': 5,
   'unsureDraws': 6,
+  'billDifferences': 7,
 };
 
 /// 書き出しの paymentNotes（メールの ID → メモ）の中の、控えを入れておく所。
@@ -239,6 +241,7 @@ final Map<String, bool Function(String key, String text)> kRecordFormats = {
   'rowPayments': (_, v) => isPossiblePayments(parseRowPayments(v)),
   'rowTraces': (_, v) => parseRowTrace(v) != null,
   'unsureDraws': (_, v) => v.isNotEmpty,
+  'billDifferences': isDifferenceRecord,
 };
 
 /// 済んだ支払いをどこで数えたか（settledAt の値。bill_link.dart）として読めるか

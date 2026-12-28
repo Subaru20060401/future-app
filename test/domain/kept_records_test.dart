@@ -25,6 +25,7 @@ const _broken = {
   'rowPayments': ['', '{', '[]', '3', '{"bank:a":"3"}', '{"bank:a":1.5}', '{}', '{"bank:a":100,"card:A:2026-12":-1}'],
   'rowTraces': ['', '{', '[]', '{"beside":3}', '{"row":{"amount":"3"}}'],
   'unsureDraws': [''],
+  'billDifferences': ['', 'known', '{', '[]', '{"kept":-1}', '{"drawnAt":"きのう"}', '{"returned":{"b1":{}}}', '{"returned":{"b1":{"card:A:2026-12":0}}}'],
 };
 
 void main() {

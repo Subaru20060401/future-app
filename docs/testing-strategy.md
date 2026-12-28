@@ -123,6 +123,10 @@
 - 最低残高・不足日・不足の通知・自由に使える金額が同じ規則になっている
 - 仕様変更なので、変更前後の値を `docs/migration-progress.md` に記録する
 
+### 6.8 確定との差額（2026-12-28）— `test/bill_difference_test.dart`・`test/bill_difference_invariant_test.dart`・`test/ui/features/bill_difference_screen_test.dart`
+- 手計算（設計の表・追加条件・公開中の版をはさむ）と、乱数の操作（全部を片付けると、残高は実際に引かれる額だけ減る。`FROM`・`COUNT` で種を変えられる）
+- ほかのテストの確定は導入の日（`differencesSince`）より前なので、差額は出ない。計算を変えたときは、`differencesSince` を過去にした写しでも流す
+
 ### 6.7 診断ログ（追加改善）— `test/app/event_log_test.dart`
 - 300 件・30 日を超えた分が消える
 - 記録に金額・カード名・メールアドレス・名前・メールの本文が入らない（入れようとした値が残らないことを確かめる）

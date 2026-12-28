@@ -13,13 +13,13 @@ import '../../../../domain/household/household_calc.dart';
 import '../../../../domain/income/income.dart';
 import '../../../../domain/models/money.dart' show BalanceEntry, DepositNotice;
 import '../../../../domain/models/salary_receipt.dart';
-import '../../../../domain/pending/pending.dart' show StraySalary, UnresolvedSalary;
+import '../../../../domain/pending/pending.dart' show BillDifference, BillDifferenceAmount, StraySalary, UnresolvedSalary;
 import '../../../../domain/repositories/balance_repository.dart';
 import '../../../../domain/rules/date_keys.dart';
 import '../../../../domain/rules/value_limits.dart';
 import '../../../../money_format.dart';
 
-export '../../../../domain/pending/pending.dart' show DrawReflection, PendingDraw;
+export '../../../../domain/pending/pending.dart' show DrawReflection, OverpaidDraw, PendingDraw, kSmallDifference;
 
 /// 給料日が過ぎて、まだ受け取っていない給料（[payMonth]＝支払月で、どの給料かを見分ける）
 typedef SalaryDue = ({String workplaceId, String workplaceName, DateTime payMonth, DateTime payDate, int amount});
@@ -229,9 +229,14 @@ class StraySalaryQuestion {
   int get hashCode => Object.hash(receipt, workplaceName, canMove);
 }
 
+/// 残高に入っているか分からない差額の説明
+const String kUnsureDifferenceText = '残高を入力し直したなどで、この差額が残高に入っているか分かりません。見込みには入れていません。通帳やアプリの残高と比べてください';
+
 /// 「入力した残高に含まれているか」の説明。⚠️ 「反映済み」とは言わない（前後関係からの推定）
 /// [earlier]: 前に引いた記録（DrawReflection.maybeDrawn のとき）。[isPart]: その記録が、この引き落としの一部かもしれない（以前の版の記録）
-String drawReflectionTextOf(DrawReflection r, DateTime? enteredAt, {BalanceEntry? earlier, bool isPart = false}) {
+/// [isDifference]: 確定との差額で、残高に入っているか分からないもの（DrawReflection.unknown のとき）
+String drawReflectionTextOf(DrawReflection r, DateTime? enteredAt, {BalanceEntry? earlier, bool isPart = false, bool isDifference = false}) {
+  if (isDifference && r == DrawReflection.unknown) return kUnsureDifferenceText;
   final when = enteredAt == null ? '' : '${enteredAt.month}/${enteredAt.day} に入力した';
   return switch (r) {
     DrawReflection.maybeIncluded => '$when残高に、この引き落としが含まれている可能性があります。通帳やアプリの残高と比べてください',
@@ -269,46 +274,115 @@ class PendingDrawLine {
   int get hashCode => Object.hash(draw, reflection, reflectionText);
 }
 
+/// 確定との差額の 1 行（まだ引いていない差額か、多く引いた分）
+@immutable
+class DifferenceLine {
+  const DifferenceLine({required this.difference, required this.reflection, required this.reflectionText});
+
+  final BillDifference difference;
+
+  /// まだ引いていない差額が、残高に入っているか（多く引いた分では使わない）
+  final DrawReflection reflection;
+  final String reflectionText;
+
+  /// まだ引いていない差額なら、その確認待ち。多く引いた分なら null
+  PendingDraw? get draw => difference.draw;
+  OverpaidDraw? get overpaid => difference.overpaid;
+  int get amount => difference.amount;
+  String get formula => differenceFormulaOf(difference);
+
+  @override
+  bool operator ==(Object other) =>
+      other is DifferenceLine &&
+      other.difference == difference &&
+      other.reflection == reflection &&
+      other.reflectionText == reflectionText;
+
+  @override
+  int get hashCode => Object.hash(difference, reflection, reflectionText);
+}
+
 /// 「口座から引き落とし」のシートの状態
 @immutable
 class DrawSheetState {
-  const DrawSheetState({required this.balance, required this.lines});
+  const DrawSheetState({required this.balance, required this.lines, this.differences = const []});
 
   /// いまの残高（口座）
   final int balance;
 
-  /// 確認待ちの引き落とし（古い順）
+  /// 確認待ちの引き落とし（古い順）。確定との差額は [differences] の方
   final List<PendingDrawLine> lines;
+
+  /// 確定との差額（古い順）
+  final List<DifferenceLine> differences;
+
+  /// 1 件ずつ並べる差額
+  List<DifferenceLine> get largeDifferences => [for (final d in differences) if (!d.difference.isSmall) d];
+
+  /// 1 行にまとめる、小さな差額。⚠️ 引くものと戻すものは別々（差し引きした 1 つの額にしない）
+  List<List<DifferenceLine>> get smallDifferences => [
+        for (final due in [true, false])
+          if ([for (final d in differences) if (d.difference.isSmall && (d.draw != null) == due) d] case final small when small.isNotEmpty) small,
+      ];
+
+  bool get isEmpty => lines.isEmpty && differences.isEmpty;
 
   /// まとめて引けるもの（まだ残高に入っていない見込みのものだけ）
   /// 💡 以前の「すべて引く」は、入力した残高に含まれている可能性があるものまで引いていた
   List<PendingDraw> get notIncluded => [
         for (final l in lines)
           if (l.reflection == DrawReflection.likelyNotIncluded) l.draw,
+        for (final d in differences)
+          if (d.draw case final draw? when d.reflection == DrawReflection.likelyNotIncluded) draw,
+      ];
+
+  /// まとめて「残高はそのまま」にできるもの。⚠️ 残高に入っているか分からない差額・多く引いた分は、1 件ずつ決めてもらう
+  List<PendingDraw> get skippable => [
+        for (final l in lines) l.draw,
+        for (final d in differences)
+          if (d.draw case final draw? when !d.difference.isUnsure) draw,
       ];
 
   int get notIncludedTotal => notIncluded.fold<int>(0, (s, d) => s + d.amount);
 
   @override
-  bool operator ==(Object other) => other is DrawSheetState && other.balance == balance && listEquals(other.lines, lines);
+  bool operator ==(Object other) =>
+      other is DrawSheetState &&
+      other.balance == balance &&
+      listEquals(other.lines, lines) &&
+      listEquals(other.differences, differences);
 
   @override
-  int get hashCode => Object.hash(balance, Object.hashAll(lines));
+  int get hashCode => Object.hash(balance, Object.hashAll(lines), Object.hashAll(differences));
 }
 
+String _reflectionTextOf(HouseholdCalc calc, PendingDraw d) => drawReflectionTextOf(calc.pending.reflectionOf(d), calc.balanceEnteredAt,
+    earlier: calc.pending.earlierDrawFor(d),
+    isPart: calc.pending.unsureDrawFor(d) != null,
+    isDifference: calc.pending.isUnsureDifference(d));
+
 final drawSheetProvider = Provider.autoDispose<DrawSheetState>((ref) {
-  final calc = ref.watch(householdCalcProvider);
-  final enteredAt = calc.balanceEnteredAt;
+  final calc = ref.watch(householdCalcProvider), pending = calc.pending;
+  final asDifference = {for (final d in pending.billDifferenceList) d.draw?.id};
   return DrawSheetState(
     balance: calc.forecast.effectiveBalance,
     lines: [
-      for (final d in calc.pending.pendingDraws)
-        () {
-          final r = calc.pending.reflectionOf(d);
-          return PendingDrawLine(
-              draw: d, reflection: r, reflectionText: drawReflectionTextOf(r, enteredAt,
-                  earlier: calc.pending.earlierDrawFor(d), isPart: calc.pending.unsureDrawFor(d) != null));
-        }(),
+      for (final d in pending.pendingDraws)
+        if (!asDifference.contains(d.id))
+          PendingDrawLine(draw: d, reflection: pending.reflectionOf(d), reflectionText: _reflectionTextOf(calc, d)),
+    ],
+    differences: [
+      for (final d in pending.billDifferenceList)
+        if (d.draw case final draw?)
+          DifferenceLine(difference: d, reflection: pending.reflectionOf(draw), reflectionText: _reflectionTextOf(calc, draw))
+        else
+          DifferenceLine(
+            difference: d,
+            reflection: DrawReflection.unknown,
+            reflectionText: d.isUnsure
+                ? '引いたあとで残高を入力し直しているので、もう合っているかもしれません。通帳やアプリの残高と比べてください'
+                : '確定より多く引いています。残高に戻すか、返金などでこのままでよいか、選んでください',
+          ),
     ],
   );
 });
@@ -336,14 +410,18 @@ class BalanceActions {
 
   List<PendingDraw> pendingDraws() => _calc.pending.pendingDraws;
 
+  List<OverpaidDraw> overpaidDraws() => _calc.pending.overpaidDraws;
+
   /// まだ確認待ちか（処理したら false）
   bool isPending(String drawId) => pendingDraws().any((d) => d.id == drawId);
 
   DrawReflection reflectionOf(PendingDraw d) => _calc.pending.reflectionOf(d);
 
-  String reflectionTextOf(PendingDraw d) =>
-      drawReflectionTextOf(reflectionOf(d), _calc.balanceEnteredAt, 
-          earlier: _calc.pending.earlierDrawFor(d), isPart: _calc.pending.unsureDrawFor(d) != null);
+  String reflectionTextOf(PendingDraw d) => _reflectionTextOf(_calc, d);
+
+  /// [d] が確定との差額なら、その式
+  String? differenceFormulaFor(PendingDraw d) =>
+      switch (_calc.pending.billDifferenceList.where((e) => e.draw?.id == d.id).firstOrNull) { final e? => differenceFormulaOf(e), _ => null };
 
   /// 引き落とし額の入力を読む。空なら [fallback]（見込みの額）。読めない・負・桁違いなら null
   /// 💡 以前は負の額を受け付け、「引く」と残高が増えた
@@ -382,6 +460,14 @@ class BalanceActions {
   /// 確認の画面に出したものを、すべて確認済みにする（残高はそのまま）。できなかったものがあれば知らせる言葉を返す
   String? skipAll(List<PendingDraw> seen) => _missedText(
       seen.length, _undo.offerFor((n) => '$n件を確認済みにしました（残高はそのまま）', () => _repo.skipDraws(seen)), '確認済みにしました');
+
+  /// 確定より多く引いた分を残高に戻す。戻したら true（もう戻した・内容が変わったなら何もせず false）
+  bool returnOverpaid(OverpaidDraw seen) =>
+      _undo.offer('「${seen.label}」${yen(seen.amount)} を残高に戻しました', () => _repo.returnOverpaid(seen));
+
+  /// 確定より多く引いた分は、そのままでよい（もう聞かない）。条件は [returnOverpaid] と同じ
+  bool keepOverpaid(OverpaidDraw seen) =>
+      _undo.offer('「${seen.label}」${yen(seen.amount)} をそのままにしました', () => _repo.keepOverpaid(seen));
 
   static String? _missedText(int asked, int done, String verb) => done == asked
       ? null

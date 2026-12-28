@@ -11,7 +11,7 @@ import 'package:my_counter_app/domain/models/models.dart';
 /// 形式 2 以降で足した、項目ごと新しいもの
 const keysAddedAfterVersion1 = [
   'salaryReceipts', 'reserveAmount', 'cardTypes', 'chargeLinks', 'settledAt', 'balanceStartedAt', //
-  'rowPayments', 'rowTraces', 'keptRows', 'unsureDraws', //
+  'rowPayments', 'rowTraces', 'keptRows', 'unsureDraws', 'billDifferences', //
 ];
 
 /// 端末の保存の値から、ほかの項目から作るもの（以前の版のための控えと、書いた版の印）を除いた、家計データだけ

@@ -8,4 +8,5 @@
 ///   5（2026-12-26）: 銀行の確定を済ませた処理と額 rowPayments・なくなった明細の覚え書き rowTraces・メールがなくなっても残す明細
 ///     keptRows（同 §9）
 ///   6（2026-12-26）: 前に引いた分か決められない引き落とし unsureDraws・以前の版のための控え（kept_records.dart。同 §10）
-const int kBackupVersion = 6;
+///   7（2026-12-28）: 見込みで引いた請求に届いた確定との差額 billDifferences（difference_records.dart）
+const int kBackupVersion = 7;

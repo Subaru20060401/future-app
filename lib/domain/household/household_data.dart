@@ -41,6 +41,7 @@ class HouseholdData {
     required Map<String, String> rowTraces,
     required Set<String> keptRows,
     required Map<String, String> unsureDraws,
+    required Map<String, String> billDifferences,
     required List<PlannedIncome> plannedIncomes,
     required Set<String> receivedPlannedKeys,
     required List<SalaryReceipt> salaryReceipts,
@@ -96,6 +97,7 @@ class HouseholdData {
         rowTraces = UnmodifiableMapView(rowTraces),
         keptRows = UnmodifiableSetView(keptRows),
         unsureDraws = UnmodifiableMapView(unsureDraws),
+        billDifferences = UnmodifiableMapView(billDifferences),
         plannedIncomes = UnmodifiableListView(plannedIncomes),
         receivedPlannedKeys = UnmodifiableSetView(receivedPlannedKeys),
         salaryReceipts = UnmodifiableListView(salaryReceipts),
@@ -143,6 +145,7 @@ class HouseholdData {
   final Map<String, String> rowTraces; // なくなった明細 → 戻ってきたときに要ること（row_records.dart）
   final Set<String> keptRows; // メールがなくなっても残す明細（paymentRef）
   final Map<String, String> unsureDraws; // 前に引いた分か決められない確認待ち（older_records.dart）
+  final Map<String, String> billDifferences; // 確定との差額の記録（difference_records.dart）
   final List<Payment> payments;
   final List<Payment> trashedPayments; // ゴミ箱（削除した明細。復元できる）
   final List<Installment> installments;
@@ -235,6 +238,7 @@ mixin HouseholdView {
   Map<String, String> get rowTraces => data.rowTraces;
   Set<String> get keptRows => data.keptRows;
   Map<String, String> get unsureDraws => data.unsureDraws;
+  Map<String, String> get billDifferences => data.billDifferences;
   List<Payment> get payments => data.payments;
   List<Payment> get trashedPayments => data.trashedPayments;
   List<Installment> get installments => data.installments;

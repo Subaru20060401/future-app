@@ -403,7 +403,7 @@ final lowPointDetailProvider = Provider.autoDispose<LowPointDetailState?>((ref) 
 class MoneyActionsState {
   const MoneyActionsState({required this.pendingDraws, required this.dueIncomes, required this.showWallet});
 
-  /// 確認待ちの引き落とし・受け取り待ちの予定入金の件数（ボタンの印）
+  /// 確認待ちの引き落とし（多く引いた分も）・受け取り待ちの予定入金の件数（ボタンの印）
   final int pendingDraws;
   final int dueIncomes;
   final bool showWallet;
@@ -422,7 +422,7 @@ class MoneyActionsState {
 final moneyActionsProvider = Provider.autoDispose<MoneyActionsState>((ref) {
   final calc = ref.watch(householdCalcProvider);
   return MoneyActionsState(
-    pendingDraws: calc.pending.pendingDraws.length,
+    pendingDraws: calc.pending.pendingDraws.length + calc.pending.overpaidDraws.length,
     dueIncomes: calc.pending.duePlannedIncomes.length,
     showWallet: ref.watch(deviceSettingsProvider.select((s) => s.showWalletCash)),
   );

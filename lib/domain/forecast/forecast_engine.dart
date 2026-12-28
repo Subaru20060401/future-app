@@ -6,6 +6,7 @@
 //   計算中に保存・通知・状態の変更はしない（読み取りだけ）。
 import 'dart:math';
 
+import '../expense/bill_differences.dart';
 import '../expense/card_bills.dart';
 import '../expense/expense.dart';
 import '../household/debit_ledger.dart';
@@ -32,7 +33,7 @@ class CashEvent {
 
 class ForecastEngine with HouseholdView {
   ForecastEngine(this.data, this.now,
-      {required this.billing, required this.income, required this.expense, required this.bills});
+      {required this.billing, required this.income, required this.expense, required this.bills, required this.differences});
 
   @override
   final HouseholdData data;
@@ -41,6 +42,7 @@ class ForecastEngine with HouseholdView {
   final IncomeCalc income;
   final ExpenseCalc expense;
   final CardBills bills;
+  final BillDifferences differences;
 
   // 予測に足す予定入金（残高編集日より後のものだけ）
   int plannedIncomeForecastIn(DateTime month) => income.plannedIncomesIn(month)
@@ -242,8 +244,11 @@ class ForecastEngine with HouseholdView {
     if (!forecastInclude(b.date)) return 0;
     if (b.rows.isEmpty) return bills.isHandled(b) ? 0 : b.amount;
     // ⚠️ 請求の額（払い戻しだけなら 0 円）から引いて求めない。処理した払い戻しの分が、引き落としになって出てくる（2026-12-28。GPT 第 6 回レビュー F2）
-    return max(0, b.rows.fold(0, (s, p) => s + (forecastInclude(p.paymentDate) ? unhandledBankAmountOf(p) : 0)));
+    return max(0, b.rows.fold(0, (s, p) => s + _forecastPartOfRow(p)));
   }
+
+  // 確定 1 通のうち、予想で引く分。⚠️ 残高に入っているか分からない差額は、入れない（確認待ちで聞く。bill_differences.dart）
+  int _forecastPartOfRow(Payment p) => forecastInclude(p.paymentDate) && !differences.isUnsure(p) ? unhandledBankAmountOf(p) : 0;
 
   /// 銀行の確定 1 通のうち、まだ処理していない額（予想と確認待ちで同じものを見る）。
   /// ⚠️ 確定メールは、見込みの方で処理したあとに届くことがある。確定の ID だけを見ていて、届いたとたんに
@@ -585,8 +590,8 @@ class ForecastEngine with HouseholdView {
       var rest = e.amount;
       for (final p in bill.rows) {
         final at = DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day);
-        final part = unhandledBankAmountOf(p);
-        if (at == bill.date || part <= 0 || part > rest || !forecastInclude(at)) continue;
+        final part = _forecastPartOfRow(p);
+        if (at == bill.date || part <= 0 || part > rest) continue;
         add(bankDrawId(p), part, at);
         rest -= part;
       }

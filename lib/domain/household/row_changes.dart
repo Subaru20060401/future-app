@@ -18,6 +18,7 @@ import 'balance_fold.dart';
 import 'bill_links.dart' show inheritLink;
 import 'commitment_changes.dart';
 import 'debit_ledger.dart';
+import 'difference_notes.dart';
 import 'household_calc.dart';
 import 'household_state.dart';
 import 'keys.dart';
@@ -38,15 +39,19 @@ bool keepsWithoutMail(HouseholdCalc calc, Payment p) {
 }
 
 /// 明細を作り直す・消す・戻す・確定が何月の請求かを変える（[change]）。
-/// 支払いを数えた請求に確定がなくなったら（メールがなくなった・ほかの月の請求だったなど）、その支払いを、まだに戻す。確定が戻ったら、その逆
-T changeRows<T>(HouseholdState s, DateTime now, T Function() change) {
+/// 支払いを数えた請求に確定がなくなったら（メールがなくなった・ほかの月の請求だったなど）、その支払いを、まだに戻す。確定が戻ったら、その逆。
+/// 届いた確定が、もう見込みで引いた請求のものなら、引いた額を充てる（差額を聞く。difference_notes.dart）。[placed]: 本人が、何月の請求かを決めた確定
+T changeRows<T>(HouseholdState s, DateTime now, T Function() change, {Payment? placed}) {
   final counted = confirmedMarks(s, now), rows = {for (final p in s.payments) if (p.source == PaymentSource.bank) p.id};
   final amounts = {for (final p in s.payments) if (p.source == PaymentSource.bank) bankDrawId(p): p.amount};
   final result = keepCounted(s, now, change);
   keepPaidAmounts(s, before: amounts);
   if (counted.isNotEmpty) _releaseGone(s, now, counted);
   _returnRows(s, now);
-  linkPlacedRows(s, now, fresh: [for (final p in s.payments) if (p.source == PaymentSource.bank && !rows.contains(p.id)) p]);
+  final fresh = [for (final p in s.payments) if (p.source == PaymentSource.bank && !rows.contains(p.id)) p];
+  // ⚠️ 前からある確定では、しない。支払い方を直して戻す途中など、見込みで引いたほかの請求の分に見えるだけのことがある
+  matchEstimates(s, now, [...fresh, for (final p in s.payments) if (p.id == placed?.id) p]);
+  linkPlacedRows(s, now, fresh: fresh);
   return result;
 }
 
@@ -77,9 +82,9 @@ void _releaseGone(HouseholdState s, DateTime now, Map<String, List<Payment>> cou
   });
 }
 
-/// 明細・支払いを足す・分割にする・戻す（[change]）。[adding]: 足す・戻す明細
-T changeContents<T>(HouseholdState s, DateTime now, T Function() change, {Payment? adding}) =>
-    withLostRows(s, now, () => changeRows(s, now, change), adding: adding);
+/// 明細・支払いを足す・分割にする・戻す（[change]）。[adding]: 足す・戻す明細。[placed]: 本人が、何月の請求かを決めた確定
+T changeContents<T>(HouseholdState s, DateTime now, T Function() change, {Payment? adding, Payment? placed}) =>
+    withLostRows(s, now, () => changeRows(s, now, change, placed: placed), adding: adding);
 
 /// なくなっている明細（メールがなくなった・本人が消した）があるときに、支払い方・カードの設定・処理の状態を変える（[change]）。
 /// なくなる前の状態に戻してから変えて、もう一度なくす。なくなっていない時に変えたのと、いつも同じ結果になる。

@@ -292,7 +292,9 @@ void main() {
         'lib/domain/household/commitment_changes.dart', // 見込みで処理した分を、行き先を変える前に書く
         'lib/domain/household/row_changes.dart', // 戻ってきた確定
         'lib/domain/household/older_records.dart', // 以前の版が捨てた、確定の一部だけを引いた記録
+        'lib/domain/household/difference_notes.dart', // 見込みで引いた額を、届いた確定に充てる
       });
+      expect(using(writes('billDifferences')), {...stores, for (final f in ['settled_marks', 'difference_notes']) 'lib/domain/household/$f.dart'});
       expect(using(writes('rowTraces')), {...stores, for (final f in ['settled_marks', 'row_changes']) 'lib/domain/household/$f.dart'});
       expect(using(writes('keptRows')), {
         ...stores,

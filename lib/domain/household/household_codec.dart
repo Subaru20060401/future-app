@@ -83,6 +83,7 @@ class HouseholdCodec {
         'saved_row_traces': jsonEncode(s.rowTraces),
         'saved_kept_rows': s.keptRows.toList(),
         'saved_unsure_draws': jsonEncode(s.unsureDraws),
+        'saved_bill_differences': jsonEncode(s.billDifferences),
         'saved_special_calendar_ids': jsonEncode(s.specialCalendarIds),
         'saved_special_calendar_sigs': jsonEncode(s.specialCalendarSigs),
         'saved_actual_salaries': jsonEncode(s.actualSalaries),
@@ -151,6 +152,7 @@ class HouseholdCodec {
     'saved_row_traces': 'rowTraces',
     'saved_kept_rows': 'keptRows',
     'saved_unsure_draws': 'unsureDraws',
+    'saved_bill_differences': 'billDifferences',
   };
 
   // 行の項目を控える一覧（kRowFieldsAddedIn にある名前）の、端末の保存のキー
@@ -369,6 +371,7 @@ class HouseholdCodec {
     s.rowTraces.addAll(_storedRecords(pv, 'saved_row_traces'));
     s.keptRows.addAll(pv.getStringList('saved_kept_rows') ?? const []);
     s.unsureDraws.addAll(_storedRecords(pv, 'saved_unsure_draws'));
+    s.billDifferences.addAll(_storedRecords(pv, 'saved_bill_differences'));
     s.cardAliases.addAll(_storedMap<String>(pv, 'saved_card_aliases'));
     s.specialCalendarIds.addAll(_storedMap<String>(pv, 'saved_special_calendar_ids'));
     s.specialCalendarSigs.addAll(_storedMap<String>(pv, 'saved_special_calendar_sigs'));
@@ -435,6 +438,7 @@ class HouseholdCodec {
         'rowTraces': s.rowTraces,
         'keptRows': s.keptRows.toList(),
         'unsureDraws': s.unsureDraws,
+        'billDifferences': s.billDifferences,
         // 💡 カレンダーのイベントIDは同じGoogleアカウントで共通。別の端末で同じ給料日を
         //   二重に作らないよう、同期データにも入れる。
         'specialCalendarIds': s.specialCalendarIds,
@@ -539,6 +543,9 @@ class HouseholdCodec {
     s.unsureDraws
       ..clear()
       ..addAll({for (final e in (map['unsureDraws'] as Map? ?? const {}).entries) '${e.key}': e.value as String});
+    s.billDifferences
+      ..clear()
+      ..addAll({for (final e in (map['billDifferences'] as Map? ?? const {}).entries) '${e.key}': e.value as String});
     s.bankBillMonths.clear();
     (map['bankBillMonths'] as Map?)?.forEach((k, v) {
       if (v is String) s.bankBillMonths['$k'] = v;

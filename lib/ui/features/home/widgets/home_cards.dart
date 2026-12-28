@@ -67,8 +67,10 @@ Future<void> showBankBillMonthDialog(BuildContext context, BankBillChoice choice
 // 💡 開いただけでは残高を動かさない。反映・スキップの操作で解消する。
 Future<void> openHomeNotice(BuildContext context, HomeNoticeRow notice) async {
   switch (notice.kind) {
-    case HomeNoticeKind.draw:
-      await showDrawDialog(context, notice.draw!);
+    case HomeNoticeKind.draw || HomeNoticeKind.difference || HomeNoticeKind.unsureDifference:
+      // 確定との差額は、まとめたもの・多く引いた分なら一覧で
+      final draw = notice.draw;
+      await (draw == null ? showDrawSheet(context) : showDrawDialog(context, draw));
     case HomeNoticeKind.deposit:
       // 引き落としの先確認は showDepositDialog の中で行う
       await showDepositDialog(context, notice.deposit!);
@@ -103,7 +105,8 @@ Future<void> openHomeNotice(BuildContext context, HomeNoticeRow notice) async {
 }
 
 IconData _iconOf(HomeNoticeKind kind) => switch (kind) {
-      HomeNoticeKind.draw => Icons.north_east,
+      HomeNoticeKind.draw || HomeNoticeKind.difference => Icons.north_east,
+      HomeNoticeKind.unsureDifference => Icons.help_outline,
       HomeNoticeKind.deposit => Icons.south_west,
       HomeNoticeKind.plannedIncome => Icons.event_available,
       HomeNoticeKind.salary => Icons.payments_outlined,
@@ -115,11 +118,12 @@ IconData _iconOf(HomeNoticeKind kind) => switch (kind) {
 
 // 出金は赤系・入金は緑系・答えがほしいものは橙系（どれも、名前と印でも分かる）
 (Color, Color) _colorsOf(HomeNoticeKind kind) => switch (kind) {
-      HomeNoticeKind.draw => (AppColors.expense, AppColors.expenseBg),
+      HomeNoticeKind.draw || HomeNoticeKind.difference => (AppColors.expense, AppColors.expenseBg),
       HomeNoticeKind.deposit ||
       HomeNoticeKind.plannedIncome ||
       HomeNoticeKind.salary =>
         (AppColors.income, AppColors.incomeBg),
+      HomeNoticeKind.unsureDifference ||
       HomeNoticeKind.salaryRecord ||
       HomeNoticeKind.straySalary ||
       HomeNoticeKind.unlinkedShifts ||
@@ -160,7 +164,7 @@ class _NoticeTile extends StatelessWidget {
             if (amount != null)
               FitAmount(
                 maxFraction: 0.3,
-                child: MoneyText(n.kind == HomeNoticeKind.draw ? -amount : amount, signed: true, style: AppText.bodyBold),
+                child: MoneyText(n.isOutgoing ? -amount : amount, signed: true, style: AppText.bodyBold),
               ),
             const Icon(Icons.chevron_right, size: 20, color: AppColors.subtle),
           ],
