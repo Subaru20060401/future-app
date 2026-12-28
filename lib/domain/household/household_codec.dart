@@ -11,6 +11,7 @@ import '../rules/card_type.dart';
 import 'household_data.dart';
 import 'household_state.dart';
 import 'kept_records.dart';
+import 'record_lineage.dart';
 import 'newer_fields.dart';
 
 /// 端末の保存の読み取り口（lib/data/stores の PersistedReader が実装する）
@@ -382,7 +383,7 @@ class HouseholdCodec {
     return HouseholdLoadReport(
       reassignedIds: reassignedIds,
       seededCards: seededCards,
-      older: pv.isOlder ? (kept: pv.kept, lostLinks: pv.getString('saved_charge_links') == null) : null,
+      older: pv.isOlder ? (kept: pv.kept, lostLinks: pv.getString('saved_charge_links') == null, setAside: pv.isReplaced ? pv._beside : null) : null,
     );
   }
 
@@ -704,8 +705,31 @@ class _WithKept implements StoredValues {
     }
   }();
 
+  // 端末の別のキーの控え（中身と一緒に写っていないとき）
+  late final KeptRecords? _beside = isOlder && _carried == null ? KeptRecords.parse(_pv.getString(HouseholdCodec.kKeptRecordsKey)) : null;
+
+  /// 以前の版で、別の中身に入れ替えた（端末に残っている控えは、その前の家計のもの）。
+  /// ⚠️ あとの版で足した項目のキーも、以前の版は触らないので、前の家計のものが残っている。控えと同じく使わない
+  late final bool isReplaced = _beside != null && !_beside.ids.isContinuedBy(_ids);
+
+  RecordIds get _ids {
+    List<dynamic> rows(String key) => jsonDecode(_pv.getString(key) ?? '[]') as List;
+    return RecordIds.of({
+      'payments': rows('saved_payments'),
+      'trashedPayments': rows('saved_trashed_payments'),
+      'installments': rows('saved_installments'),
+      'loans': rows('saved_loans'),
+      'subscriptions': rows('saved_subscriptions'),
+      'balanceHistory': rows('saved_balance_history'),
+      'balanceUpdatedAt': _pv.getString('saved_balance_updated_at'),
+      'cardPaymentDays': jsonDecode(_pv.getString('saved_card_payment_days') ?? '{}'),
+    });
+  }
+
   /// 控え（無ければ null）
-  late final KeptRecords? kept = _carried ?? (isOlder ? KeptRecords.parse(_pv.getString(HouseholdCodec.kKeptRecordsKey)) : null);
+  late final KeptRecords? kept = _carried ?? (isReplaced ? null : _beside);
+
+  bool _isLeft(String key) => HouseholdCodec._itemKeys.containsKey(key) && isReplaced;
 
   // 控えから読む項目の値（控えを使わない・その項目でないなら null）
   Object? _item(String key) => _carried?.items[HouseholdCodec._itemKeys[key]];
@@ -713,6 +737,7 @@ class _WithKept implements StoredValues {
   @override
   String? getString(String key) {
     if (_item(key) case final item?) return item is String ? item : jsonEncode(item);
+    if (_isLeft(key)) return null;
     final text = _pv.getString(key);
     final list = HouseholdCodec._rowKeys[key];
     if (text == null || list == null || kept?.fields[list] == null) return text;
@@ -721,9 +746,9 @@ class _WithKept implements StoredValues {
   }
 
   @override
-  int? getInt(String key) => _item(key) as int? ?? _pv.getInt(key);
+  int? getInt(String key) => _item(key) as int? ?? (_isLeft(key) ? null : _pv.getInt(key));
   @override
   bool? getBool(String key) => _pv.getBool(key);
   @override
-  List<String>? getStringList(String key) => (_item(key) as List?)?.cast<String>() ?? _pv.getStringList(key);
+  List<String>? getStringList(String key) => (_item(key) as List?)?.cast<String>() ?? (_isLeft(key) ? null : _pv.getStringList(key));
 }

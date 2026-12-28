@@ -38,10 +38,14 @@ import 'older_card_replay.dart';
 import 'row_changes.dart';
 import 'settled_marks.dart';
 
-/// 以前の版が書いた [backup] と照らす控え: ファイルに入っていたもの。無ければ [local]（ドライブの同期なら、この端末のいまの中身）の控え
-KeptRecords? keptRecordsFor(HouseholdBackup backup, HouseholdData? local) => backup.version >= kBackupVersion
-    ? null
-    : backup.kept ?? (local == null ? null : KeptRecords.of(local, HouseholdCodec.toExport(local)));
+/// 以前の版が書いた [backup] と照らす控え（[kept]）: ファイルに入っていたもの。無ければ [local]（ドライブの同期なら、この端末のいまの
+/// 中身）の控え。ただし、[backup] がその続きと言えるときだけ（record_lineage.dart）。言えなければ [setAside]
+({KeptRecords? kept, KeptRecords? setAside}) keptRecordsFor(HouseholdBackup backup, HouseholdData? local) {
+  if (backup.version >= kBackupVersion) return (kept: null, setAside: null);
+  if (backup.kept != null || local == null) return (kept: backup.kept, setAside: null);
+  final records = KeptRecords.of(local, HouseholdCodec.toExport(local));
+  return records.ids.isContinuedBy(backup.ids) ? (kept: records, setAside: null) : (kept: null, setAside: records);
+}
 
 /// [s]（以前の版が保存した中身。項目の控えは、もう戻してある）を直す。変えたら true。
 /// [lostLinks]: 請求の中身の行き先（chargeLinks）の記録が、控えも無く、なくなっている

@@ -91,7 +91,11 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   **控えがあるとき、以前の版で変えた名前・締め日・引落日・支払い方・分割は、変える前に戻して、いまの版の手順で変え直す**（`older_card_replay.dart` の
   `RenamesSince.redo`）。⚠️ 食い違いを 1 つずつ継ぎ足して直さない（組み合わせで漏れる）。カードの設定・支払い方を変える操作を足したら、ここと
   `older_card_names_invariant_test` にも足す。以前の版が付けた処理済みの印は、ありえた中身を全部挙げて、引いた額と合うものを選ぶ
-  （`older_card_marks.dart`。順番ごとの手計算は `older_card_sequence_test`）。控えが無いときは、引いた額と合う中身でつなぎ
+  （`older_card_marks.dart`。順番ごとの手計算は `older_card_sequence_test`）。
+  ⚠️ **控えは、同じ家計の続きと確かめられるときだけ使う**（`record_lineage.dart`）。以前の版で別のバックアップに入れ替えても、端末の別のキーの控えは
+  残っている（使うと、前の家計の記録がよみがえる）。確かめられなければ取っておき、ホームで本人が選ぶ（`set_aside_records.dart`・`lib/app/set_aside.dart`）。
+  ⚠️ **済みと言えるのは、引いた額・確定の額で説明できる中身だけ**。印があるだけでは、いま見えている中身が済んだとは言えない（消した中身を引いた印・
+  額の無い「残高はそのまま」）。説明できない分は残して、知らせて聞く（2,016 件の総当たり＝`older_unproven_test`）。控えが無いときは、引いた額と合う中身でつなぎ
   （`older_card_names.dart` の `joinOlderNames`）、決まらなければ聞く
   ⚠️ 以前の版は、カードの支払い方を **名前だけで** 決める（いまの版でデビットにしたカードを、請求として聞いて引く＝`_billedThere`）・デビットの台帳の行の
   名前を変えない（`settleOldLedger` で明細と 1 対 1 につないでそろえる）。ここを直したら、中身が定期・ローンだけのカードとデビットも入れて確かめる
@@ -217,6 +221,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
   `linkMonthRows`）。書かないと、中身が変わったときに、額の近い方の確定とみなして、引いた分をもう一度聞く
 - **確定 1 通を何回かに分けて済ませたら、どの処理が何円分かを `rowPayments` に残す**（中身・設定を変える前にも。`partly_paid_bills_test`）（読むのは `CardBills.paymentsOf`）。「確定の ID が処理済み＝全額済み」と
   読まない（先に引いた分を取り消しても、まだに戻らなくなる）
+  ありえない記録（空・向きが逆・合計が確定の額を超える）は、取り込みの前に断る（`isPossiblePayments`。0 円は正しい）。確定の額が変わる操作を足したら
+  `fitRowPayments` を通す（通さないと、自分で書いたバックアップが戻せなくなる）
 - **確定の額は、中身と数円〜数百円ずれるのがふつう**（割引・手数料・端数）。「この確定で数えたか」は `CardBills` の `countsAll`・`counts`・`excludes`・
   `mayInclude`・`isNearly` だけで決める（基準の表は設計 §4。「ぴったり合うときだけ」にも「少し近づくなら」にもしない。どちらも金額が黙って間違った）。
   もう引いた確定の中身は動かさず、まだの支払いも混ぜない。まとめる向き（A を B に・B を A に）で結果を変えない。
@@ -384,7 +390,8 @@ iOS のビルドは macOS + Xcode でしかできない。Windows では Web と
 
 `docs/handoff.md` にまとめてある。作業を始める前に読むこと。
 **2026-12 からの全面刷新（MVVM・自動同期・新機能）が進行中。作業を始める前に `docs/migration-progress.md` を読むこと。**
-調査 `docs/architecture-survey.md`・設計 `docs/architecture-plan.md`・請求とデビット `docs/bill-and-debit-design.md`・デザイン `docs/design-system.md`・
+調査 `docs/architecture-survey.md`・設計 `docs/architecture-plan.md`・請求とデビット `docs/bill-and-debit-design.md`・差額の確認の案（未実装）
+`docs/bill-difference-proposal.md`・デザイン `docs/design-system.md`・
 テスト方針 `docs/testing-strategy.md`・レビュー案内 `docs/review-handoff.md`。
 2026-11 の再構築の文書は `docs/archive/2026-11-refactor/` に移した（履歴として残す）。
 

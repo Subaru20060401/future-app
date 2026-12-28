@@ -67,8 +67,11 @@ abstract interface class CardChanges {
   /// 以前の版が処理した印か
   bool isLater(String id);
 
-  /// 控えのあとで、以前の版で消した利用（控えのときの姿）
-  Iterable<Payment> get removed;
+  /// 控えのあとで、以前の版で消した利用・分割・ローン・定期があるか
+  bool get hasRemoved;
+
+  /// それを、控えのときの姿で [s] に戻す
+  void addRemoved(HouseholdState s);
 
   /// 控えのあとで、以前の版で分割払いにした買い物（分割の ID → もとの明細）
   Map<String, Payment> get convertedRows;
@@ -82,15 +85,11 @@ class LaterMarks {
     moveDrawIds(s, (id) => ids.contains(id) ? _held(id) : id);
     _was = HouseholdCalc(s.view(), now).bills;
     _shown = shownInOldVersion(s, now);
-    final removed = changes.removed, rows = changes.convertedRows;
+    final hasRemoved = changes.hasRemoved, rows = changes.convertedRows;
     _shownBefore = [
       for (final (gone, whole) in [(true, false), (false, true), (true, true)])
-        if ((!gone || removed.isNotEmpty) && (!whole || rows.isNotEmpty))
-          shownInOldVersion(
-              s.copy()
-                ..payments = [...s.payments, if (gone) ...removed, if (whole) ...rows.values]
-                ..installments = [for (final i in s.installments) if (!whole || !rows.containsKey(i.id)) i],
-              now),
+        if ((!gone || hasRemoved) && (!whole || rows.isNotEmpty))
+          shownInOldVersion(_before(gone: gone, whole: whole), now),
     ];
     // 額の分かるものから決める（先に決めた支払いは、もう済んでいる）
     for (final id in [...ids]..sort((a, b) => (drawnFor(s, _held(a)) == null ? 1 : 0) - (drawnFor(s, _held(b)) == null ? 1 : 0))) {
@@ -113,6 +112,18 @@ class LaterMarks {
   late final List<CardBills> _shownBefore; // 控えのあとで消した買い物が、まだあったとき・分割にした買い物が、まだ 1 回払いだったとき
   final List<_Decision> _decisions = [];
   final Set<String> _paid = {};
+
+  // 控えのあとで消したものが、まだあった（[gone]）・分割にした買い物が、まだ 1 回払いだった（[whole]）ときの姿
+  HouseholdState _before({required bool gone, required bool whole}) {
+    final was = s.copy(), rows = changes.convertedRows;
+    if (gone) changes.addRemoved(was);
+    if (whole) {
+      was
+        ..payments = [...was.payments, ...rows.values]
+        ..installments = [for (final i in was.installments) if (!rows.containsKey(i.id)) i];
+    }
+    return was;
+  }
 
   static String _held(String id) => 'later:$id';
   static String _note(String id) => 'unsure:$id';
@@ -218,14 +229,16 @@ class LaterMarks {
       // 引いてから、中の買い物を消した・分割にしたのかもしれないので、その前の額も（⚠️ 残りの中身の額だけで比べると、まとめた相手の・移した、
       // まだの支払いも入れた方が合って、引かれないまま消える。2026-12-27。乱数のテスト）
       ({Set<String> refs, Set<int> amounts}) shown([bool Function(String ref)? keep]) {
-        final sum = _sumOf(_shown, all, month, keep);
-        return (refs: sum.refs, amounts: {...sum.amounts, ...{for (final bills in _shownBefore) ..._sumOf(bills, all, month, keep).amounts}..remove(0)});
+        final sum = _sumOf(_shown, all, month, keep), before = {for (final bills in _shownBefore) ..._sumOf(bills, all, month, keep).amounts}..remove(0);
+        return (refs: sum.refs, amounts: {if (sum.refs.isNotEmpty || before.isEmpty) ...sum.amounts, ...before});
       }
 
       final whole = shown(), old = shown((ref) => !changes.isNew(ref));
       final ReplayStage stage = group.length == 1 && all.length == 1 ? ReplayStage.before : ReplayStage.renamed;
       void add(({Set<String> refs, Set<int> amounts}) sum, ReplayStage stage, [Set<int> more = const {}]) {
-        if (sum.refs.isEmpty) return;
+        // 💡 中身は、処理したあとで全部消したのかもしれない。⚠️ 候補から外すと、残っている、まとめたもう 1 枚の、まだの支払いだけが候補に
+        //   なって、引かれないまま済みになる（2026-12-28。GPT 第 5 回レビュー R3）
+        if (sum.refs.isEmpty && !sum.amounts.any((a) => a != 0)) return;
         out.add((name: name, refs: sum.refs, amounts: {...sum.amounts, ...more}, stage: stage, card: stage == ReplayStage.before ? group.single : null));
       }
 
@@ -410,7 +423,9 @@ class LaterMarks {
     final first = cardDrawId(card, d.month);
     // 中身がもう無い印。まだの請求があれば、それとは別の番号に（⚠️ 同じ番号にすると、まだの請求が済んだことになる）
     if (d.refs.isEmpty) {
-      final hasRows = open.any((b) => b.part == 1 && b.rows.isNotEmpty && d.unsure.isEmpty);
+      // 見込みで引いたあとで、その請求の確定が届いた。⚠️ まとめたカードなら、額が近いときだけ（もう 1 枚の、まだの確定かもしれない）
+      bool isSame(CardBill b) => !changes.isMerged(d.card) || drawn != null && (b.amount - drawn).abs() * 10 <= drawn.abs();
+      final hasRows = open.any((b) => b.part == 1 && b.rows.isNotEmpty && d.unsure.isEmpty && isSame(b));
       final to = s.handledDrawIds.contains(first) || open.any((b) => b.part == 1) && !hasRows ? freeBillId(s, card, d.month) : first;
       renameDrawId(s, held, to);
       return to;

@@ -42,6 +42,7 @@ bool keepsWithoutMail(HouseholdCalc calc, Payment p) {
 T changeRows<T>(HouseholdState s, DateTime now, T Function() change) {
   final counted = confirmedMarks(s, now), rows = {for (final p in s.payments) if (p.source == PaymentSource.bank) p.id};
   final result = keepCounted(s, now, change);
+  fitRowPayments(s);
   if (counted.isNotEmpty) _releaseGone(s, now, counted);
   _returnRows(s, now);
   linkPlacedRows(s, now, fresh: [for (final p in s.payments) if (p.source == PaymentSource.bank && !rows.contains(p.id)) p]);
@@ -510,7 +511,7 @@ void handOverDeleted(HouseholdState s, HouseholdCalc before, Payment row) {
 }
 
 /// 引いた確定の明細がもう無い記録を、請求とつなぐ（形式 4 までの版は、メールがなくなると明細も消していた）。変えたら true。
-/// ・ゴミ箱に残っている確定なら、その請求
+/// ・ゴミ箱に残っている確定なら、その請求（ほかのカードをまとめてあれば、確定の額で中身を説明できるときだけ）
 /// ・履歴だけなら、合う請求が 1 つに決まるときだけ（GoneDraws.matchOf）。決められなければ何もしない（確認待ちで知らせる）
 /// 残高・履歴は変えない。何度走らせても同じ
 bool linkGoneDraws(HouseholdState s, DateTime now) {
@@ -518,8 +519,17 @@ bool linkGoneDraws(HouseholdState s, DateTime now) {
   for (final p in s.trashedPayments) {
     if (p.source != PaymentSource.bank || s.payments.any((o) => paymentRef(o) == paymentRef(p))) continue;
     if (s.settledAt.containsValue(bankDrawId(p))) continue;
-    final was = s.handledDrawIds.length;
-    handOverDeleted(s, HouseholdCalc((s.copy()..payments.add(p)).view(), now), p);
+    final was = s.handledDrawIds.length, calc = HouseholdCalc((s.copy()..payments.add(p)).view(), now), bill = _billOfRow(calc.bills, calc.billing, p);
+    // ⚠️ 確定を消したあとでほかのカードをまとめたのなら、いまの中身は、まとめたカードの、まだの請求かもしれない（2026-12-28）
+    if (bill != null && bill.hasContents && s.cardAliases.entries.any((e) => e.value == bill.card && e.key != e.value) && !calc.bills.countsAll(bill)) {
+      final isDrawn = s.handledDrawIds.contains(bankDrawId(p)), isOpen = !s.handledDrawIds.contains(bill.id);
+      if (isDrawn && isOpen && !s.handledDrawIds.contains(s.unsureDraws[bill.id])) {
+        s.unsureDraws[bill.id] = bankDrawId(p);
+        changed = true;
+      }
+      continue;
+    }
+    handOverDeleted(s, calc, p);
     changed = changed || s.handledDrawIds.length > was;
   }
   // 古い記録から。1 つ決まれば、次の月の候補も絞れる

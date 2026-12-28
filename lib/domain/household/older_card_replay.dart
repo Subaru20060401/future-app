@@ -186,7 +186,7 @@ class RenamesSince implements CardChanges {
 
   // 控えのときからの処理済みの印か。⚠️ 以前の版で取り消して、もう一度引いたのは、あとからの印（前に引いたときの中身のままとみなすと、
   //   取り消したあとで移した・まとめた、まだの支払いが消えるか、もう一度引く。2026-12-27。乱数のテスト）
-  bool _isKept(String id) => kept.handled.contains(id) && !_drawnAgain.contains(id);
+  bool _isKept(String id) => _redone.contains(id) || kept.handled.contains(id) && !_drawnAgain.contains(id);
   late final Set<String> _drawnAgain = () {
     final drawn = {
       for (final e in s.balanceHistory) if (e.kind == BalanceEntryKind.draw && !e.recordOnly) ?e.sourceKey: e.id,
@@ -619,28 +619,50 @@ class RenamesSince implements CardChanges {
     changeRows(s, now, () => s.payments = rows);
   }
 
-  // 控えにあった利用のうち、以前の版で消したものを、いまの版の手順で消す。
+  // 控えにあった支払い・銀行の確定のうち、以前の版で消したものを、いまの版の手順で消す。
   // ⚠️ 初めから無かったことにすると、確定の額と、残りの中身が合わなくなる: 801 円と 9,000 円で 9,801 円の確定から 801 円を消すと、あとで
-  //   まとめたカードのまだの 1,104 円が、その確定に入っていたことになって、引かれないまま消える（2026-12-27。独立レビュー）
+  //   まとめたカードのまだの 1,104 円が、その確定に入っていたことになって、引かれないまま消える（2026-12-27。独立レビュー）。引いた確定を
+  //   消したときも、カードをまとめる前に、その請求を済みにする（まとめたあとだと、まだの請求が済んだことになる。2026-12-28）
   void _removeAgain(DateTime now) {
-    final gone = {for (final p in removed) paymentRef(p): p};
-    if (gone.isEmpty) return;
-    // ⚠️ 控えのあとで足したものは、そのあいだ外しておく。入れたままだと、まとめたカードの新しい 7,105 円が混ざって、引いた確定の額と合わず、
+    final gone = {for (final p in _removedRows) paymentRef(p): p};
+    if (gone.isEmpty && !hasRemoved) return;
+    final handled = {...s.handledDrawIds};
+    // ⚠️ 控えのあとで足したものは、そのあいだ外しておく。入れたままだと、まとめたカードの新しい 7,105 円が混ざって、引いた確定の額と、
     //   残りの中身を数えたことが残らない（7,105 円が、その確定に紛れて消えた。2026-12-27。乱数のテスト）
     final rows = s.payments, installments = s.installments, loans = s.loans, subscriptions = s.subscriptions;
     bool isAdded(Payment p) => p.source != PaymentSource.bank && isNew(paymentRef(p));
     s
       ..payments = [for (final p in rows) if (!isAdded(p)) p, ...gone.values]
-      ..installments = [for (final i in installments) if (!isNew(installmentRef(i.id))) i]
-      ..loans = [for (final l in loans) if (!isNew(loanRef(l.id))) l]
-      ..subscriptions = [for (final c in subscriptions) if (!isNew(subscriptionAllRef(c.id))) c];
-    changeRows(s, now, () => s.payments.removeWhere((p) => gone.containsKey(paymentRef(p))));
+      ..installments = [for (final i in installments) if (!isNew(installmentRef(i.id))) i, ..._removedInstallments]
+      ..loans = [for (final l in loans) if (!isNew(loanRef(l.id))) l, ..._removedLoans]
+      ..subscriptions = [for (final c in subscriptions) if (!isNew(subscriptionAllRef(c.id))) c, ..._removedSubscriptions];
+    final ids = {for (final i in _removedInstallments) i.id, for (final l in _removedLoans) l.id, for (final c in _removedSubscriptions) c.id};
+    if (ids.isNotEmpty) {
+      changeCommitments(s, now, ids, () {
+        s
+          ..installments = [for (final i in s.installments) if (!ids.contains(i.id)) i]
+          ..loans = [for (final l in s.loans) if (!ids.contains(l.id)) l]
+          ..subscriptions = [for (final c in s.subscriptions) if (!ids.contains(c.id)) c];
+      });
+    }
+    if (gone.isNotEmpty) {
+      final before = HouseholdCalc(s.view(), now);
+      changeRows(s, now, () {
+        for (final p in gone.values) {
+          handOverDeleted(s, before, p);
+        }
+        s.payments.removeWhere((p) => gone.containsKey(paymentRef(p)));
+      });
+    }
     s
       ..payments = rows
       ..installments = installments
       ..loans = loans
       ..subscriptions = subscriptions;
+    _redone.addAll(s.handledDrawIds.difference(handled));
   }
+
+  final Set<String> _redone = {}; // _removeAgain で、いまの版の手順が付けた印（以前の版の印ではないので、どの支払いのものか分かっている）
 
   @override
   bool wasVacated(String name) => _aliases.containsKey(name) && !kept.aliases.containsKey(name);
@@ -649,13 +671,33 @@ class RenamesSince implements CardChanges {
   Map<String, Payment> get convertedRows => {for (final MapEntry(key: i, value: p) in _converted.entries) i.id: p};
 
   @override
-  late final List<Payment> removed = () {
+  bool get hasRemoved =>
+      _removed.isNotEmpty || _removedInstallments.isNotEmpty || _removedLoans.isNotEmpty || _removedSubscriptions.isNotEmpty;
+
+  @override
+  void addRemoved(HouseholdState s) => s
+    ..payments = [...s.payments, ..._removed]
+    ..installments = [...s.installments, ..._removedInstallments]
+    ..loans = [...s.loans, ..._removedLoans]
+    ..subscriptions = [...s.subscriptions, ..._removedSubscriptions];
+
+  // 控えのあとで、以前の版で消したもの（控えのときの姿）
+  late final List<Payment> _removedRows = () {
     final left = {for (final p in s.payments) paymentRef(p)}, rules = BillingRules(s.view());
     return [
       for (final p in kept.rows)
-        if (p.source.isPurchase && !p.infoOnly && !left.contains(paymentRef(p)) && rules.typeOf(p.cardName).hasBill && !_isConverted(p)) p,
+        if (!p.infoOnly && !left.contains(paymentRef(p)) && rules.typeOf(p.cardName).hasBill && !_isConverted(p)) p,
     ];
   }();
+  late final List<Payment> _removed = [for (final p in _removedRows) if (p.source.isPurchase) p];
+  late final List<Installment> _removedInstallments = _gone(kept.installments, s.installments, (i) => i.id);
+  late final List<Loan> _removedLoans = _gone(kept.loans, s.loans, (l) => l.id);
+  late final List<Subscription> _removedSubscriptions = _gone(kept.subscriptions, s.subscriptions, (c) => c.id);
+
+  static List<T> _gone<T>(List<T> was, List<T> now, String Function(T) idOf) {
+    final left = {for (final e in now) idOf(e)};
+    return [for (final e in was) if (!left.contains(idOf(e))) e];
+  }
 
   bool _isConverted(Payment p) =>
       s.convertedSourceIds.contains(p.sourceId) ||

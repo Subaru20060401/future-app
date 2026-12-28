@@ -28,7 +28,7 @@ HouseholdDiff? diffWithBackup(HouseholdData local, String remoteJson, {required 
   try {
     final backup = parseHouseholdBackup(remoteJson);
     // 💡 以前の版のアプリが捨てた項目・消した明細は、取り込むときに戻る。違いには数えない
-    final kept = keptRecordsFor(backup, local);
+    final kept = keptRecordsFor(backup, local).kept;
     final remote = (kept == null ? backup : backup.withRecordsFrom(kept) ?? backup).toState(HouseholdState());
     if (backup.version < kBackupVersion) {
       settleOlderRecords(remote, now, kept: kept, lostLinks: backup.kept == null && !backup.hasLinks, newId: Ids.unique);

@@ -60,9 +60,10 @@ void joinOlderNames(HouseholdState s, DateTime now, {required bool lostLinks}) {
       m.moveLinks();
     }
     final plans = [for (final m in list) m.plan()];
-    final isOnlyRenamed = _onlyRenamed(plans, s.balanceEnteredAt);
+    final isOnlyRenamed = _onlyRenamed(plans);
     for (final p in plans) {
-      if (p.left.isNotEmpty && isOnlyRenamed(p)) p.takeAll();
+      final isBefore = _isBeforeBalance(p, s.balanceEnteredAt);
+      if (isBefore && (p.isBlind || p.left.isEmpty) || p.left.isNotEmpty && isOnlyRenamed(p)) p.takeAll(withSubscriptions: isBefore || p.isBlind);
       p.apply();
     }
   }
@@ -211,55 +212,80 @@ class _Plan {
   /// 前の名前（など）の請求を処理してある。無ければ、いまの名前の請求か確定だけなので、まとめたカードの分が残っているとは限らない
   final bool hasOther;
 
-  /// どの処理・確定にも入っていない中身（まだの請求）
-  List<BillUnit> left = const [];
+  /// どの処理・確定でも説明できない中身（まだかもしれない請求）と、同じくカード払いの定期
+  List<BillUnit> left = const [], leftSubscriptions = const [];
   bool isExact = true; // 残りを除いた額が、済んだ額とぴったり合う
   bool isBlind = false; // 額の記録が無い（「残高はそのまま」で済ませた）ので、残りがあるかも分からない
 
   bool get isOwn => settled.any((g) => g.mark == at.first);
+  bool get hasLeft => left.isNotEmpty || leftSubscriptions.isNotEmpty;
+
+  // 💡 済んだと言えるのは、残っている記録（引いた額・確定の額）で説明できる中身だけ。説明できない中身は、まとめたもう 1 枚の、まだの請求かも
+  //   しれないので、残す（知らせて聞く）。⚠️ 前は「ほかに候補が無いから」「定期は見込みに入っていないから」で、印 1 つから中身の全部を
+  //   済みにしていて、引かれないまま消えた（2026-12-28。GPT 第 5 回レビュー R2・R3）
 
   void divideOne(List<BillUnit> charges, List<BillUnit> subscriptions) {
-    final g = settled.single, amount = g.amount, all = [...charges, ...subscriptions];
-    g.contents = all;
+    final g = settled.single, amount = g.amount;
+    // 「残高はそのまま」には額が無い。中身が 1 つだけでも、処理した方の明細はそのあとで消していて、残っているのはもう 1 枚の分かもしれない
     if (amount == null) {
-      if (all.length < 2) return; // 1 つしか無ければ、その請求
       isBlind = true;
-      _leave(all, all);
+      _leave(const [], charges, subscriptions);
       return;
     }
-    if (g.rows.isNotEmpty) {
-      // 銀行の確定の額が正しい。中身が合わないのはよくあること（通知の来ない利用・次の請求に回った利用）なので、ぴったり分かれるときだけ
-      final part = sumOf(all) <= amount ? null : closestUnits(all, amount);
-      if (part != null && sumOf(part) == amount) _leave(all, [for (final u in all) if (!part.contains(u)) u]);
-      return;
+    final (:done, :isExact) = _explain(amount, charges, subscriptions, isConfirmed: g.rows.isNotEmpty);
+    this.isExact = isExact;
+    g.contents = done;
+    _leave(done, charges, subscriptions);
+  }
+
+  // 済んだ額 [amount] で説明できる中身
+  static ({List<BillUnit> done, bool isExact}) _explain(int amount, List<BillUnit> charges, List<BillUnit> subscriptions, {required bool isConfirmed}) {
+    final all = [...charges, ...subscriptions];
+    int gapOf(List<BillUnit> units) => (sumOf(units) - amount).abs();
+    // 💡 以前の版の見込みには、カード払いの定期が入っていない（定期は別の行だった）。定期を除いた額と同じか、そちらの方が近いなら、定期のことは
+    //   分からない。確定には入っている
+    final whole = !isConfirmed && gapOf(charges) <= gapOf(all) ? charges : all, gap = gapOf(whole);
+    if (gap == 0) return (done: whole, isExact: true);
+    List<BillUnit>? part;
+    for (final units in [charges, if (subscriptions.isNotEmpty) all]) {
+      final closest = closestUnits(units, amount);
+      if (closest != null && (part == null || gapOf(closest) < gapOf(part))) part = closest;
     }
-    // 💡 以前の版の見込みには、カード払いの定期が入っていない
-    final gap = min((sumOf(charges) - amount).abs(), (sumOf(all) - amount).abs());
-    final part = closestUnits(charges, amount), apart = part == null ? null : (sumOf(part) - amount).abs();
-    // 全部を引いた（見込みと違う額で引くこともある。⚠️ 1 割より大きく違うなら、引いた方の明細がもう無いのかもしれない）
-    if (gap == 0 || gap * 10 <= amount.abs() && (apart == null || gap * 2 < apart)) return;
-    if (apart != null && apart * 2 < gap && apart * 2 < amount.abs()) {
-      isExact = apart == 0;
-      _leave(all, [for (final u in all) if (!part!.contains(u)) u]);
-    } else if (hasOther && all.isNotEmpty) {
-      isExact = false;
-      _leave(all, all); // どちらとも言えない
-    }
+    final apart = part == null ? null : gapOf(part), isNear = gap * 10 <= amount.abs();
+    // 全部を引いた（見込みと違う額で引く・確定の額が少し違うこともある。⚠️ 1 割より大きく違うなら、引いた方の明細がもう無いのかもしれない）
+    if (isNear && (apart == null || gap * 2 < apart)) return (done: whole, isExact: false);
+    // 一部だけを引いた方が、額に合う。どちらとも言えないとき・全部では確定に入りきらないときも、どちらの説明でも済んでいる一部だけ
+    final isOver = isConfirmed && sumOf(whole) > amount;
+    if (apart != null && apart * 2 < amount.abs() && (isNear || isOver || apart * 2 < gap)) return (done: part!, isExact: apart == 0);
+    return (done: const [], isExact: false);
   }
 
   void divide(List<BillUnit> charges, List<BillUnit> subscriptions) {
+    final isSubscription = {for (final u in subscriptions) u.ref};
     var rest = [...charges, ...subscriptions];
     final known = [for (final g in settled) if (g.amount != null) g], unknown = [for (final g in settled) if (g.amount == null) g];
-    List<BillUnit>? exact(int amount) {
-      if (sumOf(rest) == amount) return rest;
-      final part = closestUnits(rest, amount);
-      return part != null && sumOf(part) == amount ? part : null;
+    List<BillUnit> without(List<BillUnit> units, List<BillUnit> part) => [for (final u in units) if (!part.contains(u)) u];
+    void leave(List<BillUnit> units) {
+      left = [for (final u in units) if (!isSubscription.contains(u.ref)) u];
+      leftSubscriptions = [for (final u in units) if (isSubscription.contains(u.ref)) u];
     }
 
-    if (unknown.isEmpty) {
+    // 額とぴったり合う中身（以前の版の見込みには定期が入っていないので、まず、定期を除いて）
+    List<BillUnit>? exact(int amount) {
+      for (final units in [[for (final u in rest) if (!isSubscription.contains(u.ref)) u], rest]) {
+        if (units.isNotEmpty && sumOf(units) == amount) return units;
+        final part = closestUnits(units, amount);
+        if (part != null && sumOf(part) == amount) return part;
+      }
+      return null;
+    }
+
+    // どのカードの請求も処理してあるなら、中身は全部、そのどれかに入っている
+    final isAllHandled = !at.hasUnmarkedName(settled);
+    if (!isAllHandled && unknown.isEmpty) {
       final done = known.fold(0, (sum, g) => sum + g.amount!), part = sumOf(rest) > done ? exact(done) : null;
       if (part != null) {
-        left = [for (final u in rest) if (!part.contains(u)) u];
+        leave(without(rest, part));
         rest = part;
       }
     }
@@ -267,37 +293,47 @@ class _Plan {
       final part = exact(g.amount!);
       if (part == null) continue;
       g.contents = part;
-      rest = [for (final u in rest) if (!part.contains(u)) u];
+      rest = without(rest, part);
     }
-    // 額の分からない処理（「残高はそのまま」）が、残りの全部を済ませたとは限らない。済ませたあとで、印の無いカードをまとめたのかもしれない
-    // （⚠️ 前は済みにしていて、引かれないまま消えた。2026-12-26。独立レビュー 6）
-    if (unknown.isNotEmpty && rest.isNotEmpty && at.hasUnmarkedName(settled)) {
-      isBlind = true;
-      left = rest;
+    final unmatched = [for (final g in known) if (g.contents.isEmpty) g];
+    if (!isAllHandled && rest.isNotEmpty) {
+      // 済ませたあとで、印の無いカードをまとめたのかもしれない（⚠️ 前は済みにしていて、引かれないまま消えた。2026-12-26。独立レビュー 6）
+      isBlind = unknown.isNotEmpty;
+      isExact = false;
+      var done = const <BillUnit>[];
+      if (!isBlind && unmatched.isNotEmpty) {
+        final amount = unmatched.fold(0, (sum, g) => sum + g.amount!);
+        done = _explain(amount, [for (final u in rest) if (!isSubscription.contains(u.ref)) u],
+            [for (final u in rest) if (isSubscription.contains(u.ref)) u], isConfirmed: unmatched.any((g) => g.rows.isNotEmpty)).done;
+        unmatched.first.contents = done;
+      }
+      leave([...left, ...leftSubscriptions, ...without(rest, done)]);
       return;
     }
     // 残りは、額の分からない処理のもの。無ければ、額の合わなかった 1 つのもの（それも決まらなければ、1 件目にそのまま）
-    final others = unknown.isNotEmpty ? unknown : [for (final g in known) if (g.contents.isEmpty) g];
+    final others = unknown.isNotEmpty ? unknown : unmatched;
     if (unknown.isNotEmpty || others.length == 1) others.first.contents = rest;
   }
 
-  void _leave(List<BillUnit> all, List<BillUnit> rest) {
-    left = rest;
-    settled.single.contents = [for (final u in all) if (!rest.contains(u)) u];
+  void _leave(List<BillUnit> done, List<BillUnit> charges, List<BillUnit> subscriptions) {
+    left = [for (final u in charges) if (!done.contains(u)) u];
+    leftSubscriptions = [for (final u in subscriptions) if (!done.contains(u)) u];
   }
 
-  /// 残りも、済んだ請求の中身とみなす
-  void takeAll() {
+  /// 残りも、済んだ請求の中身とみなす。[withSubscriptions]: カード払いの定期も
+  /// 💡 定期は、以前の版では処理した額に入っていないので、「毎月同じように合わない」などの理由では、済んだと言えない
+  void takeAll({required bool withSubscriptions}) {
     final to = settled.where((g) => g.amount == null).firstOrNull ?? settled.last;
-    to.contents = [...to.contents, ...left];
+    to.contents = [...to.contents, ...left, if (withSubscriptions) ...leftSubscriptions];
     left = const [];
+    if (withSubscriptions) leftSubscriptions = const [];
   }
 
   void apply() {
     if (settled.isEmpty) return;
     final s = at.s;
     // 1 件目に残すもの: まだの分・確定・いまの名前の請求
-    final stays = left.isNotEmpty
+    final stays = hasLeft
         ? null
         : settled.where((g) => g.mark == null).firstOrNull ?? settled.where((g) => g.mark == at.first).firstOrNull ?? settled.first;
     final ids = Map<_Settled, String>.identity();
@@ -322,7 +358,7 @@ class _Plan {
     final marked = (isBlind ? marks.where((g) => g.amount == null).firstOrNull : null) ?? marks.firstOrNull;
     final open = settled.where((g) => g.mark == null && g.rows.any((p) => !s.handledDrawIds.contains(bankDrawId(p)))).firstOrNull;
     if (marked != null && open != null) s.unsureDraws[ids[open]!] = ids[marked]!;
-    if (left.isNotEmpty) s.unsureDraws[at.first] = marked != null ? ids[marked]! : bankDrawId(settled.first.rows.first);
+    if (hasLeft) s.unsureDraws[at.first] = marked != null ? ids[marked]! : bankDrawId(settled.first.rows.first);
   }
 
   void _linkRows(_Settled g, int part) {
@@ -340,14 +376,17 @@ class _Plan {
   }
 }
 
+// 残高を入力した日より前の引き落とし（どのカードの分でも、済んでいてもまだでも、いまの残高・見込みは変わらない）
+bool _isBeforeBalance(_Plan p, DateTime? enteredAt) =>
+    p.bill != null && enteredAt != null && p.bill!.date.isBefore(DateTime(enteredAt.year, enteredAt.month, enteredAt.day));
+
 // 名前を変えただけ（2 枚をまとめたのではない）なので、[_Plan.left] は残っていないと言えるか。
 // 💡 見込みと違う額で引いた・確定の額が中身と合わないのも、まとめたカードの分が残っているのも、記録の上では同じ形になる。残りが
 //   あるとは限らないが、済みにすると引かれないまま消えるので、分からなければ聞く。聞かなくてよいと言えるのは:
-//   ・残高を入力した日より前の引き落としを「残高はそのまま」で済ませた（どのカードの分でも、いまの残高・見込みは変わらない）
 //   ・同じような残りが、3 か月以上離れた月にもある・いまの名前だけで何か月も処理してきた（まとめたときに残っていた請求なら、
 //     まとめる直前の 1〜2 か月だけ。以前の版は、62 日より前の請求を聞かない）
 //   ・前の名前を使い終えてから、いまの名前を使い始めている
-bool Function(_Plan p) _onlyRenamed(List<_Plan> plans, DateTime? enteredAt) {
+bool Function(_Plan p) _onlyRenamed(List<_Plan> plans) {
   final from = [for (final p in plans) if (p.hasOther) p.at.month], own = [for (final p in plans) if (p.isOwn) p.at.month];
   bool isLong(Iterable<DateTime> months) {
     if (months.isEmpty) return false;
@@ -358,10 +397,8 @@ bool Function(_Plan p) _onlyRenamed(List<_Plan> plans, DateTime? enteredAt) {
   // 前の名前の請求と、いまの名前の請求を、同じ頃に処理している
   final wereTwo = from.any((m) => own.any((o) => !o.isAfter(m)));
   final isHabit = !wereTwo && isLong([for (final p in plans) if (p.left.isNotEmpty && !p.isBlind) p.at.month]);
-  final day = enteredAt == null ? null : DateTime(enteredAt.year, enteredAt.month, enteredAt.day);
   return (p) {
     if (p.isBlind) {
-      if (day != null && p.bill!.date.isBefore(day)) return true;
       return !p.hasOther && !wereTwo && (from.isNotEmpty || isLong(own));
     }
     return isHabit || !p.hasOther && !wereTwo && from.isNotEmpty && !p.isExact;

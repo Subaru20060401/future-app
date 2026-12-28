@@ -447,3 +447,26 @@
 ### 4. 残っている限界
 `docs/bill-and-debit-design.md` §10-7 と §9-7。いちばん大きいのは、**以前の版の中だけで届いて、なくなった・置き換わった明細は、どこにも残らないので
 戻せない**こと。全部の端末を同じ時期に更新し、更新したあとで以前の版から書き出したファイルを取り込まないのが安全。
+
+## 第 5 回レビューの指摘の修正: R1〜R4（2026-12-28）— **確認してほしいところ**
+
+`4310bd6` への指摘は、4 つとも採用して直した。値の表は `docs/migration-progress.md` の 10-9、設計は `docs/bill-and-debit-design.md` の 10-9。
+独自テスト 128 件は `test/gpt5/` に入れた（入力も期待値も元のまま。128 件とも通る）。
+
+### 1. とくに見てほしい所
+| 何 | コード | テスト |
+|---|---|---|
+| 控えが、同じ家計の続きか（R1）。**続きなのに使わない・よそのものなのに使う**の両方が無いか | `lib/domain/household/record_lineage.dart` の `isContinuedBy`・`household_codec.dart` の `_WithKept`・`older_records.dart` の `keptRecordsFor` | `set_aside_records_test`・`gpt5/`・`gpt4/`（D1〜D4） |
+| 使わなかった控えを取っておいて、本人が選ぶ | `set_aside_records.dart`・`lib/app/set_aside.dart`・`household_session.dart` の `_read`・`_import` | `set_aside_records_test` |
+| 引いた額・確定の額で説明できる中身だけを済みにする（控えが無いとき。R2・R3） | `older_card_names.dart` の `_Plan`（`_explain`・`divide`・`divideOne`） | `older_unproven_test`・`older_card_names_test` |
+| 消した中身も候補に入れる（控えがあるとき。R3） | `older_card_marks.dart` の `CardChanges.addRemoved`・`older_card_replay.dart` の `_removeAgain`・`row_changes.dart` の `linkGoneDraws` | 同じ・`older_card_sequence_test` |
+| ありえない部分反映の記録を断る（R4）。**正しい記録を断らないか**（0 円・払い戻し・確定の額が変わった） | `row_records.dart` の `isPossiblePayments`・`backup_format.dart` の `_impossiblePaymentAt`・`settled_marks.dart` の `fitRowPayments` | `partial_payment_records_test` |
+
+### 2. `4310bd6` から、同じデータでも表示の金額が変わりうる所（意図した変更）
+- 以前の版でカードの名前を変えた・まとめたデータ（控えが無い）: 引いた額・確定の額で説明できない残り（定期・「残高はそのまま」・確定に入りきらない分）を、
+  「前に引いた記録があります」と知らせて聞く。見込みは、その分だけ下がる
+- 以前の版で、別のバックアップに入れ替えた端末・よその中身になったドライブ: 前の記録を足さない（ホームで選べる）
+
+### 3. 決めてもらいたいこと
+- 差額の確認（見込みで引いたあとに、違う額の確定が届いたとき）を作るか: `docs/bill-difference-proposal.md` の 6
+

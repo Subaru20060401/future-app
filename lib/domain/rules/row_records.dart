@@ -27,6 +27,25 @@ RowPayments? parseRowPayments(String? text) {
   }
 }
 
+/// ありえる記録か: 空でない・確定の額（[amount]。分からなければ null）と同じ向きで、合計が確定の額を超えない。
+/// ⚠️ 0 円は正しい（その確定の一部を引いたものではない、という記録。putNoPayment）。払い戻しの確定（マイナス）なら、マイナスが正しい。
+///   ありえない記録を読むと、まだ引いていない残りが、何も言わずに済んだことになる（2026-12-28。GPT 第 5 回レビュー R4）
+bool isPossiblePayments(RowPayments? paid, {int? amount}) {
+  if (paid == null || paid.isEmpty) return false;
+  final values = paid.values;
+  if (amount == null) return !(values.any((v) => v < 0) && values.any((v) => v > 0));
+  final sign = amount < 0 ? -1 : 1;
+  return values.every((v) => v * sign >= 0) && values.fold(0, (sum, v) => sum + v) * sign <= amount * sign;
+}
+
+/// 確定の額が [amount] に減って、済ませた額 [paid] の方が多くなったとき、全額が済んでいる記録に合わせる（割合のまま減らす）
+RowPayments fittedPayments(RowPayments paid, int amount) {
+  final sum = paid.values.fold(0, (sum, v) => sum + v), result = {for (final e in paid.entries) e.key: e.value * amount ~/ sum};
+  final last = paid.keys.last;
+  result[last] = result[last]! + amount - result.values.fold(0, (sum, v) => sum + v);
+  return result;
+}
+
 /// なくなった明細について覚えておくこと（戻ってきたら、なくなる前と同じに数えるため）。
 /// [beside]: 同じ日・同じ額で、その明細とは別にあった手入力（明細の ID）。戻ってきても、置き換えない。
 /// [separate]: 同じ内容の別の 1 通と、別々に受け付けていた。戻ってきても、同じ内容の 1 件にまとめない。

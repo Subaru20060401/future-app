@@ -27,6 +27,8 @@ import '../domain/household/household_data.dart' show HouseholdData;
 import '../domain/household/kept_records.dart';
 import '../domain/household/older_records.dart';
 import '../domain/household/repair.dart' as repair;
+import '../domain/household/set_aside_records.dart';
+import '../domain/household/settled_marks.dart' show fitRowPayments;
 import '../domain/income/salary_records.dart';
 import '../domain/repositories/balance_repository.dart';
 import '../domain/repositories/budget_repository.dart';
@@ -42,9 +44,13 @@ import 'device_settings.dart';
 import 'drive_sync_record.dart';
 import 'event_log.dart';
 import 'forecast_baseline.dart';
+import 'set_aside.dart';
 
 export '../data/stores/household_store.dart' show HouseholdNotReadyException, StartupPhase;
 export '../domain/household/backup_format.dart' show BackupFormatException, BackupProblem;
+
+/// 取り込む中身（[isChanged]: 書いてあった中身から直した。[setAside]: 使わなかった控え）
+typedef _Incoming = ({HouseholdState state, bool isChanged, SetAsideRecords? setAside});
 
 class HouseholdSession extends ChangeNotifier {
   /// [clock]: 今の日時（テストで固定する）。⚠️ 計算・判定は必ずこれを使う（DateTime.now() を直接読まない）。
@@ -90,6 +96,9 @@ class HouseholdSession extends ChangeNotifier {
 
   /// 「見込みが変わった理由」で比べる前回の記録（端末ごと。Phase 7c）
   late final ForecastBaseline forecastBaseline = ForecastBaseline(store.putOwnedValue);
+
+  /// 同じ家計の続きと確かめられず、使わなかった控え（本人が選ぶまで取っておく）
+  late final SetAside setAside = SetAside(store.putOwnedValue);
 
   /// 動作の記録（端末ごと。種類・結果・時刻・件数だけ。Phase 7g）
   late final EventLog eventLog = EventLog(store.putOwnedValue, clock: clock);
@@ -251,25 +260,21 @@ class HouseholdSession extends ChangeNotifier {
       return Future.error(StateError('取り込みの鍵が有効ではありません'));
     }
     // 💡 取り込めないものは、鍵を取る前に断る（何も変えない・表示も切り替えない）
-    final HouseholdState next;
-    var kept = false;
+    final _Incoming incoming;
     try {
       if (store.phase == StartupPhase.loading) throw HouseholdNotReadyException(store.phase);
-      final parsed = parseHouseholdBackup(text);
-      final isOlder = parsed.version < kBackupVersion;
-      final records = keptRecordsFor(parsed, byUser || !store.isLoaded ? null : store.state);
-      final filled = records == null ? null : parsed.withRecordsFrom(records);
-      final backup = filled ?? parsed;
-      next = backup.toState(store.isLoaded ? store.copyState() : _unexportedFromStorage);
-      _repair(next); // 起動時と同じ自己修復（B8）。保存はこの後まとめて行う
-      migrateSalaryRecords(next, writtenBy: backup.exportedAt); // 以前の版のファイルなら、給料の記録を新しい形へ移す
-      final settled = isOlder &&
-          settleOlderRecords(next, clock(), kept: records, lostLinks: parsed.kept == null && !parsed.hasLinks, newId: newId);
-      kept = filled != null || settled;
+      incoming = _read(text, byUser: byUser);
     } catch (e) {
       return Future.error(e);
     }
-    if (lock != null) return _replaceAll(next, byUser: byUser).then((_) => kept);
+    Future<bool> replace() async {
+      await _replaceAll(incoming.state, byUser: byUser);
+      // 本人が選んだ中身に入れ替えたら、前に取っておいた控えは、もう当てはまらない
+      if (byUser || incoming.setAside != null) await setAside.put(incoming.setAside);
+      return incoming.isChanged;
+    }
+
+    if (lock != null) return replace();
     final DataLock own;
     try {
       own = acquireDataLock(label);
@@ -277,8 +282,26 @@ class HouseholdSession extends ChangeNotifier {
       return Future.error(e); // 二重の取り込み → 後から来た方を断る（先の取り込みはそのまま続く）
     }
     // 💡 中身の確認から差し替えまでは同じ同期区間で行う（間に他の変更が入らない）
-    return _replaceAll(next, byUser: byUser).then((_) => kept).whenComplete(() => releaseDataLock(own));
+    return replace().whenComplete(() => releaseDataLock(own));
   }
+
+  // 取り込む全文 [text] を、いまのデータとは別の入れ物に読んで、いまの版の記録とそろえる（どこにも書かない。読めなければ例外）
+  _Incoming _read(String text, {required bool byUser}) {
+    final parsed = parseHouseholdBackup(text), isOlder = parsed.version < kBackupVersion;
+    final (kept: records, setAside: unused) = keptRecordsFor(parsed, byUser || !store.isLoaded ? null : store.state);
+    final filled = records == null ? null : parsed.withRecordsFrom(records);
+    final backup = filled ?? parsed;
+    final next = backup.toState(store.isLoaded ? store.copyState() : _unexportedFromStorage);
+    final setAside = unused == null ? null : SetAsideRecords.of(next.copy().view(), unused, backup.exportedAt);
+    _repair(next); // 起動時と同じ自己修復（B8）。保存はこの後まとめて行う
+    migrateSalaryRecords(next, writtenBy: backup.exportedAt); // 以前の版のファイルなら、給料の記録を新しい形へ移す
+    final settled = isOlder &&
+        settleOlderRecords(next, clock(), kept: records, lostLinks: parsed.kept == null && !parsed.hasLinks, newId: newId);
+    return (state: next, isChanged: filled != null || settled, setAside: setAside);
+  }
+
+  /// [text] を取り込んだときの計算（試しに見るだけ。どこにも書かない）
+  HouseholdCalc calcOf(String text) => HouseholdCalc(_read(text, byUser: true).state.view(), clock());
 
   /// 自動バックアップのファイルから全データを置き換える
   Future<void> restoreFromBackup(File file) async {
@@ -555,7 +578,7 @@ class HouseholdSession extends ChangeNotifier {
     // ── 端末ごとの設定・ドライブ同期の記録（家計データではない。書き出し・ドライブ同期に入らない） ──
     // 💡 家計データより先に読む（家計データを読めなくても、ドライブからの復元で同期の設定を既定値で上書きしない）。
     //   ⚠️ これが読めなくても家計データは読む（既定値のまま。設定の値 1 つで家計簿を開けなくしない）
-    for (final read in [deviceSettings.load, driveSyncRecord.load, forecastBaseline.load, eventLog.load]) {
+    for (final read in [deviceSettings.load, driveSyncRecord.load, forecastBaseline.load, setAside.load, eventLog.load]) {
       try {
         read(pv);
       } catch (_) {}
@@ -588,12 +611,17 @@ class HouseholdSession extends ChangeNotifier {
       salaryMigration = true;
     }
 
+    // 💡 使わなかった控えは、直す前の中身と一緒に取っておく（本人が選ぶ）。⚠️ 家計データの保存で、控えのキーは上書きされる。先に書き終える
+    if (report.older?.setAside case final unused?) {
+      final records = SetAsideRecords.of(next.copy().view(), unused, next.dataUpdatedAt ?? clock());
+      if (records != null) await setAside.put(records);
+    }
     if (_repair(next)) repaired = true;
     // 💡 給料の受け取りの記録を新しい形へ移す（以前の版のデータ・以前の版が保存し直したデータ）。
     //   移しただけでは「この端末での変更」に数えない（全部の端末が更新しても、移行だけでは同期の競合にならない）
     if (migrateSalaryRecords(next)) firstWrite = true;
     // 💡 以前の版のアプリが保存したデータ（更新する前・以前の版が書き戻した）。書いた版の印を付け直すために、直すものが無くても保存する
-    if (report.older case (:final kept, :final lostLinks) when !report.seededCards) {
+    if (report.older case (:final kept, :final lostLinks, setAside: _) when !report.seededCards) {
       settleOlderRecords(next, clock(), kept: kept, lostLinks: lostLinks, newId: newId);
       firstWrite = true;
     }
@@ -661,7 +689,9 @@ class HouseholdSession extends ChangeNotifier {
   //   ・何度走らせても結果が同じ（2回目は何も変えず false を返す）
   //   ・失った情報を推測で作らない（例: 消えた予定のIDは戻さない）
   //   戻り値: 何か直したら true（呼び出し側が保存する）
-  bool _repair(HouseholdState h) => repair.repairHousehold(
+  bool _repair(HouseholdState h) => [_repairRows(h), fitRowPayments(h)].contains(true);
+
+  bool _repairRows(HouseholdState h) => repair.repairHousehold(
         repair.RepairTarget(
           shifts: h.shifts,
           workplaces: h.workplaces,

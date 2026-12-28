@@ -22,7 +22,7 @@ const _broken = {
   'cardTypes': ['', 'cash', 'CREDIT'],
   'chargeLinks': ['', 'x', 'card:A', 'card:A:2026-13', 'card:A:2026-12@きのう'],
   'settledAt': ['x', 'A|x|2026-12-10', 'A|100|2026-02-30'],
-  'rowPayments': ['', '{', '[]', '3', '{"bank:a":"3"}', '{"bank:a":1.5}'],
+  'rowPayments': ['', '{', '[]', '3', '{"bank:a":"3"}', '{"bank:a":1.5}', '{}', '{"bank:a":100,"card:A:2026-12":-1}'],
   'rowTraces': ['', '{', '[]', '{"beside":3}', '{"row":{"amount":"3"}}'],
   'unsureDraws': [''],
 };

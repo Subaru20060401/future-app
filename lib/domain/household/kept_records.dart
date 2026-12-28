@@ -15,6 +15,7 @@ import '../rules/row_records.dart';
 import 'backup_version.dart';
 import 'household_data.dart';
 import 'newer_fields.dart';
+import 'record_lineage.dart';
 
 /// あとの版で足した項目（書き出しの項目名）→ 足した形式の番号。⚠️ 項目を足したらここにも足す（忘れると kept_records_test が落ちる）
 const Map<String, int> kItemsAddedIn = {
@@ -47,6 +48,11 @@ class KeptRecords {
     required this.closingDays,
     required this.handled,
     this.draws = const {},
+    this.installments = const [],
+    this.loans = const [],
+    this.subscriptions = const [],
+    this.history = const [],
+    this.balanceAt,
   });
 
   /// あとの版で足した項目（[kItemsAddedIn]。書き出しの形）
@@ -77,6 +83,29 @@ class KeptRecords {
   /// [handled] の印 → それを引いた履歴の行の ID（以前の版で取り消して、もう一度引いたのを見分ける。印の名前は同じなので、印だけでは分からない）
   final Map<String, String> draws;
 
+  /// 分割・ローン・定期の写し（以前の版でどれかを消しても、処理したときの請求に何が入っていたかが分かるように）
+  final List<Installment> installments;
+  final List<Loan> loans;
+  final List<Subscription> subscriptions;
+
+  /// 入出金の履歴の新しい方から [_kHistory] 件の ID と、残高が最後に動いた時刻（同じ家計の続きかを見る。record_lineage.dart）
+  final List<String> history;
+  final DateTime? balanceAt;
+  static const int _kHistory = 20;
+
+  /// この控えの記録の ID
+  late final RecordIds ids = () {
+    final lasting = <String>{for (final id in [...history, ...draws.values]) RecordIds.historyRef(id)}, others = <String>{};
+    for (final p in rows) {
+      RecordIds.addPayment(p, lasting, others);
+    }
+    for (final ref in cards.keys) {
+      if (ref.startsWith('d:')) continue; // 頭金（ローンと一緒に入っている）
+      (ref.startsWith('m:') || ref.startsWith('p:') ? others : lasting).add(ref); // ゴミ箱は、空にできる
+    }
+    return RecordIds(lasting: lasting, others: others, balanceAt: balanceAt, paymentDays: paymentDays);
+  }();
+
   /// いまの家計データ [s] の控え。[export]: [s] の書き出し（HouseholdCodec.toExport）
   factory KeptRecords.of(HouseholdData s, Map<String, Object?> export) {
     final from = _rowsFrom(s);
@@ -101,6 +130,11 @@ class KeptRecords {
           if (e.kind == BalanceEntryKind.draw && !e.recordOnly)
             if (e.sourceKey case final id? when s.handledDrawIds.contains(id)) id: e.id,
       },
+      installments: s.installments,
+      loans: s.loans,
+      subscriptions: s.subscriptions,
+      history: [for (final e in s.balanceHistory.take(_kHistory)) e.id],
+      balanceAt: s.balanceUpdatedAt,
     );
   }
 
@@ -133,6 +167,11 @@ class KeptRecords {
         'closingDays': closingDays,
         'handled': handled.toList(),
         'draws': draws,
+        'installments': [for (final i in installments) i.toJson()],
+        'loans': [for (final l in loans) l.toJson()],
+        'subscriptions': [for (final c in subscriptions) c.toJson()],
+        'history': history,
+        'balanceAt': balanceAt?.toIso8601String(),
       });
 
   /// 読めなければ null（無いものとして扱う。⚠️ 例外にしない。控えが壊れていても家計データは読む）
@@ -154,6 +193,11 @@ class KeptRecords {
         closingDays: (m['closingDays'] as Map).cast<String, int>().map(MapEntry.new),
         handled: {for (final id in m['handled'] as List) id as String},
         draws: (m['draws'] as Map? ?? const {}).cast<String, String>().map(MapEntry.new),
+        installments: [for (final i in m['installments'] as List? ?? const []) Installment.fromJson(i as Map<String, dynamic>)],
+        loans: [for (final l in m['loans'] as List? ?? const []) Loan.fromJson(l as Map<String, dynamic>)],
+        subscriptions: [for (final c in m['subscriptions'] as List? ?? const []) Subscription.fromJson(c as Map<String, dynamic>)],
+        history: (m['history'] as List? ?? const []).cast<String>().toList(),
+        balanceAt: switch (m['balanceAt']) { final String at => DateTime.parse(at), _ => null },
       );
     } catch (_) {
       return null;
@@ -185,7 +229,7 @@ final Map<String, bool Function(String key, String text)> kRecordFormats = {
   'cardTypes': (_, v) => CardType.values.any((t) => t.name == v),
   'chargeLinks': isBillLinkRecord,
   'settledAt': (_, v) => isSettledPlace(v),
-  'rowPayments': (_, v) => parseRowPayments(v) != null,
+  'rowPayments': (_, v) => isPossiblePayments(parseRowPayments(v)),
   'rowTraces': (_, v) => parseRowTrace(v) != null,
   'unsureDraws': (_, v) => v.isNotEmpty,
 };
@@ -200,8 +244,9 @@ Map<String, dynamic> withoutKeptRecords(Map<String, dynamic> export) => switch (
       _ => export,
     };
 
-/// 端末の保存が、以前の版の書いたもののとき: 控え（無ければ null）と、請求の中身の行き先の記録（chargeLinks）が残っていないか
-typedef OlderSave = ({KeptRecords? kept, bool lostLinks});
+/// 端末の保存が、以前の版の書いたもののとき: 控え（無ければ null）と、請求の中身の行き先の記録（chargeLinks）が残っていないか。
+/// [setAside]: 端末に残っていたが、同じ家計の続きと言えないので、使わなかった控え
+typedef OlderSave = ({KeptRecords? kept, bool lostLinks, KeptRecords? setAside});
 
 // ── 端末の保存を、どの版が書いたか ──
 // 💡 以前の版は、知らないキーを消さずに残す。あとから足したキーがあるだけでは、いまの版が書いたとは言えない（2026-12-26。GPT 第 4 回レビュー D:

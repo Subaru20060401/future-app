@@ -14,12 +14,15 @@ import 'dart:convert';
 
 import '../income/salary_records.dart' show explainsLegacyKey;
 import '../models/models.dart';
+import '../pending/draw_ids.dart';
 import '../rules/date_keys.dart';
+import '../rules/row_records.dart';
 import 'backup_version.dart';
 import 'household_codec.dart';
 import 'household_data.dart';
 import 'household_state.dart';
 import 'kept_records.dart';
+import 'record_lineage.dart';
 import 'newer_fields.dart';
 
 export 'backup_version.dart';
@@ -54,6 +57,9 @@ class HouseholdBackup {
   /// 以前の版のアプリが書いた中身に、この版が書いたときの控えが入っていれば、それ（以前の版は、中を見ないでそのまま写す）
   late final KeptRecords? kept =
       version >= kBackupVersion ? null : KeptRecords.parse((_map['paymentNotes'] as Map?)?[kKeptRecordsNote] as String?);
+
+  /// 中の記録の ID（どの家計のものか）
+  late final RecordIds ids = RecordIds.of(_map);
 
   /// 請求の中身の行き先の記録があるか（形式 4 から必ずある。2 件目の請求の中身は、これが無いと分からない）
   bool get hasLinks => _map.containsKey('chargeLinks');
@@ -145,6 +151,25 @@ String? _brokenAt(Map<String, dynamic> raw) {
     if (!raw.containsKey(e.key)) continue;
     final at = e.value(raw[e.key]);
     if (at != null) return '${e.key}$at';
+  }
+  return _impossiblePaymentAt(raw);
+}
+
+/// 銀行の確定を済ませた記録（rowPayments）のうち、その確定の額と合わないもの。無ければ null。
+/// 💡 確定の額は、いまある明細・ゴミ箱・なくなった明細の覚え書きから分かる。どこにも無ければ、向きだけを見る（kRecordFormats）
+String? _impossiblePaymentAt(Map<String, dynamic> raw) {
+  final paid = (raw['rowPayments'] as Map?)?.cast<String, String>() ?? const {};
+  if (paid.isEmpty) return null;
+  final traces = (raw['rowTraces'] as Map?)?.cast<String, String>() ?? const {};
+  final rows = [
+    for (final text in traces.values) ?parseRowTrace(text)?.row,
+    for (final list in ['trashedPayments', 'payments'])
+      for (final p in raw[list] as List? ?? const [])
+        if ((p as Map<String, dynamic>)['source'] == PaymentSource.bank.index) Payment.fromJson(p),
+  ];
+  final amounts = {for (final p in rows) if (p.source == PaymentSource.bank) bankDrawId(p): p.amount};
+  for (final (i, MapEntry(key: id, value: text)) in paid.entries.indexed) {
+    if (!isPossiblePayments(parseRowPayments(text), amount: amounts[id])) return 'rowPayments[$i] の額';
   }
   return null;
 }

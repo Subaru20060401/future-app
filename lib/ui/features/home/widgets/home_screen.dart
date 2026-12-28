@@ -27,6 +27,7 @@ import 'home_cards.dart';
 import 'home_guides.dart';
 import 'home_layout_screen.dart';
 import 'home_sections.dart';
+import 'set_aside_card.dart';
 
 /// 広い画面で右の列に置く項目
 const _sideSections = {HomeSection.notices, HomeSection.draws, HomeSection.actions, HomeSection.schedule};
@@ -115,6 +116,8 @@ class HomeScreen extends ConsumerWidget {
           const SyncStatusLine(),
           // 💡 保存の失敗・回復待ち（端末の保存が整っていない間は、ここで知らせる）
           const StorageStatusBanner(),
+          // 💡 同じ家計の続きと確かめられず、使わなかった記録（隠せないように、いつも上に出す）
+          const SetAsideCard(),
           // 💡 引き落としで残高が足りなくなる日。どのカードで割るかまで出す
           const _ShortfallCard(),
           const _HiddenDecisionsBanner(),

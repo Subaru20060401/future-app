@@ -46,6 +46,24 @@ void addPayer(HouseholdState s, String row, String key, int amount) {
   if (paid != null && amount > 0) s.rowPayments[row] = rowPaymentsText({...paid, key: amount});
 }
 
+/// 確定の額より多く済ませた記録を、確定の額に合わせる。変えたら true。
+/// 💡 同じメールの確定の額が、あとから小さく変わったとき（メールの読み取りを直したなど）だけ起きる。全額が済んでいることは変わらない。
+///   ⚠️ 合わせないと、自分で書いたバックアップを、ありえない記録として断ることになる（isPossiblePayments）
+bool fitRowPayments(HouseholdState s) {
+  if (s.rowPayments.isEmpty) return false;
+  var changed = false;
+  for (final p in s.payments) {
+    if (p.source != PaymentSource.bank) continue;
+    final id = bankDrawId(p), paid = parseRowPayments(s.rowPayments[id]);
+    if (paid == null || isPossiblePayments(paid, amount: p.amount)) continue;
+    final sum = paid.values.fold(0, (sum, v) => sum + v);
+    if (sum * p.amount.sign <= p.amount.abs()) continue;
+    s.rowPayments[id] = rowPaymentsText(fittedPayments(paid, p.amount));
+    changed = true;
+  }
+  return changed;
+}
+
 /// 確定（[row] があれば、その 1 通だけ）に充てていた処理 [key] を外す
 void removePayer(HouseholdState s, String key, {String? row}) {
   final only = row;
@@ -127,6 +145,7 @@ void moveDrawIds(HouseholdState s, String Function(String id) newId) {
   s.rowPayments
     ..clear()
     ..addAll({for (final e in paid.entries) e.key: rowPaymentsText(e.value)});
+  fitRowPayments(s);
   _moveInTraces(s, newId);
   final unsure = {for (final e in s.unsureDraws.entries) newId(e.key): newId(e.value)};
   s.unsureDraws
