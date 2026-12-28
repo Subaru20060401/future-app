@@ -176,7 +176,8 @@ void main() {
     'chargeLinks.*': [1, null, '', '読めない行き先', 'card:カードA'],
     'chargeLinks.@': ['e:', 'e:2026-13:p:1', 'e:2026-12', 'e:2026-12:', 'e:202612:p:1xx'], // 前に入れてあった請求（enteredRef）のキー
     'settledAt.*': [1, null, '読めない中身', 'card:カードA:2026-13', '生活用|x|2026-12-15'],
-    'rowPayments.*': [1, null, '', '{', '[]', '{"bank:g#1":"3000"}', '{"bank:g#1":1.5}'],
+    // 空の記録（{}）は、どの版も書かない（空になったら記録ごと消す）。読むと、確定の全額が済んだことになる（2026-12-28。GPT 第 5 回レビュー R4）。額・向きが合わないものは partial_payment_records_test
+    'rowPayments.*': [1, null, '', '{', '[]', '{"bank:g#1":"3000"}', '{"bank:g#1":1.5}', '{}'],
     'rowTraces.*': [1, null, '', '{', '{"beside":1}'],
     'unsureDraws.*': [1, null, ''],
     'keptRows.0': [1, null],
@@ -230,7 +231,7 @@ void main() {
     'settledAt': [<String, Object>{}],
     'settledAt.*': ['生活用|980|2026-12-15', '', 'm:g#1', 'p:x', 'bank:g#1', 'bank:カードA|2026-12-10|3000', 'card:カードA:2026-12#2'],
     'rowPayments': [<String, Object>{}],
-    'rowPayments.*': ['{"bank:g#1":3000}', '{}'],
+    'rowPayments.*': ['{"bank:g#1":3000}', '{"bank:g#1":0}'], // 0 円 = その確定の一部を引いたものではない、という記録
     'rowTraces': [<String, Object>{}],
     'rowTraces.*': ['{"separate":true}', '{}'],
     'unsureDraws': [<String, Object>{}],
