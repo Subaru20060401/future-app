@@ -228,8 +228,8 @@ class PendingQueue with HouseholdView {
       if (p.source != PaymentSource.bank || p.infoOnly || !inWindow(p.paymentDate)) continue;
       final rest = forecast.unhandledBankAmountOf(p); // 見込みの方で処理していれば、もう出さない（予想と同じ判定）
       if (rest <= 0) continue;
-      final label = differences.isDifference(p) ? '${p.cardName}$kDifferenceLabel' : p.cardName;
-      out.add((id: nextBankDrawId(p, handledDrawIds), label: label, amount: rest, date: p.paymentDate)); // 一部を処理してあれば、残り
+      final note = differences.isDifference(p) ? kDifferenceLabel : differences.returnedAloneOf(p) > 0 ? kReturnedLabel : '';
+      out.add((id: nextBankDrawId(p, handledDrawIds), label: '${p.cardName}$note', amount: rest, date: p.paymentDate)); // 一部を処理してあれば、残り
     }
 
     // ①' 確定が来ていないカードの請求は、設定した引き落とし日で知らせる（金額は見込み。ダイアログで直せる）。

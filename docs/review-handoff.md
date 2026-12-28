@@ -468,5 +468,32 @@
 - 以前の版で、別のバックアップに入れ替えた端末・よその中身になったドライブ: 前の記録を足さない（ホームで選べる）
 
 ### 3. 決めてもらいたいこと
-- 差額の確認（見込みで引いたあとに、違う額の確定が届いたとき）を作るか: `docs/bill-difference-proposal.md` の 6
+- 差額の確認（見込みで引いたあとに、違う額の確定が届いたとき）を作るか → 作ると決まった（下）
 
+## 第 6 回レビューの指摘の修正と、確定との差額（2026-12-28）— **確認してほしいところ**
+
+`1441509` への指摘 F1〜F6 は、6 つとも採用して直した（`f4c0928`。設計 10-10）。本人の決定で、以前の版のデータでは見込みで引いた額が 1 円まで同じ請求だけを
+済みとみなす（`c9fe578`）。差額の確認は、別のコミットで足した（設計と、追加条件 4 点への対応は `docs/bill-difference-proposal.md`）。
+
+### 1. とくに見てほしい所
+| 何 | コード | テスト |
+|---|---|---|
+| 届いた確定に、見込みで引いた額を充てる。**同じ額を 2 通に充てない・充て忘れない** | `lib/domain/household/difference_notes.dart` の `matchEstimates`・`_Matching` | `bill_difference_test`・`bill_difference_invariant_test` |
+| 充てる額は、いまある確定・引いた履歴・残高に戻した額から決め直す。決め直すのは、確定が届いた・なくなった・額が直った・請求の月が変わったとき・戻したのを取り消したときだけ | `row_changes.dart` の `changeRows`・`undoReturned` | `bill_difference_test` の「確定がなくなる・替わる・戻る間に、処理する」・`round_trip_invariant_test`・`amazon_in_smbc_test` |
+| 確定がなくなっている間に、三井住友・Amazonマスターの見込みを引く（もとからの不具合 2 件。別のコミット） | `card_bills.dart` の `_settleLateRows`・`row_changes.dart` の `_payAgain` | `amazon_drawn_test` |
+| 残高に入っているか分からない差額を、見込みにも一括処理にも入れない | `bill_differences.dart` の `isUnsure`・`forecast_engine.dart` の `_forecastPartOfRow`・`balance_repository_local.dart` の `_skipDraws`・`applyDraws` | 同じ・`bill_difference_screen_test` |
+| 多く引いた分を戻す・取り消す順番（先に戻した行を取り消してもらう） | `noteReturned`・`undoReturned`・`undoBalanceEntry` | `bill_difference_test` の「先に、戻した行を…」・`undo_operations_test` |
+| 改名・統合・公開中の版をはさんだとき | `settled_marks.dart` の `_moveDifferences`・`older_records.dart`・`kept_records.dart` | 同じ（「公開中の版で開いて、保存し直した」） |
+| 済ませた額の記録を縮めない（F1・F2）・確認中に変わったら止める（F3） | `row_records.dart`・`CardBills.paymentsOf`・`lib/app/set_aside.dart` | `test/gpt6/` |
+
+### 2. GPT の案から変えた点
+- **「導入後」の始まりを、端末ごとに記録せず、決まった日（2026-12-29）にした**。端末ごとに違う時刻を書いて同期すると、更新しただけで中身が食い違う。
+  既に知っている確定の ID は、案のとおり記録して同期する（`known`）
+- **差額専用の ID（`diff:…`）・予想の行を作らない**。確定の「残り」として、確定（メール）の ID のまま聞く。条件 3（カード名と月だけの ID にしない）はこれで満たす
+
+### 3. `1441509` から、同じデータでも表示の金額が変わりうる所（意図した変更）
+- 見込みで引いたあとに、違う額の確定が届いた（2026-12-29 以後に受け取ったものだけ）: 足りない額を聞き、月末の見込みに入れる
+- 以前の版でカードの名前を変えた・まとめたデータで、控えが無く、引いた額が請求と 1 円でも違う: 済みとせずに聞く
+
+### 4. 残っている限界
+`docs/bill-difference-proposal.md` §7・`docs/bill-and-debit-design.md` §10-10。

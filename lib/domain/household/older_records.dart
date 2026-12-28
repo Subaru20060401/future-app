@@ -55,6 +55,7 @@ bool settleOlderRecords(HouseholdState s, DateTime now,
   String text() => jsonEncode(HouseholdCodec.toExport(s.view()));
   final before = text();
   noteKnownConfirmations(s, kept?.rows ?? const []);
+  undoGoneReturns(s, now);
   _dropStaleMarks(s);
   _renameRestored(s);
   final renames = kept == null ? null : RenamesSince(s, kept);

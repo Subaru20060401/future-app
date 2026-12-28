@@ -203,7 +203,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
         if (w.movedToWallet) s.walletCash -= w.amount;
       }
     }
-    undoReturned(s, e.id);
+    undoReturned(s, _now(), e.id);
     if (key != null && key.isNotEmpty) {
       final planned = plannedKeyOfDrawId(key);
       if (planned != null) s.paidPlannedExpenseKeys.remove(planned); // 予定支出は未払いに戻る

@@ -180,7 +180,7 @@ void main() {
     'rowPayments.*': [1, null, '', '{', '[]', '{"bank:g#1":"3000"}', '{"bank:g#1":1.5}', '{}'],
     'rowTraces.*': [1, null, '', '{', '{"beside":1}'],
     'unsureDraws.*': [1, null, ''],
-    'billDifferences.*': [1, null, '', '{', '[]', 'mixed', '{"kept":-1}', '{"kept":"1"}', '{"drawnAt":"きのう"}', '{"returned":{"b1":{"card:A:2026-12":0}}}'],
+    'billDifferences.*': [1, null, '', '{', '[]', 'mixed', '{"kept":-1}', '{"kept":"1"}', '{"reopened":1}', '{"drawnAt":"きのう"}', '{"returned":{"b1":{"card:A:2026-12":0}}}'],
     'keptRows.0': [1, null],
     'balanceStartedAt': ['2026-02-30', 'なし', 20261220],
     'workplaces.0.closingDay': [0, 32],

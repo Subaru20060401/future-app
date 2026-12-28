@@ -228,6 +228,22 @@ void main() {
       expect(pending().reflectionOf(x.a.pendingDraws.single), DrawReflection.unknown);
     });
 
+    test('引いた請求と、残高に入っている請求をまとめて、確定のあとで引いた方を取り消す: 戻した分は、必ず見込みに入れる', () async {
+      // A 10,000 は残高に入っている・B 30,000 は引いた → 70,000。取り消すと 100,000 で、B はこれから落ちる
+      for (final (confirmed, due) in [(40000, <int>[]), (42000, [2000])]) {
+        await x.start();
+        x.buy('A', 10000, nov(12));
+        x.buy('B', 30000, nov(12));
+        skip(10000);
+        x.pay(30000);
+        x.a.renameOrMergeCard('A', 'B');
+        x.bank('b1', 'B', confirmed);
+        await view(70000, 70000, due, '$confirmed が届いた');
+        x.undo(30000);
+        await view(100000, 100000 - (confirmed - 10000), [confirmed - 10000], '$confirmed: 取り消した');
+      }
+    });
+
     test('確定のメールがなくなって、戻る', () async {
       await drawn();
       x.bank('b1', 'A', 14000);
@@ -383,6 +399,387 @@ void main() {
       giveBack();
       await view(90000, 90000, [], '戻した');
     });
+
+    test('払い戻しが先に届く・聞かない確定のあとで届く', () async {
+      await drawn();
+      x.bank('b2', 'A', -2000);
+      await view(90000, 90000, [], '払い戻しだけでは、聞かない');
+      x.bank('b1', 'A', 12000);
+      await view(90000, 90000, [], '確定 12,000');
+      differencesSince = dec(11);
+      await drawn();
+      x.bank('b1', 'A', 12000);
+      x.mails['b2'] = (cardName: 'A', amount: -2000, date: dec(28), source: PaymentSource.bank, sourceId: 'b2', note: '');
+      x.fetch();
+      await view(90000, 90000, [], '前からの確定 12,000 と、払い戻し');
+    });
+  });
+
+  // 💡 充てる額は、いつも「いまある確定・引いた履歴・戻した額」から決め直す（difference_notes.dart の matchEstimates）。2026-12-28 の
+  //   独立レビューで、変わった分だけを継ぎ足していたときに、差が消えた・二重に聞いた手順
+  group('確定がなくなる・替わる・戻る間に、処理する', () {
+    test('なくなっている間に、見込みを処理する', () async {
+      await x.start();
+      x.buy('A', 20000, nov(12));
+      x.bank('b1', 'A', 20900);
+      x.lose('b1');
+      skip(20000);
+      x.bank('b1', 'A', 20900);
+      await view(100000, 100000, [900], '「残高はそのまま」なので、分からない 900 は見込みに入れない');
+
+      await x.start();
+      x.buy('A', 10000, nov(12));
+      x.bank('b1', 'A', 10000);
+      x.lose('b1');
+      x.usage('u1', 'A', 2000, nov(20));
+      x.pay(12000);
+      x.bank('b1', 'A', 10000);
+      await view(88000, 88000, [], '12,000 を引いて、確定は 10,000', over: [2000]);
+
+      await x.start();
+      x.buy('A', 20000, nov(12));
+      x.bank('b1', 'A', 19100);
+      x.delete('b1');
+      x.pay(20000);
+      x.a.restorePayment(x.a.trashedPayments.first.id);
+      await view(80000, 80000, [], 'ゴミ箱から戻した 19,100', over: [900]);
+    });
+
+    // 見込み 10,000 と差額 4,000 を引いた（86,000）。確定を消して、別の確定 15,000 が届く → 残りは 1,000
+    test('差額まで引いた確定を消して、別の確定が届く', () async {
+      await drawn();
+      x.bank('b1', 'A', 14000);
+      x.pay(4000);
+      x.mails.remove('b1');
+      x.delete('b1');
+      x.bank('b2', 'A', 15000);
+      await view(86000, 85000, [1000], '別の確定 15,000');
+      undoEntry(4000);
+      await view(90000, 85000, [5000], '前の差額を取り消した');
+      x.pay(5000);
+      await view(85000, 85000, [], '残りを引いた');
+      x.a.restorePayment(x.a.trashedPayments.first.id); // 2 通なら 29,000。引いたのは 15,000（10,000 は、前と同じ b1 の分）
+      await view(85000, 71000, [4000, 10000], '前の確定も戻す');
+    });
+
+    // 三井 10,000 を引き、確定 14,000 の残り 4,000（Amazon の分も入っている）も引いた。確定を消して 15,000 が届く → 残りは 1,000
+    test('三井住友の確定の残りまで引いてから、別の確定が届く', () async {
+      await x.start(cards: [olive, amazon]);
+      x.buy(olive, 10000, nov(12));
+      x.buy(amazon, 3000, nov(13));
+      x.pay(10000);
+      x.bank('b1', olive, 14000);
+      x.pay(4000);
+      x.mails.remove('b1');
+      x.delete('b1');
+      await view(86000, 86000, [], '確定を消した');
+      x.bank('b2', olive, 15000);
+      await view(86000, 85000, [1000], '別の確定 15,000');
+    });
+
+    // 三井 10,000・Amazon 3,000 の確定 13,500 を、そのまま引いた（86,500）。消して 15,000 が届く → 残りは 1,500
+    // ⚠️ 1 回引いた 13,500 を、2 枚の請求の両方で数えない（27,000 引いたことになり、「多く引いた 12,000」と出ていた）
+    test('三井住友の確定をそのまま引いてから、別の確定が届く', () async {
+      await x.start(cards: [olive, amazon]);
+      x.buy(olive, 10000, nov(12));
+      x.buy(amazon, 3000, nov(13));
+      x.bank('b1', olive, 13500);
+      x.pay(13500);
+      x.mails.remove('b1');
+      x.delete('b1');
+      await view(86500, 86500, [], '確定を消した');
+      x.bank('b2', olive, 15000);
+      await view(86500, 85000, [1500], '別の確定 15,000');
+    });
+
+    // Amazon 16,128 を引き、確定 28,034 の残り 11,906 も引いた。確定が 2 回替わる間に、Amazon の方を取り消すと、引いてあるのは 11,906
+    test('残りを引いた確定が替わり、見込みの方を取り消してから、もう一度替わる', () async {
+      await x.start(cards: [olive, amazon]);
+      x.buy(olive, 12072, nov(12));
+      x.buy(amazon, 16128, nov(13));
+      x.pay(16128);
+      x.bank('b1', olive, 28034);
+      x.pay(11906);
+      x.mails.remove('b1');
+      x.delete('b1');
+      x.bank('b2', olive, 27709);
+      await view(71966, 71966, [], '別の確定 27,709', over: [325]); // 28,034 − 27,709
+      undoEntry(16128);
+      await view(88094, 72291, [15803], 'Amazon の方を取り消した'); // 27,709 − 11,906
+      x.mails.remove('b2');
+      x.delete('b2');
+      x.bank('b3', olive, 27963);
+      await view(88094, 72037, [16057], '別の確定 27,963'); // 27,963 − 11,906
+    });
+
+    // 三井 16,222 を引き、確定 24,192 がなくなっている間に、Amazon 8,068 も引いた → 24,290 引いてあるので、98 多い
+    test('確定がなくなっている間に、Amazonマスターの方も引く', () async {
+      await x.start(cards: [olive, amazon]);
+      x.buy(olive, 16222, nov(12));
+      x.buy(amazon, 8068, nov(13));
+      x.pay(16222);
+      x.bank('b1', olive, 24192);
+      x.lose('b1');
+      x.pay(8068);
+      x.bank('b1', olive, 24192);
+      await view(75710, 75710, [], '確定が戻った', over: [98]);
+    });
+
+    // Amazon 6,879 は残高に入っていると確かめ、三井を 7,156 で引いた。確定 13,952 なら、三井の分は 7,073
+    test('「残高に入っている」分がある確定は、引いた方を取り消しても、なくなって戻っても同じ', () async {
+      await x.start(cards: [olive, amazon]);
+      x.buy(olive, 7339, nov(12));
+      x.buy(amazon, 6879, nov(13));
+      skip(6879);
+      expect(x.a.applyDraw(x.a.pendingDraws.single.id, 7156), isTrue);
+      x.bank('b1', olive, 13952);
+      undoEntry(7156);
+      await view(100000, 92927, [7073], '三井の方を取り消した');
+      x.lose('b1');
+      x.bank('b1', olive, 13952);
+      await view(100000, 92927, [7073], 'なくなって戻った');
+    });
+
+    // 見込み 10,000・差額 4,000 を引いてから、見込みの方だけ取り消した（96,000）。確定を消して 15,000 が届く → 残りは 11,000
+    // ⚠️ 全部を聞くと、「まとめて引く」で 4,000 を二重に引く
+    test('差額だけが引いてある確定を消して、別の確定が届く・消したのを戻す', () async {
+      await drawn();
+      x.bank('b1', 'A', 14000);
+      x.pay(4000);
+      undoEntry(10000);
+      await view(96000, 86000, [10000], '見込みの方を取り消した');
+      x.mails.remove('b1');
+      x.delete('b1');
+      x.bank('b2', 'A', 15000);
+      await view(96000, 85000, [11000], '別の確定 15,000');
+      expect(x.a.pendingDraws.single.label, 'A', reason: '差額ではなく、確定の残り');
+      x.a.restorePayment(x.a.trashedPayments.first.id);
+      await view(96000, 71000, [10000, 15000], '消したのを戻す'); // 100,000 − 29,000
+    });
+
+    // 三井 15,787 と残り 10,489 を引いた確定が、25,818（458 を戻した）・25,734 と替わる。10,489 の一部を戻してあるので、先に戻した方を取り消す
+    test('消した確定で引いた分の一部を戻してあれば、引いた方だけの取り消しは断る', () async {
+      await x.start(cards: [olive, amazon]);
+      x.buy(olive, 15787, nov(12));
+      x.buy(amazon, 10000, nov(13));
+      x.pay(15787);
+      x.bank('b1', olive, 26276);
+      x.pay(10489);
+      x.mails.remove('b1');
+      x.delete('b1');
+      x.bank('b2', olive, 25818);
+      giveBack();
+      await view(74182, 74182, [], '458 を戻した');
+      expect(undoEntry(10489), UndoOutcome.returnedFirst);
+      expect(undoEntry(458), UndoOutcome.done);
+      expect(undoEntry(10489), UndoOutcome.done);
+      await view(84213, 74182, [10031], '10,489 を取り消した'); // 25,818 − 15,787
+    });
+
+    // 見込み 10,000・差額 1,000（確定 11,000）・もう 2,000（確定 13,000 に直った）を引いた。確定が替わる間に、見込みの方だけ取り消す
+    // → 引いてあるのは 1,000 ＋ 2,000
+    test('差額を 2 回に分けて引いてから、確定が 2 回替わる', () async {
+      await drawn();
+      x.bank('b1', 'A', 11000);
+      x.pay(1000);
+      x.mails.remove('b1');
+      x.bank('b1', 'A', 13000);
+      x.pay(2000);
+      x.mails.remove('b1');
+      x.delete('b1');
+      x.bank('b2', 'A', 13500);
+      await view(87000, 86500, [500], '別の確定 13,500');
+      undoEntry(10000);
+      x.mails.remove('b2');
+      x.delete('b2');
+      x.bank('b3', 'A', 12500);
+      await view(97000, 87500, [9500], '別の確定 12,500'); // 12,500 − 3,000
+    });
+
+    // 10,000 を引き、確定 8,000 で 2,000 を戻した確定を消す。9,000 が届いてから、戻したのを取り消す → 10,000 引いてあるので、1,000 多い
+    test('戻したあとで消した確定がゴミ箱にあるまま、戻した行を取り消す', () async {
+      await drawn();
+      x.bank('b1', 'A', 8000);
+      giveBack();
+      x.mails.remove('b1');
+      x.delete('b1');
+      x.bank('b2', 'A', 9000);
+      await view(92000, 91000, [1000], '別の確定 9,000');
+      expect(undoEntry(2000), UndoOutcome.done);
+      await view(90000, 90000, [], '戻したのを取り消した', over: [1000]);
+    });
+
+    // 差額 4,000 だけが引いてある確定が 15,000 に替わり、残り 11,000 も引いた。もう一度 16,000 に替わる → 引いてあるのは 4,000 ＋ 11,000
+    test('一部ずつ引きながら、確定が 2 回替わる', () async {
+      await drawn();
+      x.bank('b1', 'A', 14000);
+      x.pay(4000);
+      undoEntry(10000);
+      x.mails.remove('b1');
+      x.delete('b1');
+      x.bank('b2', 'A', 15000);
+      x.pay(11000);
+      x.mails.remove('b2');
+      x.delete('b2');
+      await view(85000, 85000, [], '2 通目も消した');
+      x.bank('b3', 'A', 16000);
+      await view(85000, 84000, [1000], '別の確定 16,000');
+    });
+
+    // 三井 15,363・Amazon 21,261 を引き、確定 37,575 の残り 951 も引いた。三井の方を取り消し、確定を消して 36,370 が届く
+    // → 引いてあるのは 21,261 ＋ 951
+    test('両方と残りを引いてから片方を取り消し、確定が替わる', () async {
+      await x.start(cards: [olive, amazon]);
+      x.buy(olive, 15363, nov(12));
+      x.buy(amazon, 21261, nov(13));
+      x.pay(15363);
+      x.pay(21261);
+      x.bank('b1', olive, 37575);
+      x.pay(951);
+      undoEntry(15363);
+      x.mails.remove('b1');
+      x.delete('b1');
+      x.bank('b2', olive, 36370);
+      await view(77788, 63630, [14158], '別の確定 36,370'); // 36,370 − 22,212
+    });
+
+    // 三井 12,505（まだ）と Amazon 19,361（引いた）。確定 31,490 がなくなっている間に 31,885 も届き、31,490 が戻る → 2 通で 63,375
+    test('確定がなくなっている間に、もう 1 通も届いて、両方になる', () async {
+      await x.start(cards: [olive, amazon]);
+      x.buy(olive, 12505, nov(12));
+      x.buy(amazon, 19361, nov(13));
+      x.bank('b1', olive, 31490);
+      x.lose('b1');
+      x.pay(19361);
+      x.bank('b2', olive, 31885);
+      await view(80639, 68115, [12524], '2 通目'); // 31,885 − 19,361
+      x.bank('b1', olive, 31490);
+      await view(80639, 36625, [12524, 31490], '1 通目も戻った'); // 100,000 − 63,375
+    });
+
+    // 三井 5,436・Amazon 9,315 を引いた（85,249）。確定 14,534 → 217 を戻した。三井の方を取り消すと、引いてあるのは 9,098
+    test('残高に戻してから片方を取り消し、別の確定が届く', () async {
+      await x.start(cards: [olive, amazon]);
+      x.buy(olive, 5436, nov(12));
+      x.buy(amazon, 9315, nov(13));
+      x.pay(5436);
+      x.pay(9315);
+      x.bank('b1', olive, 14534);
+      giveBack();
+      undoEntry(5436);
+      await view(90902, 85466, [5436], '三井の方を取り消した'); // 100,000 − 14,534
+      x.mails.remove('b1');
+      x.delete('b1');
+      x.bank('b2', olive, 14493);
+      await view(90902, 85507, [5395], '別の確定 14,493'); // 14,493 − 9,098
+      expect(x.a.pendingDraws.single.label, olive, reason: '差額ではなく、確定の残り');
+    });
+
+    test('残高に戻したあとで確定が替わる・もう 1 通が届いて、戻した行を取り消す', () async {
+      await drawn();
+      x.bank('b1', 'A', 8000);
+      giveBack();
+      x.bank('b2', 'A', 10000, without: 'b1');
+      await view(92000, 90000, [2000], '替わった');
+      undoEntry(2000);
+      await view(90000, 90000, [], '10,000 を引いて、確定も 10,000');
+
+      await drawn();
+      x.bank('b1', 'A', 6000);
+      giveBack();
+      x.bank('b2', 'A', 4000);
+      await view(94000, 90000, [4000], '2 通目');
+      undoEntry(4000);
+      await view(90000, 90000, [], '合わせて 10,000');
+    });
+
+    test('もう 1 通の分に回した額は、その 1 通がなくなったら、また多く引いた額になる', () async {
+      await drawn();
+      x.bank('b1', 'A', 8000);
+      x.bank('b2', 'A', 2000);
+      await view(90000, 90000, [], '合わせて 10,000');
+      x.lose('b2');
+      await view(90000, 90000, [], '2 通目がなくなった', over: [2000]);
+    });
+
+    test('「残高はそのまま」のあとで確定が替わり、前の確定も戻る', () async {
+      await x.start();
+      x.buy('A', 10000, nov(12));
+      skip(10000);
+      x.bank('b1', 'A', 14000);
+      x.bank('b2', 'A', 10000, without: 'b1');
+      x.bank('b1', 'A', 14000);
+      await view(100000, 100000, [4000, 10000], '24,000 のうち、済んだのは 10,000（前と同じ b1 の分）');
+    });
+
+    // 差額 4,000 を 3,000 と打って引いた → 引いたのは 13,000。確定が 12,000 に直れば、多いのは 1,000
+    test('差額を違う額で引いたあとで、確定が直る', () async {
+      await drawn();
+      x.bank('b1', 'A', 14000);
+      expect(x.a.applyDraw(x.a.pendingDraws.single.id, 3000), isTrue);
+      await view(87000, 87000, [], '3,000 を引いた');
+      x.bank('b1', 'A', 12000);
+      await view(87000, 87000, [], '12,000 に直った', over: [1000]);
+      giveBack();
+      await view(88000, 88000, [], '戻した');
+    });
+  });
+
+  // A 7,000 と動画 3,000 を 10,000 で引いてから、動画を B に直す。A の確定 7,000・B の確定 3,000 なら、もう全部引いてある
+  group('引いたあとで、支払いを別のカードに直す', () {
+    Future<void> moved() async {
+      await x.start();
+      x.buy('A', 7000, nov(12));
+      x.sub('動画', 3000, 'A');
+      x.pay(10000);
+      x.method('動画', 'B');
+    }
+
+    test('両方のカードの確定が届く（どちらが先でも）', () async {
+      for (final aFirst in [true, false]) {
+        await moved();
+        if (aFirst) x.bank('b1', 'A', 7000);
+        x.bank('b2', 'B', 3000);
+        if (!aFirst) x.bank('b1', 'A', 7000);
+        await view(90000, 90000, [], '両方の確定');
+        undoEntry(10000);
+        await view(100000, 90000, [3000, 7000], '見込みを取り消した');
+      }
+    });
+
+    // B のほかの利用 5,000（まだ）。B の確定 8,000 には動画も入っている → 残り 5,000。確定 5,000 なら入っていない → 5,000 の全部
+    test('直した先に、まだの利用もある', () async {
+      for (final confirmed in [8000, 5000]) {
+        await moved();
+        x.buy('B', 5000, nov(13));
+        x.bank('b2', 'B', confirmed);
+        await view(90000, 85000, [5000], 'B の確定 $confirmed');
+        expect(x.a.pendingDraws.single.label, 'B', reason: '差額ではなく、確定の残り');
+      }
+    });
+
+    // A の確定 10,000 に動画も入っていた → B の確定 3,000 は、別の分
+    test('前のカードの確定に入っていたら、直した先の確定は全部聞く', () async {
+      await moved();
+      x.bank('b1', 'A', 10000);
+      x.bank('b2', 'B', 3000);
+      await view(90000, 87000, [3000], '両方の確定');
+    });
+  });
+
+  // A 9,234（9,070 を引いた）と C 13,653（引いた）をまとめて、1 通の確定 21,873 が届く。引いたのは 22,723 なので、850 多い。
+  // 9,070 を取り消したら、残りは 21,873 − 13,653 ＝ 8,220（全額をもう一度聞かない）
+  test('2 枚を引いてまとめたあとの確定が、2 枚の見込みの合計より 1,000 円を超えて少ない', () async {
+    await x.start(cards: ['C']);
+    x.buy('C', 13653, nov(12));
+    x.buy('A', 9234, nov(12));
+    x.pay(13653);
+    expect(x.a.applyDraw(x.a.pendingDraws.single.id, 9070), isTrue);
+    x.a.renameOrMergeCard('C', 'A');
+    x.bank('b1', 'A', 21873);
+    await view(77277, 77277, [], '確定', over: [850]);
+    undoEntry(9070);
+    await view(86347, 78127, [8220], '9,070 を取り消した');
   });
 
   group('導入の前からある確定では、聞かない', () {
@@ -404,6 +801,20 @@ void main() {
       await x.a.importJson(jsonEncode(old));
       x.fetch();
       await view(90000, 90000, [], '開き直した');
+    });
+
+    test('この機能の無い版で、ゴミ箱に入れてあった確定を戻す', () async {
+      differencesSince = dec(11);
+      await drawn();
+      x.bank('b1', 'A', 14000);
+      x.delete('b1');
+      differencesSince = dec(1);
+      final old = jsonDecode(x.a.exportJson()) as Map<String, dynamic>
+        ..['version'] = 6
+        ..remove('billDifferences');
+      await x.a.importJson(jsonEncode(old));
+      x.a.restorePayment(x.a.trashedPayments.first.id);
+      await view(90000, 90000, [], '戻した');
     });
   });
 
@@ -452,6 +863,36 @@ void main() {
         await view(100000, 100000, [4000], '分からない');
       });
     }
+
+    // 公開中の版は、戻した記録を知らないので、履歴のどちらの行も取り消せる
+    test('残高に戻したあとで、公開中の版で取り消す', () async {
+      Future<void> undoInPublished(int amount, int sign) async {
+        await drawn();
+        x.bank('b1', 'A', 8000);
+        giveBack();
+        final m = toVersion1(jsonDecode(x.a.exportJson()) as Map<String, dynamic>);
+        (m['balanceHistory'] as List).removeWhere((e) => (e as Map)['amount'] == amount);
+        m['currentBalance'] = (m['currentBalance'] as int) + sign * amount;
+        if (sign > 0) (m['handledDrawIds'] as List).removeWhere((id) => (id as String).startsWith('card:'));
+        await x.a.importJson(jsonEncode(m));
+        x.fetch();
+      }
+
+      await undoInPublished(2000, -1);
+      await view(90000, 90000, [], '戻した行を取り消した', over: [2000]);
+      expect(undoEntry(10000), UndoOutcome.done);
+      await view(100000, 92000, [8000], 'そのあと見込みも取り消した');
+
+      // 引いた 10,000 だけを取り消すと、戻した 2,000 の分だけ残高が多い（102,000）→ 確定 8,000 と合わせて 10,000 を引く
+      await undoInPublished(10000, 1);
+      await view(102000, 92000, [10000], '見込みの方を取り消した');
+      expect(x.a.pendingDraws.single.label, contains('戻した分を含む'));
+      x.pay(10000);
+      await view(92000, 92000, [], '引いた');
+      undoEntry(10000);
+      undoEntry(2000);
+      await view(100000, 92000, [8000], '全部を取り消した');
+    });
 
     test('公開中の版で届いた確定は、聞かない', () async {
       await drawn();

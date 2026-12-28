@@ -27,15 +27,18 @@ bool isAfterDifferences(Payment p) =>
 /// [included]: 「残高に入っている」と確かめただけの処理（確認待ちの ID）。引いていないので、多く引いた額には数えない
 /// [returned]: 多く引いた分を残高に戻した、入出金の履歴の行の ID → どの処理の分を何円戻したか（取り消すときに、元の額に戻す）
 /// [kept]: 多く引いているが「そのまま」でよいと答えた額
-typedef DifferenceNote = ({DateTime? drawnAt, Set<String> included, Map<String, Map<String, int>> returned, int kept});
+/// [reopened]: 見込みの処理の一部を取り消した。残りは、もう差額ではなく、確定のふつうの残り（⚠️ 差額のままだと、残高に入っているか分からない
+///   ときに、取り消して残高に戻した分まで見込みから抜ける。2026-12-28）
+typedef DifferenceNote = ({DateTime? drawnAt, Set<String> included, Map<String, Map<String, int>> returned, int kept, bool reopened});
 
-const DifferenceNote emptyDifferenceNote = (drawnAt: null, included: {}, returned: {}, kept: 0);
+const DifferenceNote emptyDifferenceNote = (drawnAt: null, included: {}, returned: {}, kept: 0, reopened: false);
 
 String differenceNoteText(DifferenceNote n) => jsonEncode({
       'drawnAt': ?n.drawnAt?.toIso8601String(),
       if (n.included.isNotEmpty) 'included': n.included.toList(),
       if (n.returned.isNotEmpty) 'returned': n.returned,
       if (n.kept != 0) 'kept': n.kept,
+      if (n.reopened) 'reopened': true,
     });
 
 /// 記録 [text] を読む（無い・'known' などなら null）
@@ -51,6 +54,7 @@ DifferenceNote? parseDifferenceNote(String? text) {
           e.key as String: {for (final p in (e.value as Map).entries) p.key as String: p.value as int},
       },
       kept: m['kept'] as int? ?? 0,
+      reopened: m['reopened'] as bool? ?? false,
     );
   } catch (_) {
     return null;

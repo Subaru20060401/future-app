@@ -136,6 +136,7 @@ class CardBills with HouseholdView {
   final Map<String, String> _billOfRow = {}; // 確定の行（bankDrawId）→ 請求の ID
   final Map<String, Set<String>> _apart = {}; // 三井住友の、確定の来ている請求の ID → その確定に入っていない Amazonマスターの請求の ID
   final Map<String, Set<String>> _over = {}; // 同じく → それだけでも入りきらないもの（overIn）
+  final Map<String, List<BillCharge>> _settledElsewhere = {}; // 請求の ID → いまはここに入る設定だが、ほかの所で済んだ支払い
 
   /// [month] の請求の全部（設定したカードの順、そのあとに、設定していないカードなど）
   List<CardBill> of(DateTime month) => _memo[monthKey(month)] ??= _build(DateTime(month.year, month.month));
@@ -149,6 +150,17 @@ class CardBills with HouseholdView {
       : ofCard(p.cardName, billing.billMonthOfUsage(p)).where((b) => b.charges.any((c) => c.ref == paymentRef(p))).firstOrNull;
 
   bool isHandled(CardBill b) => handledDrawIds.contains(b.id);
+
+  /// 請求 [b] に入る設定だが、ほかの請求の見込みで引いてある支払い（引いたあとで、このカードに直した）→ その請求の ID ごとの合計
+  Map<String, int> drawnElsewhere(CardBill b) {
+    of(b.month);
+    final out = <String, int>{};
+    for (final c in _settledElsewhere[b.id] ?? const <BillCharge>[]) {
+      final at = settledAt[c.key];
+      if (at != null && parseCardBillId(at)?.month == b.month && drawnFor(at) != null) out[at] = (out[at] ?? 0) + c.amount;
+    }
+    return out;
+  }
 
   /// 確定が来ている請求 [b] の中身（その確定で数えたと記録してあって、もうほかの所にある支払いも足す）が、確定の額とぴったり合うか
   /// （中身はもう引かれたと言える）。
@@ -568,7 +580,8 @@ class CardBills with HouseholdView {
     }
 
     void add(String card, BillLink? link, BillCharge c) {
-      if (_isSettledElsewhere(c.key, cardBillId(card, month, link?.part ?? 1))) return;
+      final id = cardBillId(card, month, link?.part ?? 1);
+      if (_isSettledElsewhere(c.key, id)) return (_settledElsewhere[id] ??= []).add(c);
       final d = draft(card, link);
       (c.kind == ChargeKind.subscription ? d.subscriptions : d.charges).add(c);
     }

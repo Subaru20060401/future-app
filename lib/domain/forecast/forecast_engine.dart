@@ -253,7 +253,7 @@ class ForecastEngine with HouseholdView {
   /// 銀行の確定 1 通のうち、まだ処理していない額（予想と確認待ちで同じものを見る）。
   /// ⚠️ 確定メールは、見込みの方で処理したあとに届くことがある。確定の ID だけを見ていて、届いたとたんに
   ///   「まだ残高に入っていない」ともう一度出ていた（押すと二重に引く。2026-12-24）
-  int unhandledBankAmountOf(Payment p) => p.amount - bills.settledPartOf(p);
+  int unhandledBankAmountOf(Payment p) => p.amount - bills.settledPartOf(p) + differences.returnedAloneOf(p);
 
   // 💡 payMonth に口座から落ちる定期支払い（1件ずつ、その引き落とし日つき）。
   //   ・口座振替・手動払い … 定期の支払日（休みなら翌営業日）

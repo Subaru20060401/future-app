@@ -42,15 +42,17 @@ bool keepsWithoutMail(HouseholdCalc calc, Payment p) {
 /// 支払いを数えた請求に確定がなくなったら（メールがなくなった・ほかの月の請求だったなど）、その支払いを、まだに戻す。確定が戻ったら、その逆。
 /// 届いた確定が、もう見込みで引いた請求のものなら、引いた額を充てる（差額を聞く。difference_notes.dart）。[placed]: 本人が、何月の請求かを決めた確定
 T changeRows<T>(HouseholdState s, DateTime now, T Function() change, {Payment? placed}) {
-  final counted = confirmedMarks(s, now), rows = {for (final p in s.payments) if (p.source == PaymentSource.bank) p.id};
-  final amounts = {for (final p in s.payments) if (p.source == PaymentSource.bank) bankDrawId(p): p.amount};
+  final counted = confirmedMarks(s, now), rows = {for (final p in s.payments) if (p.source == PaymentSource.bank) p.id: p};
+  final amounts = {for (final p in rows.values) bankDrawId(p): p.amount};
   final result = keepCounted(s, now, change);
   keepPaidAmounts(s, before: amounts);
   if (counted.isNotEmpty) _releaseGone(s, now, counted);
   _returnRows(s, now);
-  final fresh = [for (final p in s.payments) if (p.source == PaymentSource.bank && !rows.contains(p.id)) p];
-  // ⚠️ 前からある確定では、しない。支払い方を直して戻す途中など、見込みで引いたほかの請求の分に見えるだけのことがある
-  matchEstimates(s, now, [...fresh, for (final p in s.payments) if (p.id == placed?.id) p]);
+  final fresh = [for (final p in s.payments) if (p.source == PaymentSource.bank && !rows.containsKey(p.id)) p];
+  final same = {for (final p in s.payments) if (rows[p.id]?.amount == p.amount && p.id != placed?.id) p.id};
+  matchEstimates(s, now, arrived: [...fresh, for (final p in s.payments) if (p.id == placed?.id) p], touched: {
+    for (final p in rows.values) if (!same.contains(p.id)) ...?parseRowPayments(s.rowPayments[bankDrawId(p)])?.keys,
+  });
   linkPlacedRows(s, now, fresh: fresh);
   return result;
 }

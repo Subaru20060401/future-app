@@ -60,12 +60,16 @@ void addPayer(HouseholdState s, String row, String key, int amount) {
 bool keepPaidAmounts(HouseholdState s, {Map<String, int> before = const {}}) {
   if (s.rowPayments.isEmpty) return false;
   var changed = false;
-  for (final p in s.payments) {
-    if (p.source != PaymentSource.bank) continue;
-    final id = bankDrawId(p), text = s.rowPayments[id], paid = parseRowPayments(text);
+  // なくなった・ゴミ箱の確定の記録も（バックアップの確かめ＝_impossiblePaymentAt と同じ範囲）
+  final amounts = {
+    for (final p in [for (final text in s.rowTraces.values) ?parseRowTrace(text)?.row, ...s.trashedPayments, ...s.payments])
+      if (p.source == PaymentSource.bank) bankDrawId(p): p.amount,
+  };
+  for (final MapEntry(key: id, value: amount) in amounts.entries) {
+    final text = s.rowPayments[id], paid = parseRowPayments(text);
     if (paid == null || paid.isEmpty) continue;
     final old = confirmedWhenPaid(text);
-    final was = isPossiblePayments(paid, amount: p.amount)
+    final was = isPossiblePayments(paid, amount: amount)
         ? null
         : [?old, ?before[id]].where((v) => isPossiblePayments(paid, amount: v)).firstOrNull ?? paid.values.fold<int>(0, (sum, v) => sum + v);
     if (was == old) continue;
@@ -88,13 +92,18 @@ void removePayer(HouseholdState s, String key, {String? row}) {
     }
     paid.remove(key);
     putPayments(s, row, paid);
-    // 確定との差額の記録も（充てたものが無くなれば、ふつうの確定に戻る）
+    // 確定との差額の記録も（充てたものが無くなれば、ふつうの確定に戻る。見込みの処理の一部だけなら、残りはもう差額ではない）
     final note = parseDifferenceNote(s.billDifferences[row]);
     if (note == null) continue;
-    paid.isEmpty
+    paid.isEmpty && note.returned.isEmpty
         ? s.billDifferences.remove(row)
-        : s.billDifferences[row] = differenceNoteText(
-            (drawnAt: note.drawnAt, included: {...note.included}..remove(key), returned: note.returned, kept: note.kept));
+        : s.billDifferences[row] = differenceNoteText((
+            drawnAt: note.drawnAt,
+            included: {...note.included}..remove(key),
+            returned: note.returned,
+            kept: note.kept,
+            reopened: note.reopened || bankRowId(key) != row, // その確定そのものの残りを取り消しただけなら、また差額として聞く
+          ));
   }
 }
 
@@ -200,6 +209,7 @@ void _moveDifferences(HouseholdState s, String Function(String id) newId) {
                 entry: {for (final id in {for (final by in back.keys) newId(by)}) id: [for (final e in back.entries) if (newId(e.key) == id) e.value].fold(0, (a, b) => a + b)},
             },
             kept: note.kept,
+            reopened: note.reopened,
           ));
   });
   s.billDifferences
