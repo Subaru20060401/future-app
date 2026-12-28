@@ -433,6 +433,10 @@ void _payAgain(HouseholdState s, CardBills marked, _Counted counted) {
     }
   }
   counted.elsewhere.forEach((by, amount) => paid.putIfAbsent(by, () => amount));
+  // なくなっている間に、この請求そのものを見込みで引いた。⚠️ 見ないと、先に Amazonマスターを引いた記録のある確定が戻ったときに、
+  //   三井住友の分をもう一度聞く（2026-12-28）
+  final own = marked.paidByEstimate(counted.bill.id) ?? 0;
+  if (own > 0) paid.putIfAbsent(counted.bill.id, () => own);
   _splitPayments(s, rows, paid);
   counted.places.forEach((p, places) => s.rowTraces[paymentRef(p)] = rowTraceText(paidElsewhereNote(places)));
 }

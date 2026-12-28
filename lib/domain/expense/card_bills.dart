@@ -644,7 +644,7 @@ class CardBills with HouseholdView {
         _settleLateRows(parts[1]!.late, {
           cardBillId(card, month, 1): parts[1]!.lateEstimate,
           for (final e in covered.entries) cardBillId(card, month, e.key): e.value.estimate,
-        }, {for (final d in parts.values) ...d.keys});
+        }, {for (final d in parts.values) ...d.keys}, [for (final d in parts.values) ...d.rows]);
       }
       for (final MapEntry(key: part, value: d) in parts.entries.toList()..sort((a, b) => a.key.compareTo(b.key))) {
         final id = cardBillId(card, month, part);
@@ -959,7 +959,7 @@ class CardBills with HouseholdView {
         for (final p in rows) {
           if (!handledDrawIds.contains(bankDrawId(p))) _settledRows.remove(bankDrawId(p));
         }
-        _settleLateRows(rows, {id: beside.values.fold(own, (s, v) => s - v), ...beside, ...amazon}, contents);
+        _settleLateRows(rows, {id: beside.values.fold(own, (s, v) => s - v), ...beside, ...amazon}, contents, [for (final d in parts.values) ...d.rows]);
       }
     }
   }
@@ -968,13 +968,15 @@ class CardBills with HouseholdView {
   //   （額の同じ行があれば、その行。残りは前から順に）
   //   💡 済ませた額は、引いたときの額（履歴）。⚠️ いまの見込みから数え直すと、定期の値段を直しただけで、もう引いた額が変わる。
   //     そのあとで別のカードに直した支払いの分は、この確定には入っていないので、除く
-  void _settleLateRows(List<Payment> late, Map<String, int> amounts, Set<String> contents) {
+  //   [rows]: 同じカードの確定の全部（[late] のほかの、行き先の書いてあるものも）
+  void _settleLateRows(List<Payment> late, Map<String, int> amounts, Set<String> contents, List<Payment> rows) {
     final due = {for (final e in amounts.entries) if (e.value > 0) e.key: e.value};
     final done = {for (final e in due.entries) if (handledDrawIds.contains(e.key)) e.key: switch (_drawn[e.key]) { final v? => v - _movedOutOf(e.key, contents), null => e.value }}
       ..removeWhere((_, amount) => amount <= 0);
     if (done.isEmpty) return;
-    // もう 1 通の確定に充てたと記録してある分（rowPayments）は、もう使ってある
-    for (final p in late) {
+    // もう 1 通の確定に充てたと記録してある分（rowPayments）は、もう使ってある。⚠️ late だけを見ない（行き先の書いてある確定に充ててあると、
+    //   同じ額を 2 通に充てて、引かれないまま消えた。2026-12-28）
+    for (final p in rows) {
       parseRowPayments(rowPayments[bankDrawId(p)])?.forEach((by, amount) => done.update(by, (v) => v > amount ? v - amount : 0, ifAbsent: () => 0));
     }
     done.removeWhere((_, amount) => amount <= 0);

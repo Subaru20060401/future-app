@@ -622,6 +622,39 @@ void main() {
     await s.expectView(90000, 87000, [3000], '取り消した');
   });
 
+  // 三井 12,505（まだ）と Amazonマスター 19,361（引いた）。確定 31,490 がなくなっている間に 31,885 も届き、31,490 が戻る
+  // → 2 通で 63,375。引いたのは 19,361 だけ: 100,000 − 63,375 ＝ 36,625。⚠️ 19,361 を 2 通の両方に充てて、55,986 になっていた（2026-12-28）
+  test('確定がなくなっている間に、Amazonマスターを引いて、もう 1 通も届く', () async {
+    await s.start(cards: [olive, amazon]);
+    s.usage('a', olive, 12505, nov(4));
+    s.usage('z', amazon, 19361, nov(4));
+    s.bank('k1', olive, 31490);
+    s.lose('k1');
+    s.pay(19361);
+    s.bank('k2', olive, 31885);
+    await s.expectView(80639, 68115, [12524], '2 通目'); // 31,885 − 19,361
+    s.bank('k1', olive, 31490);
+    await s.expectView(80639, 36625, [12524, 31490], '1 通目も戻った');
+  });
+
+  // 片方を引いた月に、確定 14,000 が届いてなくなり、その間にもう片方も引いて、確定が戻る: 全部引いてあるので、何も聞かない
+  // ⚠️ Amazonマスター → 三井住友の順だと、三井住友の 10,000 をもう一度聞いていた（2026-12-28）
+  for (final first in [10000, 4000]) {
+    test('確定がなくなっている間に、もう片方を引く（先に $first）', () async {
+      await s.start(cards: [olive, amazon]);
+      s.usage('a', olive, 10000, nov(4));
+      s.usage('z', amazon, 4000, nov(4));
+      s.pay(first);
+      s.bank('k1', olive, 14000);
+      s.lose('k1');
+      s.pay(14000 - first);
+      s.bank('k1', olive, 14000);
+      await s.expectView(86000, 86000, [], '確定が戻った');
+      s.undo(14000 - first);
+      await s.expectView(100000 - first, 86000, [14000 - first], 'あとから引いた方を取り消した');
+    });
+  }
+
   // C 10,000 は引いた。プリペイドのカードから C に直した 3,000 は、まだ: 100,000 − 10,000 − 3,000 ＝ 87,000
   for (final isSub in [true, false]) {
     test('プリペイドで払っていた${isSub ? '定期' : ' Amazon の注文'}を、引いたカードに直す', () async {
