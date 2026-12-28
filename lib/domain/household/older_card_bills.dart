@@ -36,6 +36,10 @@ typedef BillUnit = ({String ref, int amount});
 List<BillUnit> unitsOf(Iterable<BillCharge> charges) => [for (final c in charges) (ref: c.ref, amount: c.amount)];
 int sumOf(Iterable<BillUnit> units) => units.fold(0, (sum, u) => sum + u.amount);
 
+/// [units] の一部（空・全部も）のうち、合計が [amount] にいちばん近いもの
+List<BillUnit> closestPart(List<BillUnit> units, int amount) => [units, const <BillUnit>[], ?closestUnits(units, amount)]
+    .reduce((a, b) => (sumOf(b) - amount).abs() < (sumOf(a) - amount).abs() ? b : a);
+
 /// [units] の一部（空・全部は除く）のうち、合計が [amount] にいちばん近いもの。1 つしか無ければ null
 /// ⚠️ 前は、組み合わせの数で打ち切っていて、明細が 40 件ほどあると、先の方の明細しか見なかった（2026-12-26。独立レビュー F4）
 List<BillUnit>? closestUnits(List<BillUnit> units, int amount) {

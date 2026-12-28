@@ -37,28 +37,37 @@ void inheritMark(HouseholdState s, String from, String to) {
 bool isOwnPayer(String key) => parseCardBillId(key) == null && bankRowId(key) == null;
 
 /// 済んでいる請求 [bill] は、確定 [row] の一部を引いたものではない、と書く（[paid]: いま分かっている、充てた処理と額）
-void putNoPayment(HouseholdState s, String row, String bill, Map<String, int> paid) =>
-    s.rowPayments[row] = rowPaymentsText({bill: 0, ...paid});
+void putNoPayment(HouseholdState s, String row, String bill, Map<String, int> paid) => putPayments(s, row, {bill: 0, ...paid});
+
+/// 確定 [row] を済ませた処理と額を [paid] にする（空なら、記録ごとなくす。済ませたときの確定の額は、そのまま）
+void putPayments(HouseholdState s, String row, RowPayments paid) {
+  final was = confirmedWhenPaid(s.rowPayments[row]);
+  paid.isEmpty ? s.rowPayments.remove(row) : s.rowPayments[row] = rowPaymentsText(paid, was: was);
+}
 
 /// 何円分を済ませたかを書いてある確定 [row] に、処理 [key] の [amount] 円も書く（書いていない確定は、中身から決まるので、何もしない）
 void addPayer(HouseholdState s, String row, String key, int amount) {
   final paid = parseRowPayments(s.rowPayments[row]);
-  if (paid != null && amount > 0) s.rowPayments[row] = rowPaymentsText({...paid, key: amount});
+  if (paid != null && amount > 0) putPayments(s, row, {...paid, key: amount});
 }
 
-/// 確定の額より多く済ませた記録を、確定の額に合わせる。変えたら true。
-/// 💡 同じメールの確定の額が、あとから小さく変わったとき（メールの読み取りを直したなど）だけ起きる。全額が済んでいることは変わらない。
-///   ⚠️ 合わせないと、自分で書いたバックアップを、ありえない記録として断ることになる（isPossiblePayments）
-bool fitRowPayments(HouseholdState s) {
+/// 確定の額が変わって、済ませた額を説明できなくなった記録（確定が減った・0 円や払い戻しになった）に、済ませたときの確定の額を書く。
+/// 説明できるようになったら消す（元の額に戻れば、記録も元どおり）。変えたら true。[before]: 変わる前の確定の額（確定の ID → 額）
+/// 💡 同じメールの確定の額が、あとから変わったとき（メールの読み取りを直したなど）だけ起きる。
+///   ⚠️ 済ませた額は変えない（本人が残高から引いた事実。RowPayments）。書かないと、自分で書いたバックアップを、ありえない記録として断る
+bool keepPaidAmounts(HouseholdState s, {Map<String, int> before = const {}}) {
   if (s.rowPayments.isEmpty) return false;
   var changed = false;
   for (final p in s.payments) {
     if (p.source != PaymentSource.bank) continue;
-    final id = bankDrawId(p), paid = parseRowPayments(s.rowPayments[id]);
-    if (paid == null || isPossiblePayments(paid, amount: p.amount)) continue;
-    final sum = paid.values.fold(0, (sum, v) => sum + v);
-    if (sum * p.amount.sign <= p.amount.abs()) continue;
-    s.rowPayments[id] = rowPaymentsText(fittedPayments(paid, p.amount));
+    final id = bankDrawId(p), text = s.rowPayments[id], paid = parseRowPayments(text);
+    if (paid == null || paid.isEmpty) continue;
+    final old = confirmedWhenPaid(text);
+    final was = isPossiblePayments(paid, amount: p.amount)
+        ? null
+        : [?old, ?before[id]].where((v) => isPossiblePayments(paid, amount: v)).firstOrNull ?? paid.values.fold<int>(0, (sum, v) => sum + v);
+    if (was == old) continue;
+    s.rowPayments[id] = rowPaymentsText(paid, was: was);
     changed = true;
   }
   return changed;
@@ -72,11 +81,11 @@ void removePayer(HouseholdState s, String key, {String? row}) {
     if (only != null && row != only || paid == null || !paid.containsKey(key)) continue;
     // この記録を知らない版（公開中）の端末で残りを引いてあれば、確定そのものの分も書く。⚠️ 書かずに外すと、全額を引いたことになる
     if (s.handledDrawIds.contains(row) && !paid.containsKey(row)) {
-      final whole = rowOfDrawId(s.view(), row)?.amount;
+      final whole = confirmedWhenPaid(text) ?? rowOfDrawId(s.view(), row)?.amount;
       if (whole != null) paid[row] = whole - paid.values.fold(0, (sum, v) => sum + v);
     }
     paid.remove(key);
-    paid.isEmpty ? s.rowPayments.remove(row) : s.rowPayments[row] = rowPaymentsText(paid);
+    putPayments(s, row, paid);
   }
 }
 
@@ -86,7 +95,7 @@ bool reducePayer(HouseholdState s, String key, int amount) {
   for (final MapEntry(key: row, value: text) in s.rowPayments.entries.toList()) {
     final paid = parseRowPayments(text), all = paid?[key] ?? 0;
     if (paid == null || amount <= 0 || all <= amount) continue;
-    s.rowPayments[row] = rowPaymentsText({...paid, key: all - amount});
+    putPayments(s, row, {...paid, key: all - amount});
     return true;
   }
   return false;
@@ -135,8 +144,9 @@ void moveDrawIds(HouseholdState s, String Function(String id) newId) {
   s.settledAt
     ..clear()
     ..addAll(marks);
-  final paid = <String, RowPayments>{};
+  final paid = <String, RowPayments>{}, was = <String, int>{};
   for (final e in s.rowPayments.entries) {
+    if (confirmedWhenPaid(e.value) case final amount?) was[newId(e.key)] = amount;
     final to = paid[newId(e.key)] ??= {};
     for (final p in (parseRowPayments(e.value) ?? const <String, int>{}).entries) {
       to[newId(p.key)] = (to[newId(p.key)] ?? 0) + p.value;
@@ -144,8 +154,8 @@ void moveDrawIds(HouseholdState s, String Function(String id) newId) {
   }
   s.rowPayments
     ..clear()
-    ..addAll({for (final e in paid.entries) e.key: rowPaymentsText(e.value)});
-  fitRowPayments(s);
+    ..addAll({for (final e in paid.entries) e.key: rowPaymentsText(e.value, was: was[e.key])});
+  keepPaidAmounts(s);
   _moveInTraces(s, newId);
   final unsure = {for (final e in s.unsureDraws.entries) newId(e.key): newId(e.value)};
   s.unsureDraws

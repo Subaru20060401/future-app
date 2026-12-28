@@ -4,6 +4,8 @@
 //   drawBreakdownOf・subscriptionDrawsIn・oneTimeExpensesIn）にあり、_forecastLinesOf は行に並べるだけ。
 //   ⚠️ 以前は「起点＋入金−引き落とし−一度きり」が 7 か所に書かれていた。足し引きを増やすときは _forecastLinesOf にだけ足す。
 //   計算中に保存・通知・状態の変更はしない（読み取りだけ）。
+import 'dart:math';
+
 import '../expense/card_bills.dart';
 import '../expense/expense.dart';
 import '../household/debit_ledger.dart';
@@ -239,7 +241,8 @@ class ForecastEngine with HouseholdView {
   int _forecastPartOf(CardBill b) {
     if (!forecastInclude(b.date)) return 0;
     if (b.rows.isEmpty) return bills.isHandled(b) ? 0 : b.amount;
-    return b.rows.fold(b.amount, (s, p) => s - p.amount + (forecastInclude(p.paymentDate) ? unhandledBankAmountOf(p) : 0));
+    // ⚠️ 請求の額（払い戻しだけなら 0 円）から引いて求めない。処理した払い戻しの分が、引き落としになって出てくる（2026-12-28。GPT 第 6 回レビュー F2）
+    return max(0, b.rows.fold(0, (s, p) => s + (forecastInclude(p.paymentDate) ? unhandledBankAmountOf(p) : 0)));
   }
 
   /// 銀行の確定 1 通のうち、まだ処理していない額（予想と確認待ちで同じものを見る）。

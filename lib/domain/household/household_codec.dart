@@ -721,6 +721,8 @@ class _WithKept implements StoredValues {
       'loans': rows('saved_loans'),
       'subscriptions': rows('saved_subscriptions'),
       'balanceHistory': rows('saved_balance_history'),
+      'deletedSourceIds': _pv.getStringList('saved_deleted_source_ids'),
+      'convertedSourceIds': _pv.getStringList('saved_converted_source_ids'),
       'balanceUpdatedAt': _pv.getString('saved_balance_updated_at'),
       'cardPaymentDays': jsonDecode(_pv.getString('saved_card_payment_days') ?? '{}'),
     });

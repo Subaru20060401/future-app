@@ -25,6 +25,14 @@ String plannedExpenseKey(String id, DateTime date) =>
 String paymentDupKey(String card, int amount, DateTime date, PaymentSource source) =>
     '$card|$amount|${date.toIso8601String()}|${source.index}';
 
+/// [paymentDupKey] から、カード・額・日時・種別だけが分かる明細（ID は無い。読めなければ null）
+Payment? parseDupKey(String key) {
+  final m = RegExp(r'^(.*)\|(-?\d+)\|([^|]+)\|(\d+)$', dotAll: true).firstMatch(key);
+  final amount = int.tryParse(m?[2] ?? ''), date = DateTime.tryParse(m?[3] ?? ''), source = int.tryParse(m?[4] ?? '');
+  if (m == null || amount == null || date == null || source == null || source >= PaymentSource.values.length) return null;
+  return Payment(id: '', cardName: m[1]!, amount: amount, paymentDate: date, source: PaymentSource.values[source]);
+}
+
 // 💡 「年-月」（0 埋めなし）。要確認の判定（カード×請求の月）にだけ使う。
 String ymNoPad(DateTime d) => '${d.year}-${d.month}';
 

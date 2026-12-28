@@ -48,7 +48,15 @@ void main() {
 
     final cases = <String, (bool, void Function(Map<String, dynamic> m))>{
       'そのまま': (true, (m) {}),
-      'メールがなくなって、明細が消えた': (true, (m) => (m['payments'] as List).removeWhere((p) => p['sourceId'] == 'u1')),
+      // 💡 2026-12-28 まで「続き」としていた。メールのある明細がなくなるのは、届く前の中身に戻したときも同じで、見分けられない（GPT 第 6 回 F5）
+      'メールのある明細が、跡も無く消えた（届く前のバックアップに戻したのと同じ形）': (false, (m) => (m['payments'] as List).removeWhere((p) => p['sourceId'] == 'u1')),
+      'メールの明細を消した（ゴミ箱も空にした）': (
+        true,
+        (m) {
+          (m['payments'] as List).removeWhere((p) => p['sourceId'] == 'u1');
+          (m['deletedSourceIds'] as List).add('u1');
+        }
+      ),
       '明細を足した': (true, (m) => (m['payments'] as List).add({...(m['payments'] as List).first as Map<String, dynamic>, 'id': 'new'})),
       '手入力をゴミ箱に入れた': (
         true,

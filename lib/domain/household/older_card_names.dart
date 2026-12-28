@@ -16,6 +16,7 @@ import '../rules/billing_rules.dart';
 import '../rules/row_records.dart';
 import 'household_calc.dart';
 import 'household_state.dart';
+import 'keys.dart';
 import 'older_card_bills.dart';
 import 'settled_marks.dart';
 
@@ -63,7 +64,7 @@ void joinOlderNames(HouseholdState s, DateTime now, {required bool lostLinks}) {
     final isOnlyRenamed = _onlyRenamed(plans);
     for (final p in plans) {
       final isBefore = _isBeforeBalance(p, s.balanceEnteredAt);
-      if (isBefore && (p.isBlind || p.left.isEmpty) || p.left.isNotEmpty && isOnlyRenamed(p)) p.takeAll(withSubscriptions: isBefore || p.isBlind);
+      if (isBefore && (p.isBlind || p.left.isEmpty) || p.left.isNotEmpty && !p.hasRival && isOnlyRenamed(p)) p.takeAll(withSubscriptions: isBefore || p.isBlind);
       p.apply();
     }
   }
@@ -170,6 +171,30 @@ class _OldMonth {
     }
   }
 
+  /// 消した明細のうち、この請求に入っていたもの。⚠️ 済んだ額を、残っている中身だけで説明しない。引いた方の明細を消してから、もう 1 枚をまとめると、
+  /// 額の近いまだの請求が、引いた請求に見える（2026-12-28。GPT 第 6 回レビュー F4）
+  /// 💡 ゴミ箱を空にしても、消した明細のカード・額・日は残っている（deletedDupKeys）。分割・ローンを消した跡は、以前の版のデータには無い
+  late final List<BillUnit> deleted = () {
+    final rules = BillingRules(s.view()), out = <BillUnit>[], seen = <String>{};
+    void add(Payment p) {
+      if (p.cardName != card || p.source == PaymentSource.bank || p.infoOnly || rules.billMonthOfUsage(p) != month) return;
+      out.add((ref: 'deleted:${out.length}', amount: p.amount));
+    }
+
+    for (final p in s.trashedPayments) {
+      seen.add(paymentDupKey(p.cardName, p.amount, p.paymentDate, p.source));
+      add(p);
+    }
+    for (final key in s.deletedDupKeys) {
+      if (seen.contains(key)) continue;
+      if (parseDupKey(key) case final p?) add(p);
+    }
+    return out;
+  }();
+
+  /// 済んだ額 [amount] を、消した明細だけで説明できるか（1 割以内。見込みと違う額で引くこともある）
+  bool canBeDeleted(int amount) => deleted.isNotEmpty && (sumOf(closestPart(deleted, amount)) - amount).abs() * 10 <= amount.abs();
+
   /// この名前にした（まとめた）カードのうち、処理した印も銀行の確定も無いものがある
   bool hasUnmarkedName(List<_Settled> settled) {
     final marked = {for (final g in settled) if (g.mark != null) parseCardBillId(g.mark!)!.card};
@@ -190,7 +215,7 @@ class _OldMonth {
     for (final id in marks) {
       // 見込みで引いたあとで、同じ額の確定が届いた
       final drawn = drawnFor(s, id), total = rows.fold(0, (sum, p) => sum + p.amount);
-      final its = drawn == null ? const <Payment>[] : (total == drawn ? [...rows] : rows.where((p) => p.amount == drawn).take(1).toList());
+      final its = drawn == null || canBeDeleted(drawn) ? const <Payment>[] : (total == drawn ? [...rows] : rows.where((p) => p.amount == drawn).take(1).toList());
       rows.removeWhere(its.contains);
       settled.add(_Settled(id, rows: its, drawn: drawn));
     }
@@ -215,6 +240,7 @@ class _Plan {
   /// どの処理・確定でも説明できない中身（まだかもしれない請求）と、同じくカード払いの定期
   List<BillUnit> left = const [], leftSubscriptions = const [];
   bool isExact = true; // 残りを除いた額が、済んだ額とぴったり合う
+  bool hasRival = false; // 済んだ額を、消した明細でも説明できる（残っている中身が済んだとは言えない）
   bool isBlind = false; // 額の記録が無い（「残高はそのまま」で済ませた）ので、残りがあるかも分からない
 
   bool get isOwn => settled.any((g) => g.mark == at.first);
@@ -232,7 +258,8 @@ class _Plan {
       _leave(const [], charges, subscriptions);
       return;
     }
-    final (:done, :isExact) = _explain(amount, charges, subscriptions, isConfirmed: g.rows.isNotEmpty);
+    final (done: near, :isExact) = _explain(amount, charges, subscriptions, isConfirmed: g.rows.isNotEmpty);
+    final done = _proven(near, amount);
     this.isExact = isExact;
     g.contents = done;
     _leave(done, charges, subscriptions);
@@ -258,6 +285,27 @@ class _Plan {
     final isOver = isConfirmed && sumOf(whole) > amount;
     if (apart != null && apart * 2 < amount.abs() && (isNear || isOver || apart * 2 < gap)) return (done: part!, isExact: apart == 0);
     return (done: const [], isExact: false);
+  }
+
+  // 済んだ額 [amount] の中身とみなした [done] のうち、消した明細に置き換えても説明できるものを除く（どちらとも決められないので、残して聞く）
+  List<BillUnit> _proven(List<BillUnit> done, int amount) {
+    final deleted = at.deleted;
+    if (done.isEmpty || deleted.isEmpty) return done;
+    int gapOf(int sum) => (sum - amount).abs();
+    bool isNear(int sum) => gapOf(sum) * 10 <= amount.abs();
+    // 消した明細だけで説明できるなら、残っている中身が済んだと言えるものは無い
+    if (at.canBeDeleted(amount)) {
+      hasRival = true;
+      return const [];
+    }
+    // 一部を置き換えても、同じくらい合うか（ぴったり合っている中身は、置き換えてもぴったり合うときだけ疑う）
+    final isExact = gapOf(sumOf(done)) == 0, doubtful = <BillUnit>{};
+    for (final gone in [deleted, if (deleted.length > 1) for (final d in deleted) [d]]) {
+      final rest = closestPart(done, amount - sumOf(gone)), sum = sumOf(gone) + sumOf(rest);
+      if (isExact ? gapOf(sum) == 0 : isNear(sum)) doubtful.addAll(done.where((u) => !rest.contains(u)));
+    }
+    hasRival |= doubtful.isNotEmpty;
+    return [for (final u in done) if (!doubtful.contains(u)) u];
   }
 
   void divide(List<BillUnit> charges, List<BillUnit> subscriptions) {
@@ -290,8 +338,9 @@ class _Plan {
       }
     }
     for (final g in known) {
-      final part = exact(g.amount!);
-      if (part == null) continue;
+      var part = exact(g.amount!);
+      if (part != null && !isAllHandled) part = _proven(part, g.amount!);
+      if (part == null || part.isEmpty) continue;
       g.contents = part;
       rest = without(rest, part);
     }
@@ -305,6 +354,7 @@ class _Plan {
         final amount = unmatched.fold(0, (sum, g) => sum + g.amount!);
         done = _explain(amount, [for (final u in rest) if (!isSubscription.contains(u.ref)) u],
             [for (final u in rest) if (isSubscription.contains(u.ref)) u], isConfirmed: unmatched.any((g) => g.rows.isNotEmpty)).done;
+        done = _proven(done, amount);
         unmatched.first.contents = done;
       }
       leave([...left, ...leftSubscriptions, ...without(rest, done)]);

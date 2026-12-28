@@ -6,7 +6,7 @@ import '../../domain/household/balance_fold.dart';
 import '../../domain/household/commitment_changes.dart';
 import '../../domain/household/household_calc.dart';
 import '../../domain/household/keys.dart';
-import '../../domain/household/settled_marks.dart' show reducePayer;
+import '../../domain/household/settled_marks.dart' show putPayments, reducePayer;
 import '../../domain/income/paydays.dart';
 import '../../domain/income/salary_records.dart';
 import '../../domain/models/models.dart';
@@ -162,7 +162,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
   void _markDrawHandled(HouseholdState s, String id, {int amount = 0, required int covers}) {
     if (rowOfDrawId(s.view(), id) case final row?) {
       final paid = _calc(s).bills.paymentsOf(row);
-      if (paid.isNotEmpty) s.rowPayments[bankDrawId(row)] = rowPaymentsText({...paid, id: covers});
+      if (paid.isNotEmpty) putPayments(s, bankDrawId(row), {...paid, id: covers});
     }
     final due = BillingRules(s.view()).debitDueOf(id);
     if (due != null) {

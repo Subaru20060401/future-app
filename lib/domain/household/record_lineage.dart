@@ -12,14 +12,19 @@ import '../rules/bill_link.dart';
 
 /// 記録の ID（どの家計のものか）
 class RecordIds {
-  RecordIds({required this.lasting, required this.others, required this.balanceAt, required this.paymentDays});
+  RecordIds({required this.lasting, required this.others, required this.mails, required this.balanceAt, required this.paymentDays});
 
   /// 書き出しの形の表（読めない行があれば例外）
   factory RecordIds.of(Map<String, Object?> export) {
     List<Map<String, dynamic>> rows(String key) => [for (final e in export[key] as List? ?? const []) e as Map<String, dynamic>];
-    final lasting = <String>{}, others = <String>{};
+    final lasting = <String>{}, others = <String>{}, mails = <String>{};
     for (final p in [for (final e in rows('payments')) Payment.fromJson(e)]) {
       addPayment(p, lasting, others);
+      if (p.source != PaymentSource.manual) mails.add(paymentRef(p));
+    }
+    // 本人が消した・分割にしたメールの明細（ゴミ箱を空にしても、ID は残る）
+    for (final key in const ['deletedSourceIds', 'convertedSourceIds']) {
+      others.addAll([for (final id in export[key] as List? ?? const []) mailRef('$id')]);
     }
     for (final e in rows('trashedPayments')) {
       final p = Payment.fromJson(e);
@@ -40,6 +45,7 @@ class RecordIds {
     return RecordIds(
       lasting: lasting,
       others: others,
+      mails: mails,
       balanceAt: at == null || at.isEmpty ? null : DateTime.parse(at),
       paymentDays: (export['cardPaymentDays'] as Map? ?? const {}).cast<String, int>(),
     );
@@ -50,6 +56,9 @@ class RecordIds {
 
   /// 消えることのある記録（メールの明細は、メールがなくなると、以前の版が消す）
   final Set<String> others;
+
+  /// 一覧にある、メールのまだある明細（以前の版が取得し直しても、なくならないはずのもの）
+  final Set<String> mails;
 
   /// 残高が最後に動いた時刻（分からなければ null）
   final DateTime? balanceAt;
@@ -64,7 +73,13 @@ class RecordIds {
   }
 
   /// [later]（以前の版が書いた中身）は、これ（控え）の続きと言えるか
+  /// ⚠️ 同じ家計でも、前のバックアップに戻したのかもしれない（残高の時刻は変わらず、操作は記録に残らない）。見分ける手がかりは、なくなった
+  ///   メールの明細だけ（2026-12-28。GPT 第 6 回レビュー F5）:
+  ///   ・もうメールが無いと分かっていた明細（keptRows）は、以前の版が取得し直すと必ず捨てる。なくなっていても、続きのまま（足し直す）
+  ///   ・メールのある明細は、取得し直しても残る。本人が消した跡も無くなくなっているのは、その明細が届く前の中身に戻したからかもしれない。
+  ///     足し直すと、戻したはずの利用で残高が動くので、黙って足さずに聞く
   bool isContinuedBy(RecordIds later) {
+    if (!{...later.lasting, ...later.others}.containsAll(mails)) return false;
     if (!later.lasting.containsAll(lasting)) return false; // 前のバックアップ・よその家計に入れ替えた
     if (balanceAt case final at? when later.balanceAt?.isBefore(at) ?? true) return false; // 前のバックアップに入れ替えた
     final known = {...lasting, ...others}, theirs = {...later.lasting, ...later.others};

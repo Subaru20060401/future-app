@@ -344,7 +344,7 @@ class CardBills with HouseholdView {
     final out = <String, int>{};
     for (final rows in rowsById.values) {
       for (final p in rows) {
-        parseRowPayments(rowPayments[bankDrawId(p)])?.forEach((by, amount) {
+        _chargedTo(p, _recordedOf(p)).forEach((by, amount) {
           if (parseCardBillId(by) == null || rowsById.containsKey(by) || others.contains(by) || !handledDrawIds.contains(by)) return;
           out[by] = (out[by] ?? 0) + amount;
         });
@@ -352,6 +352,13 @@ class CardBills with HouseholdView {
     }
     return out;
   }
+
+  /// 確定 [row] を済ませた処理と、そのとき済ませた額（記録のまま）
+  RowPayments _recordedOf(Payment row) => parseRowPayments(rowPayments[bankDrawId(row)]) ?? const {};
+
+  /// 済ませた額 [paid] のうち、いまの確定 [row] に充てる分（確定の額があとから減っていれば、その額まで）
+  static RowPayments _chargedTo(Payment row, RowPayments paid) =>
+      paid.isEmpty || isPossiblePayments(paid, amount: row.amount) ? paid : fittedPayments(paid, row.amount);
 
   static int _amountIn(Map<String, int> paid) => paid.values.fold(0, (s, v) => s + v);
 
@@ -457,10 +464,7 @@ class CardBills with HouseholdView {
     final month = billing.billMonthOf(row).month;
     // 確定が別の月の請求だと分かったら、前の月の請求に払った分は充てない
     bool isValid(String by) => handledDrawIds.contains(by) && (parseCardBillId(by)?.month ?? month) == month;
-    final recorded = {
-      for (final e in (parseRowPayments(rowPayments[id]) ?? const <String, int>{}).entries)
-        if (isValid(e.key)) e.key: e.value,
-    };
+    final recorded = _chargedTo(row, {for (final e in _recordedOf(row).entries) if (isValid(e.key)) e.key: e.value});
     if (handledDrawIds.contains(id) && !recorded.containsKey(id)) {
       // 全額を引いた。記録があるのに自分の分が無いのは、この記録を知らない版（公開中）の端末で、残りを引いたとき
       return {...recorded, id: row.amount - recorded.values.fold(0, (s, v) => s + v)};

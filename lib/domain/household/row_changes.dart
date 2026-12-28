@@ -41,8 +41,9 @@ bool keepsWithoutMail(HouseholdCalc calc, Payment p) {
 /// 支払いを数えた請求に確定がなくなったら（メールがなくなった・ほかの月の請求だったなど）、その支払いを、まだに戻す。確定が戻ったら、その逆
 T changeRows<T>(HouseholdState s, DateTime now, T Function() change) {
   final counted = confirmedMarks(s, now), rows = {for (final p in s.payments) if (p.source == PaymentSource.bank) p.id};
+  final amounts = {for (final p in s.payments) if (p.source == PaymentSource.bank) bankDrawId(p): p.amount};
   final result = keepCounted(s, now, change);
-  fitRowPayments(s);
+  keepPaidAmounts(s, before: amounts);
   if (counted.isNotEmpty) _releaseGone(s, now, counted);
   _returnRows(s, now);
   linkPlacedRows(s, now, fresh: [for (final p in s.payments) if (p.source == PaymentSource.bank && !rows.contains(p.id)) p]);
@@ -456,6 +457,7 @@ void _splitPayments(HouseholdState s, List<Payment> rows, Map<String, int> paid)
   }
   splits.forEach((p, split) {
     final id = bankDrawId(p);
+    if (confirmedWhenPaid(s.rowPayments[id]) != null) return; // 済ませたあとで確定の額が変わった。いまの額で分け直すと、済ませた額が変わる
     split.keys.any((by) => by != id) ? s.rowPayments[id] = rowPaymentsText(split) : s.rowPayments.remove(id);
   });
 }

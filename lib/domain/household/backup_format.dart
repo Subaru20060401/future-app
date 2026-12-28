@@ -156,7 +156,8 @@ String? _brokenAt(Map<String, dynamic> raw) {
 }
 
 /// 銀行の確定を済ませた記録（rowPayments）のうち、その確定の額と合わないもの。無ければ null。
-/// 💡 確定の額は、いまある明細・ゴミ箱・なくなった明細の覚え書きから分かる。どこにも無ければ、向きだけを見る（kRecordFormats）
+/// 💡 確定の額は、いまある明細・ゴミ箱・なくなった明細の覚え書きから分かる。どこにも無ければ、向きだけを見る（kRecordFormats）。
+///   済ませたあとで確定の額が変わった記録には、済ませたときの額が書いてある（keepPaidAmounts）ので、それと比べる
 String? _impossiblePaymentAt(Map<String, dynamic> raw) {
   final paid = (raw['rowPayments'] as Map?)?.cast<String, String>() ?? const {};
   if (paid.isEmpty) return null;
@@ -169,9 +170,23 @@ String? _impossiblePaymentAt(Map<String, dynamic> raw) {
   ];
   final amounts = {for (final p in rows) if (p.source == PaymentSource.bank) bankDrawId(p): p.amount};
   for (final (i, MapEntry(key: id, value: text)) in paid.entries.indexed) {
-    if (!isPossiblePayments(parseRowPayments(text), amount: amounts[id])) return 'rowPayments[$i] の額';
+    final paid = parseRowPayments(text), was = confirmedWhenPaid(text);
+    if (isPossiblePayments(paid, amount: was ?? amounts[id])) continue;
+    if (was == null && _isDrawnInHistory(raw, paid)) continue; // 開発中の版（形式 6 の途中）が書いた。済ませたときの確定の額を書いていない
+    return 'rowPayments[$i] の額';
   }
   return null;
+}
+
+/// 済ませた額 [paid] が、どれも、履歴の「残高から引いた」行の額と同じか（いまの確定の額では説明できなくても、本人が引いた事実）
+bool _isDrawnInHistory(Map<String, dynamic> raw, RowPayments? paid) {
+  if (!isPossiblePayments(paid)) return false;
+  final drawn = <String, int>{};
+  for (final e in [for (final e in raw['balanceHistory'] as List? ?? const []) BalanceEntry.fromJson(e as Map<String, dynamic>)]) {
+    if (e.kind != BalanceEntryKind.draw || e.recordOnly) continue;
+    if (e.sourceKey case final id?) drawn[id] = (drawn[id] ?? 0) + e.amount;
+  }
+  return paid!.entries.every((e) => e.value == 0 || drawn[e.key] == e.value);
 }
 
 /// 書き出したら取り込めなくなる値があれば、その場所（'loans[0].interestRate' など）。無ければ null。

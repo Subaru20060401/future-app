@@ -103,7 +103,14 @@ class KeptRecords {
       if (ref.startsWith('d:')) continue; // 頭金（ローンと一緒に入っている）
       (ref.startsWith('m:') || ref.startsWith('p:') ? others : lasting).add(ref); // ゴミ箱は、空にできる
     }
-    return RecordIds(lasting: lasting, others: others, balanceAt: balanceAt, paymentDays: paymentDays);
+    final withoutMail = {...items['keptRows'] as List? ?? const []};
+    return RecordIds(
+      lasting: lasting,
+      others: others,
+      mails: {for (final p in rows) if (p.source != PaymentSource.manual && !withoutMail.contains(paymentRef(p))) paymentRef(p)},
+      balanceAt: balanceAt,
+      paymentDays: paymentDays,
+    );
   }();
 
   /// いまの家計データ [s] の控え。[export]: [s] の書き出し（HouseholdCodec.toExport）

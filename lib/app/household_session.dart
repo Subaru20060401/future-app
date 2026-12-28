@@ -28,7 +28,7 @@ import '../domain/household/kept_records.dart';
 import '../domain/household/older_records.dart';
 import '../domain/household/repair.dart' as repair;
 import '../domain/household/set_aside_records.dart';
-import '../domain/household/settled_marks.dart' show fitRowPayments;
+import '../domain/household/settled_marks.dart' show keepPaidAmounts;
 import '../domain/income/salary_records.dart';
 import '../domain/repositories/balance_repository.dart';
 import '../domain/repositories/budget_repository.dart';
@@ -292,7 +292,7 @@ class HouseholdSession extends ChangeNotifier {
     final filled = records == null ? null : parsed.withRecordsFrom(records);
     final backup = filled ?? parsed;
     final next = backup.toState(store.isLoaded ? store.copyState() : _unexportedFromStorage);
-    final setAside = unused == null ? null : SetAsideRecords.of(next.copy().view(), unused, backup.exportedAt);
+    final setAside = unused == null ? null : SetAsideRecords.of(next.copy().view(), unused, backup.exportedAt, clock());
     _repair(next); // 起動時と同じ自己修復（B8）。保存はこの後まとめて行う
     migrateSalaryRecords(next, writtenBy: backup.exportedAt); // 以前の版のファイルなら、給料の記録を新しい形へ移す
     final settled = isOlder &&
@@ -613,7 +613,7 @@ class HouseholdSession extends ChangeNotifier {
 
     // 💡 使わなかった控えは、直す前の中身と一緒に取っておく（本人が選ぶ）。⚠️ 家計データの保存で、控えのキーは上書きされる。先に書き終える
     if (report.older?.setAside case final unused?) {
-      final records = SetAsideRecords.of(next.copy().view(), unused, next.dataUpdatedAt ?? clock());
+      final records = SetAsideRecords.of(next.copy().view(), unused, next.dataUpdatedAt, clock());
       if (records != null) await setAside.put(records);
     }
     if (_repair(next)) repaired = true;
@@ -689,7 +689,7 @@ class HouseholdSession extends ChangeNotifier {
   //   ・何度走らせても結果が同じ（2回目は何も変えず false を返す）
   //   ・失った情報を推測で作らない（例: 消えた予定のIDは戻さない）
   //   戻り値: 何か直したら true（呼び出し側が保存する）
-  bool _repair(HouseholdState h) => [_repairRows(h), fitRowPayments(h)].contains(true);
+  bool _repair(HouseholdState h) => [_repairRows(h), keepPaidAmounts(h)].contains(true);
 
   bool _repairRows(HouseholdState h) => repair.repairHousehold(
         repair.RepairTarget(

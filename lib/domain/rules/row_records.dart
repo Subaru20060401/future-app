@@ -13,15 +13,25 @@ import '../models/models.dart';
 import '../pending/draw_ids.dart';
 
 /// 確定 1 通を済ませた処理（確認待ちの ID）→ その処理が済ませた額。
-/// 💡 額は「確認待ちで見せた額」。本人が直した実際の引き落とし額（履歴の額）とは別
+/// 💡 額は「確認待ちで見せた額」。本人が直した実際の引き落とし額（履歴の額）とは別。
+/// ⚠️ これは済ませたときの事実なので、確定の額があとから変わっても書き換えない。いまの確定に何円充てるかは、読むときに決める
+///   （CardBills.paymentsOf）。前は、確定が一時的に減ると記録の方を縮めていて、確定が戻ったときに、もう引いた分をもう一度聞いた
+///   （2026-12-28。GPT 第 6 回レビュー F1）
 typedef RowPayments = Map<String, int>;
 
-String rowPaymentsText(RowPayments paid) => jsonEncode(paid);
+// 済ませたときの確定の額を書いておく所（処理の ID は「種類:…」の形なので、重ならない）。
+// 💡 あるのは、確定の額があとから変わって、いまの額では記録を説明できない間だけ（settled_marks.dart の keepPaidAmounts）
+const String _wasKey = 'was';
+
+String rowPaymentsText(RowPayments paid, {int? was}) => jsonEncode({...paid, _wasKey: ?was});
+
+/// 記録 [text] を書いたときの確定の額（いまの確定の額で説明できる記録なら null）
+int? confirmedWhenPaid(String? text) => parseRowPayments(text) == null ? null : (jsonDecode(text!) as Map)[_wasKey] as int?;
 
 RowPayments? parseRowPayments(String? text) {
   if (text == null) return null;
   try {
-    return {for (final e in (jsonDecode(text) as Map).entries) e.key as String: e.value as int};
+    return {for (final e in (jsonDecode(text) as Map).entries) e.key as String: e.value as int}..remove(_wasKey);
   } catch (_) {
     return null;
   }
@@ -38,7 +48,8 @@ bool isPossiblePayments(RowPayments? paid, {int? amount}) {
   return values.every((v) => v * sign >= 0) && values.fold(0, (sum, v) => sum + v) * sign <= amount * sign;
 }
 
-/// 確定の額が [amount] に減って、済ませた額 [paid] の方が多くなったとき、全額が済んでいる記録に合わせる（割合のまま減らす）
+/// 済ませた額 [paid] のうち、いまの確定の額 [amount] に充てる分。確定の額が減って [paid] の方が多い（0 円・払い戻しになったときも）なら、
+/// 全額が済んでいることにして、割合で分ける。💡 読むときだけ使う（記録は変えない）
 RowPayments fittedPayments(RowPayments paid, int amount) {
   final sum = paid.values.fold(0, (sum, v) => sum + v), result = {for (final e in paid.entries) e.key: e.value * amount ~/ sum};
   final last = paid.keys.last;
