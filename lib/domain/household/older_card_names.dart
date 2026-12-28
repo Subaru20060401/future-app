@@ -278,11 +278,16 @@ class _Plan {
       final closest = closestUnits(units, amount);
       if (closest != null && (part == null || gapOf(closest) < gapOf(part))) part = closest;
     }
-    final apart = part == null ? null : gapOf(part), isNear = gap * 10 <= amount.abs();
-    // 全部を引いた（見込みと違う額で引く・確定の額が少し違うこともある。⚠️ 1 割より大きく違うなら、引いた方の明細がもう無いのかもしれない）
+    final apart = part == null ? null : gapOf(part);
+    // 見込みで引いた額は、1 円まで合うときだけ済みとみなす（額が違えば、残して聞く）。
+    // 💡 分割・ローンを消した跡は、以前の版のデータに無い。「見込みと少し違う額で引いた」のか「引いた方を消して、額の近いまだの請求が残った」のかは
+    //   見分けられない。1 割以内なら済みとしていて、まだの請求が引かれないまま消えた（2026-12-28。GPT 第 6 回レビュー F4。本人の決定）
+    if (!isConfirmed) return apart == 0 && amount != 0 ? (done: part!, isExact: true) : (done: const [], isExact: false);
+    // 確定の額は、中身と少し違うのがふつう。全部が入っている（⚠️ 1 割より大きく違うなら、確定の方の明細がもう無いのかもしれない）
+    final isNear = gap * 10 <= amount.abs();
     if (isNear && (apart == null || gap * 2 < apart)) return (done: whole, isExact: false);
-    // 一部だけを引いた方が、額に合う。どちらとも言えないとき・全部では確定に入りきらないときも、どちらの説明でも済んでいる一部だけ
-    final isOver = isConfirmed && sumOf(whole) > amount;
+    // 一部だけが入っている方が、額に合う。どちらとも言えないとき・全部では確定に入りきらないときも、どちらの説明でも済んでいる一部だけ
+    final isOver = sumOf(whole) > amount;
     if (apart != null && apart * 2 < amount.abs() && (isNear || isOver || apart * 2 < gap)) return (done: part!, isExact: apart == 0);
     return (done: const [], isExact: false);
   }

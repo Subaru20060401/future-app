@@ -31,7 +31,7 @@ void main() {
         }
         expect(bad, isEmpty, reason: '${bad.length} 件\n${bad.join('\n')}');
         // 💡 全部を聞けば消えはしないが、済んだと分かる支払いまで聞かない（336 件中。2026-12-28 の値。減るのはよい）
-        expect(asked, lessThanOrEqualTo(switch (way) { UnprovenWay.exact => noted ? 0 : 148, UnprovenWay.actual => noted ? 15 : 148, UnprovenWay.skip => noted ? 105 : 208 }));
+        expect(asked, lessThanOrEqualTo(switch (way) { UnprovenWay.exact => noted ? 0 : 148, UnprovenWay.actual => noted ? 15 : 208, UnprovenWay.skip => noted ? 105 : 208 }));
       });
     }
   }

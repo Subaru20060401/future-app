@@ -35,11 +35,15 @@ void main() {
             }
           }
         }
-        // ⚠️ 残っている限界（504 件中）: 分割・ローン・頭金を消した跡は、以前の版のデータのどこにも無い。引いた額と近い額の中身が 1 つだけ
-        //   残っていると、「その中身を、少し違う額で引いた」場合と同じデータになる。ぴったり同じ額のときだけ済みとみなすようにすると、この件数は
-        //   42 件ずつに減るが、名前を変えただけの人にも、もう引いた請求を聞き直す。どちらにするかは決まっていない（docs の §10-10）
-        final known = kinds.contains(UnprovenKind.loan) ? (way == UnprovenWay.exact ? 258 : 294) : 0;
-        expect(bad.length, lessThanOrEqualTo(known), reason: '${bad.length} 件\n${bad.join('\n')}');
+        // ⚠️ 残っている限界（504 件中 42 件）: 分割・ローン・頭金を消した跡は、以前の版のデータのどこにも無い。残った中身が、引いた額と 1 円まで
+        //   同じだと、「その中身を引いた」場合とまったく同じデータになる。額が 1 円でも違えば聞く（docs の §10-10）
+        if (kinds.contains(UnprovenKind.loan)) {
+          final drawn = way == UnprovenWay.exact ? 30000 : 29880;
+          expect(bad.where((b) => !b.contains(' $drawn 円の Y')), isEmpty);
+          expect(bad.length, lessThanOrEqualTo(42));
+        } else {
+          expect(bad, isEmpty, reason: '${bad.length} 件\n${bad.join('\n')}');
+        }
       });
     }
   }
