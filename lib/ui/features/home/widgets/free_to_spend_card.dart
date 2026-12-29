@@ -29,6 +29,7 @@ class FreeToSpendCard extends ConsumerWidget {
       subtitle: '翌々月末まで、残高が足りなくならない範囲',
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Semantics(
+          container: true, // 💡 下の「試す」のボタンと分ける（まとまると、ボタンの中にボタンが入る）
           button: true,
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadius.m),

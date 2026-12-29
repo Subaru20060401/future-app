@@ -297,7 +297,7 @@ class ColorChoice extends StatelessWidget {
       );
 }
 
-/// 入力の画面の、欄のまとまり（白いカードに、欄を縦に並べる）
+/// 入力の画面の、欄のまとまり（白いカードに、欄を縦に並べる）。読み上げのノードの分け方は SectionCard と同じ
 class FormCard extends StatelessWidget {
   const FormCard({super.key, this.title, this.caption, required this.children});
 
@@ -312,10 +312,10 @@ class FormCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (title != null) Semantics(header: true, child: Text(title!, style: AppText.title)),
-              if (caption != null) Text(caption!, style: AppText.caption),
+              if (title != null) Semantics(container: true, header: true, child: Text(title!, style: AppText.title)),
+              if (caption != null) Semantics(container: true, child: Text(caption!, style: AppText.caption)),
               if (title != null || caption != null) const SizedBox(height: AppSpace.xs),
-              FormColumn(children: children),
+              Semantics(container: true, child: FormColumn(children: children)),
             ],
           ),
         ),

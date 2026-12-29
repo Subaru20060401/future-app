@@ -48,6 +48,10 @@ Phase 1 の案からの変更と理由は §6。
 
 ⚠️ ダイアログの中で使う部品に `LayoutBuilder` を入れない（大きさを決められず例外になる）。幅は `MediaQuery` で見る。
 
+⚠️ `Card` は中身を読み上げの 1 つのノードにまとめる。押せるものが 1 つだけだと見出しに入り、Web ではボタンが無くなる（タップは効くので気づけない）。
+見出しのあるカードは `SectionCard`／`FormCard` を使う（見出し・補足・中身を分けてある）。説明の文と並べて `InkWell` を直接置くときは
+`Semantics(container: true, button: true)` で包む（`test/ui/features/home_cards_semantics_test.dart`）。
+
 ## 4. 画面ごとの形
 | 画面 | 形 |
 |---|---|

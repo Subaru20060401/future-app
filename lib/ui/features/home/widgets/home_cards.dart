@@ -142,32 +142,35 @@ class _NoticeTile extends StatelessWidget {
     final n = notice;
     final (color, background) = _colorsOf(n.kind);
     final amount = n.amount;
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.m),
-      onTap: () => openHomeNotice(context, n),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
-        child: Row(
-          children: [
-            IconBadge(_iconOf(n.kind), color: color, background: background),
-            const SizedBox(width: AppSpace.m),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(n.title, style: AppText.bodyBold),
-                  Text(n.detail, style: AppText.caption),
-                ],
+    return Semantics(
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.m),
+        onTap: () => openHomeNotice(context, n),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpace.s),
+          child: Row(
+            children: [
+              IconBadge(_iconOf(n.kind), color: color, background: background),
+              const SizedBox(width: AppSpace.m),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(n.title, style: AppText.bodyBold),
+                    Text(n.detail, style: AppText.caption),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: AppSpace.s),
-            if (amount != null)
-              FitAmount(
-                maxFraction: 0.3,
-                child: MoneyText(n.isOutgoing ? -amount : amount, signed: true, style: AppText.bodyBold),
-              ),
-            const Icon(Icons.chevron_right, size: 20, color: AppColors.subtle),
-          ],
+              const SizedBox(width: AppSpace.s),
+              if (amount != null)
+                FitAmount(
+                  maxFraction: 0.3,
+                  child: MoneyText(n.isOutgoing ? -amount : amount, signed: true, style: AppText.bodyBold),
+                ),
+              const Icon(Icons.chevron_right, size: 20, color: AppColors.subtle),
+            ],
+          ),
         ),
       ),
     );

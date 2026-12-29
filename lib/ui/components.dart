@@ -269,9 +269,12 @@ class ItemRow extends StatelessWidget {
         ),
       ),
     );
-    return onTap == null
-        ? row
-        : InkWell(onTap: onTap, borderRadius: BorderRadius.circular(AppRadius.s), child: row);
+    if (onTap == null) return row;
+    // 💡 押せる行は独立したノードにする（まわりの見出し・説明とまとまると、読み上げでボタンと分からない）
+    return Semantics(
+      container: true,
+      child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(AppRadius.s), child: row),
+    );
   }
 }
 
@@ -400,7 +403,10 @@ class StatusBanner extends StatelessWidget {
   }
 }
 
-/// 見出しつきのカード
+/// 見出しつきのカード。
+///   ⚠️ 見出し・補足・中身は、読み上げで別々のノードにする（`container: true`）。[Card] は中身を 1 つのノードに
+///     まとめるので、押せる行が 1 つだけだと、その行まで見出しに入って Web ではボタンが無くなる（2 つ以上なら
+///     まとめられずに分かれる）。見出しだけ分けても足りない（行がカードとまとまって見出しを子に持ち、ボタンにならない）
 class SectionCard extends StatelessWidget {
   const SectionCard({
     super.key,
@@ -432,7 +438,7 @@ class SectionCard extends StatelessWidget {
                   const SizedBox(width: AppSpace.s),
                 ],
                 Expanded(
-                  child: Semantics(header: true, child: Text(title, style: AppText.title)),
+                  child: Semantics(container: true, header: true, child: Text(title, style: AppText.title)),
                 ),
                 ?trailing,
               ],
@@ -440,10 +446,10 @@ class SectionCard extends StatelessWidget {
             if (subtitle != null)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Text(subtitle!, style: AppText.caption),
+                child: Semantics(container: true, child: Text(subtitle!, style: AppText.caption)),
               ),
             const SizedBox(height: AppSpace.s),
-            child,
+            Semantics(container: true, child: child),
           ],
         ),
       ),
