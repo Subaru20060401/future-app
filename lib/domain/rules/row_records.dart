@@ -12,29 +12,81 @@ import '../household/household_data.dart';
 import '../models/models.dart';
 import '../pending/draw_ids.dart';
 
-/// 確定 1 通を済ませた処理（確認待ちの ID）→ その処理が済ませた額。
-/// 💡 額は「確認待ちで見せた額」。本人が直した実際の引き落とし額（履歴の額）とは別。
+/// 確定 1 通を済ませた処理（確認待ちの ID）→ その処理で残高から引いた額（多く引いて残高に戻した分は除く）。引かずに「残高に入っている」と
+/// 確かめただけなら、そのとき出ていた額。
 /// ⚠️ これは済ませたときの事実なので、確定の額があとから変わっても書き換えない。いまの確定に何円充てるかは、読むときに決める
 ///   （CardBills.paymentsOf）。前は、確定が一時的に減ると記録の方を縮めていて、確定が戻ったときに、もう引いた分をもう一度聞いた
 ///   （2026-12-28。GPT 第 6 回レビュー F1）
 typedef RowPayments = Map<String, int>;
 
-// 済ませたときの確定の額を書いておく所（処理の ID は「種類:…」の形なので、重ならない）。
-// 💡 あるのは、確定の額があとから変わって、いまの額では記録を説明できない間だけ（settled_marks.dart の keepPaidAmounts）
-const String _wasKey = 'was';
+/// 確定の残りを、出ていた額と違う額で引いた（本人が実際の額を打った）ときに、どこまで済んだと確かめたか。
+/// [amount]: 出ていた額。この分は済んだ。[drawn]: 引いた額。[rows]: そのときの、その請求の確定と、残高に戻した行（ID → 額。CardBills.stateOf）。
+/// [until]: そのあと、確定が変わってから残りを処理した ID（その処理がある間は、引いた額で数える）
+/// ⚠️ 確かめたのは、そのときの確定について。確定の額が変わった・もう 1 通が届いた・多く引いた分を残高に戻したら、引いた額で数え直す。前は [amount] だけを書いていて、
+///   4,000 円の差額を 3,000 円と打って引いたあとで確定が 1,500 円増えると、まだの 2,500 円のうち 1,000 円が、どこにも出なかった
+///   （2027-01-01。GPT 第 7 回レビュー G2）。元の確定に戻れば、また済んだことになる
+typedef SettledAs = ({int amount, int drawn, Map<String, int> rows, String? until});
 
-String rowPaymentsText(RowPayments paid, {int? was}) => jsonEncode({...paid, _wasKey: ?was});
+/// 確定 1 通の記録。[was]: 引いた額 [paid] を説明できる確定の額（いまの確定の額で説明できるなら null。settled_marks.dart の keepPaidAmounts）
+/// [settled]: 出ていた額と違う額で引いた処理 → どこまで済んだと確かめたか
+typedef RowRecord = ({RowPayments paid, int? was, Map<String, SettledAs> settled});
 
-/// 記録 [text] を書いたときの確定の額（いまの確定の額で説明できる記録なら null）
-int? confirmedWhenPaid(String? text) => parseRowPayments(text) == null ? null : (jsonDecode(text!) as Map)[_wasKey] as int?;
+// 処理の ID は「種類:…」の形なので、重ならない
+const String _wasKey = 'was', _settledKey = 'settled';
 
-RowPayments? parseRowPayments(String? text) {
+String rowPaymentsText(RowPayments paid, {int? was, Map<String, SettledAs> settled = const {}}) => jsonEncode({
+      ...paid,
+      _wasKey: ?was,
+      if (settled.keys.any(paid.containsKey))
+        _settledKey: {
+          for (final MapEntry(key: by, value: c) in settled.entries)
+            if (paid.containsKey(by)) by: {'amount': c.amount, 'drawn': c.drawn, 'rows': c.rows, if (paid.containsKey(c.until)) 'until': c.until},
+        },
+    });
+
+/// 記録 [text] を読む（無い・読めなければ null）
+RowRecord? parseRowRecord(String? text) {
   if (text == null) return null;
   try {
-    return {for (final e in (jsonDecode(text) as Map).entries) e.key as String: e.value as int}..remove(_wasKey);
+    final m = jsonDecode(text) as Map<String, dynamic>, was = m.remove(_wasKey) as int?, settled = m.remove(_settledKey) as Map<String, dynamic>?;
+    return (
+      paid: {for (final e in m.entries) e.key: e.value as int},
+      was: was,
+      settled: {
+        for (final MapEntry(key: by, value: c as Map) in (settled ?? const <String, dynamic>{}).entries)
+          by: (
+            amount: c['amount'] as int,
+            drawn: c['drawn'] as int,
+            rows: {for (final e in (c['rows'] as Map).entries) e.key as String: e.value as int},
+            until: c['until'] as String?,
+          ),
+      },
+    );
   } catch (_) {
     return null;
   }
+}
+
+RowPayments? parseRowPayments(String? text) => parseRowRecord(text)?.paid;
+
+/// 記録 [text] の引いた額を説明できる確定の額（いまの確定の額で説明できる記録なら null）
+int? confirmedWhenPaid(String? text) => parseRowRecord(text)?.was;
+
+/// 記録 [r] の処理 [by] は、いまも、出ていた額が済んだと言えるか: 引いた額のうち残高に戻した分が無く、確定も変わっていない（[isSame]）
+bool isStillSettled(RowRecord r, String by, bool Function(Map<String, int> rows) isSame) => switch (r.settled[by]) {
+      final c? => r.paid[by] == c.drawn && !r.paid.containsKey(c.until) && isSame(c.rows),
+      null => false,
+    };
+
+/// 記録 [r] の処理ごとに、確定の何円分が済んだか
+RowPayments settledAmounts(RowRecord r, bool Function(Map<String, int> rows) isSame) => r.settled.isEmpty
+    ? r.paid
+    : {for (final e in r.paid.entries) e.key: isStillSettled(r, e.key, isSame) ? r.settled[e.key]!.amount : e.value};
+
+/// 正しい形の記録か（kRecordFormats）
+bool isRowRecord(String text) {
+  final r = parseRowRecord(text);
+  return r != null && isPossiblePayments(r.paid) && r.settled.values.every((c) => c.amount > 0 && c.drawn >= 0 && c.rows.isNotEmpty);
 }
 
 /// ありえる記録か: 空でない・確定の額（[amount]。分からなければ null）と同じ向きで、合計が確定の額を超えない。

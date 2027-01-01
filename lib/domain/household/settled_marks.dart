@@ -41,10 +41,12 @@ bool isOwnPayer(String key) => parseCardBillId(key) == null && bankRowId(key) ==
 /// 済んでいる請求 [bill] は、確定 [row] の一部を引いたものではない、と書く（[paid]: いま分かっている、充てた処理と額）
 void putNoPayment(HouseholdState s, String row, String bill, Map<String, int> paid) => putPayments(s, row, {bill: 0, ...paid});
 
-/// 確定 [row] を済ませた処理と額を [paid] にする（空なら、記録ごとなくす。済ませたときの確定の額は、そのまま）
-void putPayments(HouseholdState s, String row, RowPayments paid) {
-  final was = confirmedWhenPaid(s.rowPayments[row]);
-  paid.isEmpty ? s.rowPayments.remove(row) : s.rowPayments[row] = rowPaymentsText(paid, was: was);
+/// 確定 [row] を済ませた処理と、引いた額を [paid] にする（空なら、記録ごとなくす）。[settled]: どこまで済んだと確かめたか（無ければ、そのまま）
+void putPayments(HouseholdState s, String row, RowPayments paid, {Map<String, SettledAs>? settled}) {
+  final old = parseRowRecord(s.rowPayments[row]);
+  paid.isEmpty
+      ? s.rowPayments.remove(row)
+      : s.rowPayments[row] = rowPaymentsText(paid, was: old?.was, settled: settled ?? old?.settled ?? const {});
 }
 
 /// 何円分を済ませたかを書いてある確定 [row] に、処理 [key] の [amount] 円も書く（書いていない確定は、中身から決まるので、何もしない）
@@ -53,9 +55,9 @@ void addPayer(HouseholdState s, String row, String key, int amount) {
   if (paid != null && amount > 0) putPayments(s, row, {...paid, key: amount});
 }
 
-/// 確定の額が変わって、済ませた額を説明できなくなった記録（確定が減った・0 円や払い戻しになった）に、済ませたときの確定の額を書く。
-/// 説明できるようになったら消す（元の額に戻れば、記録も元どおり）。変えたら true。[before]: 変わる前の確定の額（確定の ID → 額）
-/// 💡 同じメールの確定の額が、あとから変わったとき（メールの読み取りを直したなど）だけ起きる。
+/// いまの確定の額では、引いた額を説明できない記録（確定が減った・0 円や払い戻しになった・確定より多い額を打って引いた）に、説明できる確定の額
+/// （済ませたときの額。無ければ、引いた額の合計）を書く。説明できるようになったら消す（元の額に戻れば、記録も元どおり）。変えたら true。
+/// [before]: 変わる前の確定の額（確定の ID → 額）
 ///   ⚠️ 済ませた額は変えない（本人が残高から引いた事実。RowPayments）。書かないと、自分で書いたバックアップを、ありえない記録として断る
 bool keepPaidAmounts(HouseholdState s, {Map<String, int> before = const {}}) {
   if (s.rowPayments.isEmpty) return false;
@@ -66,14 +68,13 @@ bool keepPaidAmounts(HouseholdState s, {Map<String, int> before = const {}}) {
       if (p.source == PaymentSource.bank) bankDrawId(p): p.amount,
   };
   for (final MapEntry(key: id, value: amount) in amounts.entries) {
-    final text = s.rowPayments[id], paid = parseRowPayments(text);
+    final record = parseRowRecord(s.rowPayments[id]), paid = record?.paid, old = record?.was;
     if (paid == null || paid.isEmpty) continue;
-    final old = confirmedWhenPaid(text);
     final was = isPossiblePayments(paid, amount: amount)
         ? null
         : [?old, ?before[id]].where((v) => isPossiblePayments(paid, amount: v)).firstOrNull ?? paid.values.fold<int>(0, (sum, v) => sum + v);
     if (was == old) continue;
-    s.rowPayments[id] = rowPaymentsText(paid, was: was);
+    s.rowPayments[id] = rowPaymentsText(paid, was: was, settled: record!.settled);
     changed = true;
   }
   return changed;
@@ -163,17 +164,26 @@ void moveDrawIds(HouseholdState s, String Function(String id) newId) {
   s.settledAt
     ..clear()
     ..addAll(marks);
-  final paid = <String, RowPayments>{}, was = <String, int>{};
+  final paid = <String, RowPayments>{}, was = <String, int>{}, settled = <String, Map<String, SettledAs>>{};
   for (final e in s.rowPayments.entries) {
-    if (confirmedWhenPaid(e.value) case final amount?) was[newId(e.key)] = amount;
-    final to = paid[newId(e.key)] ??= {};
-    for (final p in (parseRowPayments(e.value) ?? const <String, int>{}).entries) {
+    final to = paid[newId(e.key)] ??= {}, record = parseRowRecord(e.value);
+    if (record == null) continue;
+    if (record.was case final amount?) was[newId(e.key)] = amount;
+    for (final p in record.paid.entries) {
       to[newId(p.key)] = (to[newId(p.key)] ?? 0) + p.value;
+    }
+    for (final MapEntry(key: by, value: c) in record.settled.entries) {
+      (settled[newId(e.key)] ??= {})[newId(by)] = (
+        amount: c.amount,
+        drawn: c.drawn,
+        rows: {for (final r in c.rows.entries) newId(r.key): r.value},
+        until: switch (c.until) { final id? => newId(id), null => null },
+      );
     }
   }
   s.rowPayments
     ..clear()
-    ..addAll({for (final e in paid.entries) e.key: rowPaymentsText(e.value, was: was[e.key])});
+    ..addAll({for (final e in paid.entries) e.key: rowPaymentsText(e.value, was: was[e.key], settled: settled[e.key] ?? const {})});
   keepPaidAmounts(s);
   _moveInTraces(s, newId);
   final unsure = {for (final e in s.unsureDraws.entries) newId(e.key): newId(e.value)};

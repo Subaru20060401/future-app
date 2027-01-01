@@ -97,7 +97,8 @@ abstract interface class BalanceRepository {
 
   /// 残高から引いて処理済みにする。実際に処理したら true。
   /// [seen] が、いまの確認待ちに同じ ID・日付・額で無ければ何もせず false（処理済み・元の支払いを消した・変えた・
-  /// 見込みが銀行の確定に置き換わった）。[actual]: 利用者が入力した実際の額（見込みの額は比べない。0 円なら処理済みにだけする）。
+  /// 見込みが銀行の確定に置き換わった）。[actual]: 利用者が入力した実際の額（入力したときも、[seen] の額は比べる。見せた額についての答えなので。
+  /// 0 円なら処理済みにだけする。カードの請求・銀行の確定では、0 円だったことも履歴に残す）。
   /// [reflection]: 画面が見せた「残高に含まれているか」。残高が入れ直されて変わっていたら引かない（二重に引くおそれ）
   bool applyDraw(PendingDraw seen, {required DrawReflection reflection, int? actual});
 

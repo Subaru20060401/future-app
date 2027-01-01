@@ -9,9 +9,12 @@ import '../rules/bill_link.dart';
 import 'household_state.dart';
 import 'settled_marks.dart';
 
-/// 履歴にある、確認待ちの [id] で引いた額（引いた記録が無ければ null。「入っている」と確かめただけのときなど）
-int? drawnFor(HouseholdState s, String id) =>
-    s.balanceHistory.where((e) => e.kind == BalanceEntryKind.draw && !e.recordOnly && e.sourceKey == id).firstOrNull?.amount;
+/// 履歴にある、確認待ちの [id] で引いた額（引いた記録が無ければ null。「入っている」と確かめただけのときなど）。
+/// 💡 「実際は 0 円だった」も null（どの中身とも照らせない）
+int? drawnFor(HouseholdState s, String id) => s.balanceHistory
+    .where((e) => e.kind == BalanceEntryKind.draw && !e.recordOnly && e.sourceKey == id && e.amount != 0)
+    .firstOrNull
+    ?.amount;
 
 String billOfLink(String link) => switch (parseBillLink(link)) {
       final l? => cardBillId(l.card, l.month, l.part),

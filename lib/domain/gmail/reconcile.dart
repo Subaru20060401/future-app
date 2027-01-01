@@ -105,15 +105,19 @@ typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSourc
     for (final p in retained.where((p) => !isAmazonPayment(p))) rowKey(p),
   };
   // 💡 同じ内容のメールが 2 通あるときは、前に取り込んだ方を選ぶ（あとから届いた方に替わると、手書きのメモや付け替えが外れる）
-  final rowKeys = {for (final p in payments) if (p.sourceId.isNotEmpty) p.sourceId: rowKey(p)};
-  bool isKnown(MailPayment it) => rowKeys.containsKey(it.sourceId);
-  // 前からある明細と同じ内容か（別々に受け付けたあとで、なくなっていた明細も）。
+  final knownIds = {for (final p in payments) if (p.sourceId.isNotEmpty) p.sourceId};
+  bool isKnown(MailPayment it) => knownIds.contains(it.sourceId);
+  // 前からある明細（なくなっていて、いま戻ってきたものも、別々に受け付けたと分かっていれば: 印があるか、受け付けたときは違う内容だった）。
   // 💡 内容（カード・額・日時）は、別の取引でも同じになる（2 枚をまとめたあとの、同じ日・同じ額の確定など）。この明細は、もう別の 1 件と
   //   分かっているので、内容だけを見て「同じもの」「消したもの」「分割にしたもの」とみなさない
   //   ⚠️ 以前は内容だけで見ていて、2 枚をまとめたあとの取り込みで、確定の片方が消えた（2026-12-26。R5）
-  bool isOwn(MailPayment it) =>
-      it.sourceId.isNotEmpty &&
-      (rowKeys[it.sourceId] == contentKey(it) || (parseRowTrace(s.rowTraces[mailRef(it.sourceId)])?.separate ?? false));
+  //   ⚠️ 内容が前と同じときだけ、別の 1 件とみなしていて、額が直って、本人が消した別の確定と同じ額になると、消したものとみなして一緒に消えた
+  //     （2027-01-01。GPT 第 7 回レビュー G3）。本人が消したのは、消した明細のメール（deletedSourceIds）だけ
+  bool isOwn(MailPayment it) {
+    if (it.sourceId.isEmpty) return false;
+    final trace = isKnown(it) ? null : parseRowTrace(s.rowTraces[mailRef(it.sourceId)]), row = trace?.row;
+    return trace == null ? isKnown(it) : trace.separate || row != null && rowKey(row) != contentKey(it);
+  }
   // 💡 分割へ移動済みは復活させない。dupKey（日時・金額が変われば外れる）に加え、
   //   sourceId と「既存の分割払いのもとの明細か」でも照合して取りこぼしを防ぐ。
   bool isConverted(MailPayment it) =>
@@ -143,9 +147,8 @@ typedef MailPayment = ({String cardName, int amount, DateTime date, PaymentSourc
   for (final it in items) {
     first.update(contentKey(it), (o) => isEarlier(it, o) ? it : o, ifAbsent: () => it);
   }
-  int order(MailPayment it) =>
-      isOwn(it) ? 0 : (isKnown(it) ? 1 : (isRemembered(it) ? 2 : (first[contentKey(it)]!.sourceId == it.sourceId ? 3 : 4)));
-  for (final it in [for (var n = 0; n < 5; n++) ...items.where((it) => order(it) == n)]) {
+  int order(MailPayment it) => isOwn(it) ? 0 : (isRemembered(it) ? 1 : (first[contentKey(it)]!.sourceId == it.sourceId ? 2 : 3));
+  for (final it in [for (var n = 0; n < 4; n++) ...items.where((it) => order(it) == n)]) {
     // 💡 取得できた明細は日付にかかわらず追加する。since は既存明細を消す範囲だけ。
     final key = contentKey(it), own = isOwn(it);
     if (isConverted(it)) continue;

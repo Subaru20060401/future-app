@@ -13,7 +13,7 @@ import '../models/models.dart';
 import '../pending/draw_ids.dart';
 import '../rules/bill_link.dart';
 import '../rules/billing_rules.dart';
-import '../rules/row_records.dart';
+import 'card_rename.dart' show renameInRowTraces;
 import 'household_calc.dart';
 import 'household_state.dart';
 import 'keys.dart';
@@ -88,17 +88,7 @@ void _renameRecords(HouseholdState s, Map<String, String> renamed) {
         final due? when renamed.containsKey(due.card) => debitDueText((card: cardOf(due.card), amount: due.amount, date: due.date)),
         _ => at,
       });
-  s.rowTraces.updateAll((_, text) => switch (parseRowTrace(text)) {
-        final t? when t.row != null && renamed.containsKey(t.row!.cardName) => rowTraceText((
-            beside: t.beside,
-            separate: t.separate,
-            counted: t.counted,
-            bill: t.bill,
-            total: t.total,
-            row: t.row!.copyWith(cardName: cardOf(t.row!.cardName)),
-          )),
-        _ => text,
-      });
+  renameInRowTraces(s, cardOf);
   // メールの ID の無い確定（bank:カード|…）は、内容が見分け方なので、そのまま付け替えられる
   moveDrawIds(s, (id) => renamed.entries.fold(id, (id, e) => id.startsWith('bank:') ? renameCardInDrawId(id, e.key, e.value) : id));
 }

@@ -6,6 +6,8 @@
 //   ④ 本人が消した確定をもう引いてあれば、その確定で払った請求の方を処理済みにする
 //   ⚠️ 以前は、なくなった明細について何も覚えていなかった。引いた確定がなくなると見込みがもう一度出る・確定が戻ると別のカードに移した
 //     定期が 2 回引かれる・メールが戻ると別の買い物が消える、など（2026-12-26。GPT 再レビュー R1・R4・R6・R8）
+import 'dart:math';
+
 import '../expense/card_bills.dart';
 import '../models/models.dart';
 import '../pending/draw_ids.dart';
@@ -47,10 +49,11 @@ T changeRows<T>(HouseholdState s, DateTime now, T Function() change, {Payment? p
   final result = keepCounted(s, now, change);
   keepPaidAmounts(s, before: amounts);
   if (counted.isNotEmpty) _releaseGone(s, now, counted);
-  _returnRows(s, now);
   final fresh = [for (final p in s.payments) if (p.source == PaymentSource.bank && !rows.containsKey(p.id)) p];
+  final back = {for (final p in fresh) if (parseRowTrace(s.rowTraces[paymentRef(p)] ?? '')?.row?.amount == p.amount) p}; // なくなっていた確定
+  _returnRows(s, now);
   final same = {for (final p in s.payments) if (rows[p.id]?.amount == p.amount && p.id != placed?.id) p.id};
-  matchEstimates(s, now, arrived: [...fresh, for (final p in s.payments) if (p.id == placed?.id) p], touched: {
+  matchEstimates(s, now, back: back, arrived: [...fresh, for (final p in s.payments) if (p.id == placed?.id) p], touched: {
     for (final p in rows.values) if (!same.contains(p.id)) ...?parseRowPayments(s.rowPayments[bankDrawId(p)])?.keys,
   });
   linkPlacedRows(s, now, fresh: fresh);
@@ -71,7 +74,13 @@ void _releaseGone(HouseholdState s, DateTime now, Map<String, List<Payment>> cou
     (isReplaced ? gone : partly).add(at);
   });
   if (gone.isEmpty && partly.isEmpty) return;
-  final before = PaymentUses(s, now), places = {...s.settledAt}, released = releaseMarks(s, gone), uses = PaymentUses(s, now, keys: released);
+  final before = PaymentUses(s, now), places = {...s.settledAt}, released = releaseMarks(s, gone);
+  // なくなっている間に、ほかの請求の見込みとして引いてあった支払いは、その請求で済んだまま。
+  // ⚠️ まだに戻すと、確定の額が直っただけで、もう引いた支払いをもう一度聞く（2027-01-01。独立レビューの乱数）
+  for (final MapEntry(:key, value: place) in _paidPlaces(s, {for (final at in gone) ...counted[at]!}).entries) {
+    if (released.remove(key)) markSettled(s, key, place);
+  }
+  final uses = PaymentUses(s, now, keys: released);
   // いまもその請求の中身なら、替わった確定に入っている（別には聞かない）
   bool isInPlace(String key) {
     final bill = uses.byKey[key]?.bill, at = places[key];
@@ -267,12 +276,9 @@ void rememberLostRows(HouseholdState s, HouseholdCalc before, List<Payment> lost
       total: bill?.amount ?? 0,
       row: p.infoOnly ? null : p,
     );
-    final note = parseRowTrace(s.rowTraces[paymentRef(p)]);
-    if (note != null && isPaidElsewhereNote(p, note)) {
-      note.counted.forEach((key, place) {
-        if (s.handledDrawIds.contains(place) && (s.settledAt[key] == bill?.id || s.settledAt[key] == bankDrawId(p))) places[key] = place;
-      });
-    }
+    _paidPlaces(s, [p]).forEach((key, place) {
+      if (s.settledAt[key] == bill?.id || s.settledAt[key] == bankDrawId(p)) places[key] = place;
+    });
     s.rowTraces
       ..remove(paymentRef(p)) // なくなった順に並べる
       ..[paymentRef(p)] = rowTraceText(trace);
@@ -289,6 +295,13 @@ void rememberLostRows(HouseholdState s, HouseholdCalc before, List<Payment> lost
     isEmptyTrace(t) ? s.rowTraces.remove(key) : s.rowTraces[key] = rowTraceText(t);
   }
 }
+
+// 確定 [rows] で数えている支払いのうち、ほかの請求の見込みとして引いてあるもの → その請求（覚え書き paidElsewhereNote）
+Map<String, String> _paidPlaces(HouseholdState s, Iterable<Payment> rows) => {
+      for (final p in rows)
+        if (parseRowTrace(s.rowTraces[paymentRef(p)]) case final note? when isPaidElsewhereNote(p, note))
+          for (final e in note.counted.entries) if (s.handledDrawIds.contains(e.value)) e.key: e.value,
+    };
 
 // 同じ内容のメールの明細が、もう 1 件あるか
 bool _hasTwin(HouseholdState s, Payment p) {
@@ -417,6 +430,8 @@ _Counted? _markAgain(HouseholdState s, PaymentUses uses, Set<String> confirmed, 
     }
     folded = folded || s.payments.any((p) => paymentRef(p) == key && s.foldedDebitKeys.contains(debitKeyOf(p)));
   }
+  // ⚠️ その処理で引いた額まで（0 円と打って済ませた請求の中身を、引いたことにして確定から引かない。2027-01-01。独立レビューの乱数）
+  elsewhere.updateAll((by, amount) => min(amount, bills.drawnFor(by) ?? amount));
   return (bill: bill, elsewhere: elsewhere, places: places, folded: folded);
 }
 
@@ -425,10 +440,13 @@ void _payAgain(HouseholdState s, CardBills marked, _Counted counted) {
   // なくなっている間に見込みで引いた請求は、引いた額だけ。
   // ⚠️ 見込みで処理した請求の確定は、額が違っても差を聞かない（全額を済みとみなす）。そのまま使うと、この確定で数えていた支払いが
   //   決まらず、見込みの方を取り消したときに、確定とその支払いの両方をもう一度聞く
-  final paid = <String, int>{}, rows = counted.bill.rows;
+  final paid = <String, int>{}, rows = counted.bill.rows, ids = {for (final p in rows) bankDrawId(p)};
   for (final written in [true, false]) {
     for (final p in rows.where((p) => s.rowPayments.containsKey(bankDrawId(p)) == written)) {
       marked.paymentsOf(p).forEach((by, amount) {
+        // 確定そのものの処理は、その 1 通の分だけ。⚠️ その確定がなくなっている間に、ほかの 1 通へ充ててあった分も足すと、引いた額より多く済んだ
+        //   ことになって、残りが消える（2027-01-01。独立レビューの乱数）
+        if (bankRowId(by) case final row? when row != bankDrawId(p) && ids.contains(row)) return;
         final was = paid[by] ?? 0, drawn = written ? null : marked.paidByEstimate(by);
         paid[by] = drawn == null || was + amount <= drawn ? was + amount : (was > drawn ? was : drawn);
       });
@@ -443,8 +461,10 @@ void _payAgain(HouseholdState s, CardBills marked, _Counted counted) {
   counted.places.forEach((p, places) => s.rowTraces[paymentRef(p)] = rowTraceText(paidElsewhereNote(places)));
 }
 
-// 請求の確定 [rows] を済ませた処理と額 [paid] を、1 通ずつに分けて残す（確定そのものの処理は、その 1 通に。ほかは、額の同じ 1 通、
-// 無ければ前から順に）
+// 請求の確定 [rows] を済ませた処理と額 [paid] を、1 通ずつに分けて残す（確定そのものの処理は、その 1 通に。ほかは、もう書いてある 1 通、
+// 額の同じ 1 通、無ければ前から順に）
+// ⚠️ もう書いてある分を、額の同じ別の 1 通へ移すと、移された方は記録がなくなって、全額が済んだことになる（9,000 円の確定に 1,500 円と書いて
+//   あったのを、1,500 円の確定へ移して、残りの 7,500 円が消えた。2027-01-01）
 void _splitPayments(HouseholdState s, List<Payment> rows, Map<String, int> paid) {
   final rest = {...paid};
   final splits = {for (final p in rows) p: <String, int>{bankDrawId(p): ?rest.remove(bankDrawId(p))}};
@@ -457,19 +477,29 @@ void _splitPayments(HouseholdState s, List<Payment> rows, Map<String, int> paid)
       }
       continue;
     }
-    final same = [for (final p in rows) if (left(p) == amount) p];
     var more = amount;
-    for (final p in same.isEmpty ? rows : [same.first]) {
-      final part = more < left(p) ? more : left(p);
-      if (part <= 0) continue;
-      splits[p]![by] = part;
+    void give(Payment p, int most) {
+      final part = [more, left(p), most].reduce(min);
+      if (part <= 0) return;
+      splits[p]!.update(by, (v) => v + part, ifAbsent: () => part);
       more -= part;
+    }
+
+    for (final p in rows) {
+      give(p, parseRowPayments(s.rowPayments[bankDrawId(p)])?[by] ?? 0);
+    }
+    final same = [for (final p in rows) if (more > 0 && left(p) == more) p];
+    for (final p in same.isEmpty ? rows : [same.first]) {
+      give(p, more);
     }
   }
   splits.forEach((p, split) {
-    final id = bankDrawId(p);
-    if (confirmedWhenPaid(s.rowPayments[id]) != null) return; // 済ませたあとで確定の額が変わった。いまの額で分け直すと、済ませた額が変わる
-    split.keys.any((by) => by != id) ? s.rowPayments[id] = rowPaymentsText(split) : s.rowPayments.remove(id);
+    final id = bankDrawId(p), record = parseRowRecord(s.rowPayments[id]);
+    // 済ませたあとで確定の額が変わった・出ていた額と違う額で引いた。いまの額で分け直すと、引いた額の記録が変わる
+    if (record != null && (record.was != null || record.settled.isNotEmpty)) return;
+    // 全額をその 1 通として引いたなら、書かなくても、確定の印で分かる。⚠️ 一部だけなら残す（消すと、全額を引いたことになる。2027-01-01。独立レビュー）
+    final isWhole = split.length == 1 && split[id] == p.amount;
+    split.isEmpty || isWhole ? s.rowPayments.remove(id) : s.rowPayments[id] = rowPaymentsText(split);
   });
 }
 

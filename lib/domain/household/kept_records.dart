@@ -14,6 +14,7 @@ import '../rules/card_type.dart';
 import '../rules/difference_records.dart';
 import '../rules/row_records.dart';
 import 'backup_version.dart';
+import 'history_rows.dart';
 import 'household_data.dart';
 import 'newer_fields.dart';
 import 'record_lineage.dart';
@@ -54,6 +55,8 @@ class KeptRecords {
     this.loans = const [],
     this.subscriptions = const [],
     this.history = const [],
+    this.entries = const [],
+    this.historySize = 0,
     this.balanceAt,
   });
 
@@ -95,9 +98,24 @@ class KeptRecords {
   final DateTime? balanceAt;
   static const int _kHistory = 20;
 
+  /// 入出金の履歴のうち、済んだ支払いで引いた額・多く引いて残高に戻した額の行（[rowsFrom] から後。戻した方は全部）。新しい順。
+  /// 💡 以前の版は、300 件より古い行を消す（history_rows.dart）
+  final List<BalanceEntry> entries;
+
+  /// 入出金の履歴の件数（以前の版が、いっぱいになって消したかを見る。trimmedRows）
+  final int historySize;
+
+  /// 差額を聞く版（difference_records.dart）が、この控えを書いたときに知っていた明細（paymentRef）: 並んでいるもの・ゴミ箱・メールがなくなったもの。
+  /// ⚠️ 並んでいるものだけを見ると、メールがなくなっている間に以前の版で保存し直した確定が、以前の版で届いたことになり、戻ってきたときに
+  ///   聞かないまま消える（2027-01-01）
+  Set<String> get seen => items['billDifferences'] == null
+      ? const {}
+      : {for (final p in rows) paymentRef(p), ...cards.keys, ...?(items['rowTraces'] as Map?)?.keys.cast<String>()};
+
   /// この控えの記録の ID
   late final RecordIds ids = () {
-    final lasting = <String>{for (final id in [...history, ...draws.values]) RecordIds.historyRef(id)}, others = <String>{};
+    final lasting = <String>{for (final id in history) RecordIds.historyRef(id)}, others = <String>{};
+    others.addAll([for (final id in draws.values) if (!history.contains(id)) RecordIds.historyRef(id)]);
     for (final p in rows) {
       RecordIds.addPayment(p, lasting, others);
     }
@@ -112,12 +130,14 @@ class KeptRecords {
       mails: {for (final p in rows) if (p.source != PaymentSource.manual && !withoutMail.contains(paymentRef(p))) paymentRef(p)},
       balanceAt: balanceAt,
       paymentDays: paymentDays,
+      history: [for (final e in entries) RecordIds.historyRef(e.id)], // 古いものから、以前の版が消していることがある
+      historySize: historySize,
     );
   }();
 
   /// いまの家計データ [s] の控え。[export]: [s] の書き出し（HouseholdCodec.toExport）
   factory KeptRecords.of(HouseholdData s, Map<String, Object?> export) {
-    final from = _rowsFrom(s);
+    final from = _rowsFrom(s), returned = returnedEntryIds(s);
     return KeptRecords(
       items: {for (final key in kItemsAddedIn.keys) key: export[key]},
       fields: rowFieldsUnknownTo(1, export),
@@ -143,6 +163,11 @@ class KeptRecords {
       loans: s.loans,
       subscriptions: s.subscriptions,
       history: [for (final e in s.balanceHistory.take(_kHistory)) e.id],
+      entries: [
+        for (final e in s.balanceHistory)
+          if (returned.contains(e.id) || isDrawnAmount(s, e) && !(from != null && e.at.isBefore(from))) e,
+      ],
+      historySize: s.balanceHistory.length,
       balanceAt: s.balanceUpdatedAt,
     );
   }
@@ -180,6 +205,8 @@ class KeptRecords {
         'loans': [for (final l in loans) l.toJson()],
         'subscriptions': [for (final c in subscriptions) c.toJson()],
         'history': history,
+        'entries': [for (final e in entries) e.toJson()],
+        'historySize': historySize,
         'balanceAt': balanceAt?.toIso8601String(),
       });
 
@@ -206,6 +233,8 @@ class KeptRecords {
         loans: [for (final l in m['loans'] as List? ?? const []) Loan.fromJson(l as Map<String, dynamic>)],
         subscriptions: [for (final c in m['subscriptions'] as List? ?? const []) Subscription.fromJson(c as Map<String, dynamic>)],
         history: (m['history'] as List? ?? const []).cast<String>().toList(),
+        entries: [for (final e in m['entries'] as List? ?? const []) BalanceEntry.fromJson(e as Map<String, dynamic>)],
+        historySize: m['historySize'] as int? ?? 0,
         balanceAt: switch (m['balanceAt']) { final String at => DateTime.parse(at), _ => null },
       );
     } catch (_) {
@@ -238,7 +267,7 @@ final Map<String, bool Function(String key, String text)> kRecordFormats = {
   'cardTypes': (_, v) => CardType.values.any((t) => t.name == v),
   'chargeLinks': isBillLinkRecord,
   'settledAt': (_, v) => isSettledPlace(v),
-  'rowPayments': (_, v) => isPossiblePayments(parseRowPayments(v)),
+  'rowPayments': (_, v) => isRowRecord(v),
   'rowTraces': (_, v) => parseRowTrace(v) != null,
   'unsureDraws': (_, v) => v.isNotEmpty,
   'billDifferences': isDifferenceRecord,

@@ -2,7 +2,8 @@
 //   以前は ID と月だけを見ていたので、金額・日付を変えたあとに、変える前の画面から受け取れた・引けた。
 //   受け取り・引き落とし・払った の操作ごとに、①画面を開く ②別の操作（編集・取り込み・Gmail・シフトの変更）で内容が変わる
 //   ③古い画面で押す、を行い、残高・記録が何も変わらないこと、④見直せば（最新の内容なら）処理できることを確かめる。
-//   ⚠️ 利用者が実際の額を入力したときは、見込みが変わっていても入力した額で処理する（相手が同じなら）。
+//   ⚠️ 給料・入金は、利用者が実際の額を入力したなら、見込みが変わっていても入力した額で処理する（入力したのは、その 1 回の入金の全額）。
+//     引き落としは断る（入力した額のほかに「出ていた分は済んだ」とも記録するので、見ていない分まで済んだことになる。GPT 第 7 回レビュー G2b）。
 //   ⚠️ 正当な別の入金・毎月の繰り返しは今までどおり処理できる。期待する残高はコメントの式の手計算。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -273,12 +274,17 @@ void main() {
       expect(s.store.state.actualSalariesByWp.values, [5300]);
     });
 
-    test('引き落とし: 見込みが変わっても、入力した 11,800 円で引く（100,000 − 11,800）', () async {
+    test('引き落とし: 見込みが変わったら、入力していても断る。見直せば、入力した 11,800 円で引く（100,000 − 11,800）', () async {
       final s = await _start();
       final seen = _draw(s, 'A');
       expect((seen.amount, seen.date), (12000, DateTime(2026, 12, 14)));
       s.cardRepository.addPayment(cardName: 'A', amount: 3000, date: DateTime(2026, 11, 20));
-      expect(s.balanceRepository.applyDraw(seen, reflection: _not, actual: 11800), isTrue);
+      // 前は引けた（残高 88,200）。12,000 円を見て打った額で、15,000 円の全部が済んだことになった
+      expect(s.balanceRepository.applyDraw(seen, reflection: _not, actual: 11800), isFalse);
+      expect(s.store.state.currentBalance, 100000);
+      final now = _draw(s, 'A');
+      expect(now.amount, 15000); // 12,000 + 3,000
+      expect(s.balanceRepository.applyDraw(now, reflection: _not, actual: 11800), isTrue);
       expect(s.store.state.currentBalance, 88200);
     });
 

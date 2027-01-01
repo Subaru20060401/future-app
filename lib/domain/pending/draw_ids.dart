@@ -47,6 +47,9 @@ String nextBankDrawId(Payment p, Set<String> handled) {
 /// 確認待ちの ID [drawId] の、銀行の確定の ID（何回目かを除く）。銀行の確定でなければ null
 String? bankRowId(String drawId) => drawId.startsWith('bank:') ? drawId.replaceFirst(RegExp(r'\+\d+$'), '') : null;
 
+/// カードの請求・銀行の確定の ID か（あとから届く確定と、引いた額を比べるもの）
+bool isBillDrawId(String drawId) => parseCardBillId(drawId) != null || bankRowId(drawId) != null;
+
 String subDrawId(String subId, DateTime payMonth) =>
     'sub:$subId:${monthKey(payMonth)}';
 

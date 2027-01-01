@@ -3,6 +3,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/domain/rules/card_type.dart';
+import 'package:my_counter_app/domain/rules/difference_records.dart';
 
 import 'support/bill_story.dart';
 
@@ -681,4 +682,51 @@ void main() {
       await s.expectFar(85000, 'A を戻した');
     });
   }
+
+  // 三井 1,500 を引いた（98,500）。Amazonマスター 7,000 はまだ。確定 9,000 円（1,500 円は引いた分 → まだは 7,500）と、もう 1 通の確定 1,500 円が
+  // 届く: 100,000 − 9,000 − 1,500 ＝ 89,500。確定のメールがなくなって戻っただけなら、何度でも同じ。
+  // ⚠️ 2026-12 まで、9,000 円がなくなっている間は「1,500 円の確定は、引いた分」に見えるのを、戻る直前に書き留めていて、引いた 1,500 円が
+  //   2 通の両方に入っていた（1,500 円が、見込みからも確認待ちからも消えた）
+  group('片方だけ引いた月の確定が 2 通あって、メールがなくなって戻る', () {
+    final since = differencesSince;
+    tearDown(() => differencesSince = since);
+    List<int> waiting() => [for (final d in s.a.pendingDraws) d.amount]..sort();
+    for (final asks in [false, true]) {
+      for (final gone in [['k1'], ['k2'], ['k1', 'k2']]) {
+        test('$gone${asks ? '（差額を聞く確定）' : ''}', () async {
+          differencesSince = asks ? DateTime(2000) : DateTime(2030);
+          for (final amazonAmount in [7000, 7500]) {
+            await s.start(cards: [olive, amazon]);
+            s.usage('a', olive, 1500, nov(4));
+            s.usage('z', amazon, amazonAmount, nov(4));
+            s.pay(1500);
+            s.bank('k1', olive, 9000);
+            s.bank('k2', olive, 1500);
+            // 💡 9,000 円がちょうど 1,500 ＋ 7,500 で、差額を聞かない確定なら、2 通目の 1,500 円は、引いた 1,500 円の確定とみなす（前からの決まり）
+            final far = amazonAmount == 7500 && !asks ? 91000 : 89500;
+            await s.expectFar(far, '2 通');
+            final was = waiting();
+            if (amazonAmount == 7000) expect(was, [1500, 7500]);
+            void isSame(String why) {
+              expect(s.far, far, reason: '$why $amazonAmount');
+              expect(waiting().fold(0, (sum, v) => sum + v), was.fold(0, (sum, v) => sum + v), reason: '$why $amazonAmount');
+            }
+
+            for (final atOnce in [true, false, true]) {
+              final mails = {for (final id in gone) id: s.mails.remove(id)!};
+              s.fetch();
+              expect(s.a.effectiveBalance, 98500);
+              for (final e in mails.entries) {
+                s.mails[e.key] = e.value;
+                if (!atOnce) s.fetch();
+              }
+              s.fetch();
+              isSame(atOnce ? 'いっしょに戻った' : '1 通ずつ戻った');
+            }
+            await s.expectFar(far, '書き出して読み直した');
+          }
+        });
+      }
+    }
+  });
 }

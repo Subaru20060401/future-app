@@ -12,6 +12,8 @@
 //   ⑪ 本人が明細を（引いたものも）消している間に変えても、ゴミ箱から戻せば、消さずに変えたのと同じ
 //   これを、同じ日・同じ額の利用や確定・一部だけの反映・カードのまとめ・支払い方の変更・削除と復元を混ぜて、1 手ごとに確かめる
 //   （2026-12-26。GPT 再レビュー R1〜R8 は、どれもこの性質のどれかを破っていた）
+//   同じ種を、確定との差額（bill_differences.dart）を全期間で聞くようにして、確定は出ていた額と違う額を打って引くときもある形でも流す
+//   （2027-01-01。なくなっている間に引いた別の請求を、戻ってきた確定に充てていた。種 80088）
 @Timeout(Duration(minutes: 5)) // 乱数の家計をたくさん計算する。遅い端末（Windows で並列など）では既定の 30 秒に収まらない
 library;
 
@@ -21,7 +23,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/domain/household/household_calc.dart';
 import 'package:my_counter_app/domain/household/row_changes.dart' show keepsWithoutMail;
 import 'package:my_counter_app/domain/pending/draw_ids.dart';
+import 'package:my_counter_app/domain/pending/pending.dart' show PendingDraw;
 import 'package:my_counter_app/domain/rules/card_type.dart';
+import 'package:my_counter_app/domain/rules/difference_records.dart';
 
 import 'support/household_harness.dart';
 import 'support/test_app.dart';
@@ -31,8 +35,9 @@ typedef _Mail = ({String cardName, int amount, DateTime date, PaymentSource sour
 const _olive = '三井OLIVE', _amazon = 'Amazonマスター';
 
 class _Run {
-  _Run(this.seed) : r = Random(seed), r2 = Random(seed + 1), r3 = Random(seed + 2);
+  _Run(this.seed, {this.isTyped = false}) : r = Random(seed), r2 = Random(seed + 1), r3 = Random(seed + 2);
   final int seed;
+  final bool isTyped; // 確定は、出ていた額と違う額を打って引くことがある
   final Random r, r2, r3; // [r2]・[r3]: あとから足した性質の分（[r] を使うと、前に見つけた種の中身が変わる）
   late HouseholdHarness a;
   DateTime now = DateTime(2026, 11, 1, 9);
@@ -42,6 +47,14 @@ class _Run {
   int _count = 0;
   bool reload = false;
   DateTime entered = DateTime(2026, 11, 1); // 残高を書いた日
+
+  /// [d] を引くときに打つ額（出ていた額か、600 円まで違う額。「実際は 0 円だった」種も）
+  int typed(PendingDraw d) => switch (d) {
+        _ when !isTyped => d.amount,
+        _ when seed % 5 == 4 && d.amount % 3 == 0 && isBillDrawId(d.id) => 0,
+        _ when d.id.startsWith('bank:') && d.amount > 700 => d.amount + (d.amount % 7 - 3) * 200,
+        _ => d.amount,
+      };
 
   T pick<T>(List<T> list, [Random? by]) => list[(by ?? r).nextInt(list.length)];
   Set<String> get cards => {'A', 'B', _olive, _amazon, 'X'};
@@ -147,7 +160,8 @@ class _Run {
     final settled = {
       for (final p in a.payments)
         if (p.source == PaymentSource.bank
-            ? c.bills.settledPartOf(p) >= p.amount && !_mayCoverAmazon(c, p) && !_mayCoverDebits(c, p)
+            // 0 円の確定は、何も処理していなければ、まだ（なくなれば、見込みを聞く）
+            ? (p.amount != 0 || c.bills.recordedOf(p).isNotEmpty) && c.bills.settledPartOf(p) >= p.amount && !_mayCoverAmazon(c, p) && !_mayCoverDebits(c, p) && !_isMatchedAgain(c, p)
             : c.billing.isDebitUse(p) || (c.bills.billOf(p) != null && c.bills.isPaid(c.bills.billOf(p)!)))
           p.sourceId,
     };
@@ -170,7 +184,7 @@ class _Run {
         fetch([for (final m in mails) if (!lost.contains(m.sourceId)) m]);
         if (a.pendingDraws.isEmpty) return;
         final d = pick(a.pendingDraws);
-        a.applyDraw(d.id, d.amount);
+        a.applyDraw(d.id, typed(d));
         fetch(mails);
         a.undoBalanceEntry(a.balanceHistory.first.id);
         same(was, '⑦ $lost がなくなっている間に ${d.id} を引いて、戻ってから取り消した');
@@ -274,11 +288,11 @@ class _Run {
       }
     }
     if (a.pendingDraws.isNotEmpty) {
-      final d = pick(a.pendingDraws);
+      final d = pick(a.pendingDraws), isUnsure = a.session.calc.pending.isUnsureDifference(d);
       probe(() {
         a.applyDraw(d.id, d.amount);
-        // 💡 残高を書いた日までの引き落としは、残高に入っているかもしれないので、見込みに入れていない（確認待ちでは聞く）
-        if (d.date.isAfter(entered)) {
+        // 💡 残高を書いた日までの引き落とし・残高に入っているか分からない差額は、見込みに入れていない（確認待ちでは聞く）
+        if (d.date.isAfter(entered) && !isUnsure) {
           expect('月末 ${[for (final m in a.forecastMonths(count: 4)) m.end]}', was[1], reason: '⑤ ${d.id} を引いた $this');
         }
         a.undoBalanceEntry(a.balanceHistory.first.id);
@@ -291,6 +305,13 @@ class _Run {
   static bool _mayCoverAmazon(HouseholdCalc c, Payment p) =>
       !keepsWithoutMail(c, p) &&
       c.bills.of(c.billing.billMonthOf(p).month).any((b) => c.billing.typeOf(b.card) == CardType.amazon && b.covered && !c.bills.isExplained(b));
+
+  // 見込みで引いた額を充ててある、同じ請求の 2 通のうちの 1 通。差額を聞く確定なら、なくなると、引いた額を残りの 1 通に充て直す
+  // （docs/bill-difference-proposal.md §4・§7。訂正の通知が、別のメールで届いたのかもしれない）
+  bool _isMatchedAgain(HouseholdCalc c, Payment p) =>
+      isTyped &&
+      c.bills.recordedOf(p).keys.any((by) => parseCardBillId(by) != null) &&
+      c.bills.of(c.billing.billMonthOf(p).month).any((b) => b.rows.length > 1 && b.rows.any((o) => o.id == p.id));
 
   // デビットに直したカードの、額の合わない確定で、見込みの方で処理したもの。入っているとみなしていた利用は、なくなると、デビットの利用として
   // 数える（§9-7）
@@ -356,7 +377,7 @@ class _Run {
       case 8 || 9 || 10:
         if (a.pendingDraws.isEmpty) return;
         final d = pick(a.pendingDraws), skip = r.nextInt(4) == 0;
-        skip ? a.skipDraw(d.id) : a.applyDraw(d.id, d.amount);
+        skip ? a.skipDraw(d.id) : a.applyDraw(d.id, typed(d));
         log.add('${now.month}/${now.day} ${d.label} ${d.amount} ${skip ? '確認した' : '引いた'}');
       case 11:
         final list = [for (final e in a.balanceHistory) if (e.kind == BalanceEntryKind.draw) e];
@@ -440,11 +461,11 @@ class _Run {
   }
 
   @override
-  String toString() => '種 $seed: ${log.join(' → ')}';
+  String toString() => '種 $seed${isTyped ? '（違う額も打つ）' : ''}: ${log.join(' → ')}';
 }
 
-Future<void> _check(int seed) async {
-  final x = _Run(seed);
+Future<void> _check(int seed, {required bool isTyped}) async {
+  final x = _Run(seed, isTyped: isTyped);
   final a = x.a = await clockApp(() => x.now);
   a.updateBalance(100000);
   a.cardRepository.saveCard('X', closingDay: 31, paymentDay: 10, type: CardType.debit);
@@ -470,9 +491,11 @@ Future<void> _check(int seed) async {
 }
 
 // 前に見つかった不具合の種（めったに重ならない条件なので、20 件の乱数だけでは通り過ぎる。変えたあとは、--dart-define=FROM・N で何百件か流す）
-const _found = '60114,71000,80088,82037,93046,101060,110071,112093,130033,151079,152082,163056';
+const _found = '60114,71000,80088,82037,93046,101060,110071,112093,130033,151079,152082,163056,400008,400015,510012,600107,600367,600400,700305,740234';
 
 void main() {
+  final since = differencesSince;
+  tearDown(() => differencesSince = since);
   const from = int.fromEnvironment('FROM'), count = int.fromEnvironment('N', defaultValue: 20);
   const list = String.fromEnvironment('SEEDS', defaultValue: from == 0 ? _found : '');
   final seeds = [
@@ -481,10 +504,13 @@ void main() {
   ];
   for (var i = 0; i < seeds.length; i += 10) {
     final some = seeds.skip(i).take(10);
-    test('メールがなくなっても・戻っても・取得し直しても、金額は変わらない（種 ${some.first}〜${some.last}）', () async {
-      for (final seed in some) {
-        await _check(seed);
-      }
-    });
+    for (final isTyped in [false, true]) {
+      test('メールがなくなっても・戻っても・取得し直しても、金額は変わらない（種 ${some.first}〜${some.last}${isTyped ? '。差額を聞く・違う額も打つ' : ''}）', () async {
+        if (isTyped) differencesSince = DateTime(2000);
+        for (final seed in some) {
+          await _check(seed, isTyped: isTyped);
+        }
+      });
+    }
   }
 }

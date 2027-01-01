@@ -27,6 +27,7 @@ import 'bill_links.dart' show returnFoldedToBills;
 import 'debit_ledger.dart';
 import 'commitment_changes.dart' show confirmedMarks;
 import 'difference_notes.dart';
+import 'history_rows.dart';
 import 'household_calc.dart';
 import 'household_codec.dart';
 import 'household_data.dart';
@@ -54,8 +55,9 @@ bool settleOlderRecords(HouseholdState s, DateTime now,
     {required KeptRecords? kept, required bool lostLinks, required String Function() newId}) {
   String text() => jsonEncode(HouseholdCodec.toExport(s.view()));
   final before = text();
-  noteKnownConfirmations(s, kept?.rows ?? const []);
-  undoGoneReturns(s, now);
+  if (kept != null) restoreTrimmedHistory(s, kept);
+  noteKnownConfirmations(s, kept?.seen ?? const {});
+  undoGoneReturns(s, now, kept: kept?.entries ?? const []);
   _dropStaleMarks(s);
   _renameRestored(s);
   final renames = kept == null ? null : RenamesSince(s, kept);

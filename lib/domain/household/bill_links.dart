@@ -20,6 +20,7 @@ import '../rules/row_records.dart';
 import '../rules/date_keys.dart';
 import 'commitment_changes.dart';
 import 'debit_ledger.dart';
+import 'difference_notes.dart' show keepSettled;
 import 'household_calc.dart';
 import 'household_state.dart';
 import 'row_changes.dart';
@@ -27,7 +28,7 @@ import 'settled_marks.dart';
 
 /// [card] の設定を変える（[change] の中で変える）
 void changeCardSettings(HouseholdState s, DateTime now, String card, void Function() change) =>
-    withLostRows(s, now, () => _changeCardSettings(s, now, card, change));
+    withLostRows(s, now, () => keepSettled(s, now, () => _changeCardSettings(s, now, card, change)));
 
 // [asBilled]: デビットのカードを、請求のあるカードとして変えているところ（_asBilled）
 void _changeCardSettings(HouseholdState s, DateTime now, String card, void Function() change, {bool asBilled = false}) {
@@ -134,7 +135,7 @@ Map<String, Payment> _rowsOfOthers(HouseholdState s, String card) =>
 
 /// [card] の支払い方を変える（呼ぶ側で、分割払い・ローンに使っているカードをデビットなどに変えないことを確かめる）
 void changeCardType(HouseholdState s, DateTime now, String card, CardType type) =>
-    withLostRows(s, now, () => _keepAmazonOpen(s, now, {card}, (_) => _changeCardType(s, now, card, type)));
+    withLostRows(s, now, () => keepSettled(s, now, () => _keepAmazonOpen(s, now, {card}, (_) => _changeCardType(s, now, card, type))));
 
 // [cards] の設定・名前を変えて（[change]）三井住友カードになったものに、もう確定が来ていたら、まだの Amazonマスターの分もその確定に
 // 入っていたことになる。確定の額が、そのカードの分だけで合っているなら、入っていないので、別に聞く（⚠️ 引かれないまま消える）。
@@ -316,10 +317,13 @@ void mergeCardBills(HouseholdState s, DateTime now, String from, String to, void
     withLostRows(
         s,
         now,
-        () => _keepAmazonOpen(s, now, {from, to}, (renamed) => _mergeCardBills(s, now, from, to, (newId) {
-              renamed(newId);
-              rename(newId);
-            })));
+        () => keepSettled(
+            s,
+            now,
+            () => _keepAmazonOpen(s, now, {from, to}, (renamed) => _mergeCardBills(s, now, from, to, (newId) {
+                  renamed(newId);
+                  rename(newId);
+                }))));
 
 void _mergeCardBills(HouseholdState s, DateTime now, String from, String to, void Function(String Function(String id) newId) rename,
     {bool asBilled = false}) {

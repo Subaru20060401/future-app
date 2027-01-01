@@ -9,10 +9,19 @@
 //   言えなければ使わない（中身だけから分かることで読む。控えは、本人が選べるように取っておく＝set_aside_records.dart）
 import '../models/models.dart';
 import '../rules/bill_link.dart';
+import 'history_rows.dart' show trimmedRows;
 
 /// 記録の ID（どの家計のものか）
 class RecordIds {
-  RecordIds({required this.lasting, required this.others, required this.mails, required this.balanceAt, required this.paymentDays});
+  RecordIds({
+    required this.lasting,
+    required this.others,
+    required this.mails,
+    required this.balanceAt,
+    required this.paymentDays,
+    this.history = const [],
+    this.historySize = 0,
+  });
 
   /// 書き出しの形の表（読めない行があれば例外）
   factory RecordIds.of(Map<String, Object?> export) {
@@ -48,6 +57,7 @@ class RecordIds {
       mails: mails,
       balanceAt: at == null || at.isEmpty ? null : DateTime.parse(at),
       paymentDays: (export['cardPaymentDays'] as Map? ?? const {}).cast<String, int>(),
+      history: [for (final e in rows('balanceHistory')) if (e['id'] case final String id when id.isNotEmpty) historyRef(id)],
     );
   }
 
@@ -63,6 +73,10 @@ class RecordIds {
   /// 残高が最後に動いた時刻（分からなければ null）
   final DateTime? balanceAt;
   final Map<String, int> paymentDays;
+
+  /// 入出金の履歴（新しい順）。控えは、残してある行だけ（引いた額・戻した額。KeptRecords.entries）と、そのときの件数
+  final List<String> history;
+  final int historySize;
 
   static String historyRef(String id) => 'h:$id';
 
@@ -80,9 +94,10 @@ class RecordIds {
   ///     足し直すと、戻したはずの利用で残高が動くので、黙って足さずに聞く
   bool isContinuedBy(RecordIds later) {
     if (!{...later.lasting, ...later.others}.containsAll(mails)) return false;
-    if (!later.lasting.containsAll(lasting)) return false; // 前のバックアップ・よその家計に入れ替えた
+    final trimmed = trimmedRows(later.history, entries: history, recent: lasting, size: historySize).difference(lasting);
+    if (!later.lasting.containsAll({...lasting, ...history}.difference(trimmed))) return false; // 前のバックアップ・よその家計に入れ替えた
     if (balanceAt case final at? when later.balanceAt?.isBefore(at) ?? true) return false; // 前のバックアップに入れ替えた
-    final known = {...lasting, ...others}, theirs = {...later.lasting, ...later.others};
+    final known = {...lasting, ...others, ...history}, theirs = {...later.lasting, ...later.others};
     if (theirs.any(known.contains)) return true;
     // 同じ記録が 1 つも無い: よその記録も無く、残高・カードも同じなら、メールの明細がなくなっただけ
     return theirs.isEmpty &&

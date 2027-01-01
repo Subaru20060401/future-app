@@ -4,6 +4,7 @@
 //     金額が予想から消えたり、削除した明細が次の取り込みで復活したりする（test/card_alias_test.dart で全部の行き先を固定している）
 import '../models/models.dart';
 import '../rules/bill_link.dart';
+import '../rules/row_records.dart';
 import 'bill_links.dart';
 import 'debit_ledger.dart';
 import 'household_state.dart';
@@ -49,6 +50,7 @@ void renameCardEverywhere(HouseholdState s, String from, String target, String F
   _renameInDupKeys(s.deletedDupKeys, from, target);
   _renameInDupKeys(s.convertedPaymentKeys, from, target);
   renameInDebitLedger(s.foldedDebitKeys, from, target);
+  renameInRowTraces(s, renamed);
   for (final MapEntry(:key, :value) in s.settledAt.entries.toList()) {
     final due = parseDebitDue(value);
     if (due != null && due.card == from) s.settledAt[key] = debitDueText((card: target, amount: due.amount, date: due.date));
@@ -68,6 +70,15 @@ void renameCardEverywhere(HouseholdState s, String from, String target, String F
   s.cardPaymentDays.remove(from);
   s.cardClosingDays.remove(from);
 }
+
+/// なくなった明細の覚え書き（RowTrace）の、明細のカード名を張り替える。
+/// ⚠️ 張り替えないと、戻ってきたメールを「受け付けたときは違う内容だった、別の 1 件」とみなして、同じ買い物・確定が 2 件になる（同じ内容のメールが
+///   2 通あるとき。2027-01-01。独立レビュー）
+void renameInRowTraces(HouseholdState s, String Function(String card) cardOf) => s.rowTraces.updateAll((_, text) => switch (parseRowTrace(text)) {
+      (row: final row?, :final beside, :final separate, :final counted, :final bill, :final total) when cardOf(row.cardName) != row.cardName =>
+        rowTraceText((beside: beside, separate: separate, counted: counted, bill: bill, total: total, row: row.copyWith(cardName: cardOf(row.cardName)))),
+      _ => text,
+    });
 
 void _renameInDupKeys(Set<String> keys, String from, String to) {
   final moved = <String>[];

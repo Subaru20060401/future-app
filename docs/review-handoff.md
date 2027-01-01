@@ -470,7 +470,7 @@
 ### 3. 決めてもらいたいこと
 - 差額の確認（見込みで引いたあとに、違う額の確定が届いたとき）を作るか → 作ると決まった（下）
 
-## 第 6 回レビューの指摘の修正と、確定との差額（2026-12-28）— **確認してほしいところ**
+## 第 6 回レビューの指摘の修正と、確定との差額（2026-12-28）— **再レビュー済み（指摘 G1〜G4 は下の「第 7 回」）**
 
 `1441509` への指摘 F1〜F6 は、6 つとも採用して直した（`f4c0928`。設計 10-10）。本人の決定で、以前の版のデータでは見込みで引いた額が 1 円まで同じ請求だけを
 済みとみなす（`c9fe578`）。差額の確認は、別のコミットで足した（設計と、追加条件 4 点への対応は `docs/bill-difference-proposal.md`）。
@@ -497,3 +497,28 @@
 
 ### 4. 残っている限界
 `docs/bill-difference-proposal.md` §7・`docs/bill-and-debit-design.md` §10-10。
+
+## 第 7 回レビューの指摘の修正: G1〜G4（2027-01-01）— **確認してほしいところ**
+
+`2552369` への指摘 5 件は、全部採用して直した。採否と理由・変えた期待値・自分で見つけて直したものは `docs/migration-progress.md` 10-12、作りは
+`docs/bill-difference-proposal.md` §2・§4。書き出しの形式は 7 のまま（公開していない。`rowPayments` の中に `settled` が増えた）。
+
+### 1. とくに見てほしい所
+| 何 | コード | テスト |
+|---|---|---|
+| 引いた額（事実）と、確かめた範囲を分けた。**確かめた範囲で数えるのは、請求の様子がそのときのままの間だけ** | `row_records.dart` の `SettledAs`・`settledAmounts`、`card_bills.dart` の `stateOf`・`recordedOf` | `paid_amount_test`・`domain/row_records_test` |
+| 古い履歴の行のうち、引いた額・戻した額を消さない。公開中の版が消した分だけを戻す（本人が取り消した行は戻さない） | `history_rows.dart`・`record_lineage.dart` の `isContinuedBy` | `paid_amount_test`・`domain/history_rows_test` |
+| 前からある明細は、メールの ID で見る。消したもの・分割にしたものとの内容の照合は、初めてのメールだけ | `reconcile.dart` の `isOwn` | `paid_amount_test` の G3・`gmail_rebuild` 系・`mail_loss_invariant_test` |
+| 戻ってきただけの確定は、充て先を決め直さない・そろっていない間の姿を書き留めない | `difference_notes.dart` の `_isBack`・`commitment_changes.dart` の `_restoredBills`・`row_changes.dart` の `_splitPayments` | `bill_difference_test`「届いていた確定がなくなっている間に…」・`amazon_drawn_test`「片方だけ引いた月の確定が 2 通…」 |
+| 打った額でも、見せた額のままかを確かめる。分からない差額は、保存の側でも一括から外す | `balance_repository_local.dart` の `_seenDraw`・`applyDraws` | `stale_screen_test`・`paid_amount_test` の G2b・G4 |
+
+| 充てる額は、いつも実際に引いた額（戻した分・ほかの確定に充てた分を除く）まで。取り消しは、履歴の行と印を一緒に消す | `card_bills.dart` の `_settleLateRows`・`_usedByOthers`・`_returnedOf`、`difference_notes.dart` の `_findPayers`・`_countReturned`、`row_changes.dart` の `_markAgain`・`_payAgain`・`_releaseGone`、`commitment_changes.dart` の `reopenDraw`・`_pinCounted` | `review_7_test`・`conservation_invariant_test` |
+
+### 2. `2552369` から、同じデータでも表示の金額が変わりうる所（意図した変更）
+- 違う額を打って引いた請求の確定が、あとで変わった・もう 1 通が届いた: 打った額で数え直して、足りない分・多い分を聞く
+- 多く引いた分を残高に戻した月の、もう 1 通の確定: 戻した分だけ少なく聞いていたのを、全額聞く
+- 見込みで引いた月の確定 2 通のうち、1 通のメールがなくなった: 残った 1 通の足りない分を聞く（前は全額済みにしていた）
+- 履歴が 300 件を超えている家計: 前は消えていた、済んだ支払いの行が残る（一覧に出る行が増える。残高・見込みは変わらない）
+
+### 3. 残っている限界
+`docs/bill-difference-proposal.md` §7。

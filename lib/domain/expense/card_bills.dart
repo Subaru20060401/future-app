@@ -16,6 +16,7 @@ import '../rules/bill_link.dart';
 import '../rules/billing_rules.dart';
 import '../rules/card_type.dart';
 import '../rules/date_keys.dart';
+import '../rules/difference_records.dart';
 import '../rules/row_records.dart';
 import 'expense.dart';
 
@@ -365,8 +366,37 @@ class CardBills with HouseholdView {
     return out;
   }
 
-  /// 確定 [row] を済ませた処理と、そのとき済ませた額（記録のまま）
-  RowPayments _recordedOf(Payment row) => parseRowPayments(rowPayments[bankDrawId(row)]) ?? const {};
+  // 確定 [row] の記録から、どの処理が何円分を済ませたか。請求を作っている途中で使うので、その 1 通の額だけを見る（recordedOf）
+  RowPayments _recordedOf(Payment row) => switch (parseRowRecord(rowPayments[bankDrawId(row)])) {
+        final r? => settledAmounts(r, (then) => _isIn(then, _stateOf([row]))),
+        null => const {},
+      };
+
+  /// 確定 [row] の請求のいまの様子: 来ている確定（確定の ID → 額）と、多く引いた分を残高に戻した行（履歴の行の ID → 額）
+  Map<String, int> stateOf(Payment row) {
+    final id = idOfRow(row), bill = of(billing.billMonthOf(row).month).where((b) => b.id == id).firstOrNull;
+    return _stateOf({row, ...?bill?.rows});
+  }
+
+  Map<String, int> _stateOf(Iterable<Payment> rows) => {
+        for (final p in rows) ...{
+          bankDrawId(p): p.amount,
+          for (final MapEntry(key: entry, value: back) in (parseDifferenceNote(billDifferences[bankDrawId(p)])?.returned ?? const {}).entries)
+            entry: back.values.fold(0, (sum, v) => sum + v),
+        },
+      };
+
+  // いまの様子 [now] に、確かめたとき [then] に無かったものが無く、額も変わっていないか
+  // 💡 ほかの確定がなくなった・戻したのを取り消しただけなら、残っているものについて確かめたことは変わらない
+  static bool _isIn(Map<String, int> then, Map<String, int> now) => now.entries.every((e) => then[e.key] == e.value);
+
+  /// 出ていた額と違う額で引いた処理で、いまも、出ていた額が済んだと言えるもの（SettledAs。確定の ID → 処理の ID）
+  Map<String, Set<String>> get stillSettled => {
+        for (final p in payments)
+          if (p.source == PaymentSource.bank)
+            if (parseRowRecord(rowPayments[bankDrawId(p)]) case final r? when r.settled.isNotEmpty)
+              bankDrawId(p): {for (final by in r.settled.keys) if (isStillSettled(r, by, (then) => _isIn(then, stateOf(p)))) by},
+      };
 
   /// 済ませた額 [paid] のうち、いまの確定 [row] に充てる分（確定の額があとから減っていれば、その額まで）
   static RowPayments _chargedTo(Payment row, RowPayments paid) =>
@@ -493,8 +523,12 @@ class CardBills with HouseholdView {
     };
   }
 
-  /// 確定 [row] を済ませた処理と、そのとき済ませた額（記録のまま。もう処理済みでない・ほかの月の請求の処理は除く）
-  RowPayments recordedOf(Payment row) => {for (final e in _recordedOf(row).entries) if (_isPayerOf(row, e.key)) e.key: e.value};
+  /// 確定 [row] を済ませた処理と、済ませた額（記録から。もう処理済みでない・ほかの月の請求の処理は除く）。ふだんは引いた額。違う額を打って引いた
+  /// ときは、確定がそのときのままなら、出ていた額
+  RowPayments recordedOf(Payment row) => switch (parseRowRecord(rowPayments[bankDrawId(row)])) {
+        final r? => {for (final e in settledAmounts(r, (then) => _isIn(then, stateOf(row))).entries) if (_isPayerOf(row, e.key)) e.key: e.value},
+        null => const {},
+      };
 
   // 確定が別の月の請求だと分かったら、前の月の請求に払った分は充てない
   bool _isPayerOf(Payment row, String by) {
@@ -984,7 +1018,7 @@ class CardBills with HouseholdView {
   //   [rows]: 同じカードの確定の全部（[late] のほかの、行き先の書いてあるものも）
   void _settleLateRows(List<Payment> late, Map<String, int> amounts, Set<String> contents, List<Payment> rows) {
     final due = {for (final e in amounts.entries) if (e.value > 0) e.key: e.value};
-    final done = {for (final e in due.entries) if (handledDrawIds.contains(e.key)) e.key: switch (_drawn[e.key]) { final v? => v - _movedOutOf(e.key, contents), null => e.value }}
+    final done = {for (final e in due.entries) if (handledDrawIds.contains(e.key)) e.key: switch (_drawn[e.key]) { final v? => v - _movedOutOf(e.key, contents) - _returnedOf(e.key), null => e.value } - _usedByOthers(e.key, rows)}
       ..removeWhere((_, amount) => amount <= 0);
     if (done.isEmpty) return;
     // もう 1 通の確定に充てたと記録してある分（rowPayments）は、もう使ってある。⚠️ late だけを見ない（行き先の書いてある確定に充ててあると、
@@ -1021,6 +1055,31 @@ class CardBills with HouseholdView {
     for (final p in left.keys) {
       if (left[p] != 0) put(p, due.keys.last, left[p]!); // 全部処理してある。見込みと確定の額の差は、聞かない
     }
+  }
+
+  // 処理 [id] で引いた分のうち、多く引いた分として残高に戻した額。⚠️ 見ないと、6,970 円引いて 1,061 円を戻したあとの、もう 1 通の確定が、
+  // 戻した 1,061 円の分だけ済んだことになって消える（2027-01-01。独立レビューの乱数）
+  int _returnedOf(String id) => [
+        for (final text in billDifferences.values)
+          for (final back in parseDifferenceNote(text)?.returned.values ?? const <Map<String, int>>[]) back[id] ?? 0,
+      ].fold(0, (sum, v) => sum + v);
+
+  // 見込みで処理した請求 [id] の分として、ほかのカードの確定（[rows] のほか）に充てたと書いてある額。そのカードに直した支払いの分は、_movedOutOf が
+  // 数えているので除く。
+  // ⚠️ 見ないと、同じ額を、ほかのカードの確定と、この請求の確定の両方に数えて、引かれないまま消える（2027-01-01。独立レビューの乱数）
+  int _usedByOthers(String id, List<Payment> rows) {
+    final used = <String, int>{};
+    for (final p in _rows[monthKey(parseCardBillId(id)!.month)] ?? const <Payment>[]) {
+      final amount = rows.contains(p) ? null : _chargedTo(p, _recordedOf(p))[id];
+      if (amount != null) used[p.cardName] = (used[p.cardName] ?? 0) + amount;
+    }
+    if (used.isEmpty) return 0;
+    _settledElsewhere.forEach((at, charges) {
+      final card = parseCardBillId(at)!.card;
+      if (!used.containsKey(card)) return;
+      used[card] = used[card]! - charges.fold(0, (sum, c) => settledAt[c.key] == id ? sum + c.amount : sum);
+    });
+    return used.values.fold(0, (sum, v) => v > 0 ? sum + v : sum);
   }
 
   // 請求 [id] で引いたあとで、別のカード・口座振替に直した支払いの合計（[contents]: まだ入っている支払い）

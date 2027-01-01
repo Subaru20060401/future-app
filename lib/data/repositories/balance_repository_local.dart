@@ -5,9 +5,10 @@
 import '../../domain/household/balance_fold.dart';
 import '../../domain/household/commitment_changes.dart';
 import '../../domain/household/difference_notes.dart';
+import '../../domain/household/history_rows.dart';
 import '../../domain/household/household_calc.dart';
 import '../../domain/household/keys.dart';
-import '../../domain/household/settled_marks.dart' show putPayments, reducePayer;
+import '../../domain/household/settled_marks.dart' show reducePayer;
 import '../../domain/income/paydays.dart';
 import '../../domain/income/salary_records.dart';
 import '../../domain/models/models.dart';
@@ -80,10 +81,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
         salaryBefore: salaryBefore,
       ),
     );
-    // 履歴が増えすぎないよう直近300件まで
-    if (s.balanceHistory.length > 300) {
-      s.balanceHistory = s.balanceHistory.sublist(0, 300);
-    }
+    trimHistory(s);
   }
 
   static String _atmKey(String withdrawalId) => 'atm:$withdrawalId';
@@ -137,12 +135,13 @@ class BalanceRepositoryLocal implements BalanceRepository {
     return p.date == seen.payDate ? p : null;
   }
 
-  // 画面が見せた引き落としと同じものが、いまの確認待ちにあれば返す（ID・日付。[amountToo] なら額も）。
+  // 画面が見せた引き落としと同じもの（ID・日付・額）が、いまの確認待ちにあれば返す。
   // ⚠️ 処理済み・元の支払いを消した・日付や額を変えた・見込み（card:）が銀行の確定（bank:）に置き換わったものは null。
   //   比べずに引くと、古い額で引く・同じ請求を見込みと確定で二重に引く（GPT 再レビュー R2）
-  static PendingDraw? _seenDraw(List<PendingDraw> pending, PendingDraw seen, {bool amountToo = true}) => pending
-      .where((d) => d.id == seen.id && d.date == seen.date && (!amountToo || d.amount == seen.amount))
-      .firstOrNull;
+  // ⚠️ 本人が実際の額を打ったときも、額を比べる。打ったのは、見せた額についての答え。前は額だけ比べずにいて、確認の画面を開いている間に
+  //   差額が 4,000 円から 7,000 円に増えても、3,500 円と打つと 7,000 円の全部が済んだことになった（2027-01-01。GPT 第 7 回レビュー G2b）
+  static PendingDraw? _seenDraw(List<PendingDraw> pending, PendingDraw seen) =>
+      pending.where((d) => d.id == seen.id && d.date == seen.date && d.amount == seen.amount).firstOrNull;
 
   // 残高から引いて処理済みにする。⚠️ いまの確認待ちにあること（_seenDraw）は呼ぶ側で確かめる
   //   [covers]: 確認待ちに出ていた額（銀行の確定の残りなら、その残り）。本人が直した額（[amount]）と違っても、出ていた分は済んだことにする
@@ -152,6 +151,10 @@ class BalanceRepositoryLocal implements BalanceRepository {
       s.currentBalance -= amount;
       _balanceMoved(s);
       _record(s, kind: BalanceEntryKind.draw, label: label, amount: amount, sourceKey: id);
+    } else if (isBillDrawId(id)) {
+      // 「実際は 0 円だった」も、引いた額の記録。⚠️ 残さないと「残高に入っている」と確かめたのと区別できず、あとで確定 14,000 円が届いても、
+      //   見込みの 10,000 円は入っているとみなして、4,000 円しか聞かない（2027-01-01）
+      _record(s, kind: BalanceEntryKind.draw, label: label, amount: 0, sourceKey: id);
     }
     _markDrawHandled(s, id, amount: amount, covers: covers);
   }
@@ -160,19 +163,14 @@ class BalanceRepositoryLocal implements BalanceRepository {
   //   デビットで払う支払いは、どの利用か（引いた額）も残す。届いた明細をもう一度引かない（BillingRules._debitRows）
   //   銀行の確定の一部だけが済んでいて（見込みの方で処理した分など）、残りを処理するときは、どの処理が何円分かも残す。
   //   ⚠️ 残さないと、先に処理した方を取り消しても、まだに戻らない（2026-12-26。R3）
-  void _markDrawHandled(HouseholdState s, String id, {int amount = 0, required int covers}) {
-    if (rowOfDrawId(s.view(), id) case final row?) {
-      final paid = _calc(s).bills.paymentsOf(row);
-      if (paid.isNotEmpty) putPayments(s, bankDrawId(row), {...paid, id: covers});
-    }
+  //   [amount]: 実際に引いた額（引かずに「残高に入っている」と確かめただけなら null）
+  void _markDrawHandled(HouseholdState s, String id, {int? amount, required int covers}) {
+    if (rowOfDrawId(s.view(), id) case final row?) notePaid(s, _calc(s).bills, row, id, covers: covers, drawn: amount);
     final due = BillingRules(s.view()).debitDueOf(id);
     if (due != null) {
-      s.settledAt[id] = debitDueText((card: due.card, amount: amount == 0 ? due.amount : amount, date: due.date));
+      s.settledAt[id] = debitDueText((card: due.card, amount: amount == null || amount == 0 ? due.amount : amount, date: due.date));
     }
     s.handledDrawIds.add(id);
-    if (amount == 0) {
-      if (rowOfDrawId(s.view(), id) case final row?) noteIncluded(s, row, id);
-    }
     final planned = plannedKeyOfDrawId(id);
     if (planned != null) s.paidPlannedExpenseKeys.add(planned);
     linkPlacedRows(s, _now());
@@ -193,8 +191,10 @@ class BalanceRepositoryLocal implements BalanceRepository {
     _foldDebits(s);
     s.currentBalance -= e.signedAmount; // 反映を打ち消す
     _balanceMoved(s);
-    s.balanceHistory.removeAt(i);
     final key = e.sourceKey;
+    final others = s.balanceHistory.any((o) => o.id != e.id && o.sourceKey == key && o.kind == BalanceEntryKind.draw && !o.recordOnly); // まとめた、もう 1 枚
+    final reopens = s.handledDrawIds.contains(key) && !(others && reducePayer(s, key!, e.amount));
+    if (!reopens) s.balanceHistory.removeAt(i); // まだに戻す処理の行は、印と一緒に消す（reopenDraw）
     // 💡 ATM 引き出しの取り消し: 財布に足した分も戻し、引き出しの記録も消す（口座だけ戻ると二重になる）
     if (key != null && key.startsWith('atm:')) {
       final wi = s.withdrawals.indexWhere((w) => _atmKey(w.id) == key);
@@ -207,8 +207,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
     if (key != null && key.isNotEmpty) {
       final planned = plannedKeyOfDrawId(key);
       if (planned != null) s.paidPlannedExpenseKeys.remove(planned); // 予定支出は未払いに戻る
-      final others = s.balanceHistory.any((o) => o.sourceKey == key && o.kind == BalanceEntryKind.draw && !o.recordOnly); // まとめた、もう 1 枚
-      if (s.handledDrawIds.contains(key) && !(others && reducePayer(s, key, e.amount))) reopenDraw(s, _now(), key);
+      if (reopens) reopenDraw(s, _now(), key, entry: e.id);
       s.handledDepositIds.remove(key);
       s.pendingDeposits.removeWhere((d) => d.sourceId == key);
       // PayPayの出金を受け取り済みにしていたら、未着に戻す（予想にまた入る）
@@ -485,7 +484,7 @@ class BalanceRepositoryLocal implements BalanceRepository {
   bool applyDraw(PendingDraw seen, {required DrawReflection reflection, int? actual}) =>
       _store.transact('引き落としを引く', (tx) {
         final now = _calc(tx.data).pending;
-        final d = _seenDraw(now.pendingDraws, seen, amountToo: actual == null);
+        final d = _seenDraw(now.pendingDraws, seen);
         if (d == null || now.reflectionOf(d) != reflection) {
           tx.unchanged();
           return false;
@@ -504,10 +503,11 @@ class BalanceRepositoryLocal implements BalanceRepository {
       _store.transact('引き落としをまとめて引く', (tx) {
         final now = _calc(tx.data).pending;
         // 💡 引く前の確認待ちと比べる（引いても、ほかの引き落としの額・日付は変わらない）
+        // ⚠️ 残高に入っているか分からない差額は、まとめては引かない（画面が外していても、ここで断る。2027-01-01。GPT 第 7 回レビュー G4）
         final pending = now.pendingDraws;
         final targets = {
           for (final e in seen)
-            if (_seenDraw(pending, e) case final d? when now.reflectionOf(d) == reflection) d.id: d,
+            if (_seenDraw(pending, e) case final d? when now.reflectionOf(d) == reflection && !now.isUnsureDifference(d)) d.id: d,
         }.values;
         for (final d in targets) {
           _applyDraw(tx.data, d.id, d.amount, d.label, covers: d.amount);

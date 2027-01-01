@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_counter_app/domain/pending/pending.dart' show PendingQueue;
 import 'package:my_counter_app/domain/repositories/balance_repository.dart' show UndoOutcome;
+import 'package:my_counter_app/domain/rules/card_type.dart';
 import 'package:my_counter_app/domain/rules/difference_records.dart';
 
 import 'support/bill_story.dart';
@@ -163,21 +164,29 @@ void main() {
       await view(90000, 89000, [1000], '15,000 に増えた分だけ聞く');
     });
 
-    test('履歴が 300 件を超えて、引いた行が消えても、よみがえらない', () async {
-      await drawn();
-      x.bank('b1', 'A', 14000);
-      x.pay(4000);
-      for (var i = 0; i < 300; i++) {
-        x.a.subtractFromBalance(1);
-      }
-      expect(x.a.balanceHistory.any((e) => e.amount > 1), isFalse);
-      await view(85700, 85700, [], '履歴が入れ替わった'); // 86,000 − 300
-      x.bank('b1', 'A', 12000);
-      x.bank('b1', 'A', 14000);
-      await view(85700, 85700, [], '直って戻った');
-      x.bank('b1', 'A', 14500);
-      await view(85700, 85200, [500], '増えた分だけ聞く');
-    });
+    // [lost]: 履歴の古い行を消していた版（2026-12 まで）が書いたデータ。いまの版は、引いた額の行を消さない（history_rows.dart）
+    for (final lost in [false, true]) {
+      test('履歴が 300 件を超えて${lost ? '、引いた行が消えてい' : ''}ても、よみがえらない', () async {
+        await drawn();
+        x.bank('b1', 'A', 14000);
+        x.pay(4000);
+        for (var i = 0; i < 300; i++) {
+          x.a.subtractFromBalance(1);
+        }
+        expect([for (final e in x.a.balanceHistory) if (e.amount > 1) e.amount], [4000, 10000]);
+        if (lost) {
+          final m = jsonDecode(x.a.exportJson()) as Map<String, dynamic>;
+          (m['balanceHistory'] as List).removeRange(300, 302);
+          await x.a.importJson(jsonEncode(m));
+        }
+        await view(85700, 85700, [], '履歴が入れ替わった'); // 86,000 − 300
+        x.bank('b1', 'A', 12000);
+        x.bank('b1', 'A', 14000);
+        await view(85700, 85700, [], '直って戻った');
+        x.bank('b1', 'A', 14500);
+        await view(85700, 85200, [500], '増えた分だけ聞く');
+      });
+    }
   });
 
   group('条件 3: 引いた分と確定の対応は、名前・統合・メールの消失・2 通でも、ずれない', () {
@@ -726,6 +735,157 @@ void main() {
   });
 
   // A 7,000 と動画 3,000 を 10,000 で引いてから、動画を B に直す。A の確定 7,000・B の確定 3,000 なら、もう全部引いてある
+  // B の利用 1,000 の確定 1,000 が届いてから、定期 980 を B の支払いに直した → 確定には入っていない、別の請求（2 件目）。
+  // 確定のメールがなくなっている間にどう処理しても、戻ってきたら「なくなっていない間に処理した」のと同じ。
+  // ⚠️ 2026-12 まで、戻ってきた確定を、初めて届いた確定と同じように見ていて、2 件目で引いた 980 円を、額の近い確定 1,000 円に充てていた。
+  //   取り消すと、定期 980 円が、見込みからも確認待ちからも消えた
+  group('届いていた確定がなくなっている間に、別の請求を処理する', () {
+    Future<void> known() async {
+      await x.start();
+      x.usage('u1', 'B', 1000, nov(12));
+      x.bank('b1', 'B', 1000);
+      x.sub('動画', 980, 'A');
+      x.method('動画', 'B');
+      await view(100000, 98020, [980, 1000], '確定と、入っていない定期');
+    }
+
+    // 100,000 − 980（引いた）− 1,000（確定。まだ）＝ 98,020
+    test('確定が戻る', () async {
+      for (final gone in [() => x.lose('b1'), () => x.delete('b1')]) {
+        await known();
+        gone();
+        x.pay(980);
+        x.mails.containsKey('b1') ? x.a.restorePayment(x.a.trashedPayments.first.id) : x.bank('b1', 'B', 1000);
+        await view(99020, 98020, [1000], '戻った');
+        undoEntry(980);
+        await view(100000, 98020, [980, 1000], '取り消した');
+      }
+    });
+
+    // 確定 1,000 を引いてから取り消しても、定期は引いたまま
+    test('戻った確定も引く', () async {
+      await known();
+      x.lose('b1');
+      x.pay(980);
+      x.bank('b1', 'B', 1000);
+      x.pay(1000);
+      await view(98020, 98020, [], '両方引いた');
+      undoEntry(980);
+      await view(99000, 98020, [980], '定期を取り消した');
+    });
+
+    // 確定 3,000（引いた）と 5,000（まだ）。引いた方を本人が消した: 97,000・まだ 5,000 → 92,000。まだの方がなくなって戻っても同じ
+    test('本人が消した確定で引いてあっても、戻ってきた別の確定には充てない', () async {
+      await x.start();
+      x.bank('b1', 'B', 3000);
+      x.bank('b2', 'B', 5000);
+      x.pay(3000);
+      x.mails.remove('b1');
+      x.delete('b1');
+      await view(97000, 92000, [5000], '引いた方を消した');
+      for (var i = 0; i < 2; i++) {
+        x.lose('b2');
+        x.bank('b2', 'B', 5000);
+        await view(97000, 92000, [5000], '戻った');
+      }
+    });
+
+    // 1,980 を引いて（98,020）、確定は 980 だった（多く引いた 1,000）。確定を消して、戻すまでの間に、支払い方を変えても同じ
+    test('確定を消している間に、カードをデビットに変える', () async {
+      await x.start();
+      x.sub('動画', 980, 'B');
+      x.buy('B', 1000, nov(20));
+      x.pay(1980);
+      x.bank('b1', 'B', 980);
+      await view(98020, 98020, [], '届いた', over: [1000]);
+      x.delete('b1');
+      x.type('B', CardType.debit);
+      x.a.restorePayment(x.a.trashedPayments.single.id);
+      await view(98020, 98020, [], '戻した', over: [1000]);
+    });
+
+    // 確定が 2 通（6,000 と 4,000。見込みの 10,980 で引いたので、多く引いた 980）でも同じ
+    test('2 通を消している間に、カードをデビットに変える', () async {
+      await x.start();
+      x.sub('動画', 980, 'B');
+      x.buy('B', 10000, nov(20));
+      x.pay(10980);
+      x.bank('b1', 'B', 6000);
+      x.bank('b2', 'B', 4000);
+      await view(89020, 89020, [], '届いた', over: [980]);
+      x.delete('b1');
+      x.delete('b2');
+      x.type('B', CardType.debit);
+      while (x.a.trashedPayments.isNotEmpty) {
+        x.a.restorePayment(x.a.trashedPayments.first.id);
+      }
+      await view(89020, 89020, [], '戻した', over: [980]);
+    });
+
+    test('2 通のメールがいっしょになくなっている間に、カードをデビットに変える', () async {
+      await x.start();
+      x.sub('動画', 980, 'B');
+      x.buy('B', 10000, nov(20));
+      x.pay(10980);
+      x.bank('b1', 'B', 6000);
+      x.bank('b2', 'B', 4000);
+      final mails = {...x.mails};
+      x.mails.clear();
+      x.fetch();
+      x.type('B', CardType.debit);
+      x.mails.addAll(mails);
+      x.fetch();
+      await view(89020, 89020, [], '戻った', over: [980]);
+    });
+
+    // 見込み 5,000 を引いて（95,000）、確定は 5,000 と 3,000 の 2 通。3,000 も引いた（92,000）。3,000 の方を消して、4,000 が届いた（足りないのは 1,000）。
+    // 3,000 を引いたのを取り消すと、4,000 の全部がまだ
+    test('2 通の片方を引いて、その確定が別の 1 通に替わってから、引いたのを取り消す', () async {
+      await x.start();
+      x.buy('B', 5000, nov(20));
+      x.pay(5000);
+      x.bank('b1', 'B', 5000);
+      x.bank('b2', 'B', 3000);
+      x.pay(3000);
+      final entry = x.a.balanceHistory.first.id;
+      x.mails.remove('b2');
+      x.delete('b2');
+      x.bank('b3', 'B', 4000);
+      await view(92000, 91000, [1000], '替わった');
+      x.a.balanceRepository.undoBalanceEntry(entry);
+      await view(95000, 91000, [4000], '取り消した');
+    });
+
+    // B の定期 980 を「残高に入っている」と確かめて（または引いて）から確定 980 が届いた。定期を別のカードに直しても、もう済んだ分
+    test('済ませた請求の中身を、別のカードに直す', () async {
+      for (final isSkipped in [true, false]) {
+        for (final isGone in [true, false]) {
+          for (final to in ['A', 'C']) {
+            await x.start(cards: ['C']);
+            x.sub('動画', 980, 'B');
+            isSkipped ? skip(980) : x.pay(980);
+            x.bank('b1', 'B', 980);
+            if (to == 'A') x.bank('a1', 'A', 5000);
+            if (isGone) x.lose('b1');
+            x.method('動画', to);
+            if (isGone) x.bank('b1', 'B', 980);
+            final left = isSkipped ? 100000 : 99020;
+            await view(left, to == 'A' ? left - 5000 : left, [if (to == 'A') 5000], '$to に直した（確かめた: $isSkipped・なくなっている間: $isGone）');
+          }
+        }
+      }
+    });
+
+    // なくなっている間に、その確定の中身（利用 1,000）の見込みを引いたのなら、戻った確定に充てる（もう一度聞かない）
+    test('確定の中身の方を見込みで引いたなら、確定に充てる', () async {
+      await known();
+      x.lose('b1');
+      x.pay(1000);
+      x.bank('b1', 'B', 1000);
+      await view(99000, 98020, [980], '戻った');
+    });
+  });
+
   group('引いたあとで、支払いを別のカードに直す', () {
     Future<void> moved() async {
       await x.start();
@@ -809,10 +969,8 @@ void main() {
       x.bank('b1', 'A', 14000);
       x.delete('b1');
       differencesSince = dec(1);
-      final old = jsonDecode(x.a.exportJson()) as Map<String, dynamic>
-        ..['version'] = 6
-        ..remove('billDifferences');
-      await x.a.importJson(jsonEncode(old));
+      // 💡 控えにも、差額の記録は無い（形式 6 の版は書かない）
+      await x.a.importJson(jsonEncode(asOnlyVersion(6, jsonDecode(x.a.exportJson()) as Map<String, dynamic>)));
       x.a.restorePayment(x.a.trashedPayments.first.id);
       await view(90000, 90000, [], '戻した');
     });

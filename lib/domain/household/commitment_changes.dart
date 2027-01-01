@@ -94,13 +94,16 @@ void _changeUsageCard(HouseholdState s, DateTime now, Payment p, void Function()
   if (was == null ? fromPrepaid : was.open) askSeparately(s, now, before, {ref});
 }
 
-/// 確認待ちの [id] の処理を取り消す（まだに戻す）。その請求・その確定で数えたことにしてある支払いも、まだに戻す
-void reopenDraw(HouseholdState s, DateTime now, String id) => withLostRows(s, now, () => _reopenDraw(s, now, id));
+/// 確認待ちの [id] の処理を取り消す（まだに戻す）。その請求・その確定で数えたことにしてある支払いも、まだに戻す。
+/// [entry]: 引いたときの、入出金の履歴の行（ID）。印と一緒に消す。⚠️ 先に消すと、0 円で済ませた・違う額で引いた請求を、取り消す前の姿を見る
+///   ところで「見込みの額を引いた」とみなして、そう書き留めてしまい、確定の 5,828 円が引かれないまま消えた（2027-01-01。独立レビューの乱数）
+void reopenDraw(HouseholdState s, DateTime now, String id, {String? entry}) => withLostRows(s, now, () => _reopenDraw(s, now, id, entry));
 
-void _reopenDraw(HouseholdState s, DateTime now, String id) {
+void _reopenDraw(HouseholdState s, DateTime now, String id, String? entry) {
   final before = PaymentUses(s, now), row = isOwnPayer(id) ? _cardRowPaidBy(s, before.rules, id) : null;
   final use = before.rules.debitRowOf(id); // デビットで払った、その利用の明細（もう届いている）
   final charged = _chargedElsewhere(s, before, id);
+  s.balanceHistory.removeWhere((e) => e.id == entry);
   unmarkSettled(s, id);
   if (charged != null) {
     for (final key in charged.keys) {
@@ -199,8 +202,14 @@ Payment? _cardRowPaidBy(HouseholdState s, BillingRules rules, String id) => s.pa
       for (final c in bill?.contents ?? const <BillCharge>[]) c.key,
       for (final e in s.settledAt.entries) if (e.value == id) e.key,
     };
-    final sum = keys.fold(0, (sum, key) => sum + (before.rules.amountOf(key) ?? 0));
-    if (keys.isNotEmpty && (sum - amount).abs() <= confirmedMargin(sum)) return (row: p, at: bankDrawId(p), keys: keys);
+    int sumOfKeys(Iterable<String> keys) => keys.fold(0, (sum, key) => sum + (before.rules.amountOf(key) ?? 0));
+    // 確定がなくなっている間に引いた分なら、何の分かは書いてある。⚠️ 見ないと、定期 980 円の分として充てたのに、額の近い別の買い物
+    //   1,000 円をこの確定で払ったことにして、取り消すと 1,000 円がどこからも引かれなかった（2027-01-01。乱数）
+    final note = parseRowTrace(s.rowTraces[paymentRef(p)]);
+    final noted = {if (note != null && isPaidElsewhereNote(p, note)) for (final e in note.counted.entries) if (e.value == id) e.key};
+    final left = amount - sumOfKeys(noted), sum = sumOfKeys(keys);
+    if (noted.isNotEmpty && left <= 0) continue;
+    if (keys.isNotEmpty && (sum - left).abs() <= confirmedMargin(sum)) return (row: p, at: bankDrawId(p), keys: keys);
   }
   return null;
 }
@@ -240,9 +249,12 @@ void pinConfirmed(HouseholdState s, CardBills bills, CardBill bill) => _pinCount
 
 void _pinCounted(HouseholdState s, CardBills bills, Map<String, CardBill> counted) {
   counted.forEach((key, at) {
-    final place = _countedPlace(bills, at, key), row = place == at.id ? null : at.rows.where((p) => bankDrawId(p) == place).firstOrNull;
-    // 見込みで引いた請求に来た確定に、何円分がその見込みの分かを書く（⚠️ 書かないと、残りのまだの分まで、見込みで引いたことになって消える）
-    if (row != null && !s.rowPayments.containsKey(place)) putNoPayment(s, place, at.id, bills.paymentsOf(row));
+    final place = _countedPlace(bills, at, key);
+    // 見込みで引いた請求に来た確定の全部に、何円分がその見込みの分かを書く（⚠️ 書かないと、残りのまだの分まで、見込みで引いたことになって消える。
+    // 数えた 1 通だけに書いていて、もう 1 通の 3,337 円が、支払い方を変えて戻しただけで消えた。2027-01-01。独立レビューの乱数）
+    for (final p in place == at.id ? const <Payment>[] : at.rows) {
+      if (!s.rowPayments.containsKey(bankDrawId(p))) putNoPayment(s, bankDrawId(p), at.id, bills.paymentsOf(p));
+    }
     markSettled(s, key, place);
   });
   // どの請求の確定かも残す（同じ月に 2 件あるとき、中身が動いたあとの額で決め直すと、ほかの 1 件の確定になって、そちらが消える）
@@ -265,7 +277,8 @@ String _countedPlace(CardBills bills, CardBill at, String key) => !bills.isHandl
 ///   （2026-12-26。以前は、直す・消す操作の一部だけがしていた）
 T keepCounted<T>(HouseholdState s, DateTime now, T Function() change) {
   final bills = HouseholdCalc(s.view(), now).bills;
-  final confirmed = _confirmedBills(s, bills);
+  final confirmed = _confirmedBills(s, bills), written = {...s.rowPayments.keys};
+  final banks = {for (final p in s.payments) if (p.source == PaymentSource.bank) paymentRef(p)};
   _keepPaidParts(s, bills, confirmed);
   noteApart(s, bills);
   // 💡 見込みで引いてある請求も（取り消すと、確定の方で見る。そのときには、中身が増えていて、何の分だったか分からない）
@@ -277,11 +290,23 @@ T keepCounted<T>(HouseholdState s, DateTime now, T Function() change) {
       if (countedIn(b) case final counted when counted.isNotEmpty) (bill: b, counted: counted),
   ];
   final result = change();
-  if (known.isEmpty) return result;
+  // 💡 決まらないのは、見込みで引いた額が、どの確定の分か。見込みで引いた分の無い請求なら、中身が残っている確定とぴったり合うことは、もう 1 通が
+  //   戻っても変わらない（⚠️ 飛ばすと、引いた確定の中身を、締め日・支払い方を変えただけで、もう一度引く。2027-01-01。独立レビュー）
+  final back = _restoredBills(s, banks, [
+    for (final b in confirmed)
+      if (b.rows.any((p) => bills.paymentsOf(p).keys.any((by) => parseCardBillId(by) != null))) b,
+  ]);
+  for (final b in confirmed) {
+    if (!back.contains(b.id)) continue;
+    for (final p in b.rows) {
+      if (!written.contains(bankDrawId(p))) s.rowPayments.remove(bankDrawId(p));
+    }
+  }
+  if (known.every((k) => back.contains(k.bill.id))) return result;
   final after = HouseholdCalc(s.view(), now).bills;
   for (final (:bill, :counted) in known) {
     final at = after.ofCard(bill.card, bill.month).where((b) => b.id == bill.id).firstOrNull;
-    if (at == null || after.countsAll(at)) continue;
+    if (at == null || back.contains(at.id) || after.countsAll(at)) continue;
     // 確定の方が変わった（なくなった・額が変わった）なら、何の分だったかは、もう言えない
     if (!bill.rows.every((p) => at.rows.any((r) => paymentRef(r) == paymentRef(p) && r.amount == p.amount))) continue;
     // 2 件の合計として届いたとみていたのに、もう 1 件の確定が別に届いた（戻った）なら、合っていたのは、たまたま
@@ -290,6 +315,22 @@ T keepCounted<T>(HouseholdState s, DateTime now, T Function() change) {
     _pinCounted(s, bills, counted);
   }
   return result;
+}
+
+// [confirmed]（変える前に、確定 [banks] の来ていた請求）のうち、なくなっていた確定が戻って、なくなる前と同じ確定がそろった請求の ID。
+// 💡 どの処理が何円分か・何がどの確定に入っているかは、そろっていたときに決まっている。⚠️ そろっていない間の姿（9,000 円の確定がなくなっている間は、
+//   残った 1,500 円の確定が、引いた 1,500 円の分に見える）を、戻る前に書き留めると、引いた 1,500 円が 2 通の両方に入って、残りが消える
+//   （2027-01-01。乱数のテスト）
+Set<String> _restoredBills(HouseholdState s, Set<String> banks, List<CardBill> confirmed) {
+  if (s.rowTraces.isEmpty || confirmed.isEmpty) return const {};
+  final back = <String, int>{}, totals = <String, Set<int>>{}; // 請求 → 戻ってきた確定の額・なくなったときの、その請求の確定の合計
+  for (final p in s.payments) {
+    final ref = paymentRef(p), t = p.source != PaymentSource.bank || banks.contains(ref) ? null : parseRowTrace(s.rowTraces[ref] ?? '');
+    if (t == null || t.row?.amount != p.amount) continue;
+    back.update(t.bill, (sum) => sum + p.amount, ifAbsent: () => p.amount);
+    (totals[t.bill] ??= {}).add(t.total);
+  }
+  return {for (final b in confirmed) if (back[b.id] case final amount? when totals[b.id]!.contains(b.amount + amount)) b.id};
 }
 
 int _rowsOf(Iterable<CardBill> bills) => bills.fold(0, (n, b) => n + b.rows.length);

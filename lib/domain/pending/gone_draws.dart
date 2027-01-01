@@ -35,7 +35,7 @@ class GoneDraws with HouseholdView {
     };
     return [
       for (final e in balanceHistory)
-        if (e.kind == BalanceEntryKind.draw && handledDrawIds.contains(e.sourceKey))
+        if (e.kind == BalanceEntryKind.draw && e.amount != 0 && handledDrawIds.contains(e.sourceKey)) // 0 円なら、引いていない
           if (bankRowId(e.sourceKey!) case final id? when !known.contains(id)) (entry: e, rowId: id),
     ];
   }();
