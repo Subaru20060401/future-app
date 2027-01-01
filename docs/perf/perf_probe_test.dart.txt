@@ -1,0 +1,92 @@
+// 一時的な計測（コミットしない）
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_counter_app/app_state.dart';
+import 'package:my_counter_app/screens/income_screen.dart';
+import 'support/rich_fixture.dart';
+import 'support/test_app.dart';
+
+class CountingApp extends AppState {
+  CountingApp({super.clock});
+  int calls = 0;
+  @override
+  List<MonthForecast> forecastMonths({int count = 3}) {
+    calls++;
+    return super.forecastMonths(count: count);
+  }
+}
+
+void bulk(AppState app, DateTime now) {
+  final cards = ['三井OLIVE', '楽天カード', '三菱カード', 'Amazonマスター'];
+  for (var i = 0; i < 2000; i++) {
+    final d = DateTime(now.year, now.month - (i % 24), 1 + (i % 27), 12);
+    app.payments.add(usage(cards[i % 4], 300 + (i * 37) % 9000, d, id: 'bulk$i'));
+  }
+  final w = app.workplaces.first;
+  for (var i = 0; i < 400; i++) {
+    final d = DateTime(now.year, now.month - (i % 12), 1 + (i % 27), 10);
+    addShift(app, shiftAt(w, d, d.add(const Duration(hours: 5))));
+  }
+}
+
+void main() {
+  final now = DateTime(2026, 11, 20, 10);
+  final out = <String, Object>{};
+  tearDownAll(() => File(const String.fromEnvironment('OUT')).writeAsStringSync(
+      const JsonEncoder.withIndent('  ').convert(out)));
+
+  for (final big in [false, true]) {
+    test('compute big=$big', () async {
+      final app = await richApp(now);
+      if (big) bulk(app, now);
+      final sw = Stopwatch()..start();
+      for (var i = 0; i < 20; i++) { app.forecastMonths(count: 3); }
+      out['forecastMonths3_ms_avg_big=$big'] = sw.elapsedMicroseconds / 20 / 1000;
+      sw..reset()..start();
+      for (var i = 0; i < 5; i++) { app.thisMonthBalance; app.nextMonthBalance; app.monthAfterNextBalance; app.lowestBalanceAhead(); app.shortfallDaysAhead(); }
+      out['home_numbers_ms_avg_big=$big'] = sw.elapsedMicroseconds / 5 / 1000;
+      sw..reset()..start();
+      for (var i = 0; i < 5; i++) { app.homeNotices; }
+      out['homeNotices_ms_avg_big=$big'] = sw.elapsedMicroseconds / 5 / 1000;
+      sw..reset()..start();
+      final json = app.exportJson();
+      out['exportJson_ms_big=$big'] = sw.elapsedMicroseconds / 1000;
+      out['exportJson_chars_big=$big'] = json.length;
+      sw..reset()..start();
+      await app.saveData();
+      out['saveData_ms_big=$big'] = sw.elapsedMicroseconds / 1000;
+      final prefs = await SharedPreferences.getInstance();
+      var chars = 0;
+      for (final k in prefs.getKeys()) { chars += k.length + '${prefs.get(k)}'.length; }
+      out['prefs_chars_big=$big'] = chars;
+      out['payments_big=$big'] = app.payments.length;
+    });
+  }
+
+  testWidgets('home rebuild forecast calls', (t) async {
+    late CountingApp app;
+    await t.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      app = CountingApp(clock: () => now);
+      await app.ready;
+      final src = await richApp(now);
+      await app.importJson(src.exportJson());
+    });
+    t.view.physicalSize = const Size(390, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    app.calls = 0;
+    await t.pumpWidget(ChangeNotifierProvider<AppState>.value(
+        value: app, child: const MaterialApp(home: IncomeScreen())));
+    await t.pump(const Duration(seconds: 1));
+    out['forecast_calls_first_build'] = app.calls;
+    app.calls = 0;
+    app.notifyListeners();
+    await t.pump();
+    out['forecast_calls_one_notify'] = app.calls;
+  });
+}

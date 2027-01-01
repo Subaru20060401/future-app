@@ -31,7 +31,7 @@ Gmail の取りこぼし・件数上限・2年分の作り直し範囲、バッ�
 ## B. 重複（残り）
 
 - `PlannedExpense` と `PlannedIncome` はクラスの形が同じ。ただし意味が違うので、形が同じだけで統合しない
-  （別のAIも同意見）。入力シート（`planned_expense_sheet.dart` / `planned_income_sheet.dart`）の共通化は検討の余地あり
+  （別のAIも同意見）。入力シート（`lib/ui/features/planned/widgets/planned_expense_sheet.dart` / `planned_income_sheet.dart`。Phase 5-5c で移した）の共通化は検討の余地あり
 - 日付を文字にする小さな関数（`_fmt` など）が 5 ファイル。書式がそれぞれ違うので、まとめる価値は小さい
 
 ## C. 本番で使われなくなったもの
@@ -57,6 +57,11 @@ Face ID（`local_auth`）、端末通知（`flutter_local_notifications` / `noti
 
 ## 決まっていないこと
 
+- **収入の「壁」の金額**（`IncomeCalc.incomeWalls`: 103万・106万・130万・150万）は以前の制度のまま。2025 年以降の税制・社会保険の改正で
+  変わっているはずだが、本人に当てはまる条件（学生か・年齢など）で違うので、勝手に直していない。直すなら国税庁・厚生労働省の資料で確かめる
+- **ローンの「返済開始」**は、口座から落ちる月ではなく利用する月（引き落としは翌月）として数えている。画面の言葉から逆に取れるが、
+  既に登録したローンの見込みが変わるので、意味は変えていない
+
 - **Gemini の課金**: Gemini API キーのプロジェクトに請求先アカウントが紐づいていて（有料 Tier 1・前払い残高 0 円）、
   API は `402 Payment Required` で止まっている。自動では無料枠に戻らない。
   無料で使うなら Google Cloud コンソールで「課金を無効にする」（プロジェクトのリンク解除）。
@@ -67,11 +72,7 @@ Face ID（`local_auth`）、端末通知（`flutter_local_notifications` / `noti
 - **Android（Galaxy）での Google ログインは未確認**: 端末を Galaxy に変え、Chrome から PWA としてインストール済み。
   リダイレクト認証に切り替える `isPopupUnfriendly` は iPhone/iPad しか見ていない。
   Android で連携できなければ、ここに Android を足す
-- **メールから予定を提案する機能**（計画書 `docs/mail-schedule-proposal-plan-2026-10-25.md`）:
-  2026-10-25 本人と決定: **課金しない → AIを使わず端末内の規則で読む方式（B）**。主端末は Galaxy。
-  処理済みの履歴は予定の終わりから90日（確認待ち・予約⇔登録先の対応は消さない）。
-  済み: 段階A（架空メール30件の評価セット＝test/mail_schedule_rules_test.dart）、B（固定ID・保存・承認）、
-  C（確認画面・一覧）、D（Gmail取得。設定の「メールから予定を探す」を押したときだけ。初回30日・次は前回から24時間重ね）。
-  ⚠️ 実メールでの読み取り精度は未確認。読めない書き方が見つかったら、架空化した例を評価セットに足してから規則を直す。
-  まだ無いもの: 起動時の自動確認（計画では任意ON）、送信元の除外設定、承認の途中保存ジャーナル、
-  カレンダー同期の失敗時の再試行キュー、入力中の下書きの保存、英語メール、添付の読み取り
+- **メールから予定を提案する機能は 2026-12 に削除した**（全面刷新の Phase 3。ユーザーの依頼）。
+  端末に残っている提案の記録（`saved_schedule_suggestions`・`saved_mail_entity_links`・`local_mail_schedule_*`）は
+  消さず、読み書き・書き出しの対象外にした（`HouseholdSession.kRetiredKeys`）。登録済みの予定・シフトは残る。
+  当時の計画・評価の文書は `docs/archive/mail-schedule/` に移した

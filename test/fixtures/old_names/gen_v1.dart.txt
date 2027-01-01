@@ -1,0 +1,170 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:my_counter_app/app_state.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late DateTime now;
+  late AppState a;
+  final out = <String, dynamic>{};
+  DateTime nov(int d) => DateTime(2026, 11, d);
+
+  Future<void> start({List<String> cards = const ['A', 'B'], DateTime? entered}) async {
+    now = entered ?? DateTime(2026, 12, 1, 9);
+    SharedPreferences.setMockInitialValues({});
+    a = AppState(clock: () => now);
+    await a.ready;
+    a.cardPaymentDays.clear();
+    a.updateBalance(200000);
+    for (final c in cards) {
+      a.setCardPaymentDay(c, 10);
+    }
+    now = DateTime(2026, 12, 29, 10);
+  }
+
+  void buy(String card, int amount, [DateTime? day]) => a.addPayment(cardName: card, amount: amount, date: day ?? nov(5));
+  void draw(String idPart, [int? actual]) {
+    final d = a.pendingDraws.firstWhere((d) => d.id.contains(idPart));
+    expect(a.applyDraw(d.id, actual ?? d.amount, label: d.label), isTrue);
+  }
+  void skip(String idPart) => expect(a.skipDraw(a.pendingDraws.firstWhere((d) => d.id.contains(idPart)).id), isTrue);
+  void mails(List<(String card, int amount, DateTime date, PaymentSource source, String id)> list) => a.reconcilePayments([
+        for (final (card, amount, date, source, id) in list)
+          (cardName: card, amount: amount, date: date, source: source, sourceId: id, note: ''),
+      ], since: DateTime(2026, 9, 1), mailReceivedAt: {for (final m in list) m.$5: m.$3});
+  Future<void> save(String name) async {
+    await settle();
+    final p = await SharedPreferences.getInstance();
+    out[name] = {
+      'json': a.exportJson(),
+      'prefs': {for (final k in p.getKeys()) k: p.get(k)},
+      'v1': [a.currentBalance - a.debitsAfterSnapshot(), a.thisMonthBalance, a.nextMonthBalance, ...([for (final d in a.pendingDraws) d.amount]..sort())],
+    };
+  }
+
+  test('gen', () async {
+    // S1: 以前に名前を変えてある（別名だけ残っている）カードを、実際の額（見込みより少ない）で引いた
+    for (final alias in [false, true]) {
+      await start(cards: ['エポス']);
+      if (alias) a.renameOrMergeCard('エポス', 'エポスカード');
+      final c = alias ? 'エポスカード' : 'エポス';
+      buy(c, 8000, nov(3)); buy(c, 3000, nov(10)); buy(c, 1000, nov(20));
+      draw('card:$c', 11000);
+      await save('actual-less-$alias');
+    }
+    // S1b: 銀行の表記をまとめてあるカード
+    await start(cards: ['A']);
+    mails([('ギンコウA', 5000, DateTime(2026, 11, 10), PaymentSource.bank, 'oct')]);
+    a.mergeCardName('ギンコウA', 'A');
+    buy('A', 8000, nov(3)); buy('A', 3000, nov(10)); buy('A', 1000, nov(20));
+    draw('card:A', 11000);
+    if (a.pendingDraws.isNotEmpty) skip('bank:');
+    await save('bank-alias');
+    // S1c: カード払いの定期（公開中の版の見込みには入っていない）。
+    for (final alias in [false, true]) {
+      await start(cards: ['エポス']);
+      if (alias) a.renameOrMergeCard('エポス', 'エポスカード');
+      final c = alias ? 'エポスカード' : 'エポス';
+      a.addSubscription(title: '動画', amount: 1500, payDay: 5, method: c, startMonth: DateTime(2026, 11));
+      buy(c, 12000);
+      draw('card:$c');
+      await save('sub-$alias');
+    }
+    // S1d: 半年
+    await start(cards: ['エポス'], entered: DateTime(2026, 7, 1, 9));
+    a.renameOrMergeCard('エポス', 'エポスカード');
+    for (var m = 7; m <= 11; m++) {
+      buy('エポスカード', 8000, DateTime(2026, m, 3)); buy('エポスカード', 3000, DateTime(2026, m, 10)); buy('エポスカード', 1000, DateTime(2026, m, 20));
+      now = DateTime(2026, m + 1, 15, 10);
+      draw('card:エポスカード', 11000);
+    }
+    now = DateTime(2026, 12, 29, 10);
+    await save('half-year');
+    // S2: まとめ先を「残高はそのまま」で済ませてから、まだのカードをまとめた
+    await start();
+    buy('A', 12000); buy('B', 5000);
+    skip('card:B');
+    a.renameOrMergeCard('A', 'B');
+    await save('skip-target');
+    // S3: まとめ先は銀行の確定で引いてある
+    await start();
+    buy('A', 12000); buy('B', 5000);
+    mails([('B', 5000, DateTime(2026, 12, 10), PaymentSource.bank, 'kb')]);
+    draw('bank:kb');
+    a.renameOrMergeCard('A', 'B');
+    await save('bank-target');
+    // S4: 明細の多い請求
+    for (final merged in ['target', 'source', 'pure']) {
+      await start();
+      var sum = 0;
+      for (var i = 0; i < 30; i++) {
+        final amount = 2011 + (i * 7919) % 2003;
+        sum += amount;
+        buy('B', amount, nov(1 + i % 28));
+      }
+      buy('A', 10000);
+      if (merged == 'pure') {
+        draw('card:B', sum + 500);
+        a.renameOrMergeCard('B', 'C');
+      } else {
+        draw('card:B');
+        merged == 'target' ? a.renameOrMergeCard('A', 'B') : a.renameOrMergeCard('B', 'A');
+      }
+      await save('many-$merged');
+      out['many-$merged']['sum'] = sum;
+    }
+    // S5: 締め日の違うカードをまとめた。A: 15 日締め。12/10 の請求は 10/20 9,000・11/5 3,000（引いた）。B: 月末締め。11 月に 40,000（まだ）
+    await start();
+    a.setCardClosingDay('A', 15);
+    buy('A', 9000, DateTime(2026, 10, 20)); buy('A', 3000, nov(5));
+    for (final (i, v) in [7300, 5200, 3700, 1500, 9100, 2300, 4400, 6500].indexed) {
+      buy('B', v, nov(2 + i * 3));
+    }
+    draw('card:A');
+    a.renameOrMergeCard('A', 'B');
+    await save('closing');
+    // S6: 名前を変えたあとで、同じ名前のカードを新しく足した
+    await start(cards: ['楽天']);
+    buy('楽天', 12000);
+    draw('card:楽天');
+    a.renameOrMergeCard('楽天', '楽天（旧）');
+    a.setCardPaymentDay('楽天', 10);
+    buy('楽天', 7000);
+    await save('reuse');
+    // S7: 名前を入れ替えた
+    await start();
+    buy('A', 12000); buy('B', 7000);
+    draw('card:A');
+    a.renameOrMergeCard('A', 'X'); a.renameOrMergeCard('B', 'A'); a.renameOrMergeCard('X', 'B');
+    await save('swap');
+    // S8: 名前を変えただけ。見込み 12,000・実際 12,340
+    await start(cards: ['A']);
+    buy('A', 12000);
+    draw('card:A', 12340);
+    a.renameOrMergeCard('A', 'C');
+    await save('pure-actual-more');
+    // S9: 名前を変えただけ。「残高はそのまま」
+    await start(cards: ['A']);
+    buy('A', 12000);
+    skip('card:A');
+    a.renameOrMergeCard('A', 'C');
+    await save('pure-skip');
+    // S10: A→B→C
+    await start(cards: ['A']);
+    buy('A', 12000);
+    draw('card:A');
+    a.renameOrMergeCard('A', 'B'); a.renameOrMergeCard('B', 'C');
+    await save('twice');
+    // S11: 変えて戻した
+    await start(cards: ['A']);
+    buy('A', 8000); buy('A', 4000, nov(9));
+    draw('card:A');
+    a.renameOrMergeCard('A', 'B'); a.renameOrMergeCard('B', 'A');
+    await save('back');
+    File('${Platform.environment['OUT']}/v1.json').writeAsStringSync(jsonEncode(out));
+  });
+}
+
+Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 30));

@@ -1,6 +1,6 @@
 // 💡 予想を 1 つの行の並び（forecastMonths）から作ることの性質を確かめる。
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 
 import 'support/rich_fixture.dart';
 import 'support/test_app.dart';

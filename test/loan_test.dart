@@ -2,14 +2,15 @@
 // 分割払いと違い、口座から直接・返済日も個別・返済開始が先のことがある。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  AppState app() =>
-      AppState()..cardPaymentDays.addAll(AppState.kSeedCardPaymentDays);
+  HouseholdHarness app() =>
+      HouseholdHarness(clock: testClock)..cardPaymentDays.addAll(HouseholdHarness.kSeedCardPaymentDays);
 
   group('返済額と期間', () {
     test('無利息なら 借入額 ÷ 回数', () {
@@ -149,9 +150,7 @@ void main() {
           totalCount: 60,
           startMonth: DateTime(2026, 10),
         );
-      a.loans.single
-        ..downPayment = 300000
-        ..downPaymentDate = DateTime(2026, 9, 20);
+      a.loans[0] = a.loans.single.copyWith(downPayment: 300000, downPaymentDate: DateTime(2026, 9, 20));
 
       // 月ズレしない（9月の出費として9月に引く）
       final sep = a.oneTimeExpensesIn(DateTime(2026, 9));
@@ -169,10 +168,8 @@ void main() {
           totalCount: 60,
           startMonth: DateTime(2026, 10),
         );
-      a.loans.single
-        ..downPayment = 300000
-        ..downPaymentDate = DateTime(2026, 9, 20)
-        ..downPaymentMethod = '三井OLIVE';
+      a.loans[0] = a.loans.single
+          .copyWith(downPayment: 300000, downPaymentDate: DateTime(2026, 9, 20), downPaymentMethod: '三井OLIVE');
 
       expect(a.oneTimeExpensesIn(DateTime(2026, 9)), isEmpty); // 口座からは出ない
       final sep = a.expenseBreakdownOf(DateTime(2026, 9));
@@ -209,7 +206,7 @@ void main() {
       final a = app()
         ..addPlannedExpense(
             title: '旅行', amount: 50000, date: DateTime(2026, 12, 20));
-      final restored = AppState()..importJson(a.exportJson());
+      final restored = HouseholdHarness(clock: testClock)..importJson(a.exportJson());
       expect(restored.plannedExpenses.single.title, '旅行');
       expect(restored.plannedExpenses.single.amount, 50000);
     });
@@ -287,7 +284,7 @@ void main() {
           payDay: 27,
           interestRate: 0,
         );
-      final restored = AppState()..importJson(a.exportJson());
+      final restored = HouseholdHarness(clock: testClock)..importJson(a.exportJson());
       expect(restored.loans, hasLength(1));
       final l = restored.loans.single;
       expect(l.name, '奨学金');

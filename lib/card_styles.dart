@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
 
+import 'domain/expense/expense.dart';
+
+// 💡 分割払いの制約（最低金額・手数料無料の条件）はお金の規則なので lib/domain/rules/installment_rules.dart へ移した
+//   （Repository からも使うため）。今までの import のままで使えるよう、同じ名前を再 export する。
+export 'domain/rules/installment_rules.dart' show minInstallmentAmount, canInstallment, isInstallmentInterestFree;
+
 // 💡 カードごとの色・アイコン（画面全体で統一）
 class CardStyle {
   final Color color;
@@ -34,21 +40,11 @@ CardStyle cardStyleOf(String name) {
 
 Color cardColorOf(String name) => cardStyleOf(name).color;
 
-// ───────────────────────── 分割払いの制約 ─────────────────────────
-// 分割できる最低金額（これ未満は分割不可）
-//   三井OLIVE / Amazon : 1000円以上
-//   楽天 / その他      : 3000円以上
-int minInstallmentAmount(String name) {
-  if (name.contains('三井') || name.contains('OLIVE')) return 1000;
-  if (name.contains('Amazon') || name.contains('アマゾン')) return 1000;
-  return 3000; // 楽天・PayPay・メル・その他
-}
-
-// この金額で分割可能か
-bool canInstallment(String name, int amount) => amount >= minInstallmentAmount(name);
-
-// 手数料無料になる条件（Amazonカードは2・3回払いが無料）
-bool isInstallmentInterestFree(String name, int count) {
-  final isAmazon = name.contains('Amazon') || name.contains('アマゾン');
-  return isAmazon && (count == 2 || count == 3);
-}
+// 💡 支出・引き落としの内訳の 1 行の色（円グラフ・凡例）。lib/domain は種類だけを返し、色はここで決める。
+int expenseColorValueOf(ExpenseKind kind, String label) => switch (kind) {
+      ExpenseKind.card => cardColorOf(label).toARGB32(),
+      ExpenseKind.unassignedInstallment => Colors.deepOrange.toARGB32(),
+      ExpenseKind.accountLoan => Colors.indigo.toARGB32(),
+      ExpenseKind.subscription => Colors.purple.toARGB32(),
+      ExpenseKind.atm => Colors.brown.toARGB32(),
+    };

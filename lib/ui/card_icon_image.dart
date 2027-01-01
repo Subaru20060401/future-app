@@ -1,5 +1,5 @@
 // 💡 カードのアイコン用に、選んだ画像を端末の中で小さな PNG にする（96×96、透明の余白で正方形に）。
-//   元の画像は保存しない。縮小した PNG（数 KB）だけを base64 で AppState.cardIcons に保存する。
+//   元の画像は保存しない。縮小した PNG（数 KB）だけを base64 で 家計データの cardIcons に保存する。
 //   ⚠️ 写真をそのまま保存すると、localStorage（5MB ほど）を圧迫し、ドライブ同期のデータも大きくなる。
 import 'dart:convert';
 import 'dart:math' as math;

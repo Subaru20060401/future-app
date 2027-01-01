@@ -1,7 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/google_auth_recovery.dart';
-import 'package:my_counter_app/gmail_sync.dart';
-import 'package:my_counter_app/drive_sync.dart';
+import 'package:my_counter_app/data/services/google/google_auth_recovery.dart';
+import 'package:my_counter_app/app/sync/gmail_sync.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
 
 void main() {
   test('有効な保存トークンでは再認証しない', () async {
@@ -51,6 +53,21 @@ void main() {
       preferRedirect: false,
     );
     expect(state, GoogleAccessState.redirecting);
+  });
+
+  // ⚠️ 返ってこないと、これを待つメール・ドライブの同期と手動の更新が、全部止まったままになる
+  testWidgets('プラグインの復帰が返ってこなければ、待つのをやめて次へ進む', (t) async {
+    GoogleAccessState? state;
+    recoverGoogleAccess(
+      isUsable: () async => false,
+      restorePlugin: () => Completer<bool>().future,
+      restoreRedirect: () async => false,
+      preferRedirect: false,
+    ).then((s) => state = s);
+    await t.pump(silentSignInLimit - const Duration(seconds: 1));
+    expect(state, null);
+    await t.pump(const Duration(seconds: 1));
+    expect(state, GoogleAccessState.needsInteraction);
   });
 
   test('自動復帰が断られたら手動連携が必要とする', () async {

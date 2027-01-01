@@ -1,7 +1,8 @@
 // カード名の統合（銀行表記と自分が付けた名前の食い違い）のテスト。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -19,8 +20,8 @@ void main() {
 
   final d = DateTime(2026, 9, 10);
 
-  AppState withCard() =>
-      AppState()..setCardPaymentDay('三菱UFJカード', 10);
+  HouseholdHarness withCard() =>
+      HouseholdHarness(clock: testClock)..setCardPaymentDay('三菱UFJカード', 10);
 
   group('割れているカード名', () {
     test('登録していない名前の明細を見つけられる', () {
@@ -94,7 +95,7 @@ void main() {
         ..reconcilePayments([item('ミツビシUFJニコス', 8000, d, 'b1#0')]);
       app.mergeCardName('ミツビシUFJニコス', '三菱UFJカード');
 
-      final restored = AppState()..importJson(app.exportJson());
+      final restored = HouseholdHarness(clock: testClock)..importJson(app.exportJson());
       expect(restored.cardAliases['ミツビシUFJニコス'], '三菱UFJカード');
       expect(restored.resolveCardName('ミツビシUFJニコス'), '三菱UFJカード');
     });
@@ -104,7 +105,7 @@ void main() {
   //   ⚠️ カード名は明細以外にもいろいろな場所に文字列で入っている。
   //     1か所でも残ると、金額が予想から消えたり削除した明細が復活する。
   group('登録済みカードどうしをまとめる', () {
-    AppState twoCards() => AppState()
+    HouseholdHarness twoCards() => HouseholdHarness(clock: testClock)
       ..setCardPaymentDay('三菱UFJ', 10)
       ..setCardClosingDay('三菱UFJ', 15)
       ..setCardPaymentDay('MUFGカード', 10);
@@ -196,9 +197,38 @@ void main() {
     });
   });
 
+  // 💡 別名は、メールのカード名を自分の名前に寄せるためのもの。明細のカードは、もう自分の名前（2026-12-26。独立レビュー）
+  group('前の名前を、ほかのカードにもう一度使う（B → C、A → B）', () {
+    HouseholdHarness renamedTwice(void Function(HouseholdHarness app) add) {
+      final app = HouseholdHarness(clock: testClock)
+        ..setCardPaymentDay('A', 10)
+        ..setCardPaymentDay('B', 10);
+      add(app);
+      return app
+        ..renameOrMergeCard('B', 'C')
+        ..renameOrMergeCard('A', 'B');
+    }
+
+    ({String cardName, int amount, DateTime date, PaymentSource source, String sourceId, String note}) usage(String card, String id) =>
+        (cardName: card, amount: 3000, date: d, source: PaymentSource.usage, sourceId: id, note: '');
+
+    test('メールと同じ日・同じ額の手入力が、次の取り込みで消えない', () {
+      final app = renamedTwice((app) => app.reconcilePayments([usage('A', 'm1')]));
+      app.addPayment(cardName: 'B', amount: 3000, date: d); // 同じ日の、もう 1 回の買い物
+      app.reconcilePayments([usage('A', 'm1')]);
+      expect([for (final p in app.payments) '${p.cardName} ${p.amount} ${p.sourceId}']..sort(), ['B 3000 ', 'B 3000 m1']);
+    });
+
+    test('それぞれのカードのメールは、いまの名前のカードに入る', () {
+      final app = renamedTwice((_) {});
+      app.reconcilePayments([usage('A', 'm1'), usage('B', 'm2')]);
+      expect({for (final p in app.payments) '${p.sourceId} ${p.cardName}'}, {'m1 B', 'm2 C'});
+    });
+  });
+
   group('カード名を変える（まとめ先が無い場合）', () {
     test('締め日・引き落とし日を引き継いで、名前だけ変わる', () {
-      final app = AppState()
+      final app = HouseholdHarness(clock: testClock)
         ..setCardPaymentDay('三菱UFJ', 10)
         ..setCardClosingDay('三菱UFJ', 15);
       app.renameOrMergeCard('三菱UFJ', '三菱UFJカード');
@@ -212,7 +242,7 @@ void main() {
     });
 
     test('空の名前や同じ名前では何も壊さない', () {
-      final app = AppState()..setCardPaymentDay('三菱UFJ', 10);
+      final app = HouseholdHarness(clock: testClock)..setCardPaymentDay('三菱UFJ', 10);
       app.renameOrMergeCard('三菱UFJ', '   ');
       app.renameOrMergeCard('三菱UFJ', '三菱UFJ');
       expect(app.cardPaymentDays['三菱UFJ'], 10);

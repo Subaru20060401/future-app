@@ -5,7 +5,8 @@ class BackgroundTheme {
   final String key;
   final String label;
   final List<Color> colors; // 上→下のグラデーション
-  const BackgroundTheme(this.key, this.label, this.colors);
+  final bool dark; // 暗い背景（上に置く文字を明るくする）
+  const BackgroundTheme(this.key, this.label, this.colors, {this.dark = false});
 }
 
 const List<BackgroundTheme> kBackgroundThemes = [
@@ -16,7 +17,7 @@ const List<BackgroundTheme> kBackgroundThemes = [
   BackgroundTheme('peach', 'ピーチ', [Color(0xFFFFF3E0), Color(0xFFFFEBEE), Color(0xFFFFF8E1)]),
   BackgroundTheme('lemon', 'レモン', [Color(0xFFFFFDE7), Color(0xFFF9FBE7), Color(0xFFF1F8E9)]),
   BackgroundTheme('gray', 'グレー', [Color(0xFFF5F5F7), Color(0xFFECEFF1), Color(0xFFF5F5F7)]),
-  BackgroundTheme('night', 'ナイト', [Color(0xFF2B2540), Color(0xFF3A3357), Color(0xFF241F38)]),
+  BackgroundTheme('night', 'ナイト', [Color(0xFF2B2540), Color(0xFF3A3357), Color(0xFF241F38)], dark: true),
 ];
 
 BackgroundTheme backgroundThemeByKey(String key) =>

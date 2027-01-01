@@ -7,7 +7,7 @@
 //     12/26 土  12/27 日  12/28 月
 //     2027-01-26 火  01-27 水
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 
 import 'support/test_app.dart';
 
@@ -24,7 +24,7 @@ void main() {
   //   定期「スマホ」1,000円・毎月27日・口座振替
   //     11/27（金）、12/27（日）→12/28（月）、1/27（水）
   //   予定支出「旅行」20,000円・12/05
-  Future<AppState> build() async {
+  Future<HouseholdHarness> build() async {
     final app = await fixedApp(today);
     app.currentBalance = 100000;
     app.balanceUpdatedAt = DateTime(2026, 11, 16, 9);

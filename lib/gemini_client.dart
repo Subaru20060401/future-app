@@ -8,9 +8,9 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
-import 'shift_image_import.dart';
+import 'data/services/key_value_store.dart';
+import 'domain/shifts/shift_image_import.dart';
 
 class GeminiException implements Exception {
   final String message;
@@ -22,6 +22,8 @@ class GeminiException implements Exception {
 class GeminiClient {
   GeminiClient._();
   static final GeminiClient instance = GeminiClient._();
+
+  static const KeyValueStore _storage = KeyValueStore();
 
   static const String _kKey = 'local_gemini_api_key'; // ⚠️ saved_ で始めない（同期対象外）
   static const String _kModel = 'local_gemini_model';
@@ -44,38 +46,51 @@ class GeminiClient {
     if (_loaded) return;
     _loaded = true;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final k = prefs.getString(_kKey);
+      final kv = await _storage.open();
+      final k = kv.getString(_kKey);
       if (k != null && k.isNotEmpty) {
         _key = k;
         keySaved = true;
       }
-      model = prefs.getString(_kModel) ?? defaultModel;
+      model = kv.getString(_kModel) ?? defaultModel;
     } catch (_) {}
   }
 
+  /// キーを入れる。[remember] なら端末にも残す。
+  /// ⚠️ 端末の保存・削除に失敗したら例外。キーは開いている間は使える。keySaved は「端末に残っているか」の実際のまま
+  ///   （残せていないのに保存済み、消せていないのにメモリだけ、と見せない）
   Future<void> setKey(String key, {required bool remember}) async {
-    _key = key.trim();
-    keySaved = remember;
-    final prefs = await SharedPreferences.getInstance();
-    if (remember && _key!.isNotEmpty) {
-      await prefs.setString(_kKey, _key!);
+    final k = key.trim();
+    _key = k;
+    if (remember && k.isNotEmpty) {
+      await _store((kv) => kv.put(_kKey, k), 'APIキーをこの端末に保存できませんでした（開いている間は使えます）');
+      keySaved = true;
     } else {
-      await prefs.remove(_kKey);
+      await _removeKey();
     }
   }
 
   Future<void> clearKey() async {
     _key = null;
+    await _removeKey();
+  }
+
+  Future<void> _removeKey() async {
+    await _store((kv) => kv.remove(_kKey), '端末に保存したAPIキーを消せませんでした。もう一度お試しください');
     keySaved = false;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kKey);
   }
 
   Future<void> setModel(String m) async {
     model = m.trim().isEmpty ? defaultModel : m.trim();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kModel, model);
+    await _store((kv) => kv.put(_kModel, model), 'モデルをこの端末に保存できませんでした（開いている間は使えます）');
+  }
+
+  static Future<void> _store(Future<void> Function(KeyValueSession kv) write, String failed) async {
+    try {
+      await write(await _storage.open());
+    } catch (_) {
+      throw GeminiException(failed); // ⚠️ 元の例外は出さない（保存する値＝キーが文に入ることがある）
+    }
   }
 
   Map<String, String> get _headers => {

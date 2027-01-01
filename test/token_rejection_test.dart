@@ -7,7 +7,7 @@ import 'package:googleapis/gmail/v1.dart' show DetailedApiRequestError;
 import 'package:googleapis_auth/googleapis_auth.dart' show AccessDeniedException;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_counter_app/gmail_service.dart';
-import 'package:my_counter_app/gmail_sync.dart';
+import 'package:my_counter_app/app/sync/gmail_sync.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

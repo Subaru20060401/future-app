@@ -4,23 +4,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:provider/provider.dart';
-import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/drive_sync.dart';
-import 'package:my_counter_app/screens/income_screen.dart';
+import 'support/household_harness.dart';
+import 'package:my_counter_app/app/sync/drive_sync.dart';
+import 'package:my_counter_app/app/sync/sync_providers.dart';
+import 'package:my_counter_app/ui/features/home/widgets/home_screen.dart';
 
+import 'support/fake_sync_status.dart';
 import 'support/rich_fixture.dart';
+import 'support/test_app.dart';
 
-Future<AppState> _pump(WidgetTester tester, Size size, {double textScale = 1.0}) async {
+Future<HouseholdHarness> _pump(WidgetTester tester, Size size, {double textScale = 1.0, FakeSyncStatus? sync}) async {
   await initializeDateFormatting('ja_JP');
-  late AppState app;
+  late HouseholdHarness app;
   await tester.runAsync(() async => app = await richApp(DateTime(2026, 11, 19, 10)));
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(ChangeNotifierProvider.value(
-    value: app,
-    child: MaterialApp(
+  await tester.pumpWidget(hostApp(app, MaterialApp(
       locale: const Locale('ja'),
       supportedLocales: const [Locale('ja')],
       localizationsDelegates: const [
@@ -32,8 +32,9 @@ Future<AppState> _pump(WidgetTester tester, Size size, {double textScale = 1.0})
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
-      home: const IncomeScreen(),
+      home: const HomeScreen(),
     ),
+    overrides: [if (sync != null) syncStatusProvider.overrideWith(() => sync)],
   ));
   await tester.pump(const Duration(seconds: 2)); // 金額の動き（AnimatedAmount）を終わらせる
   return app;
@@ -89,14 +90,11 @@ void main() {
   });
 
   testWidgets('ドライブ同期が競合していたら、選ぶボタンつきで知らせる', (tester) async {
-    final app = await _pump(tester, const Size(390, 844));
-    await tester.runAsync(() => app.setDriveSyncEnabled(true));
-    lastDriveSyncState.value = DriveSyncState.conflict;
-    addTearDown(() => lastDriveSyncState.value = null);
-    await tester.pump();
+    final sync = FakeSyncStatus(SyncStatus(drive: const ChannelStatus(enabled: true), choice: DriveSyncResult(DriveSyncState.conflict)));
+    await _pump(tester, const Size(390, 844), sync: sync);
     expect(find.text('この端末と別の端末の両方でデータが変わっています'), findsOneWidget);
     expect(find.text('選ぶ'), findsOneWidget);
-    lastDriveSyncState.value = DriveSyncState.upToDate;
+    sync.show(const SyncStatus(drive: ChannelStatus(enabled: true)));
     await tester.pump();
     expect(find.text('選ぶ'), findsNothing);
   });
@@ -104,12 +102,12 @@ void main() {
   testWidgets('保存が回復待ちなら、止めていることと次の操作を出す', (tester) async {
     final app = await _pump(tester, const Size(390, 844));
     app.storageIssue = StorageIssue.recoveryPending;
-    app.notifyListeners();
+    app.session.notifyListeners();
     await tester.pump();
     expect(find.text('前回止まった保存を、まだ元に戻せていません'), findsOneWidget);
     expect(find.text('もう一度保存'), findsOneWidget);
     app.storageIssue = StorageIssue.unrecoverable;
-    app.notifyListeners();
+    app.session.notifyListeners();
     await tester.pump();
     expect(find.text('保存データが途中で混ざっている可能性があります'), findsOneWidget);
     expect(find.text('ドライブから取り込む'), findsOneWidget);

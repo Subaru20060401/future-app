@@ -1,4 +1,4 @@
-// 💡 カードのアイコン。自分の画像（AppState.cardIcons）があればそれ、無ければ既定のマーク。
+// 💡 カードのアイコン。自分の画像（家計データの cardIcons）があればそれ、無ければ既定のマーク。
 //   既定のマークは色だけでなく、頭文字と形（丸・角丸）も変えて、小さくても見分けられるようにする。
 //   ⚠️ 公式ロゴは同梱しない（商標で、公開リポジトリで配布できる条件の素材が無いため）。
 //     本物のロゴを使いたいときは、自分の画像として端末から設定する（リポジトリには入らない）。
@@ -7,9 +7,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../app_state.dart';
+import '../app/providers.dart';
 
 enum CardMarkShape { circle, rounded }
 
@@ -46,7 +46,7 @@ CardMark cardMarkOf(String name) {
   return CardMark(first, const Color(0xFF616161), Colors.white, CardMarkShape.rounded);
 }
 
-/// カードのアイコン。[imageBase64] を渡さなければ AppState の設定から読む（無ければ既定のマーク）。
+/// カードのアイコン。[imageBase64] を渡さなければ家計データから読む（無ければ既定のマーク）。
 /// [useDefault] が true なら、自分の画像があっても既定のマークを出す（編集画面の見比べ用）。
 class CardIcon extends StatelessWidget {
   const CardIcon(this.cardName, {super.key, this.size = 28, this.imageBase64, this.useDefault = false});
@@ -58,15 +58,23 @@ class CardIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var data = imageBase64;
-    if (data == null && !useDefault) {
-      // 💡 Provider が無い場面（単体の部品テストなど）では既定のマークを出す
-      try {
-        data = context.select<AppState, String?>((a) => a.cardIconOf(cardName));
-      } on ProviderNotFoundException {
-        data = null;
-      }
+    // 💡 ProviderScope が無い場面（単体の部品テストなど）では既定のマークを出す
+    if (imageBase64 != null || useDefault || !_hasScope(context)) return _icon(imageBase64);
+    return Consumer(
+      builder: (_, ref, _) => _icon(ref.watch(householdCalcProvider.select((c) => c.cardIcons[cardName]))),
+    );
+  }
+
+  static bool _hasScope(BuildContext context) {
+    try {
+      ProviderScope.containerOf(context, listen: false);
+      return true;
+    } on StateError {
+      return false;
     }
+  }
+
+  Widget _icon(String? data) {
     final Widget child;
     final bytes = useDefault ? null : _decode(data);
     if (bytes != null) {

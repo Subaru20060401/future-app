@@ -1,0 +1,78 @@
+# 💡 プルリクエストを作ったとき・更新したときに、テスト・解析・Web のビルドを確かめる。
+#   ⚠️ ここでは公開（デプロイ）しない。公開は main への push で動く deploy-web.yml だけ。
+#   Pages の権限も持たせない（読み取りだけ）。
+name: PR Check
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # 手動でも流せるように
+
+permissions:
+  contents: read
+
+# 同じプルリクエストで新しい push が来たら、古い実行は止める
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # 💡 公開のビルド（deploy-web.yml）と同じ取り方にして、結果がずれないようにする
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter --version
+
+      - run: flutter pub get
+
+      # 💡 結果を JSON でも残し、失敗したときに成果物として取り出せるようにする
+      - name: flutter test
+        run: |
+          mkdir -p build/reports
+          flutter test --reporter expanded --file-reporter json:build/reports/tests.json
+
+      # ⚠️ info（非推奨の予告）があると終了コードが 1 になる。warning 以上を失敗にする
+      - name: flutter analyze
+        run: flutter analyze --no-fatal-infos lib/
+
+      - name: flutter build web
+        run: flutter build web --release --base-href /future-app/
+
+      - name: テスト結果を残す（失敗したときだけ）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: build/reports/
+          retention-days: 7
+
+  # 💡 開発は Windows でもするので、同じテストを Windows でも全部流す。パスの区切り・改行・一時フォルダの違いで、Windows だけ
+  #   落ちる・何も見ずに成功することがある（2026-12-24 までは 3 つのファイルだけで、バックアップの名前の違いなどを見逃していた）。
+  #   Windows は遅いので 3 つに分ける。解析とビルドは Linux だけで足りる
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: flutter test（3 つに分けた ${{ matrix.shard }} 番目）
+        run: flutter test --total-shards 3 --shard-index ${{ matrix.shard }}

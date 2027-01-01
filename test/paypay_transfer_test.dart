@@ -5,8 +5,9 @@
 //   公開リポジトリなので、実際のメールの中身は入れない。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
 import 'package:my_counter_app/gmail_service.dart';
+import 'support/test_app.dart' show testClock;
 
 // 実物と同じく表の罫線（|）と改行が混ざった本文
 String mail({
@@ -116,7 +117,7 @@ void main() {
     });
   });
 
-  final now = DateTime.now();
+  final now = testClock();
   final today = DateTime(now.year, now.month, now.day);
 
   PayPayTransfer transfer({
@@ -136,7 +137,7 @@ void main() {
 
   group('予想への反映', () {
     test('振込予定日の月の予想に入り、内訳にも出る', () {
-      final app = AppState()..currentBalance = 50000;
+      final app = HouseholdHarness(clock: testClock)..currentBalance = 50000;
       final t = transfer();
       app.addPayPayTransfers([t]);
       final m = DateTime(t.scheduledDate.year, t.scheduledDate.month);
@@ -146,7 +147,7 @@ void main() {
     });
 
     test('月末の予想と日付の並び（最低残高）が食い違わない', () {
-      final app = AppState()..currentBalance = 50000;
+      final app = HouseholdHarness(clock: testClock)..currentBalance = 50000;
       app.addPayPayTransfers([transfer()]);
       var running = app.effectiveBalance;
       for (final e in app.cashEventsAhead()) {
@@ -156,27 +157,27 @@ void main() {
     });
 
     test('三井住友以外への出金は口座に関係しないので入れない', () {
-      final app = AppState()..addPayPayTransfers([transfer(bank: 'ゆうちょ銀行')]);
+      final app = HouseholdHarness(clock: testClock)..addPayPayTransfers([transfer(bank: 'ゆうちょ銀行')]);
       expect(app.paypayTransfers, isEmpty);
     });
 
     test('同じ取引番号は1件として扱う（取り込み直しても増えない）', () {
-      final app = AppState()
+      final app = HouseholdHarness(clock: testClock)
         ..addPayPayTransfers([transfer()])
         ..addPayPayTransfers([transfer()]);
       expect(app.paypayTransfers, hasLength(1));
     });
 
     test('残高を書いた日より前に振り込まれる予定なら、もう残高に入っているので足さない', () {
-      final app = AppState()..addPayPayTransfers([transfer(scheduled: today)]);
+      final app = HouseholdHarness(clock: testClock)..addPayPayTransfers([transfer(scheduled: today)]);
       app.updateBalance(62000); // 今日、通帳を見て書いた（入金済み）
       expect(app.transferForecastIn(DateTime(now.year, now.month)), 0);
     });
   });
 
   group('銀行の振込入金通知と結びつける', () {
-    AppState withNotice({DateTime? noticeDate}) {
-      final app = AppState()..currentBalance = 50000;
+    HouseholdHarness withNotice({DateTime? noticeDate}) {
+      final app = HouseholdHarness(clock: testClock)..currentBalance = 50000;
       app.addPayPayTransfers([transfer()]);
       app.pendingDeposits.add(DepositNotice(
           sourceId: 'dep1', date: noticeDate ?? today.add(const Duration(days: 2))));
@@ -219,10 +220,10 @@ void main() {
   });
 
   test('書き出し・取り込みで保たれる（ドライブ同期でも消えない）', () {
-    final app = AppState()..addPayPayTransfers([transfer(), transfer(id: 't2')]);
+    final app = HouseholdHarness(clock: testClock)..addPayPayTransfers([transfer(), transfer(id: 't2')]);
     app.pendingDeposits.add(DepositNotice(sourceId: 'dep1', date: today));
     app.applyDepositNotice('dep1', 12000, transferId: 't1');
-    final restored = AppState()..importJson(app.exportJson());
+    final restored = HouseholdHarness(clock: testClock)..importJson(app.exportJson());
     expect(restored.paypayTransfers.map((e) => e.id), containsAll(['t1', 't2']));
     expect(restored.pendingTransfers.map((e) => e.id).toList(), ['t2']);
   });

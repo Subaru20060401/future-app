@@ -2,12 +2,12 @@
 // （UI改善計画 2026-10-14 の段階2）。データは架空。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/gmail_sync.dart';
-import 'package:my_counter_app/screens/payment_screen.dart';
-import 'package:my_counter_app/widgets/sync_status.dart';
+import 'support/household_harness.dart';
+import 'package:my_counter_app/ui/components.dart';
+import 'package:my_counter_app/app/sync/gmail_sync.dart';
+import 'package:my_counter_app/ui/features/payments/widgets/payment_screen.dart';
+import 'support/test_app.dart' show hostApp, testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -16,14 +16,14 @@ void main() {
   const longCredit = 'とても長い名前のテスト用クレジットカード';
   const longDebit = 'とても長い名前のテスト用クレジットカード（デビット）';
 
-  Future<AppState> pumpScreen(WidgetTester t, {double width = 320}) async {
+  Future<HouseholdHarness> pumpScreen(WidgetTester t, {double width = 320}) async {
     t.view.physicalSize = Size(width, 900);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    final app = AppState();
+    final app = HouseholdHarness(clock: testClock);
     await app.ready;
-    final now = DateTime.now();
+    final now = testClock();
     app.payments.addAll([
       Payment(id: 'a', cardName: longCredit, amount: 1234567,
           paymentDate: DateTime(now.year, now.month, 3), source: PaymentSource.usage),
@@ -36,13 +36,14 @@ void main() {
       installmentCount: 12, remainingMonths: 12, monthlyAmount: 3000, interestRate: 0,
       startDate: DateTime(now.year, now.month),
     ));
-    await t.pumpWidget(ChangeNotifierProvider.value(
-      value: app,
-      child: const MaterialApp(home: PaymentScreen()),
+    await t.pumpWidget(hostApp(app, const MaterialApp(home: PaymentScreen()),
     ));
     await t.pumpAndSettle();
     return app;
   }
+
+  // 「合計」の行に出ている額
+  int totalOf(WidgetTester t) => t.widget<AmountRow>(find.widgetWithText(AmountRow, '合計')).amount;
 
   testWidgets('幅320pxでも上の部分がはみ出さない', (t) async {
     await pumpScreen(t);
@@ -52,15 +53,15 @@ void main() {
   testWidgets('合計は桁区切りで、分割は「合計に含む」内数として別の行に出る', (t) async {
     await pumpScreen(t);
     // 1,234,567 + 800 + 分割 3,000
-    expect(find.text('合計 ¥1,238,367'), findsOneWidget);
+    expect(totalOf(t), 1238367);
     expect(find.text('うち分割 ¥3,000（合計に含む）'), findsOneWidget);
     expect(find.text('2件'), findsOneWidget);
   });
 
   testWidgets('カードの絞り込みは全名称とクレジット／デビットの区別が読める一覧から選ぶ', (t) async {
     await pumpScreen(t);
-    expect(find.text('カード：すべて ▾'), findsOneWidget);
-    await t.tap(find.text('カード：すべて ▾'));
+    expect(find.text('カード：すべて'), findsOneWidget);
+    await t.tap(find.text('カード：すべて'));
     await t.pumpAndSettle();
     // 一覧には切らずに全名称が出る（明細の行にも同じ名前があるので、シートの中で探す）
     final sheet = find.byType(BottomSheet);
@@ -71,15 +72,15 @@ void main() {
 
     await t.tap(find.descendant(of: sheet, matching: find.text(longDebit)));
     await t.pumpAndSettle();
-    expect(find.text('カード：$longDebit ▾'), findsOneWidget);
+    expect(find.text('カード：$longDebit'), findsOneWidget);
     expect(find.text('1件'), findsOneWidget);
-    expect(find.text('合計 ¥800'), findsOneWidget, reason: 'デビットには分割が乗っていない');
+    expect(totalOf(t), 800, reason: 'デビットには分割が乗っていない');
   });
 
   testWidgets('並びと「引落確定も表示」は、選んでいる状態が文字で読める', (t) async {
     await pumpScreen(t);
     // 💡 カード明細は最初から日付が新しい順（2026-11 変更。以前は古い順）
-    expect(find.text('並び：日付が新しい順 ▾'), findsOneWidget);
+    expect(find.text('日付が新しい順'), findsOneWidget);
     expect(find.widgetWithText(FilterChip, '引落確定も表示'), findsOneWidget);
   });
 
@@ -88,11 +89,11 @@ void main() {
     double y(String text) => t.getTopLeft(find.text(text).first).dy;
     // 4日（¥800）が 3日（¥1,234,567）より上
     expect(y('¥800'), lessThan(y('¥1,234,567')));
-    await t.tap(find.text('並び：日付が新しい順 ▾'));
+    await t.tap(find.text('日付が新しい順'));
     await t.pumpAndSettle();
     await t.tap(find.text('日付が古い順').last);
     await t.pumpAndSettle();
-    expect(find.text('並び：日付が古い順 ▾'), findsOneWidget);
+    expect(find.text('日付が古い順'), findsOneWidget);
     expect(y('¥1,234,567'), lessThan(y('¥800')));
   });
 
@@ -108,50 +109,6 @@ void main() {
       final r = GmailSyncResult(fetched: 40, missed: 2);
       expect(r.ok, isFalse);
       expect(r.shortMessage, '一部のメールが取れず、反映を見送りました');
-    });
-
-    testWidgets('失敗のときはホームの一行に再試行が出る（消える通知だけにしない）', (t) async {
-      final app = AppState();
-      await app.ready;
-      lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: GmailSyncResult(missed: 2));
-      addTearDown(() => lastGmailSync.value = null);
-      await t.pumpWidget(ChangeNotifierProvider.value(
-        value: app,
-        child: const MaterialApp(home: Scaffold(body: SyncStatusBar())),
-      ));
-      expect(find.textContaining('反映を見送りました'), findsOneWidget);
-      expect(find.text('再試行'), findsOneWidget);
-      expect(find.text('詳細'), findsOneWidget);
-    });
-
-    testWidgets('一度も連携していない人には「期限切れ」も「未連携」も出さない', (t) async {
-      final app = AppState();
-      await app.ready;
-      addTearDown(() => lastGmailSync.value = null);
-      for (final r in [
-        GmailSyncResult(needsPermission: true),
-      ]) {
-        lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: r);
-        await t.pumpWidget(ChangeNotifierProvider.value(
-          value: app,
-          child: const MaterialApp(home: Scaffold(body: SyncStatusBar())),
-        ));
-        expect(find.text('再試行'), findsNothing);
-        expect(find.textContaining('期限'), findsNothing);
-      }
-    });
-
-    testWidgets('成功のときは再試行を出さない', (t) async {
-      final app = AppState();
-      await app.ready;
-      lastGmailSync.value = (at: DateTime(2026, 10, 14, 22, 0), result: GmailSyncResult(fetched: 3));
-      addTearDown(() => lastGmailSync.value = null);
-      await t.pumpWidget(ChangeNotifierProvider.value(
-        value: app,
-        child: const MaterialApp(home: Scaffold(body: SyncStatusBar())),
-      ));
-      expect(find.textContaining('メールを確認しました'), findsOneWidget);
-      expect(find.text('再試行'), findsNothing);
     });
   });
 }

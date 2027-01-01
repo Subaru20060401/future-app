@@ -2,7 +2,8 @@
 // メール取り込みで作り直されても、手で書いたメモが消えないことを担保する。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_counter_app/app_state.dart';
+import 'support/household_harness.dart';
+import 'support/test_app.dart' show testClock;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -10,7 +11,7 @@ void main() {
 
   group('利用先メモ', () {
     test('追加時に利用先を書ける', () {
-      final app = AppState()
+      final app = HouseholdHarness(clock: testClock)
         ..addPayment(
           cardName: '三井OLIVE',
           amount: 3000,
@@ -21,7 +22,7 @@ void main() {
     });
 
     test('前後の空白は落とす', () {
-      final app = AppState()
+      final app = HouseholdHarness(clock: testClock)
         ..addPayment(
           cardName: '三井OLIVE',
           amount: 100,
@@ -32,7 +33,7 @@ void main() {
     });
 
     test('あとから書ける・消せる', () {
-      final app = AppState()
+      final app = HouseholdHarness(clock: testClock)
         ..addPayment(cardName: '楽天カード', amount: 500, date: DateTime(2026, 9, 5));
       final id = app.payments.single.id;
 
@@ -44,7 +45,7 @@ void main() {
     });
 
     test('メール由来の明細に書いたメモは再取り込みで消えない', () {
-      final app = AppState();
+      final app = HouseholdHarness(clock: testClock);
       // 1回目の取り込み
       app.reconcilePayments([
         (
@@ -74,7 +75,7 @@ void main() {
     });
 
     test('メモを消すと次の取り込みでメール側の利用先に戻る', () {
-      final app = AppState();
+      final app = HouseholdHarness(clock: testClock);
       item() => (
             cardName: '三井OLIVE',
             amount: 800,
@@ -91,7 +92,7 @@ void main() {
     });
 
     test('メモは書き出し・取り込みで保たれる', () {
-      final app = AppState();
+      final app = HouseholdHarness(clock: testClock);
       app.reconcilePayments([
         (
           cardName: '楽天カード',
@@ -104,7 +105,7 @@ void main() {
       ]);
       app.setPaymentNote(app.payments.single.id, '旅行の予約');
 
-      final restored = AppState()..importJson(app.exportJson());
+      final restored = HouseholdHarness(clock: testClock)..importJson(app.exportJson());
       expect(restored.paymentNotes['mail-3'], '旅行の予約');
       expect(restored.payments.single.note, '旅行の予約');
     });

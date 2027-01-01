@@ -8,8 +8,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:my_counter_app/app_state.dart';
-import 'package:my_counter_app/widgets/deposit_dialog.dart';
+import 'support/household_harness.dart';
+import 'package:my_counter_app/ui/features/balance/widgets/balance_dialogs.dart';
 
 import 'support/test_app.dart';
 
@@ -22,7 +22,7 @@ void main() {
   //   口座払いのローン PC 120,000円・12回（月 10,000円）・返済日 23日・10月から
   //     → 11月の返済は 11/23（祝日）→ 11/24（火）
   //   勤務先 カフェ（翌月25日払い）: 10/6 に 10:00〜15:00 時給 1,000円 → 5,000円 を 11/25 に受け取る
-  Future<AppState> build() async {
+  Future<HouseholdHarness> build() async {
     final a = await fixedApp(today);
     a.currentBalance = 200000;
     a.balanceUpdatedAt = DateTime(2026, 11, 20, 9);
@@ -36,7 +36,7 @@ void main() {
     return a;
   }
 
-  ({String id, String label, int amount, DateTime date}) draw(AppState a, String label) =>
+  ({String id, String label, int amount, DateTime date}) draw(HouseholdHarness a, String label) =>
       a.pendingDraws.singleWhere((d) => d.label == label);
 
   test('日付が過ぎた予定支出・ローンの返済・給料が確認待ちに出る', () async {
@@ -58,16 +58,17 @@ void main() {
     expect(a.thisMonthBalance, 123000);
   });
 
-  test('予定入金を受け取る前に、未処理の予定支出・ローンを先に確かめる（基準日が進むと予想から外れるため）', () async {
+  test('予定入金を先に受け取っても、未処理の予定支出・ローンは予想に残る', () async {
     final a = await build();
-    expect(a.drawsAtRiskOnSnapshotAdvance.map((d) => d.label),
-        containsAll(['I Phone（予定支出）', 'PCローン（返済）']));
+    a.receivePlannedIncome('pi', 11000, DateTime(2026, 11, 25));
+    expect(a.currentBalance, 211000);
+    expect(a.thisMonthBalance, 123000, reason: '受け取る前と同じ（以前は、未処理の 93,000 と給料 5,000 が見込みから外れて 211,000）');
   });
 
   test('確認待ちを順に処理すると、いまの残高と予想がそろう', () async {
     final a = await build();
     // I Phone を引く: 200,000 − 83,000 = 117,000
-    expect(a.applyDraw(draw(a, 'I Phone（予定支出）').id, 83000, label: 'I Phone（予定支出）'), isTrue);
+    expect(a.applyDraw(draw(a, 'I Phone（予定支出）').id, 83000), isTrue);
     expect(a.currentBalance, 117000);
     expect(a.isPlannedExpensePaid('pe', DateTime(2026, 11, 24)), isTrue, reason: '予定支出の一覧でも払い済み');
     // ローンを引く: 117,000 − 10,000 = 107,000
@@ -94,6 +95,30 @@ void main() {
     expect(a.thisMonthBalance, 216000);
   });
 
+  // 💡 2026-12-18 に見つけた不具合: 「まとめて確認」は処理済みの印だけを付け、予定支出の払い済みを付けていなかった。
+  //   予想は予定支出を払い済みの印で外すので、確認待ちからは消えるのに予想からは引かれ続けた（1 件ずつ確認したときと食い違う）。
+  test('まとめて確認でも、1 件ずつ「もう残高に入っている」にしたときと同じ予想になる', () async {
+    final a = await build();
+    a.skipAllDraws();
+    expect(a.currentBalance, 200000);
+    expect(a.pendingDraws, isEmpty);
+    expect(a.isPlannedExpensePaid('pe', DateTime(2026, 11, 24)), isTrue, reason: '予定支出の一覧でも払い済み');
+    // 11月末 = 200,000 + 5,000(給料) + 11,000(チケット) = 216,000（I Phone・ローンは入っている）
+    expect(a.thisMonthBalance, 216000);
+  });
+
+  test('以前の「まとめて確認」で処理済みの印だけ残った予定支出は、自己修復で払い済みにして予想から外す', () async {
+    final a = await build();
+    a.handledDrawIds.add('plan:pe:2026-11'); // 以前の版の「まとめて確認」が残した形（払い済みの印が無い）
+    // 直す前: 11月末 = 200,000 − 83,000(I Phone・確認済みなのに引かれる) − 10,000(ローン) + 5,000 + 11,000 = 123,000
+    expect(a.thisMonthBalance, 123000);
+    expect(a.repairData(), isTrue);
+    expect(a.isPlannedExpensePaid('pe', DateTime(2026, 11, 24)), isTrue);
+    // 直した後: 11月末 = 200,000 − 10,000(ローン) + 5,000 + 11,000 = 206,000
+    expect(a.thisMonthBalance, 206000);
+    expect(a.repairData(), isFalse);
+  });
+
   test('給料が「もう残高に入っている」なら、残高は変えず予想でも足さない', () async {
     final a = await build();
     a.markSalaryIncluded('cafe', DateTime(2026, 11, 25));
@@ -111,7 +136,7 @@ void main() {
 
   test('入出金の履歴から取り消すと、予定支出は未払い・確認待ちに戻る', () async {
     final a = await build();
-    a.applyDraw(draw(a, 'I Phone（予定支出）').id, 83000, label: 'I Phone（予定支出）');
+    a.applyDraw(draw(a, 'I Phone（予定支出）').id, 83000);
     a.undoBalanceEntry(a.balanceHistory.first.id);
     expect(a.currentBalance, 200000);
     expect(a.isPlannedExpensePaid('pe', DateTime(2026, 11, 24)), isFalse);
@@ -155,7 +180,7 @@ void main() {
 
   test('銀行の引落確定が来ているローンの月は、確定のほうだけ出す（二重に出さない）', () async {
     final a = await build();
-    a.loans.single.bankBillingNames.add('ジャックス');
+    a.loans[0] = a.loans.single.copyWith(bankBillingNames: ['ジャックス']);
     a.payments.add(Payment(
         id: 'b1', cardName: 'ジャックス', amount: 10000, paymentDate: DateTime(2026, 11, 24),
         source: PaymentSource.bank, sourceId: 'bank-1'));
@@ -164,25 +189,27 @@ void main() {
     expect(labels, contains('ジャックス'));
   });
 
-  Future<AppState> pumpSalary(WidgetTester t) async {
+  Future<HouseholdHarness> pumpSalary(WidgetTester t) async {
     await initializeDateFormatting('ja_JP', null);
-    late AppState a;
+    late HouseholdHarness a;
     await t.runAsync(() async {
       a = await build();
       // 引き落としは先に処理しておく（受け取りの前の確認を出さないため）
       a.applyDraw(draw(a, 'I Phone（予定支出）').id, 83000);
       a.applyDraw(draw(a, 'PCローン（返済）').id, 10000);
     });
-    await t.pumpWidget(MaterialApp(
+    final s = a.dueSalaries.single;
+    await t.pumpWidget(hostApp(a, MaterialApp(
       home: Builder(
         builder: (context) => Scaffold(
-          body: ElevatedButton(
-            onPressed: () => showSalaryDialog(context, a, a.dueSalaries.single),
+          body: FilledButton(
+            onPressed: () => showSalaryDialog(context,
+                (workplaceId: s.workplace.id, workplaceName: s.workplace.name, payMonth: s.payday.payMonth, payDate: s.payDate, amount: s.amount)),
             child: const Text('開く'),
           ),
         ),
       ),
-    ));
+    )));
     await t.tap(find.text('開く'));
     await t.pumpAndSettle();
     return a;

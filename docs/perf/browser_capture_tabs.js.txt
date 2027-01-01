@@ -1,0 +1,51 @@
+// 実ブラウザで主なタブを撮る（時計を 2026-11-20 10:00 JST に固定し、架空データを入れる）
+const { chromium } = require('playwright');
+const http = require('http'); const fs = require('fs'); const path = require('path');
+const ROOT = process.env.ROOT || '/home/user/future-app/build/web';
+const OUT = process.argv[2]; const PREFS = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const W = parseInt(process.argv[4] || '390'); const H = parseInt(process.argv[5] || '844');
+const types = {'.html':'text/html','.js':'application/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.ttf':'font/ttf','.otf':'font/otf'};
+const server = http.createServer((req, res) => {
+  let u = decodeURIComponent(req.url.split('?')[0]);
+  if (!u.startsWith('/future-app/')) { res.writeHead(404); return res.end(); }
+  let p = path.join(ROOT, u.slice('/future-app/'.length) || 'index.html');
+  if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
+  if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, {'Content-Type': types[path.extname(p)] || 'application/octet-stream'});
+  fs.createReadStream(p).pipe(res);
+}).listen(0);
+(async () => {
+  const port = server.address().port;
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, timezoneId: 'Asia/Tokyo' });
+  await ctx.clock.install({ time: new Date('2026-11-20T10:00:00+09:00') });
+  await ctx.route(/gstatic\.com\/flutter-canvaskit\/[^/]+\/(.*)$/, async (route) => {
+    const m = route.request().url().match(/flutter-canvaskit\/[^/]+\/(.*)$/);
+    const f = path.join(ROOT, 'canvaskit', m[1]);
+    if (fs.existsSync(f)) return route.fulfill({ path: f, contentType: types[path.extname(f)] || 'application/octet-stream' });
+    return route.abort();
+  });
+  await ctx.route(/fonts\.(gstatic|googleapis)\.com/, r => r.abort());
+  await ctx.addInitScript((prefs) => {
+    if (localStorage.getItem('seeded')) return;
+    localStorage.setItem('seeded', '1');
+    for (const [k, v] of Object.entries(prefs)) localStorage.setItem('flutter.' + k, JSON.stringify(v));
+  }, PREFS);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e.stack || e).slice(0, 300)));
+  const t0 = Date.now();
+  await page.goto(`http://localhost:${port}/future-app/`, { waitUntil: 'load' });
+  await ctx.clock.runFor(8000);
+  await page.waitForTimeout(4000);
+  const shot = (n) => page.screenshot({ path: `${OUT}/${n}.png` });
+  await shot(`browser_home__w${W}`);
+  const tabs = ['home', 'calendar', 'todo', 'payment', 'settings'];
+  for (let i = 1; i < 5; i++) {
+    await page.mouse.click(W / 10 * (2 * i + 1), H - 28);
+    await ctx.clock.runFor(1500); await page.waitForTimeout(1200);
+    await shot(`browser_${tabs[i]}__w${W}`);
+  }
+  console.log('errors', JSON.stringify(errors));
+  await browser.close(); server.close();
+})().catch(async e => { console.error('FAIL', e.message); process.exit(1); });
